@@ -31,7 +31,9 @@ public static class JsonDiff
         var ev = e.AsValue(); var av = a.AsValue();
         if (ev.TryGetValue<string>(out var es)) { if (!av.TryGetValue<string>(out var asx) || !string.Equals(es, asx, StringComparison.Ordinal)) d.Add($"{path} (value)"); return; }
         if (ev.TryGetValue<bool>(out var eb)) { if (!av.TryGetValue<bool>(out var ab) || eb != ab) d.Add($"{path} (value)"); return; }
-        if (ev.TryGetValue<double>(out var en)) { if (!av.TryGetValue<double>(out var an) || en != an) d.Add($"{path} (value)"); return; }
+        // numbers: compare by value whatever the CLR type behind the node is (int, long, double or a parsed JSON number)
+        if (decimal.TryParse(ev.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var en))
+        { if (!decimal.TryParse(av.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var an) || en != an) d.Add($"{path} (value)"); return; }
         d.Add($"{path} (unknown kind)");
     }
 }
