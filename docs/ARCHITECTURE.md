@@ -96,3 +96,17 @@ Dev 1 is released as soon as ALL of these are true, each proven on win10 with re
 Dev 1 intentionally excludes everything not needed to connect and stay connected. Work order to reach it: M1.2 outbound conversion (in
 progress), M2 planner for the three real protocols, M3 core supervision, wire the UI to the real services, package. The Python app keeps
 shipping to users until a later build is stable enough to replace it.
+
+
+## Dev 1 status (2026-11-27)
+
+All six Dev 1 conditions are met and proven on win10 with real data (details in the commits and in `.memory/ui-prototype-wpf-vs-winui-2026-11-27.md`):
+
+1. Real servers: a subscription added in the app is fetched over HTTP, parsed by the importer proven equal to Python, and shown with real flags, protocol and the native core that owns it.
+2. Real connect: VLESS (Xray), Hysteria2 (Hysteria) and AmneziaWG (Amnezia) behind sing-box in TUN and system-proxy modes; a real page and a changed public address through the tunnel.
+3. Real state: states come from the supervised processes, the traffic chart is fed by the clash API stream, peaks and the launch counter persist.
+4. Clean exit: the system proxy is restored first and synchronously, cores die with the app (job object, also when the app is killed), a crashed run is repaired at the next launch.
+5. Safe data: `state.dat` is DPAPI-encrypted, secrets are redacted in the journal and `logs\app.log`.
+6. Package: portable zip and installer built by `tools/win10_pack.ps1`, checked unpacked and installed by `tools/win10_pkg_check.ps1`; the core bundle is the minimal set (sing-box, Xray, Hysteria, Amnezia, wintun, rule-sets): no geo data and no naive, proven by the real-core tests.
+
+Design rules learned the hard way: library code that is started from the UI thread and awaited later must run on the thread pool (a blocked UI thread deadlocked the stop); real-core tests share ports and are one xUnit collection; the framework teardown crash on exit is avoided by ending the process after the cleanup; the guide for users is `docs/guides/first-steps.md`.

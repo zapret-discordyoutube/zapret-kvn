@@ -26,6 +26,8 @@ public sealed class RealTunFactAttribute : FactAttribute
     }
 }
 
+/// All tests that start real cores share ports (1390/1391, 11808...) and the machine's network: they must never run in parallel.
+[Collection("RealCores")]
 public class RealCoreTests
 {
     static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });

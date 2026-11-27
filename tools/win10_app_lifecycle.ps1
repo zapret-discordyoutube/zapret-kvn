@@ -22,4 +22,15 @@ L ("cores left: " + @(Get-Process | Where-Object { $_.ProcessName -match 'xray|s
 L ("backup file left: " + (Test-Path "$data\system-proxy-backup.json"))
 L ("app.log tail:"); if (Test-Path "$data\logs\app.log") { Get-Content "$data\logs\app.log" -Encoding UTF8 | Select-String "Выход|стоп" | ForEach-Object { L ("  " + $_.Line) } }
 L ("stats saved: " + (Test-Path "$data\stats.json"))
+
+# ---- phase 2: the app dies while connected (a crash): the job object must take the cores with it, the proxy stays on until the next launch restores it ----
+L "phase 2: crash while connected"
+$p2 = Start-Process $exe -PassThru; Start-Sleep -Seconds 12
+L ("phase 2 proxy during: enable=" + (Get-ItemProperty $key).ProxyEnable)
+Stop-Process -Id $p2.Id -Force; Start-Sleep -Seconds 2
+L ("after crash: proxy enable=" + (Get-ItemProperty $key).ProxyEnable + ", cores left=" + @(Get-Process | Where-Object { $_.ProcessName -match 'xray|sing-box|hysteria|zapret-amnezia' }).Count + ", backup file=" + (Test-Path "$data\system-proxy-backup.json"))
+'{"CloseToTray":false,"Tun":false,"AutoConnect":false,"StartMinimized":false}' | Set-Content "$data\settings.json" -Encoding UTF8
+$p3 = Start-Process $exe -PassThru; Start-Sleep -Seconds 8
+L ("next launch recovered: proxy enable=" + (Get-ItemProperty $key).ProxyEnable + ", backup file=" + (Test-Path "$data\system-proxy-backup.json"))
+$null = $p3.CloseMainWindow(); if (-not $p3.WaitForExit(20000)) { $p3.Kill() }
 "RUNDONE" | Add-Content $out

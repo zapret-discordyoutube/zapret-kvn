@@ -32,6 +32,7 @@ sealed class RealBodyServer : IDisposable
     public void Dispose() => _l.Stop();
 }
 
+[Collection("RealCores")]
 public class ServicesTests
 {
     static AppPaths TempPaths(string? core = null) { var d = Path.Combine(Path.GetTempPath(), "kvn-svc-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); return new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = core }; }
