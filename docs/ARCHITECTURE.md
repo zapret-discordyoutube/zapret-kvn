@@ -57,7 +57,7 @@ and are killed with it (job object), which also fixes the stray-helper class of 
 - **M0 foundation:** solution, CI-less build on win10, `Kvn.Domain` + ownership table, real-data test helper (skips without the key).
 - **M1 read-only real data (in progress; slice 1 done 2026-11-27: VLESS, Hysteria2, WireGuard/AWG and the body decoding match the Python importer on all 19 real nodes: scheme, server/port hash, name hash, link, protocol core):** parsers + subscription client; UI shows the real servers/subscriptions. Proof: parse all real nodes, same
   scheme/core/name/count as the Python importer.
-- **M2 planner parity:** `Kvn.Runtime` reproduces Python runtime configs for every real node (golden diff). Proof: zero diff.
+- **M2 planner parity (done 2026-11-27 for the real protocols):** VLESS (hybrid Xray sidecar), Hysteria2 (sidecar) and AmneziaWG (sidecar) plans equal the Python planner on all 38 recorded real plans, TUN and proxy modes, including port/credential allocation order. Not covered by real data and not ported: native sing-box protocols (SS/TUIC/SOCKS/HTTP/VMess-as-sing-box), Naive, WARP entry, service slots, IPv6-first rules, masking carry, `redact_runtime_log`, `classify_hysteria_uri`. `Kvn.Runtime` reproduces Python runtime configs for every real node (golden diff). Proof: zero diff.
 - **M3 connect:** supervise sing-box + Xray/Hysteria/Amnezia/Naive; TUN and proxy modes; a real page through the chain on win10.
 - **M4 features:** selection/probes, WARP entry, IPv6-first, masking (Zapret/winws2), service slots, routing editor, diagnostics.
 - **M5 product:** installer + updater (decided later), reports, migration, tour, localisation (Russian UI), accessibility.

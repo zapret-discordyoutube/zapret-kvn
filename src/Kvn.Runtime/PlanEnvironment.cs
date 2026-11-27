@@ -14,6 +14,8 @@ public interface IPlanEnvironment
     SpeedTestPaths SpeedTest { get; }
     /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
     string Path(string constantName);
+    /// Addresses remembered after a trusted DoH answer for a server name (`network/bootstrap_dns.cached_addresses`).
+    IReadOnlyList<string> CachedAddresses(string host);
 }
 
 public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
@@ -38,6 +40,7 @@ public sealed class DeterministicEnvironment(SpeedTestPaths speedTest, IReadOnly
         foreach (var p in candidates) if (p > 0 && !excluded.Contains(p)) { TcpCalls.Add((preferred, p)); return p; }
         throw new InvalidOperationException("no port");
     }
+    public IReadOnlyList<string> CachedAddresses(string host) => Array.Empty<string>();
     public bool IsLocalPortFree(string listen, int port) => true;
     public int FreeUdpPort() => 40000 + ++UdpCount;
     public (string User, string Password) LoopbackCredentials(string prefix, int passwordLength)
