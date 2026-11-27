@@ -1,0 +1,244 @@
+#if !WPF
+using System.Diagnostics;
+using Kvn.Core;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.System;
+using Windows.UI;
+using WPath = Microsoft.UI.Xaml.Shapes.Path;
+namespace Kvn.Ui.Controls;
+
+/// "This PC <-> sphere <-> server": the tunnel the traffic flows through. Ported from the Python ConnectionScene and
+/// ConnectionOrb (dot-grid map, tunnel that heats with load, down/up particles, comet while connecting, breathing glow,
+/// satellites, server pulse, connect burst). Time based, and the frame callback unsubscribes itself at rest.
+public sealed class ConnectionScene : UserControl
+{
+    const double D = 168, R = D / 2 - 4, BadgeR = 28, SceneH = D + 36;
+    const double BreathS = 3.2, SpinS = 1.15, PulseS = 1.5, BurstS = 1.1, LevelCap = 125_000_000, LevelFloor = 2.0, LoadFrom = 0.38;
+    static readonly (double orbit, double period, double phase, double dot)[] Sats = { (0.92, 9.0, 0, 3.2), (0.92, 9.0, Math.PI, 2.4), (0.64, 5.5, Math.PI / 2, 2.2) };
+    static readonly (bool down, int count, double offset)[] Lanes = { (true, 7, 0.0), (false, 5, 0.37) };
+
+    readonly Canvas _c = new() { Height = SceneH };
+    readonly Stopwatch _clock = Stopwatch.StartNew();
+    readonly Windows.UI.ViewManagement.UISettings _ui = new();
+    MainVM? _vm; string _state = "off"; Color _cur, _tgt; double _lastS, _level, _phDown, _phUp, _burstAt = -10, _w;
+    bool _hover, _pressed, _running, _loaded;
+    Point[] _samples = Array.Empty<Point>();
+
+    // layers
+    readonly Ellipse _bgGlow = new(); readonly GradientStop _bgA = new() { Offset = 0 }, _bgB = new() { Offset = 0.55 }, _bgC = new() { Offset = 1 };
+    readonly WPath[] _grid = { new(), new(), new(), new() };
+    readonly WPath _dash = new(), _wide = new(), _hot = new(), _core = new();
+    readonly Ellipse _badgeL = new(), _badgeR = new(), _pulse = new();
+    readonly FontIcon _glyphL = new() { Glyph = "", FontSize = 22 }, _glyphR = new() { Glyph = "", FontSize = 22 };
+    readonly Border _flagBox = new() { Width = (BadgeR - 4) * 2, Height = (BadgeR - 4) * 2, CornerRadius = new CornerRadius(BadgeR - 4), Visibility = Visibility.Collapsed };
+    readonly Image _flagImg = new() { Stretch = Stretch.UniformToFill };
+    readonly TextBlock _capL = new() { Text = "Этот ПК", FontSize = 12, TextAlignment = TextAlignment.Center }, _capR = new() { Text = "Сервер", FontSize = 12, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly List<(Ellipse halo, Ellipse core, bool down, int i, int n, double off)> _parts = new();
+    readonly Ellipse[] _probe = new Ellipse[10]; readonly Ellipse[] _burst = { new(), new() };
+    readonly Ellipse _orbGlow = new(), _track = new(), _ring = new(), _disc = new(), _focus = new();
+    readonly GradientStop _ogA = new() { Offset = 0.45 }, _ogB = new() { Offset = 1 };
+    readonly Canvas _comet = new(); readonly RotateTransform _cometRot = new(); readonly WPath[] _arcs = new WPath[6];
+    readonly Ellipse[] _satHalo = new Ellipse[3], _satDot = new Ellipse[3];
+    readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
+    readonly SolidColorBrush _stateBrush = new(), _mutedBrush = new(), _textBrush = new(), _upBrush = new(), _downBrush = new();
+
+    public ConnectionScene()
+    {
+        Content = _c; Height = SceneH; IsTabStop = true; UseSystemFocusVisuals = false;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, "Кнопка подключения");
+        // background glow (ellipse, fades before the scene edges)
+        _bgGlow.Fill = new RadialGradientBrush { GradientStops = { _bgA, _bgB, _bgC } }; _c.Children.Add(_bgGlow);
+        foreach (var g in _grid) _c.Children.Add(g);
+        foreach (var p in new[] { _dash, _wide, _hot, _core }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; _c.Children.Add(p); }
+        _dash.StrokeDashArray = new DoubleCollection { 1.5, 2 }; _dash.StrokeThickness = 2;
+        foreach (var b in new[] { _badgeL, _badgeR }) { b.Width = b.Height = BadgeR * 2; b.StrokeThickness = 1.4; _c.Children.Add(b); }
+        _c.Children.Add(_glyphL); _c.Children.Add(_glyphR); _flagBox.Child = _flagImg; _c.Children.Add(_flagBox); _c.Children.Add(_capL); _c.Children.Add(_capR);
+        foreach (var lane in Lanes) for (int i = 0; i < lane.count; i++)
+            { var h = new Ellipse(); var k = new Ellipse(); _c.Children.Add(h); _c.Children.Add(k); _parts.Add((h, k, lane.down, i, lane.count, lane.offset)); }
+        for (int i = 0; i < _probe.Length; i++) { _probe[i] = new Ellipse(); _c.Children.Add(_probe[i]); }
+        _pulse.StrokeThickness = 1.5; _c.Children.Add(_pulse);
+        foreach (var b in _burst) { b.StrokeThickness = 2; _c.Children.Add(b); }
+        // orb
+        _orbGlow.Fill = new RadialGradientBrush { GradientStops = { _ogA, _ogB } }; _c.Children.Add(_orbGlow);
+        _track.StrokeThickness = 3; _ring.StrokeThickness = 3; _c.Children.Add(_track); _c.Children.Add(_ring);
+        _comet.RenderTransform = _cometRot; _c.Children.Add(_comet);
+        for (int i = 0; i < 6; i++) { _arcs[i] = new WPath { StrokeThickness = 3.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round }; _comet.Children.Add(_arcs[i]); }
+        for (int i = 0; i < 3; i++) { _satHalo[i] = new Ellipse(); _satDot[i] = new Ellipse(); _c.Children.Add(_satHalo[i]); _c.Children.Add(_satDot[i]); }
+        _disc.StrokeThickness = 1.2; _c.Children.Add(_disc);
+        foreach (var p in new[] { _iconArc, _iconLine }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; _icon.Children.Add(p); }
+        _c.Children.Add(_icon);
+        _focus.StrokeThickness = 2; _focus.StrokeDashArray = new DoubleCollection { 1, 2 }; _focus.Visibility = Visibility.Collapsed; _c.Children.Add(_focus);
+        // brushes
+        foreach (var e in new[] { _badgeL, _badgeR, _pulse, _track, _ring, _disc, _focus }) { }
+        _ring.Stroke = _stateBrush; _disc.Stroke = _stateBrush; _iconArc.Stroke = _stateBrush; _iconLine.Stroke = _stateBrush;
+        _core.Stroke = _stateBrush; _wide.Stroke = _stateBrush; _hot.Stroke = _stateBrush; _pulse.Stroke = _stateBrush; _badgeR.Stroke = _mutedBrush; _badgeL.Stroke = _mutedBrush;
+        _track.Stroke = _mutedBrush; _dash.Stroke = _mutedBrush; _focus.Stroke = _textBrush;
+        _capL.Foreground = _textBrush; _capR.Foreground = _textBrush; _glyphL.Foreground = _textBrush; _glyphR.Foreground = _textBrush;
+        _cur = _tgt = Grey();
+        SizeChanged += (_, e) => Layout(e.NewSize.Width);
+        Loaded += (_, _) => { _loaded = true; Layout(ActualWidth); Recolor(); Kick(); };
+        Unloaded += (_, _) => { _loaded = false; Stop(); };
+        ActualThemeChanged += (_, _) => { Recolor(); Layout(_w); Kick(); };
+        PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; SetCursor(false); Kick(); };
+        KeyDown += (_, e) => { if (e.Key is VirtualKey.Enter or VirtualKey.Space) { _vm?.ConnectCmd.Execute(null); e.Handled = true; } };
+        GotFocus += (_, _) => { _focus.Visibility = FocusState == FocusState.Keyboard ? Visibility.Visible : Visibility.Collapsed; };
+        LostFocus += (_, _) => _focus.Visibility = Visibility.Collapsed;
+    }
+
+    public void Attach(MainVM vm)
+    {
+        _vm = vm; vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) _capR.Text = vm.CurrentName; if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry); };
+        _capR.Text = vm.CurrentName; SetFlag(vm.CurrentCountry); _state = vm.StateKey; _tgt = StateColor(); _cur = _tgt; Kick();
+    }
+    void SetFlag(string cc) { var img = Kvn.Ui.FlagImageConverter.For(cc); _flagImg.Source = img; _flagBox.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed; _glyphR.Visibility = img != null ? Visibility.Collapsed : Visibility.Visible; }
+    void SetState(string s)
+    {
+        if (s == _state) return;
+        if (s == "on" && _state != "on") _burstAt = _clock.Elapsed.TotalSeconds; else if (s != "on") _burstAt = -10;
+        _state = s; _tgt = StateColor(); Kick();
+    }
+
+    // ---- colours ----
+    bool Dark => ActualTheme == ElementTheme.Dark;
+    static Color Grey() => Color.FromArgb(255, 142, 142, 147);
+    Color Accent() { var a = _ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.Accent); return Dark ? _ui.GetColorValue(Windows.UI.ViewManagement.UIColorType.AccentLight2) : a; }
+    static readonly Color Green = Color.FromArgb(255, 46, 194, 126);
+    Color StateColor() => _state switch { "on" => Green, "connecting" or "stopping" => Accent(), _ => Grey() };
+    static Color A(Color c, double alpha) => Color.FromArgb((byte)Math.Clamp(alpha, 0, 255), c.R, c.G, c.B);
+    static Color Mix(Color a, Color b, double t) => Color.FromArgb(255, (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+    void Recolor()
+    {
+        _textBrush.Color = Dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 27, 27, 27);
+        _mutedBrush.Color = Dark ? Color.FromArgb(255, 200, 200, 205) : Color.FromArgb(255, 90, 90, 95);
+        _upBrush.Color = Green; _downBrush.Color = Dark ? Accent() : Color.FromArgb(255, 30, 120, 230);
+        _tgt = StateColor();
+    }
+
+    // ---- geometry ----
+    Point Left => new(Math.Max(56, Math.Min(_w * 0.14, 150)), SceneH / 2 - 6);
+    Point Right => new(_w - Math.Max(56, Math.Min(_w * 0.14, 150)), SceneH / 2 - 6);
+    static Point Bez(Point p0, Point p1, Point p2, Point p3, double t) { double u = 1 - t; return new(u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X, u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y); }
+    void Layout(double w)
+    {
+        if (w < 50) return; _w = w; double h = SceneH, cx = w / 2, cy = h / 2; var l = Left; var r = Right;
+        Place(_bgGlow, cx, cy, h * 2.2 / 2, h / 2);
+        // dot grid with a vignette towards the edges (4 opacity tiers)
+        var groups = new GeometryGroup[] { new(), new(), new(), new() };
+        for (double x = 11; x < w; x += 22) for (double y = 11; y < h; y += 22)
+            { double f = 1 - Math.Sqrt(Math.Pow((x - cx) / (w / 2), 2) + Math.Pow((y - cy) / (h / 2), 2)); if (f <= 0.04) continue; double a = 30 * Math.Pow(f, 1.5); int t = a < 5 ? 0 : a < 12 ? 1 : a < 20 ? 2 : 3; groups[t].Children.Add(new EllipseGeometry { Center = new Point(x, y), RadiusX = 0.9, RadiusY = 0.9 }); }
+        for (int i = 0; i < 4; i++) { _grid[i].Data = groups[i]; _grid[i].Fill = _mutedBrush; _grid[i].Opacity = new[] { 0.10, 0.2, 0.33, 0.5 }[i] * 0.6; }
+        // tunnel
+        var s = new Point(l.X + BadgeR + 6, l.Y); var e = new Point(r.X - BadgeR - 6, r.Y); var m = new Point((s.X + e.X) / 2, l.Y); double bend = 14;
+        var c1 = new Point(s.X + (m.X - s.X) * 0.5, s.Y - bend); var c2 = new Point(m.X - (m.X - s.X) * 0.35, m.Y + bend * 0.6);
+        var c3 = new Point(m.X + (e.X - m.X) * 0.35, m.Y - bend * 0.6); var c4 = new Point(e.X - (e.X - m.X) * 0.5, e.Y + bend);
+        PathGeometry Geo() { var fig = new PathFigure { StartPoint = s, IsClosed = false }; fig.Segments.Add(new BezierSegment { Point1 = c1, Point2 = c2, Point3 = m }); fig.Segments.Add(new BezierSegment { Point1 = c3, Point2 = c4, Point3 = e }); var g = new PathGeometry(); g.Figures.Add(fig); return g; }
+        foreach (var p in new[] { _dash, _wide, _hot, _core }) p.Data = Geo();   // one geometry instance per path (WinUI forbids sharing)
+        // arc-length resampling (160 points)
+        var dense = new List<Point>(); for (int i = 0; i <= 400; i++) dense.Add(i <= 200 ? Bez(s, c1, c2, m, i / 200.0) : Bez(m, c3, c4, e, (i - 200) / 200.0));
+        var cum = new double[dense.Count]; for (int i = 1; i < dense.Count; i++) cum[i] = cum[i - 1] + Math.Sqrt(Math.Pow(dense[i].X - dense[i - 1].X, 2) + Math.Pow(dense[i].Y - dense[i - 1].Y, 2));
+        _samples = new Point[160]; int j = 0; for (int i = 0; i < 160; i++) { double target = cum[^1] * i / 159; while (j < cum.Length - 2 && cum[j + 1] < target) j++; _samples[i] = dense[j]; }
+        // badges
+        Place(_badgeL, l.X, l.Y, BadgeR); Place(_badgeR, r.X, r.Y, BadgeR);
+        Canvas.SetLeft(_flagBox, r.X - (BadgeR - 4)); Canvas.SetTop(_flagBox, r.Y - (BadgeR - 4)); Canvas.SetLeft(_glyphL, l.X - 11); Canvas.SetTop(_glyphL, l.Y - 12); Canvas.SetLeft(_glyphR, r.X - 11); Canvas.SetTop(_glyphR, r.Y - 12);
+        double cw = Math.Min(170, Math.Max(90, Math.Min(l.X * 2 - 8, (w - r.X) * 2 - 8))); _capL.Width = _capR.Width = cw;
+        Canvas.SetLeft(_capL, l.X - cw / 2); Canvas.SetTop(_capL, l.Y + BadgeR + 6); Canvas.SetLeft(_capR, r.X - cw / 2); Canvas.SetTop(_capR, r.Y + BadgeR + 6);
+        // orb
+        Place(_orbGlow, cx, cy, R); Place(_track, cx, cy, R * 0.78); Place(_ring, cx, cy, R * 0.78);
+        Canvas.SetLeft(_comet, cx); Canvas.SetTop(_comet, cy); double rr = R * 0.78, step = 110.0 / 6;
+        for (int i = 0; i < 6; i++) { double a0 = -(i + 1) * step * Math.PI / 180, a1 = -i * step * Math.PI / 180; var f2 = new PathFigure { StartPoint = new Point(rr * Math.Cos(a0), rr * Math.Sin(a0)) };
+            f2.Segments.Add(new ArcSegment { Point = new Point(rr * Math.Cos(a1), rr * Math.Sin(a1)), Size = new Size(rr, rr), SweepDirection = SweepDirection.Clockwise, IsLargeArc = false }); var g2 = new PathGeometry(); g2.Figures.Add(f2); _arcs[i].Data = g2; }
+        Place(_focus, cx, cy, R * 0.5 + 5); LayoutIcon(); Canvas.SetLeft(_c, 0); _c.Width = w;
+        Frame(true);
+    }
+    void LayoutIcon()
+    {
+        double cx = _w / 2, cy = SceneH / 2, disc = R * (_pressed ? 0.47 : 0.5), r = disc * 0.42; Canvas.SetLeft(_icon, cx); Canvas.SetTop(_icon, cy + disc * 0.04);
+        var f = new PathFigure { StartPoint = new Point(-0.5 * r, -0.866 * r) }; f.Segments.Add(new ArcSegment { Point = new Point(0.5 * r, -0.866 * r), Size = new Size(r, r), SweepDirection = SweepDirection.Counterclockwise, IsLargeArc = true });
+        var g = new PathGeometry(); g.Figures.Add(f); _iconArc.Data = g; _iconArc.StrokeThickness = _iconLine.StrokeThickness = Math.Max(2, disc * 0.085);
+        var f2 = new PathFigure { StartPoint = new Point(0, -r * 1.18) }; f2.Segments.Add(new LineSegment { Point = new Point(0, -r * 0.05) }); var g2 = new PathGeometry(); g2.Figures.Add(f2); _iconLine.Data = g2;
+    }
+    static void Place(FrameworkElement e, double x, double y, double r) => Place(e, x, y, r, r);
+    static void Place(FrameworkElement e, double x, double y, double rx, double ry) { e.Width = rx * 2; e.Height = ry * 2; Canvas.SetLeft(e, x - rx); Canvas.SetTop(e, y - ry); }
+
+    // ---- input ----
+    bool InButton(Point p) => Math.Sqrt(Math.Pow(p.X - _w / 2, 2) + Math.Pow(p.Y - SceneH / 2, 2)) <= R * 0.62;
+    void SetCursor(bool hand) => ProtectedCursor = InputSystemCursor.Create(hand ? InputSystemCursorShape.Hand : InputSystemCursorShape.Arrow);
+    void OnMove(object s, PointerRoutedEventArgs e) { bool h = InButton(e.GetCurrentPoint(this).Position); if (h != _hover) { _hover = h; SetCursor(h); Kick(); } }
+    void OnDown(object s, PointerRoutedEventArgs e) { if (InButton(e.GetCurrentPoint(this).Position)) { _pressed = true; CapturePointer(e.Pointer); Focus(FocusState.Pointer); LayoutIcon(); Kick(); } }
+    void OnUp(object s, PointerRoutedEventArgs e) { bool was = _pressed; _pressed = false; ReleasePointerCapture(e.Pointer); LayoutIcon(); if (was && InButton(e.GetCurrentPoint(this).Position)) _vm?.ConnectCmd.Execute(null); Kick(); }
+
+    // ---- frames ----
+    void Kick() { if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
+    void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } }
+    void OnFrame(object? s, object e) => Frame(false);
+    static double TrafficLevel(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
+    void Frame(bool force)
+    {
+        if (_w < 50) return; double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now;
+        _cur = Mix(_cur, _tgt, Math.Min(1, dt * 7)); bool settled = Math.Abs(_cur.R - _tgt.R) + Math.Abs(_cur.G - _tgt.G) + Math.Abs(_cur.B - _tgt.B) < 6; if (settled) _cur = _tgt;
+        bool on = _state == "on", conn = _state is "connecting" or "stopping";
+        double bps = on && _vm != null ? Math.Max(_vm.DownValue, _vm.UpValue) * 125_000 : 0; _level += (TrafficLevel(bps) - _level) * Math.Min(1, dt * 2.5);
+        _phDown = (_phDown + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.DownValue * 125_000 ?? 0)))) % 1; _phUp = (_phUp + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.UpValue * 125_000 ?? 0)))) % 1;
+        double load = Math.Clamp((_level - LoadFrom) / (1 - LoadFrom), 0, 1); _stateBrush.Color = _cur; double cx = _w / 2, cy = SceneH / 2;
+        // background glow
+        _bgA.Color = A(_cur, on || conn ? 50 : 20); _bgB.Color = A(_cur, on || conn ? 18 : 7); _bgC.Color = A(_cur, 0);
+        // tunnel
+        _dash.Visibility = on ? Visibility.Collapsed : Visibility.Visible; _wide.Visibility = _core.Visibility = _hot.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _dash.Opacity = conn ? 0.55 : 0.4;
+        if (on)
+        {
+            var hot = Mix(_cur, Color.FromArgb(255, 255, 255, 255), 0.35); var white = Color.FromArgb(255, 255, 255, 255); var core = load < 0.6 ? Mix(_cur, hot, load / 0.6) : Mix(hot, white, (load - 0.6) / 0.4 * 0.7);
+            _wide.StrokeThickness = 12 + 18 * load; _wide.Opacity = (34 + 70 * load) / 255; _hot.Stroke = new SolidColorBrush(hot); _hot.StrokeThickness = 6 + 8 * load; _hot.Opacity = load > 0.05 ? 60 * load / 255 : 0;
+            _core.Stroke = new SolidColorBrush(core); _core.StrokeThickness = 2.4 + 4.6 * load; _core.Opacity = Math.Min(1, (150 + 100 * load) / 255);
+        }
+        // badges
+        var ring = on ? Green : _mutedBrush.Color; _badgeR.Stroke = new SolidColorBrush(A(ring, on ? 170 : 90)); _badgeL.Stroke = _badgeR.Stroke; _badgeL.Fill = _badgeR.Fill = new SolidColorBrush(A(_textBrush.Color, 10));
+        // particles along the tunnel
+        double hide = D * 0.44; var sc = new Point(cx, cy);
+        foreach (var (halo, dot, down, i, n, off) in _parts)
+        {
+            if (!on || _samples.Length == 0) { halo.Opacity = dot.Opacity = 0; continue; }
+            double t = ((down ? _phDown : _phUp) + off + (double)i / n) % 1; if (down) t = 1 - t; var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
+            double fade = Math.Min(1, Math.Min(t * 8, (1 - t) * 8)); if (Math.Sqrt(Math.Pow(p.X - sc.X, 2) + Math.Pow(p.Y - sc.Y, 2)) < hide) fade *= 0.55;
+            double dy = down ? -3.2 : 3.2, grow = 1 + 0.6 * load; var col = down ? _downBrush.Color : Green;
+            halo.Fill = new SolidColorBrush(col); dot.Fill = halo.Fill; halo.Opacity = 60 * fade / 255; dot.Opacity = 235 * fade / 255; Place(halo, p.X, p.Y + dy, 5.5 * grow); Place(dot, p.X, p.Y + dy, 2.3 * grow);
+        }
+        // probe while connecting
+        for (int i = 0; i < _probe.Length; i++)
+        {
+            if (!conn || _samples.Length == 0) { _probe[i].Opacity = 0; continue; }
+            double t = (now / PulseS) % 1 - i * 0.018; if (t < 0) { _probe[i].Opacity = 0; continue; } double fade = Math.Pow(1 - i / 10.0, 1.5); var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
+            _probe[i].Fill = _stateBrush; _probe[i].Opacity = 230 * fade / 255; Place(_probe[i], p.X, p.Y, 3.2 * (1 - i / 14.0));
+        }
+        // server pulse
+        if (on) { double ph = (now / (PulseS * 2)) % 1; var rp = Right; Place(_pulse, rp.X, rp.Y, BadgeR * (1 + 0.45 * ph)); _pulse.Opacity = 120 * (1 - ph) / 255; } else _pulse.Opacity = 0;
+        // connect burst
+        double bp = (now - _burstAt) / BurstS;
+        for (int k = 0; k < 2; k++)
+        {
+            if (bp < 0 || bp > 1) { _burst[k].Opacity = 0; continue; }
+            double ease = 1 - Math.Pow(1 - bp, 3), delay = k == 0 ? 0 : 0.18, local = Math.Clamp((ease - delay) / (1 - delay), 0, 1); if (local <= 0) { _burst[k].Opacity = 0; continue; }
+            double rad = D * 0.4 + local * _w * 0.32; _burst[k].Stroke = new SolidColorBrush(Green); _burst[k].StrokeThickness = k == 0 ? 3 : 1.6; _burst[k].Opacity = 200 * (1 - local) / 255; Place(_burst[k], cx, cy, rad, Math.Min(rad * 0.62, SceneH / 2 - 2));
+        }
+        // orb: glow, track, ring, comet, satellites, disc, icon
+        double breath = 0.5 + 0.5 * Math.Sin(2 * Math.PI * now / BreathS); double ga = on ? 55 + 45 * breath : conn ? 40 : 18;
+        _ogA.Color = A(_cur, ga); _ogB.Color = A(_cur, 0); _track.Opacity = 55.0 / 255; _ring.Opacity = on ? 1 : 0;
+        _comet.Visibility = conn ? Visibility.Visible : Visibility.Collapsed; if (conn) { _cometRot.Angle = 360 * ((now / SpinS) % 1); for (int i = 0; i < 6; i++) { _arcs[i].Stroke = _stateBrush; _arcs[i].Opacity = Math.Pow(1 - i / 6.0, 1.6); } }
+        for (int i = 0; i < 3; i++)
+        {
+            if (!on) { _satHalo[i].Opacity = _satDot[i].Opacity = 0; continue; }
+            var (orbit, period, phase, dot) = Sats[i]; double ang = phase + 2 * Math.PI * now / period; double x = cx + Math.Cos(ang) * R * orbit, y = cy + Math.Sin(ang) * R * orbit;
+            _satHalo[i].Fill = _stateBrush; _satDot[i].Fill = _stateBrush; _satHalo[i].Opacity = 60.0 / 255; _satDot[i].Opacity = 1; Place(_satHalo[i], x, y, dot * 2.2); Place(_satDot[i], x, y, dot);
+        }
+        double disc = R * (_pressed ? 0.47 : 0.5); Place(_disc, cx, cy, disc); _disc.Fill = new SolidColorBrush(A(_cur, _hover ? 60 : 34)); _disc.Opacity = 1; _disc.Stroke = new SolidColorBrush(A(_cur, 150));
+        var iconCol = _state == "off" ? _textBrush.Color : _cur; _iconArc.Stroke = _iconLine.Stroke = new SolidColorBrush(iconCol);
+        if (!force && settled && _state == "off" && bp > 1 && !_hover && !_pressed) Stop();
+    }
+}
+#endif

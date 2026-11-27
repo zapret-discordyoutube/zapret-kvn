@@ -1,0 +1,26 @@
+#if !WPF
+using Kvn.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+namespace Kvn.Ui.Pages;
+public partial class ServersPage : UserControl, IPage
+{
+    public ServersPage() { InitializeComponent(); }
+    public void Attach(MainVM vm)
+    {
+        Table.DoubleTapped += (_, _) => { if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };
+        Table.RightTapped += (_, e) =>
+        {
+            if ((e.OriginalSource as FrameworkElement)?.DataContext is not ServerRow { IsHeader: false } row) return; vm.SelectedRow = row;
+            var f = new MenuFlyout();
+            void Add(string t, string g, System.Windows.Input.ICommand c) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
+            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Проверить пинг", "\uE9D9", vm.PingSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
+            Add("Изменить…", "\uE70F", vm.EditCmd); Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", vm.DeleteCmd);
+            f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
+        };
+        Overflow.Attach(MoreBtn, ("Импорт из ссылки…", "\uE896", vm.ImportCmd), ("Свернуть все группы", "\uE70D", vm.CollapseAllCmd), ("Развернуть все группы", "\uE70E", vm.ExpandAllCmd));
+        Overflow.Attach(RowMore, ("В избранное", "\uE734", vm.FavoriteCmd), ("Изменить…", "\uE70F", vm.EditCmd), ("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd), ("Удалить", "\uE74D", vm.DeleteCmd));
+    }
+}
+#endif

@@ -1,0 +1,177 @@
+using Kvn.Core; using Kvn.Ui; using Kvn.Tray;
+using Microsoft.UI.Xaml; using Microsoft.UI.Xaml.Controls; using Microsoft.UI.Xaml.Input; using Microsoft.UI.Xaml.Media;
+using Windows.Graphics; using Windows.Graphics.Imaging; using Windows.Storage.Streams;
+using System.Runtime.InteropServices.WindowsRuntime;
+namespace Spike;
+
+public sealed partial class MainWindow : Window
+{
+    readonly MainVM _vm; readonly Dictionary<string, FrameworkElement> _pages = new(); readonly TrayIcon _tray = new(); bool _exiting; string _key = "";
+    readonly string[] _args = Environment.GetCommandLineArgs();
+    string? Arg(string n) { int i = Array.IndexOf(_args, n); return i >= 0 && i + 1 < _args.Length ? _args[i + 1] : null; }
+    public Grid RootGrid => Root;
+
+    public MainWindow()
+    {
+        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + (System.Reflection.Assembly.GetExecutingAssembly().GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "0"); AppWindow.Resize(new SizeInt32(1320, 860));
+        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this);
+        foreach (var n in Kvn.Ui.Nav.Items)
+        {
+            var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
+            (n.Footer ? NavView.FooterMenuItems : NavView.MenuItems).Add(item);
+        }
+        NavView.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem i) { var t = _pendingTab; _pendingTab = null; Go((string)i.Tag, t); } };
+        SetupSearch();
+        ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        bool win11 = Environment.OSVersion.Version.Build >= 22000;
+        if (win11) { try { SystemBackdrop = new MicaBackdrop(); Root.Background = null; } catch { } }
+        ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
+        _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); };
+        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ToastVisible)) ShowToast(); if (e.PropertyName == nameof(MainVM.ChartOpen)) ShowChart(); if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
+        _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
+        _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
+        _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
+        _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
+        _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
+        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Stats.Save(true); _tray.Dispose(); Application.Current.Exit(); });
+        AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
+        Closed += (_, _) => { _vm.Stats.Save(true); _tray.Dispose(); };
+        NavView.SelectedItem = NavView.MenuItems[0];
+        if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
+        else { if (_vm.Cfg.StartMinimized) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+    }
+
+    void Go(string key, string? tab = null)
+    {
+        _key = key;
+        var item = Kvn.Ui.Nav.Items.First(i => i.Key == key);
+        if (!_pages.TryGetValue(key, out var p))
+        {
+            p = item.Tabs == null ? Kvn.Ui.Nav.CreateLeaf(key) : new Kvn.Ui.Controls.TabHost(item); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm);
+            if (item.Tabs != null && tab == null) ((Kvn.Ui.Controls.TabHost)p).Select(item.Tabs[0].Key);
+        }
+        if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
+        Host.Content = p; if (!(p is IPage { OwnEntrance: true }) && item.Tabs == null) Anim.SlideIn(p, 0, 16, 300);
+    }
+    /// Jump to "group" or "group/tab" (from the global search, other pages, the tray).
+    void Open(string path)
+    {
+        var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
+        var item = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key);
+        if (NavView.SelectedItem == item) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = item; }
+    }
+    string? _pendingTab;
+
+    // ---- global search in the title bar (Ctrl+K): pages, tabs, servers; quick-jump list when empty ----
+    List<SearchHit> Pages(string q)
+    {
+        var l = new List<SearchHit>();
+        foreach (var it in Kvn.Ui.Nav.Items)
+        {
+            if (it.Tabs == null) { if (q.Length == 0 || it.Title.Contains(q, StringComparison.OrdinalIgnoreCase)) l.Add(new SearchHit { Title = it.Title, Sub = "Страница", Glyph = it.Glyph, Right = "Перейти", Run = () => Open(it.Key) }); continue; }
+            foreach (var t in it.Tabs) if (q.Length == 0 || t.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+                l.Add(new SearchHit { Title = t.Title, Sub = "Страница · " + it.Title, Glyph = it.Glyph, Right = "Перейти", Run = () => Open(it.Key + "/" + t.Key) });
+        }
+        return l;
+    }
+    List<SearchHit> Hits(string q)
+    {
+        var hits = Pages(q); if (q.Length == 0) hits = hits.Take(8).ToList();
+        if (q.Length > 0) foreach (var s in _vm.All.Where(x => x.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Group.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Address.Contains(q) || x.Proto.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(8).ToList())
+            { var srv = s; hits.Add(new SearchHit { Title = srv.Name, Sub = $"Сервер · {srv.Proto} · {srv.Group}", Glyph = "\uE774", FlagCode = srv.Country, Right = srv.PingText, Run = () => { _vm.FocusServer(srv); Open("servers/list"); } }); }
+        if (hits.Count == 0) hits.Add(new SearchHit { Title = "Ничего не найдено", Sub = "Попробуйте имя сервера, страницы или протокола", Glyph = "\uE721" });
+        return hits;
+    }
+    void ShowHits(string q) { SearchBox.ItemsSource = Hits(q); SearchBox.IsSuggestionListOpen = true; }
+    void SetupSearch()
+    {
+        SearchBox.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => { if (SearchBox.Text.Length == 0) ShowHits(""); }), true);   // quick-jump list only on click, never on its own
+        SearchBox.TabIndex = 50;   // keep first focus off the search box at startup
+        SearchBox.TextChanged += (s, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) ShowHits(s.Text.Trim()); };
+        SearchBox.SuggestionChosen += (s, e) => { if (e.SelectedItem is SearchHit h && h.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
+        SearchBox.QuerySubmitted += (s, e) => { var h = e.ChosenSuggestion as SearchHit ?? (s.ItemsSource as List<SearchHit>)?.FirstOrDefault(x => x.Run != null); if (h?.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
+        var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
+    }
+    // status chip in the title bar (like the "Работает" chip in Zapret GUI)
+    void UpdateStatus()
+    {
+        var on = _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
+        StatusDot.Fill = new SolidColorBrush(c); StatusText.Text = _vm.StateText; StatusChip.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B));
+    }
+
+    void ApplyTheme(int i)
+    {
+        Root.RequestedTheme = i switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+        bool dark = i == 2 || (i == 0 && Application.Current.RequestedTheme == ApplicationTheme.Dark); var fg = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonForegroundColor = fg; AppWindow.TitleBar.ButtonHoverForegroundColor = fg; UpdateStatus();
+    }
+    Kvn.Ui.Pages.ChartOverlay? _overlay;
+    void ShowChart()
+    {
+        if (_vm.ChartOpen)
+        {
+            if (_overlay == null) { _overlay = new Kvn.Ui.Pages.ChartOverlay { DataContext = _vm }; _overlay.Attach(_vm); _overlay.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { _vm.CloseChartCmd.Execute(null); e.Handled = true; } }; Overlay.Content = _overlay; }
+            Overlay.Visibility = Visibility.Visible; Anim.SlideIn(_overlay, 0, 18, 260); _overlay.Focus(FocusState.Programmatic);
+        }
+        else { Overlay.Visibility = Visibility.Collapsed; }
+    }
+    int _toastGen;
+    async void ShowToast()
+    {
+        if (_vm.ToastVisible) { ToastText.Text = _vm.ToastText; ToastAction.Visibility = _vm.HasToastAction ? Visibility.Visible : Visibility.Collapsed; ToastAction.Content = _vm.ToastActionText; ToastAction.Command = _vm.ToastActionCmd; Toast.Visibility = Visibility.Visible; Anim.SlideIn(Toast, 0, 24, 300); }
+        else { Anim.Run(Toast, "Opacity", 1, 0, 220); var g = ++_toastGen; await Task.Delay(240); if (g == _toastGen && !_vm.ToastVisible) Toast.Visibility = Visibility.Collapsed; }
+    }
+
+    async Task ShootAll(string dir)
+    {
+        Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
+        _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
+        await Task.Delay(2600); _vm.Prefill();
+        Open("dashboard"); _vm.RunDiagCmd.Execute(null); if (_pages.TryGetValue("dashboard", out var dpg) && dpg is Kvn.Ui.Pages.DashboardPage dp) dp.ExpandDiag(); await Task.Delay(3600); await Save(Path.Combine(dir, $"{theme}-dashboard-diag.png"));
+        _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
+        _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);
+        foreach (var n in Kvn.Ui.Nav.Items)
+            foreach (var tab in (IEnumerable<Kvn.Ui.Tab?>)(n.Tabs ?? new Kvn.Ui.Tab?[] { null }))
+            {
+                Open(tab == null ? n.Key : n.Key + "/" + tab.Key);
+                await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") await Task.Delay(500);
+                await Save(Path.Combine(dir, $"{theme}-{n.Key}{(tab == null ? "" : "-" + tab.Key)}.png"));
+            }
+        { // the popup layer is not captured by RenderTargetBitmap: draw the same list with the same template
+            SearchBox.Text = "riga";
+            var lv = new ListView { ItemsSource = Hits("riga"), ItemTemplate = (DataTemplate)Root.Resources["HitTemplate"], Width = 600, SelectionMode = ListViewSelectionMode.None };
+            var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
+            Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
+        }
+        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM { Name = "DE Frankfurt 03", Address = "203.0.113.17", Sni = "www.microsoft.com", Link = "vless://11111111-2222-3333-4444-555555555555@203.0.113.17:443?sni=www.microsoft.com#DE%20Frankfurt%2003" }), ("dlg-tune", new TuneVM { Preset = "Универсальный" }) })
+        {
+            var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-{name}.png"));
+        }
+        File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _tray.Dispose(); Application.Current.Exit();
+    }
+    async Task Save(string path)
+    {
+        try
+        {
+            var rtb = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await rtb.RenderAsync(Root); var px = await rtb.GetPixelsAsync();
+            using var ms = new InMemoryRandomAccessStream(); var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
+            enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, px.ToArray()); await enc.FlushAsync();
+            ms.Seek(0); using var fs = File.Create(path); await ms.AsStreamForRead().CopyToAsync(fs);
+        }
+        catch (Exception e) { File.WriteAllText(path + ".err", e.ToString()); }
+    }
+
+    sealed class Dlg : IDialogs
+    {
+        readonly MainWindow _w; public Dlg(MainWindow w) { _w = w; }
+        public Task<bool> Confirm(string title, string text, string ok) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok);
+        public Task<bool> Edit(string title, object vm, string ok) => Show(title, DialogContent.For(vm), ok);
+        async Task<bool> Show(string title, object content, string ok)
+        {
+            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Primary, RequestedTheme = _w.Root.ActualTheme };
+            return await d.ShowAsync() == ContentDialogResult.Primary;
+        }
+    }
+}

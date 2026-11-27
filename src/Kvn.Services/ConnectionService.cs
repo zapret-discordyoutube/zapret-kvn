@@ -1,0 +1,97 @@
+using System.Text.Json.Nodes;
+using Kvn.Cores;
+using Kvn.Runtime;
+namespace Kvn.Services;
+
+public enum TunnelMode { Tun, Proxy }
+public enum LinkState { Off, Connecting, On, Stopping }
+
+/// The connection as the app sees it: pick a server and a mode, get a running tunnel, traffic readings, and a clean stop.
+/// Planning (template, ports, native core choice) is the runtime layer; processes are the cores layer; this class only sequences them.
+public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
+{
+    readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
+    ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic;
+    public LinkState State { get; private set; } = LinkState.Off;
+    public StoredServer? Current { get; private set; }
+    public TunnelMode Mode { get; private set; }
+    public int HttpPort => _session?.HttpPort ?? 0;
+    public int SocksPort => _session?.SocksPort ?? 0;
+    public DateTime? ConnectedAt { get; private set; }
+    /// Set false for tests and machines where the system proxy must stay untouched.
+    public bool ApplySystemProxy { get; set; } = true;
+    public event Action<LinkState>? StateChanged;
+    public event Action<SessionEvent>? Log;
+    public event Action<TrafficSample>? Traffic;
+    /// The tunnel ended by itself (a core died): the reason, already cleaned up.
+    public event Action<string>? Dropped;
+
+    void Set(LinkState s) { State = s; StateChanged?.Invoke(s); }
+
+    /// A previous run may have died with the system proxy on: put it back before anything else.
+    public void RecoverFromCrash() => _proxy.Restore();
+
+    public async Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
+            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            ConnectionSession? session = null;
+            try
+            {
+                paths.EnsureTemplate();
+                var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
+                var bundle = new CoreBundle(paths.CoreDirectory);
+                var node = PlanNode.From(server.ToImported(), server.Id); var env = new SystemPlanEnvironment(bundle, paths.DataDirectory);
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json") : RuntimePlanner.PlanProxy(doc, node, env, "default.json");
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory);
+                session.Event += OnSessionEvent;
+                await session.StartAsync(plan, _connectCts.Token);
+                _session = session;
+                if (mode == TunnelMode.Proxy && ApplySystemProxy) _proxy.Enable("127.0.0.1", session.HttpPort);
+                ConnectedAt = DateTime.Now;
+                if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
+                {
+                    _trafficCts = new CancellationTokenSource(); _traffic = TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), _trafficCts.Token);
+                }
+                Set(LinkState.On);
+            }
+            catch
+            {
+                if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
+                _session = null; Current = null; Set(LinkState.Off); throw;
+            }
+        }
+        finally { _gate.Release(); }
+    }
+
+    void OnSessionEvent(SessionEvent e)
+    {
+        Log?.Invoke(e);
+        if (e.Kind == "failed" && State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(e.Text); });
+    }
+
+    /// Cancels a start in progress, or stops a running tunnel. Safe to call twice.
+    public async Task DisconnectAsync()
+    {
+        _connectCts?.Cancel();
+        await _gate.WaitAsync();
+        try
+        {
+            if (_session is null) { if (State != LinkState.Off) Set(LinkState.Off); return; }
+            Set(LinkState.Stopping);
+            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; } catch { } _trafficCts = null; _traffic = null;
+            if (ApplySystemProxy) _proxy.Restore();
+            var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync();
+            Current = null; ConnectedAt = null; Set(LinkState.Off);
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// One real request through the running tunnel (the "ping" of the connected server).
+    public Task<TimeSpan> ProbeAsync(CancellationToken ct = default) => (_session ?? throw new InvalidOperationException("Не подключено")).ProbeAsync(ct: ct);
+
+    public async ValueTask DisposeAsync() { await DisconnectAsync(); }
+}

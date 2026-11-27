@@ -1,0 +1,31 @@
+using System.Text.Json;
+namespace Kvn.Services;
+
+/// bits per second, as the charts show them (Mbit/s = value / 1e6)
+public readonly record struct TrafficSample(DateTime At, double DownBps, double UpBps);
+
+/// The one-second traffic stream of the sing-box clash API (`GET /traffic`: bytes per second, pushed by the core). No polling, and no
+/// per-connection subscription (owner rule: that is expensive on a phone and pointless here).
+public static class TrafficMonitor
+{
+    public static async Task RunAsync(int clashApiPort, Action<TrafficSample> onSample, CancellationToken ct)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                using var reply = await http.GetAsync($"http://127.0.0.1:{clashApiPort}/traffic", HttpCompletionOption.ResponseHeadersRead, ct);
+                using var reader = new StreamReader(await reply.Content.ReadAsStreamAsync(ct));
+                while (await reader.ReadLineAsync(ct) is { } line)
+                {
+                    if (line.Length == 0) continue;
+                    using var doc = JsonDocument.Parse(line);
+                    onSample(new TrafficSample(DateTime.Now, doc.RootElement.GetProperty("down").GetDouble() * 8, doc.RootElement.GetProperty("up").GetDouble() * 8));
+                }
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException or JsonException or KeyNotFoundException) { }
+            try { await Task.Delay(500, ct); } catch (OperationCanceledException) { }
+        }
+    }
+}

@@ -1,0 +1,52 @@
+#if !WPF
+using Kvn.Core;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+namespace Kvn.Ui.Controls;
+
+/// A destination with tabs: a selector bar on top, the tab's page below (pages are created lazily and kept).
+public sealed class TabHost : UserControl, IPage
+{
+    readonly NavItem _item; readonly SelectorBar _bar = new(); readonly ContentControl _body = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    readonly Dictionary<string, FrameworkElement> _pages = new(); MainVM? _vm; bool _syncing;
+    public string CurrentTab { get; private set; } = "";
+    public TabHost(NavItem item)
+    {
+        _item = item;
+        var g = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = new GridLength(1, GridUnitType.Star) } } };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(36, 14, 36, 0), VerticalAlignment = VerticalAlignment.Center };
+        head.Children.Add(new TextBlock { Text = item.Title, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["PageTitle"] });
+        _bar.Margin = new Thickness(22, 2, 0, 0); foreach (var t in item.Tabs!) _bar.Items.Add(new SelectorBarItem { Text = t.Title, Tag = t.Key });
+        _bar.SelectionChanged += (_, _) => { if (_syncing || _bar.SelectedItem?.Tag is not string k) return; Show(k); };
+        head.Children.Add(_bar); g.Children.Add(head); Grid.SetRow(_body, 1); g.Children.Add(_body); Content = g;
+    }
+    public void Attach(MainVM vm) { _vm = vm; if (CurrentTab == "") Select(_item.Tabs![0].Key); }
+    public void Select(string key)
+    {
+        _syncing = true; foreach (var i in _bar.Items) if ((string)i.Tag == key) _bar.SelectedItem = i; _syncing = false; Show(key);
+    }
+    // The destination title is shown once above the tabs; the page keeps its subtitle and actions.
+    static void HideTitle(DependencyObject d)
+    {
+        var style = (Style)Application.Current.Resources["PageTitle"];
+        bool Walk(DependencyObject o)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            {
+                var c = VisualTreeHelper.GetChild(o, i);
+                if (c is TextBlock tb && ReferenceEquals(tb.Style, style)) { tb.Visibility = Visibility.Collapsed; return true; }
+                if (Walk(c)) return true;
+            }
+            return false;
+        }
+        Walk(d);
+    }
+    void Show(string key)
+    {
+        if (_vm == null) return; CurrentTab = key;
+        if (!_pages.TryGetValue(key, out var p)) { p = Nav.CreateLeaf(key); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm); p.Loaded += (_, _) => HideTitle(p); }
+        _body.Content = p; Anim.SlideIn(p, 0, 12, 240);
+    }
+}
+#endif
