@@ -1,0 +1,46 @@
+namespace Kvn.Runtime;
+
+/// Everything the planner takes from the machine: free ports, loopback credentials, the TUN adapter name, helper paths. Injected so that the planner
+/// is a pure function of its inputs: production binds real sockets and uses real randomness, tests use the deterministic environment that
+/// the Python golden run used (same calls in the same order give the same values).
+public interface IPlanEnvironment
+{
+    /// First candidate (preferred, then the range) that is not excluded and is free; throws InvalidOperationException when none is.
+    int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null);
+    bool IsLocalPortFree(string listen, int port);
+    int FreeUdpPort();
+    (string User, string Password) LoopbackCredentials(string prefix, int passwordLength);
+    string NextTunInterfaceName();
+    SpeedTestPaths SpeedTest { get; }
+}
+
+public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
+public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort);
+
+/// The call-order-based environment of the golden run (tools/golden_plans.py `Det`); also records the allocation calls so a test can
+/// prove that the C# planner asks for the same things in the same order.
+public sealed class DeterministicEnvironment(SpeedTestPaths speedTest) : IPlanEnvironment
+{
+    public List<(int Preferred, int Chosen)> TcpCalls { get; } = new();
+    public int UdpCount { get; private set; }
+    public int CredentialCount { get; private set; }
+    public int TunCount { get; private set; }
+    public SpeedTestPaths SpeedTest { get; } = speedTest;
+
+    public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null)
+    {
+        excluded ??= new HashSet<int>();
+        var candidates = new List<int>(); if (preferred > 0) candidates.Add(preferred);
+        foreach (var p in portRange ?? Enumerable.Range(preferred, 100)) if (p != preferred) candidates.Add(p);
+        foreach (var p in candidates) if (p > 0 && !excluded.Contains(p)) { TcpCalls.Add((preferred, p)); return p; }
+        throw new InvalidOperationException("no port");
+    }
+    public bool IsLocalPortFree(string listen, int port) => true;
+    public int FreeUdpPort() => 40000 + ++UdpCount;
+    public (string User, string Password) LoopbackCredentials(string prefix, int passwordLength)
+    {
+        CredentialCount++; var pw = ($"{prefix}-pass-{CredentialCount}" + new string('x', passwordLength));
+        return ($"{prefix}-user-{CredentialCount}", pw[..Math.Min(passwordLength, pw.Length)]);
+    }
+    public string NextTunInterfaceName() { TunCount++; return $"xftun{TunCount:x6}"; }
+}
