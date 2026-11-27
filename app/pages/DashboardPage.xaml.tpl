@@ -17,7 +17,7 @@
                 <Button Content="Запустить проверку" Command="{Binding RunDiagCmd}" IsEnabled="{Binding NotDiagBusy}" Margin="0,0,0,10"/>
                 <ItemsControl ItemsSource="{Binding DiagSteps}"><ItemsControl.ItemTemplate><DataTemplate>
                   <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock VerticalAlignment="Top" Margin="0,2,0,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Glyph}" Foreground="{Brush DiagBrush Status}" FontSize="15" VerticalAlignment="Center"/>
+                    <TextBlock Margin="0,2,0,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Glyph}" Foreground="{Brush DiagBrush Status}" FontSize="15" VerticalAlignment="Top"/>
                     <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}"/><TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel></Grid>
                 </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                 <TextBlock Text="{Binding DiagSummary}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>

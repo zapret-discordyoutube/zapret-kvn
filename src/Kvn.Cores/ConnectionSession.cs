@@ -86,7 +86,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             try { await Task.WhenAll(sidecarTask, frontTask); }
             catch { both.Cancel(); try { await Task.WhenAll(sidecarTask, frontTask); } catch { } throw (sidecarTask.IsFaulted ? sidecarTask : frontTask.IsFaulted ? frontTask : sidecarTask.IsCanceled ? sidecarTask : frontTask).Exception?.InnerException ?? new OperationCanceledException(ct); }
             State = SessionState.Connected; Emit("connected", "соединение поднято");
-            _watchCts = new CancellationTokenSource(); _ = WatchAsync(_watchCts.Token);
+            _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
         }
         catch (OperationCanceledException) { await TearDownAsync(); State = SessionState.Idle; throw; }
         catch (Exception e)

@@ -25,6 +25,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action<TrafficSample>? Traffic;
     /// The tunnel ended by itself (a core died): the reason, already cleaned up.
     public event Action<string>? Dropped;
+    /// Timing of the stop, written straight from the worker thread (the UI queue may be blocked while the app exits).
+    public Action<string>? Trace { get; set; }
 
     void Set(LinkState s) { State = s; StateChanged?.Invoke(s); }
 
@@ -54,7 +56,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
-                    _trafficCts = new CancellationTokenSource(); _traffic = TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), _trafficCts.Token);
+                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Set(LinkState.On);
             }
@@ -73,19 +75,25 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         if (e.Kind == "failed" && State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(e.Text); });
     }
 
-    /// Cancels a start in progress, or stops a running tunnel. Safe to call twice.
-    public async Task DisconnectAsync()
+    /// The system proxy goes back first and synchronously: a dead proxy left behind is the worst failure (the user has no internet), so nothing may stand in front of it.
+    public void RestoreSystemProxy() { if (ApplySystemProxy) _proxy.Restore(); }
+
+    /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
+    public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
+
+    async Task DisconnectCoreAsync()
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew(); void T(string s) => Trace?.Invoke($"стоп: {s} ({clock.ElapsedMilliseconds} мс)");
         _connectCts?.Cancel();
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(); T("замок взят");
         try
         {
             if (_session is null) { if (State != LinkState.Off) Set(LinkState.Off); return; }
             Set(LinkState.Stopping);
-            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; } catch { } _trafficCts = null; _traffic = null;
+            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; } catch { } _trafficCts = null; _traffic = null; T("счётчик трафика остановлен");
             if (ApplySystemProxy) _proxy.Restore();
-            var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync();
-            Current = null; ConnectedAt = null; Set(LinkState.Off);
+            var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync(); T("ядра остановлены");
+            Current = null; ConnectedAt = null; Set(LinkState.Off); T("готово");
         }
         finally { _gate.Release(); }
     }

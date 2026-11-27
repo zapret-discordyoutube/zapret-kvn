@@ -33,13 +33,18 @@ public sealed partial class MainWindow : Window
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
         _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
         _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
-        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); Application.Current.Exit(); });
+        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
-        Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); };
+        Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
         NavView.SelectedItem = NavView.MenuItems[0];
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
         else { if (_vm.Cfg.StartMinimized) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
     }
+
+    /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in
+    /// CoreMessagingXP.dll (stowed exception 0xC000027B, seen on Windows 10 with Windows App SDK 2.7), which can raise the "stopped working" dialog on exit. Ending the
+    /// process ourselves, after the cleanup, avoids that.
+    static void EndProcess() { try { System.Diagnostics.Process.GetCurrentProcess().Kill(); } catch (InvalidOperationException) { } }
 
     void Go(string key, string? tab = null)
     {
@@ -149,7 +154,7 @@ public sealed partial class MainWindow : Window
             var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-{name}.png"));
         }
-        File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _tray.Dispose(); Application.Current.Exit();
+        File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
     }
     async Task Save(string path)
     {

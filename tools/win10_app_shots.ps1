@@ -1,0 +1,11 @@
+$exe = Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Select-Object -First 1
+$out = "C:\Users\privacy\kvn-shots-real"; Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue; New-Item -ItemType Directory $out | Out-Null
+$env:KVN_SHOT_DATA = "C:\Users\privacy\kvn-run-data"; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"
+foreach ($theme in "light","dark") {
+  $p = Start-Process $exe.FullName -ArgumentList "--shot","$out\$theme","--theme",$theme -PassThru
+  if (-not $p.WaitForExit(120000)) { $p.Kill(); "timeout $theme" | Add-Content "$out\log.txt" }
+  "$theme exit=$($p.ExitCode) files=$((Get-ChildItem "$out\$theme" -Filter *.png -ErrorAction SilentlyContinue).Count)" | Add-Content "$out\log.txt"
+}
+Get-Process | Where-Object { $_.ProcessName -match 'xray|sing-box|hysteria|zapret-amnezia' } | ForEach-Object { "LEFTOVER $($_.ProcessName)" | Add-Content "$out\log.txt" }
+if (Test-Path C:\Users\privacy\kvn-next\app\winui\bin) { Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter crash.txt | ForEach-Object { "CRASH FILE $($_.FullName)" | Add-Content "$out\log.txt" } }
+"SHOTDONE" | Add-Content "$out\log.txt"

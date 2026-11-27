@@ -40,7 +40,7 @@ public sealed class MainVM : Obs
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
-        if (persist) _conn.RecoverFromCrash();
+        if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => AppendToFile(new LogLine { Level = "INFO", Source = "app", Text = s }); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
         ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
         PingSelectedCmd = Cmd.Async(async () =>
@@ -97,7 +97,15 @@ public sealed class MainVM : Obs
     }
 
     /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
-    public void Shutdown() { try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { } Stats.Save(true); }
+    public void Shutdown()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
+        _timer.Dispose(); Stats.Save(true);
+        _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
+        Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
+        try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
+        Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
+    }
 
     static IEnumerable<CoreInfo> LoadCores()
     {
@@ -173,25 +181,9 @@ public sealed class MainVM : Obs
         }
     }
 
-    static readonly System.Text.RegularExpressions.Regex Ansi = new(@"\x1B\[[0-9;]*m", System.Text.RegularExpressions.RegexOptions.Compiled);
-    // Xray: "2026/11/27 19:32:46.850825 [Warning] core: ..."; sing-box: "-0400 2026-11-27 19:32:47 ERROR inbound/http[http-in]: ..."
-    static readonly System.Text.RegularExpressions.Regex CoreStamp = new(@"^(?:[+-]\d{4} )?\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)? ", System.Text.RegularExpressions.RegexOptions.Compiled);
-    static readonly System.Text.RegularExpressions.Regex XrayLevel = new(@"^\[(Debug|Info|Warning|Error)\] ", System.Text.RegularExpressions.RegexOptions.Compiled);
-    static readonly System.Text.RegularExpressions.Regex SingLevel = new(@"^(FATAL|PANIC|ERROR|WARN|INFO|DEBUG|TRACE)\b ?", System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    /// Level and clean text of one core output line: the level is what the core itself says, never a guess from words inside the message.
-    public static (string level, string text) ParseCoreLine(string line)
-    {
-        var t = Ansi.Replace(line, "").Trim(); t = CoreStamp.Replace(t, ""); string level = "INFO";
-        var x = XrayLevel.Match(t);
-        if (x.Success) { level = x.Groups[1].Value switch { "Error" => "ERROR", "Warning" => "WARN", _ => "INFO" }; t = t[x.Length..]; }
-        else { var g = SingLevel.Match(t); if (g.Success) { level = g.Groups[1].Value switch { "FATAL" or "PANIC" or "ERROR" => "ERROR", "WARN" => "WARN", _ => "INFO" }; t = t[g.Length..]; } }
-        return (level, t);
-    }
-
     void OnSessionLog(SessionEvent e)
     {
-        if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = ParseCoreLine(i > 0 ? t[(i + 1)..] : t); Log(level, src, text); }
+        if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = CoreLogLine.Parse(i > 0 ? t[(i + 1)..] : t); Log(level, src, text); }
         else Log(e.Kind is "failed" ? "ERROR" : e.Kind is "warn" ? "WARN" : "INFO", "core", e.Text);
     }
 
@@ -340,9 +332,24 @@ public sealed class MainVM : Obs
     public Cmd ClearLogCmd { get; } public Cmd SaveLogCmd { get; }
     public void Log(string level, string src, string text)
     {
-        _logs.Add(new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
-        if (!_logPause) RefreshLogs();
+        var line = new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }; _logs.Add(line); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
+        if (!_logPause) RefreshLogs(); AppendToFile(line);
     }
+
+    /// The journal also goes to `logs\app.log` (two files of up to 2 MB), so a problem can be examined after the window is gone. Core output is already redacted.
+    void AppendToFile(LogLine l)
+    {
+        if (!_persist) return;
+        lock (_fileGate)
+            try
+            {
+                Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, "app.log");
+                if (File.Exists(f) && new FileInfo(f).Length > 2 * 1024 * 1024) File.Move(f, Path.Combine(_paths.LogDirectory, "app.1.log"), true);
+                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {l.Level,-5} {l.Source,-8} {l.Text}{Environment.NewLine}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    readonly object _fileGate = new();
     static int Rank(string l) => l switch { "ERROR" => 3, "WARN" => 2, "INFO" => 1, _ => 0 };
     void RefreshLogs() { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; LogVisible = _logs.Where(l => Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase))).TakeLast(300).ToList(); }
     public IReadOnlyList<LogLine> RecentLog => _logs.TakeLast(5).Reverse().ToList();

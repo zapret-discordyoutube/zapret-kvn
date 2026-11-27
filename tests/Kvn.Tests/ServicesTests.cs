@@ -98,8 +98,8 @@ public class ServicesTests
             var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
             if (source == "awg") lib.AddLink(RealData.Text("awg.conf"));
             else { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync("t", srv.Url); }
-            var server = lib.State.Servers.First(); var states = new List<LinkState>(); double maxDown = 0; var traffic = new List<TrafficSample>();
-            await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; svc.StateChanged += states.Add; svc.Traffic += s => { lock (traffic) traffic.Add(s); };
+            var server = lib.State.Servers.First(); var states = new List<LinkState>(); var coreLines = new List<string>(); double maxDown = 0; var traffic = new List<TrafficSample>();
+            await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; svc.StateChanged += states.Add; svc.Log += e => { if (e.Kind == "log") lock (coreLines) coreLines.Add(e.Text); }; svc.Traffic += s => { lock (traffic) traffic.Add(s); };
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token);
             Assert.Equal(LinkState.On, svc.State);
@@ -109,6 +109,10 @@ public class ServicesTests
             await Task.Delay(1500, cts.Token);
             lock (traffic) { Assert.NotEmpty(traffic); maxDown = traffic.Max(t => t.DownBps); }
             Assert.True(maxDown > 0, $"{source}: the clash API reported no traffic");
+            // The journal's reading of real core output: a level from the core's own tag, no colour codes and no core timestamp left in the text.
+            string[] lines; lock (coreLines) lines = coreLines.ToArray(); Assert.NotEmpty(lines);
+            foreach (var raw in lines) { var body = raw[(raw.IndexOf(']') + 1)..]; var (level, text) = CoreLogLine.Parse(body); Assert.Contains(level, new[] { "INFO", "WARN", "ERROR" }); if (text.Contains('\x1B')) Assert.Fail("escape sequence left: " + string.Join(" ", text[text.IndexOf('\x1B')..].Take(12).Select(c => ((int)c).ToString("X2")))); Assert.DoesNotMatch(@"^\d{4}[-/]\d{2}[-/]\d{2} \d", text); }
+            if (source == "vless") Assert.Contains(lines, l => CoreLogLine.Parse(l[(l.IndexOf(']') + 1)..]) is ("WARN", var w) && w.Contains("common/errors"));   // Xray's own warnings stay warnings
             await svc.DisconnectAsync();
             Assert.Equal(LinkState.Off, svc.State); Assert.Equal(new[] { LinkState.Connecting, LinkState.On, LinkState.Stopping, LinkState.Off }, states);
             await Task.Delay(400);
