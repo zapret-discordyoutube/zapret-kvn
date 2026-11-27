@@ -31,7 +31,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         {
             case JsonObject o: foreach (var (k, v) in o) { if (SecretKeys.Contains(k) && v is JsonValue jv && jv.TryGetValue<string>(out var s)) r.Add(s); else CollectSecrets(v, r); } break;
             case JsonArray a: foreach (var i in a) CollectSecrets(i, r); break;
+            case JsonValue v when v.TryGetValue<string>(out var text): CollectUriUserInfo(text, r); break;
         }
+    }
+
+    /// `scheme://user:pass@host`: the userinfo of a URI inside a config (Hysteria2 carries its auth there).
+    static void CollectUriUserInfo(string text, SecretRedactor r)
+    {
+        int s = text.IndexOf("://", StringComparison.Ordinal); if (s < 0) return; int a = text.IndexOf('@', s + 3); int slash = text.IndexOfAny(new[] { '/', '?', '#' }, s + 3);
+        if (a < 0 || (slash >= 0 && slash < a)) return;
+        var info = text[(s + 3)..a]; r.Add(info); r.Add(Uri.UnescapeDataString(info)); foreach (var part in info.Split(':')) { r.Add(part); r.Add(Uri.UnescapeDataString(part)); }
     }
 
     string Write(string name, JsonNode config)
@@ -63,7 +72,15 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
                     break;
                 }
-                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержан: hybrid_xray_sidecar)", Array.Empty<string>());
+                case "hysteria_sidecar":
+                {
+                    var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", sc["config"]!);
+                    // `lazy: true`: the remote handshake happens on the first request, so readiness of the relay listener is what can be awaited here.
+                    sidecar = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
+                    await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
+                    break;
+                }
+                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar)", Array.Empty<string>());
             }
             var front = Write("sing-box.json", plan["singbox_config"]!);
             var sing = Launch("sing-box", bundle.SingBox, "run", "-c", front, "-D", bundle.Directory);
@@ -81,6 +98,17 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (e is SessionException) throw;
             throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
         }
+    }
+
+    /// One real HTTP request through the tunnel (the local HTTP proxy): proves the chain works end to end and measures its latency.
+    /// The UI uses it for the "connected" confirmation and as an honest ping through the tunnel.
+    public async Task<TimeSpan> ProbeAsync(string url = "http://cp.cloudflare.com/generate_204", TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{HttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
+        var clock = System.Diagnostics.Stopwatch.StartNew(); using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        if ((int)reply.StatusCode >= 400) throw new SessionException("ProbeFailed", $"Проверка через туннель: HTTP {(int)reply.StatusCode}", Tail());
+        return clock.Elapsed;
     }
 
     /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).
