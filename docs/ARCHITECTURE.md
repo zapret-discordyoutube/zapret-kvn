@@ -55,7 +55,7 @@ and are killed with it (job object), which also fixes the stray-helper class of 
 ## Milestones (each ends with a real-data proof)
 
 - **M0 foundation:** solution, CI-less build on win10, `Kvn.Domain` + ownership table, real-data test helper (skips without the key).
-- **M1 read-only real data:** parsers + subscription client; UI shows the real servers/subscriptions. Proof: parse all real nodes, same
+- **M1 read-only real data (in progress; slice 1 done 2026-11-27: VLESS, Hysteria2, WireGuard/AWG and the body decoding match the Python importer on all 19 real nodes: scheme, server/port hash, name hash, link, protocol core):** parsers + subscription client; UI shows the real servers/subscriptions. Proof: parse all real nodes, same
   scheme/core/name/count as the Python importer.
 - **M2 planner parity:** `Kvn.Runtime` reproduces Python runtime configs for every real node (golden diff). Proof: zero diff.
 - **M3 connect:** supervise sing-box + Xray/Hysteria/Amnezia/Naive; TUN and proxy modes; a real page through the chain on win10.
@@ -68,3 +68,13 @@ and are killed with it (job object), which also fixes the stray-helper class of 
 - Updater design (reuse the existing signed-zip update store vs a new channel); installer = own small installer (prototype exists) vs MSIX.
 - Where the repository lives (new Forgejo repo under `zapretkvn`); the prototype stays as a design reference.
 - Shrinking the package: the Windows App SDK meta-package pulls ONNX/DirectML (~40 MB) that the app never uses; reference only the needed components.
+
+## Real-data test setup (how M1 is proven)
+
+- `tools/golden_nodes.py` runs the Python importer on win10 against the real test subscription (`~/.config/kvn-test-subscription`,
+  already on win10), saves the raw answers and a hashed shape of every node to `C:\Users\privacy\kvn-golden` (private, never in git,
+  never printed) and prints counts only.
+- `tests/Kvn.Tests` (xUnit) parses the SAME raw answers with the C# importer and compares shapes node by node; without the folder
+  the tests are skipped ("unproven"), never faked. Run on win10: `dotnet test` in `tests/Kvn.Tests`.
+- Not covered by real data (the test person has only VLESS, Hysteria2 and AWG): VMess, Trojan, Shadowsocks, TUIC, Naive, SOCKS, HTTP,
+  JSON subscription bodies, port hopping. Those ports throw `NotPortedException` until ported, and stay "unproven" until real data exists.
