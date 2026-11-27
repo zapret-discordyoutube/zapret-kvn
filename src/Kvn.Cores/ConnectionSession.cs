@@ -28,7 +28,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// A new TUN may start no earlier than this long after the previous one stopped (Python measured: no gap fails almost always, 4 s never).
     public static readonly TimeSpan TunRestartGap = TimeSpan.FromSeconds(4);
     public event Action<SessionEvent>? Event;
-    public IReadOnlyList<string> Tail(int n = 30) => _cores.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
+    public IReadOnlyList<string> Tail(int n = 30)
+    { ManagedProcess[] cs; lock (_cores) cs = _cores.ToArray(); return cs.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
+    }
 
     void Emit(string kind, string text) => Event?.Invoke(new SessionEvent(DateTime.Now, kind, _redactor.Redact(text)));
 
@@ -61,7 +63,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     ManagedProcess Launch(string name, string exe, bool redirectStdin, params string[] args)
     {
         var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor, redirectStdin);
-        p.Line += (n, l) => Emit("log", $"[{n}] {l}"); _cores.Add(p); Emit("start", $"{name} запущен"); return p;
+        p.Line += (n, l) => Emit("log", $"[{n}] {l}"); lock (_cores) _cores.Add(p); Emit("start", $"{name} запущен"); return p;
     }
 
     public async Task StartAsync(JsonObject plan, CancellationToken ct = default)
@@ -71,35 +73,18 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         try
         {
             var outcome = plan["outcome"]?.ToString();
-            ManagedProcess? sidecar = null;
-            switch (outcome)
-            {
-                case "hybrid_xray_sidecar":
-                {
-                    var sc = plan["xray_sidecar"]!.AsObject(); var cfg = Write("xray.json", sc["config"]!);
-                    sidecar = Launch("xray", bundle.Xray, "run", "-c", cfg);
-                    await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
-                    break;
-                }
-                case "hysteria_sidecar":
-                {
-                    var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", sc["config"]!);
-                    // `lazy: true`: the remote handshake happens on the first request, so readiness of the relay listener is what can be awaited here.
-                    sidecar = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
-                    await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
-                    break;
-                }
-                case "amnezia_sidecar":
-                {
-                    sidecar = await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct);
-                    break;
-                }
-                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar, amnezia_sidecar)", Array.Empty<string>());
-            }
+            if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar"))
+                throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar, amnezia_sidecar)", Array.Empty<string>());
             var front = Write("sing-box.json", plan["singbox_config"]!);
             SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
             TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
-            await StartFrontAsync(front, clash, ct);
+            // The front does not need the relay to be listening (its outbound connects lazily), so both come up at the same time: the start takes
+            // the slower of the two instead of their sum. The first failure cancels the other.
+            using var both = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var sidecarTask = StartSidecarAsync(plan, outcome, both.Token);
+            var frontTask = StartFrontAsync(front, clash, both.Token);
+            try { await Task.WhenAll(sidecarTask, frontTask); }
+            catch { both.Cancel(); try { await Task.WhenAll(sidecarTask, frontTask); } catch { } throw (sidecarTask.IsFaulted ? sidecarTask : frontTask.IsFaulted ? frontTask : sidecarTask.IsCanceled ? sidecarTask : frontTask).Exception?.InnerException ?? new OperationCanceledException(ct); }
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); _ = WatchAsync(_watchCts.Token);
         }
@@ -112,11 +97,36 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         }
     }
 
+    /// The native core that owns the protocol, up and ready (its loopback relay accepts connections).
+    async Task StartSidecarAsync(JsonObject plan, string outcome, CancellationToken ct)
+    {
+        ManagedProcess sidecar;
+        switch (outcome)
+        {
+            case "hybrid_xray_sidecar":
+            {
+                var sc = plan["xray_sidecar"]!.AsObject(); var cfg = Write("xray.json", sc["config"]!);
+                sidecar = Launch("xray", bundle.Xray, "run", "-c", cfg);
+                await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
+                break;
+            }
+            case "hysteria_sidecar":
+            {
+                var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", sc["config"]!);
+                // `lazy: true`: the remote handshake happens on the first request, so readiness of the relay listener is what can be awaited here.
+                sidecar = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
+                await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
+                break;
+            }
+            default: await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct); break;
+        }
+    }
+
     /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
     public static readonly TimeSpan AmneziaHandshakeWait = TimeSpan.FromSeconds(12);
 
     /// zapret-amnezia.exe: the config goes to its stdin as one JSON line, it answers with JSON-line events; the loopback SOCKS5 relay is its front.
-    async Task<ManagedProcess> StartAmneziaAsync(JsonObject sc, CancellationToken ct)
+    async Task StartAmneziaAsync(JsonObject sc, CancellationToken ct)
     {
         var payload = (JsonObject)sc["config"]!.DeepClone();
         int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString(), targetRef = sc["context"]?["ref"]?.ToString() ?? "";
@@ -173,7 +183,6 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
         await Await(handshake.Task, AmneziaHandshakeWait, "Amnezia (рукопожатие WireGuard)");
-        return proc;
     }
 
     /// sing-box front. In TUN mode: honour the restart gap, wait for the adapter, and retry a few times while Windows releases the previous one.
@@ -199,7 +208,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException && attempt < attempts && !ct.IsCancellationRequested)
             {
                 Emit("retry", $"sing-box: попытка {attempt} не удалась ({e.Message}); жду освобождения TUN-адаптера");
-                await sing.StopAsync(); _cores.Remove(sing); await Readiness.WaitTunGoneAsync(TunInterface!, TimeSpan.FromSeconds(10));
+                await sing.StopAsync(); lock (_cores) _cores.Remove(sing); await Readiness.WaitTunGoneAsync(TunInterface!, TimeSpan.FromSeconds(10));
                 lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
             }
         }
@@ -227,8 +236,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     async Task TearDownAsync()
     {
         _watchCts?.Cancel();
-        foreach (var c in _cores.AsEnumerable().Reverse()) { c.CloseInput(); await c.DisposeAsync(); }   // the front first, then the sidecar (closing stdin is the helper's graceful stop)
-        _cores.Clear(); _job?.Dispose(); _job = null;
+        ManagedProcess[] cores; lock (_cores) cores = _cores.OrderBy(c => c.Name == "sing-box" ? 0 : 1).ToArray();   // the front first, then the sidecars (both start at once, so list order says nothing)
+        foreach (var c in cores) { c.CloseInput(); await c.DisposeAsync(); }   // closing stdin is the Amnezia helper's graceful stop
+        lock (_cores) _cores.Clear(); _job?.Dispose(); _job = null;
         if (TunInterface is not null)
         {
             var (gone, ms) = await Readiness.WaitTunGoneAsync(TunInterface, TimeSpan.FromSeconds(15)); lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
