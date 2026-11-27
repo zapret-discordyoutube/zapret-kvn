@@ -28,6 +28,36 @@ public static class Readiness
         }
     }
 
+    /// The TUN adapter exists, is up and has an IPv4 address (sing-box reports "started" before Windows finishes configuring Wintun).
+    public static async Task WaitTunUpAsync(string interfaceName, Task<int> exited, TimeSpan timeout, CancellationToken ct)
+    {
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (exited.IsCompleted) throw new CoreExitedException("sing-box (TUN)", exited.Result);
+            var nic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.Name == interfaceName);
+            if (nic is { OperationalStatus: System.Net.NetworkInformation.OperationalStatus.Up } && nic.GetIPProperties().UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork)) return;
+            if (clock.Elapsed > timeout) throw new ReadinessTimeoutException($"TUN-адаптер {interfaceName}", timeout);
+            await Task.WhenAny(Task.Delay(100, ct), exited);
+        }
+    }
+
+    /// Released = absent or not Up. A killed sing-box leaves a down ghost of its Wintun adapter in the list for a long time (Python measured: waiting
+    /// for it to vanish made every disconnect take the full timeout); the name is new for every start, so the ghost is harmless.
+    public static bool TunIsUp(string interfaceName) => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == interfaceName && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
+
+    public static async Task<(bool Gone, long Ms)> WaitTunGoneAsync(string interfaceName, TimeSpan timeout)
+    {
+        var clock = Stopwatch.StartNew();
+        while (TunIsUp(interfaceName))
+        {
+            if (clock.Elapsed >= timeout) return (false, clock.ElapsedMilliseconds);
+            await Task.Delay(150);
+        }
+        return (true, clock.ElapsedMilliseconds);
+    }
+
     public static async Task WaitHttpOkAsync(string url, Task<int> exited, TimeSpan timeout, string what, CancellationToken ct)
     {
         var clock = Stopwatch.StartNew(); using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };

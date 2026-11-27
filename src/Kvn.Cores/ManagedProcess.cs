@@ -34,6 +34,9 @@ public sealed class ManagedProcess : IAsyncDisposable
 
     public async Task WriteLineAsync(string text) { await _process.StandardInput.WriteLineAsync(text); await _process.StandardInput.FlushAsync(); }
 
+    /// Closing stdin is the graceful stop of helpers that read their config from it (Amnezia).
+    public void CloseInput() { try { _process.StandardInput.Close(); } catch (Exception e) when (e is InvalidOperationException or IOException) { } }
+
     /// Kill the whole process tree and wait for the exit (cores have no graceful stop on Windows; the job object is the backstop).
     public async Task StopAsync(TimeSpan? wait = null)
     {

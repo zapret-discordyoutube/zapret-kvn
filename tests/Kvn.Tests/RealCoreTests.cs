@@ -12,9 +12,23 @@ public sealed class RealCoreFactAttribute : FactAttribute
     public RealCoreFactAttribute() { if (!RealData.Available || !File.Exists(Path.Combine(CoreDir, "sing-box.exe"))) Skip = "no real core bundle or real test data here"; }
 }
 
+/// TUN tests change the routes of the machine: they run only on request (KVN_E2E_TUN=1), elevated, and only when the harness has started a watchdog
+/// (KVN_TUN_WATCHDOG = the file that tells the watchdog the test finished) that kills the cores if the test hangs.
+public sealed class RealTunFactAttribute : FactAttribute
+{
+    static bool Admin => new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    public RealTunFactAttribute()
+    {
+        if (!RealData.Available || !File.Exists(Path.Combine(RealCoreFactAttribute.CoreDir, "sing-box.exe"))) Skip = "no real core bundle or real test data here";
+        else if (Environment.GetEnvironmentVariable("KVN_E2E_TUN") != "1") Skip = "TUN test changes machine routes: set KVN_E2E_TUN=1";
+        else if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KVN_TUN_WATCHDOG"))) Skip = "TUN test needs the watchdog harness (KVN_TUN_WATCHDOG)";
+        else if (!Admin) Skip = "TUN needs an elevated process";
+    }
+}
+
 public class RealCoreTests
 {
-    static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
+    static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
 
     static async Task PageThroughTunnel(string source, bool expectXray)
     {
@@ -43,4 +57,41 @@ public class RealCoreTests
 
     [RealCoreFact] public Task Real_VLESS_server_brings_a_real_page_through_Xray_and_sing_box_in_proxy_mode() => PageThroughTunnel("vless", true);
     [RealCoreFact] public Task Real_Hysteria2_server_brings_a_real_page_through_Hysteria_and_sing_box_in_proxy_mode() => PageThroughTunnel("hysteria2", false);
+    [RealCoreFact] public Task Real_AmneziaWG_server_brings_a_real_page_through_Amnezia_and_sing_box_in_proxy_mode() => PageThroughTunnel("awg", false);
+
+    /// The public address as the machine sees it, with no proxy setting. (The template blocks api.ipify.org, ifconfig.me and similar on purpose.)
+    static async Task<string> PublicAddress()
+    {
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(12) };
+        var errors = new List<string>();
+        foreach (var url in new[] { "https://icanhazip.com", "https://api64.ipify.org", "https://ifconfig.co/ip", "https://ipinfo.io/ip" })
+            try { return (await http.GetStringAsync(url)).Trim(); } catch (Exception e) { errors.Add($"{new Uri(url).Host}: {e.GetType().Name} {e.InnerException?.Message ?? e.Message}"); }
+        throw new InvalidOperationException("no address echo service answered: " + string.Join(" | ", errors));
+    }
+
+    [RealTunFact]
+    public async Task Real_VLESS_server_carries_the_whole_machine_through_TUN_and_the_network_is_restored_after()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-tun-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
+        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == "vless"); Assert.True(index >= 0);
+        var before = await PublicAddress();
+        var plan = RuntimePlanner.PlanTun(doc, PlanNode.From(imported[index].node, $"real-{index}"), new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); string? tun = null; var clock = Stopwatch.StartNew(); long upMs = 0;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            await session.StartAsync(plan, cts.Token); upMs = clock.ElapsedMilliseconds; tun = session.TunInterface;
+            Assert.NotNull(tun);
+            using var direct = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(25) };   // NO proxy: only the TUN can carry this
+            Assert.Contains("Example Domain", await direct.GetStringAsync("http://example.com/", cts.Token));
+            var during = await PublicAddress(); Assert.True(during != before, "the public address did not change: traffic is not going through the VPN server");
+        }
+        catch (SessionException e) { Assert.Fail($"{e.Kind}: {e.Message} | tail: {string.Join(" / ", e.Tail.TakeLast(8))}"); }
+        finally { await session.StopAsync(); }
+        Assert.False(Readiness.TunIsUp(tun!), $"the TUN adapter must be released after the stop (waited, released after {session.TunGoneAfterMs} ms)");
+        var after = await PublicAddress(); Assert.True(after == before, "after the stop the machine must reach the internet directly again");
+        Assert.Equal(0, CoreProcessesRunning(bundle.Directory));
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"TUN vless: up in {upMs} ms, adapter gone {session.TunGoneAfterMs} ms after stop{Environment.NewLine}");
+    }
 }

@@ -20,6 +20,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public SessionState State { get; private set; } = SessionState.Idle;
     public int SocksPort { get; private set; }
     public int HttpPort { get; private set; }
+    /// The Wintun adapter name when the plan runs in TUN mode.
+    public string? TunInterface { get; private set; }
+    /// How long Windows took to remove the adapter after the stop; -1 = still there after the wait.
+    public long TunGoneAfterMs { get; private set; }
+    static readonly object TunGate = new(); static DateTime _lastTunStopUtc = DateTime.MinValue;
+    /// A new TUN may start no earlier than this long after the previous one stopped (Python measured: no gap fails almost always, 4 s never).
+    public static readonly TimeSpan TunRestartGap = TimeSpan.FromSeconds(4);
     public event Action<SessionEvent>? Event;
     public IReadOnlyList<string> Tail(int n = 30) => _cores.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
 
@@ -49,9 +56,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false)); return path;
     }
 
-    ManagedProcess Launch(string name, string exe, params string[] args)
+    ManagedProcess Launch(string name, string exe, params string[] args) => Launch(name, exe, false, args);
+
+    ManagedProcess Launch(string name, string exe, bool redirectStdin, params string[] args)
     {
-        var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor);
+        var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor, redirectStdin);
         p.Line += (n, l) => Emit("log", $"[{n}] {l}"); _cores.Add(p); Emit("start", $"{name} запущен"); return p;
     }
 
@@ -80,14 +89,17 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
                     break;
                 }
-                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar)", Array.Empty<string>());
+                case "amnezia_sidecar":
+                {
+                    sidecar = await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct);
+                    break;
+                }
+                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar, amnezia_sidecar)", Array.Empty<string>());
             }
             var front = Write("sing-box.json", plan["singbox_config"]!);
-            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", front, "-D", bundle.Directory);
-            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>();
-            await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
-            await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
-            if (plan["clash_api_port"]?.GetValue<int>() is int clash and > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clash}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
+            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
+            TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
+            await StartFrontAsync(front, clash, ct);
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); _ = WatchAsync(_watchCts.Token);
         }
@@ -97,6 +109,99 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var tail = Tail(); await TearDownAsync(); State = SessionState.Failed;
             if (e is SessionException) throw;
             throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
+        }
+    }
+
+    /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
+    public static readonly TimeSpan AmneziaHandshakeWait = TimeSpan.FromSeconds(12);
+
+    /// zapret-amnezia.exe: the config goes to its stdin as one JSON line, it answers with JSON-line events; the loopback SOCKS5 relay is its front.
+    async Task<ManagedProcess> StartAmneziaAsync(JsonObject sc, CancellationToken ct)
+    {
+        var payload = (JsonObject)sc["config"]!.DeepClone();
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString(), targetRef = sc["context"]?["ref"]?.ToString() ?? "";
+        const int session = 1, target = 1;
+        // Peer names become addresses before the core starts: the core would ask the physical adapter's plain DNS, which providers intercept and spoof.
+        // TODO(M3): Python resolves through DoH by IP first (bootstrap_dns); until that is ported the system resolver is used, IPv4 first.
+        string? firstV4 = null;
+        foreach (var peer in (payload["endpoint"]?["peers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+        {
+            var host = peer["address"]?.ToString()?.Trim() ?? ""; if (host.Length == 0) continue;
+            if (!System.Net.IPAddress.TryParse(host, out var literal))
+            {
+                try
+                {
+                    using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(6));
+                    var found = (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).OrderBy(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 0 : 1).ToList();
+                    if (found.Count == 0) continue; peer["address"] = found[0].ToString(); literal = found[0];
+                }
+                catch (Exception e) when (e is System.Net.Sockets.SocketException or OperationCanceledException && !ct.IsCancellationRequested) { continue; }
+            }
+            if (firstV4 is null && literal.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) firstV4 = literal.ToString();
+        }
+        var uplink = await PhysicalUplink.ResolveAsync(firstV4, ct: ct);
+        payload["interface_index"] = uplink.InterfaceIndex; payload["bootstrap_dns"] = new JsonArray(uplink.Dns.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray());
+        payload["session_generation"] = session; payload["target_generation"] = target; payload["target_ref"] = targetRef;
+
+        var reader = new AmneziaEventReader(session, target, targetRef);
+        var relayReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proc = Launch("amnezia", bundle.Amnezia, true);
+        proc.Line += (_, line) =>
+        {
+            var e = reader.Read(line); if (e is null) return;
+            switch (e.Kind)
+            {
+                case AmneziaEventKind.RelayReady: relayReady.TrySetResult(); break;
+                case AmneziaEventKind.Stats: if (AmneziaEventReader.HandshakeDone(e)) handshake.TrySetResult(); break;
+                case AmneziaEventKind.Fatal or AmneziaEventKind.HandshakeFailed: failed.TrySetResult($"[stage={e.Stage}] {e.Raw}"); break;
+            }
+        };
+        await proc.WriteLineAsync(payload.ToJsonString());   // the config holds the private key: it never touches the disk
+        async Task Await(Task what, TimeSpan limit, string label)
+        {
+            var done = await Task.WhenAny(what, failed.Task, proc.Exited, Task.Delay(limit, ct)); ct.ThrowIfCancellationRequested();
+            if (done == what) return;
+            if (done == failed.Task) throw new SessionException("CoreError", "Amnezia: " + failed.Task.Result, proc.Log.Tail(8).ToArray());
+            if (done == proc.Exited) throw new CoreExitedException("Amnezia", proc.Exited.Result);
+            throw new ReadinessTimeoutException(label, limit);
+        }
+        await Await(relayReady.Task, TimeSpan.FromSeconds(10), "Amnezia (локальный релей)");
+        await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(10), "Amnezia (SOCKS)", ct);
+        // The handshake is lazy: it starts with the first traffic, so send some. The wave only triggers it; the helper's own stats prove it.
+        foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
+            _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
+        await Await(handshake.Task, AmneziaHandshakeWait, "Amnezia (рукопожатие WireGuard)");
+        return proc;
+    }
+
+    /// sing-box front. In TUN mode: honour the restart gap, wait for the adapter, and retry a few times while Windows releases the previous one.
+    async Task StartFrontAsync(string configPath, int clashApiPort, CancellationToken ct)
+    {
+        int attempts = TunInterface is null ? 1 : 3;
+        for (int attempt = 1; ; attempt++)
+        {
+            if (TunInterface is not null)
+            {
+                TimeSpan wait; lock (TunGate) wait = _lastTunStopUtc + TunRestartGap - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            }
+            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", configPath, "-D", bundle.Directory);
+            try
+            {
+                await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
+                await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
+                if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
+                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct);
+                return;
+            }
+            catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException && attempt < attempts && !ct.IsCancellationRequested)
+            {
+                Emit("retry", $"sing-box: попытка {attempt} не удалась ({e.Message}); жду освобождения TUN-адаптера");
+                await sing.StopAsync(); _cores.Remove(sing); await Readiness.WaitTunGoneAsync(TunInterface!, TimeSpan.FromSeconds(10));
+                lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
+            }
         }
     }
 
@@ -122,8 +227,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     async Task TearDownAsync()
     {
         _watchCts?.Cancel();
-        foreach (var c in _cores.AsEnumerable().Reverse()) await c.DisposeAsync();   // the front first, then the sidecar
+        foreach (var c in _cores.AsEnumerable().Reverse()) { c.CloseInput(); await c.DisposeAsync(); }   // the front first, then the sidecar (closing stdin is the helper's graceful stop)
         _cores.Clear(); _job?.Dispose(); _job = null;
+        if (TunInterface is not null)
+        {
+            var (gone, ms) = await Readiness.WaitTunGoneAsync(TunInterface, TimeSpan.FromSeconds(15)); lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
+            TunGoneAfterMs = gone ? ms : -1; Emit(gone ? "stop" : "warn", gone ? $"TUN-адаптер исчез через {ms} мс" : $"TUN-адаптер {TunInterface} всё ещё виден через {ms} мс");
+        }
         try { if (Directory.Exists(runtimeDirectory)) Directory.Delete(runtimeDirectory, true); } catch (IOException) { } // configs hold secrets
     }
 
