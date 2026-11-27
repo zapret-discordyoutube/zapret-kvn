@@ -101,9 +101,9 @@ public static class RuntimePlanner
         int relayPort, protectPort, apiPort;
         try
         {
-            relayPort = env.FindFreePort(SingboxXrayRelayPort);
-            protectPort = env.FindFreePort(SsProtectPortStart, Enumerable.Range(SsProtectPortStart, SsProtectPortEnd - SsProtectPortStart), new HashSet<int> { relayPort });
-            apiPort = env.FindFreePort(19085, null, new HashSet<int> { relayPort, protectPort });
+            relayPort = env.FindFreePort(SingboxXrayRelayPort, allowEphemeralFallback: true);
+            protectPort = env.FindFreePort(SsProtectPortStart, Enumerable.Range(SsProtectPortStart, SsProtectPortEnd - SsProtectPortStart), new HashSet<int> { relayPort }, true);
+            apiPort = env.FindFreePort(19085, null, new HashSet<int> { relayPort, protectPort }, true);
         }
         catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободные локальные TCP-порты для гибридного режима sing-box + Xray."); }
         var protectPassword = env.LoopbackCredentials("protect", 24).Password;
@@ -241,8 +241,8 @@ public static class RuntimePlanner
         if (unsupported.Count > 0) throw new ArgumentException("Amnezia client relay does not support endpoint fields: " + string.Join(", ", unsupported));
         var endpoint = new JsonObject(); foreach (var key in AmneziaEndpointFields) if (raw[key] is { } v) endpoint[key] = v.DeepClone();
         if (!endpoint.ContainsKey("mtu")) endpoint["mtu"] = 1280;
-        int relayPort = env.FindFreePort(11819);
-        int dnsPort = env.FindFreePort(11829); if (dnsPort == relayPort) dnsPort = env.FindFreePort(dnsPort + 1);
+        int relayPort = env.FindFreePort(11819, allowEphemeralFallback: true);
+        int dnsPort = env.FindFreePort(11829, allowEphemeralFallback: true); if (dnsPort == relayPort) dnsPort = env.FindFreePort(dnsPort + 1, allowEphemeralFallback: true);
         var (user, password) = env.LoopbackCredentials("amnezia-relay", 32);
         const string dnsTag = "__app_amnezia_dns";
         if (runtime["inbounds"] is JsonArray existing && existing.Any(i => i is JsonObject o && o["tag"]?.ToString() == dnsTag)) throw new ArgumentException("Reserved Amnezia DNS inbound tag is already in use");
@@ -265,7 +265,7 @@ public static class RuntimePlanner
         var rawLink = (node.Link ?? "").Trim(); var scheme = rawLink.Contains(':') ? rawLink[..rawLink.IndexOf(':')].ToLowerInvariant() : rawLink.ToLowerInvariant();
         if (scheme is not ("hy2" or "hysteria2")) throw new ArgumentException("Hysteria2 можно запустить через официальное ядро только из исходной ссылки hy2:// или hysteria2://. Импортируйте сервер ссылкой.");
         // TODO(M2): `classify_hysteria_uri` (capability check) rejects links the runtime cannot run; the real links are valid, so it is not ported yet.
-        int relayPort; try { relayPort = env.FindFreePort(HysteriaSidecarRelayPort); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для Hysteria2."); }
+        int relayPort; try { relayPort = env.FindFreePort(HysteriaSidecarRelayPort, allowEphemeralFallback: true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для Hysteria2."); }
         var (user, password) = env.LoopbackCredentials("hysteria", 24);
         var outbounds = SingboxContracts.EnsureArray(runtime, "outbounds");
         outbounds[proxyIndex] = new JsonObject { ["type"] = "socks", ["tag"] = "proxy", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost };

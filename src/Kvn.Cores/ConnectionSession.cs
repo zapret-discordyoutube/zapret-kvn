@@ -1,0 +1,109 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+namespace Kvn.Cores;
+
+public enum SessionState { Idle, Starting, Connected, Stopping, Failed }
+public sealed record SessionEvent(DateTime At, string Kind, string Text);
+
+/// A start or runtime failure with the redacted tail of the failing core's output.
+public sealed class SessionException(string kind, string message, IReadOnlyList<string> tail, Exception? inner = null) : Exception(message, inner)
+{
+    public string Kind { get; } = kind; public IReadOnlyList<string> Tail { get; } = tail;
+}
+
+/// One connection: starts the native sidecar, then the sing-box front, waits for real readiness, and watches every core for the rest of the
+/// session. Everything runs inside one job object, so no core outlives the app. Start is one async method with cancellation (no generator steps).
+public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory) : IAsyncDisposable
+{
+    static readonly HashSet<string> SecretKeys = new() { "password", "pass", "private_key", "pre_shared_key", "header_protection_key", "publicKey", "shortId", "id", "obfs_password", "secret" };
+    readonly List<ManagedProcess> _cores = new(); readonly SecretRedactor _redactor = new(); JobObject? _job; CancellationTokenSource? _watchCts;
+    public SessionState State { get; private set; } = SessionState.Idle;
+    public int SocksPort { get; private set; }
+    public int HttpPort { get; private set; }
+    public event Action<SessionEvent>? Event;
+    public IReadOnlyList<string> Tail(int n = 30) => _cores.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
+
+    void Emit(string kind, string text) => Event?.Invoke(new SessionEvent(DateTime.Now, kind, _redactor.Redact(text)));
+
+    static void CollectSecrets(JsonNode? node, SecretRedactor r)
+    {
+        switch (node)
+        {
+            case JsonObject o: foreach (var (k, v) in o) { if (SecretKeys.Contains(k) && v is JsonValue jv && jv.TryGetValue<string>(out var s)) r.Add(s); else CollectSecrets(v, r); } break;
+            case JsonArray a: foreach (var i in a) CollectSecrets(i, r); break;
+        }
+    }
+
+    string Write(string name, JsonNode config)
+    {
+        Directory.CreateDirectory(runtimeDirectory); var path = Path.Combine(runtimeDirectory, name);
+        File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false)); return path;
+    }
+
+    ManagedProcess Launch(string name, string exe, params string[] args)
+    {
+        var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor);
+        p.Line += (n, l) => Emit("log", $"[{n}] {l}"); _cores.Add(p); Emit("start", $"{name} запущен"); return p;
+    }
+
+    public async Task StartAsync(JsonObject plan, CancellationToken ct = default)
+    {
+        if (State is not (SessionState.Idle or SessionState.Failed)) throw new InvalidOperationException("Сессия уже запущена");
+        State = SessionState.Starting; _job = new JobObject(); _cores.Clear(); CollectSecrets(plan, _redactor);
+        try
+        {
+            var outcome = plan["outcome"]?.ToString();
+            ManagedProcess? sidecar = null;
+            switch (outcome)
+            {
+                case "hybrid_xray_sidecar":
+                {
+                    var sc = plan["xray_sidecar"]!.AsObject(); var cfg = Write("xray.json", sc["config"]!);
+                    sidecar = Launch("xray", bundle.Xray, "run", "-c", cfg);
+                    await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
+                    break;
+                }
+                default: throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержан: hybrid_xray_sidecar)", Array.Empty<string>());
+            }
+            var front = Write("sing-box.json", plan["singbox_config"]!);
+            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", front, "-D", bundle.Directory);
+            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>();
+            await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
+            await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
+            if (plan["clash_api_port"]?.GetValue<int>() is int clash and > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clash}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
+            State = SessionState.Connected; Emit("connected", "соединение поднято");
+            _watchCts = new CancellationTokenSource(); _ = WatchAsync(_watchCts.Token);
+        }
+        catch (OperationCanceledException) { await TearDownAsync(); State = SessionState.Idle; throw; }
+        catch (Exception e)
+        {
+            var tail = Tail(); await TearDownAsync(); State = SessionState.Failed;
+            if (e is SessionException) throw;
+            throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
+        }
+    }
+
+    /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).
+    async Task WatchAsync(CancellationToken ct)
+    {
+        var any = await Task.WhenAny(_cores.Select(c => c.Exited.ContinueWith(_ => c, TaskScheduler.Default)));
+        if (ct.IsCancellationRequested || State != SessionState.Connected) return;
+        var dead = await any; State = SessionState.Failed; Emit("failed", $"{dead.Name} неожиданно завершился (код {dead.Exited.Result})");
+    }
+
+    async Task TearDownAsync()
+    {
+        _watchCts?.Cancel();
+        foreach (var c in _cores.AsEnumerable().Reverse()) await c.DisposeAsync();   // the front first, then the sidecar
+        _cores.Clear(); _job?.Dispose(); _job = null;
+        try { if (Directory.Exists(runtimeDirectory)) Directory.Delete(runtimeDirectory, true); } catch (IOException) { } // configs hold secrets
+    }
+
+    public async Task StopAsync()
+    {
+        if (State == SessionState.Idle) return;
+        State = SessionState.Stopping; await TearDownAsync(); State = SessionState.Idle; Emit("stopped", "соединение остановлено");
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+}

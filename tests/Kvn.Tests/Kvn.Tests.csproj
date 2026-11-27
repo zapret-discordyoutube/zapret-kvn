@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
@@ -14,5 +14,6 @@
     <ProjectReference Include="..\..\src\Kvn.Domain\Kvn.Domain.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Import\Kvn.Import.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Runtime\Kvn.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Cores\Kvn.Cores.csproj" />
   </ItemGroup>
 </Project>

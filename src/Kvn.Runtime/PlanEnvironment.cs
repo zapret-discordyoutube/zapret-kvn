@@ -6,7 +6,7 @@ namespace Kvn.Runtime;
 public interface IPlanEnvironment
 {
     /// First candidate (preferred, then the range) that is not excluded and is free; throws InvalidOperationException when none is.
-    int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null);
+    int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false);
     bool IsLocalPortFree(string listen, int port);
     int FreeUdpPort();
     (string User, string Password) LoopbackCredentials(string prefix, int passwordLength);
@@ -32,7 +32,7 @@ public sealed class DeterministicEnvironment(SpeedTestPaths speedTest, IReadOnly
     public SpeedTestPaths SpeedTest { get; } = speedTest;
     public string Path(string constantName) => paths != null && paths.TryGetValue(constantName, out var p) ? p : throw new KeyNotFoundException(constantName);
 
-    public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null)
+    public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false)
     {
         excluded ??= new HashSet<int>();
         var candidates = new List<int>(); if (preferred > 0) candidates.Add(preferred);
