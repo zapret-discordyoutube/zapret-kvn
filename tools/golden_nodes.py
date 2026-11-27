@@ -30,7 +30,7 @@ def classify(body: bytes) -> str:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     doc = rs._document()
-    golden, info = [], {}
+    golden, info, outbounds = [], {}, []
     for label, key in (("vless", "vless_subscription_url"), ("hysteria2", "hysteria2_subscription_url")):
         url = doc[key]
         req = urllib.request.Request(url, headers={"User-Agent": "ZapretKVN"})
@@ -40,13 +40,14 @@ def main() -> None:
         (OUT / f"{label}.headers.json").write_text(json.dumps(headers), encoding="utf-8")
         (OUT / f"{label}.url.txt").write_text(url, encoding="utf-8")
         nodes = parse_subscription_payload(body, headers=headers, source_url=url).nodes
-        golden += [shape(label, n) for n in nodes]
+        golden += [shape(label, n) for n in nodes]; outbounds += [n.outbound for n in nodes]
         info[label] = {"bytes": len(body), "kind": classify(body), "nodes": len(nodes)}
     awg = doc["awg_conf"]
     (OUT / "awg.conf").write_text(awg, encoding="utf-8")
-    golden.append(shape("awg", parse_single(awg)))
+    awg_node = parse_single(awg); golden.append(shape("awg", awg_node)); outbounds.append(awg_node.outbound)
     info["awg"] = {"bytes": len(awg), "kind": "wireguard-conf", "nodes": 1}
     (OUT / "nodes.json").write_text(json.dumps(golden), encoding="utf-8")
+    (OUT / "outbounds.json").write_text(json.dumps(outbounds, ensure_ascii=False), encoding="utf-8")
     by = {}
     for g in golden:
         by.setdefault((g["source"], g["scheme"], g["core"]), 0)

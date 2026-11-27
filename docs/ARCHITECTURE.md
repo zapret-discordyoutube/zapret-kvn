@@ -78,3 +78,21 @@ and are killed with it (job object), which also fixes the stray-helper class of 
   the tests are skipped ("unproven"), never faked. Run on win10: `dotnet test` in `tests/Kvn.Tests`.
 - Not covered by real data (the test person has only VLESS, Hysteria2 and AWG): VMess, Trojan, Shadowsocks, TUIC, Naive, SOCKS, HTTP,
   JSON subscription bodies, port hopping. Those ports throw `NotPortedException` until ported, and stay "unproven" until real data exists.
+
+## First real dev build ("Dev 1"): what it must do before it is released (owner 2026-11-27: no prototypes, a ready dev version)
+
+Dev 1 is released as soon as ALL of these are true, each proven on win10 with real data and real cores; nothing here is sample data:
+
+1. **Real servers:** subscription URL added in the UI -> fetched -> parsed (M1) -> real server list with real flags, sorting, search.
+2. **Real connect:** one click connects the selected server through its native core (VLESS -> Xray, Hysteria2 -> Hysteria, AWG -> Amnezia)
+   behind sing-box (TUN and system-proxy modes), using the pinned core bundle of the Python app (same lock, same patches). Proof: a real
+   web page and the real public IP through the tunnel.
+3. **Real state:** connected/disconnected/error from the supervised processes, real traffic counters feed the chart, peaks and the launch counter.
+4. **Clean exit:** cores die with the app (job object); no stray `xray.exe`/`sing-box.exe` after close or crash.
+5. **Safe data:** settings and servers stored locally, secrets never in logs.
+6. **Package:** portable zip + installer built by the pipeline in `kvn-ui-spike`, a visible "dev build" label, and a release note that says
+   what works and what does not (VMess/Trojan/SS/TUIC/Naive, routing editor, Zapret masking, WARP entry, updater arrive later).
+
+Dev 1 intentionally excludes everything not needed to connect and stay connected. Work order to reach it: M1.2 outbound conversion (in
+progress), M2 planner for the three real protocols, M3 core supervision, wire the UI to the real services, package. The Python app keeps
+shipping to users until a later build is stable enough to replace it.

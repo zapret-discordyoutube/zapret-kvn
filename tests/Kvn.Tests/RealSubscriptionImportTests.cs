@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using System.Text;
 using Kvn.Domain;
 using Kvn.Import;
@@ -41,5 +42,14 @@ public class RealSubscriptionImportTests
             if (g.core != CoreName(ProtocolOwner.Of(n.Info))) problems.Add($"#{i}: protocol core");
         }
         Assert.True(problems.Count == 0, $"{problems.Count} of {golden.Count} nodes differ: " + string.Join("; ", problems.Take(12)));
+    }
+
+    [RealDataFact]
+    public void Every_real_outbound_equals_the_python_outbound()
+    {
+        var py = JsonNode.Parse(RealData.Text("outbounds.json"))!.AsArray(); var mine = ImportAll(); Assert.Equal(py.Count, mine.Count);
+        var problems = new List<string>();
+        for (int i = 0; i < py.Count; i++) problems.AddRange(JsonDiff.Paths(py[i], mine[i].node.Outbound, $"#{i}[{mine[i].source}]"));
+        Assert.True(problems.Count == 0, $"{problems.Count} differences in {py.Count} outbounds: " + string.Join("; ", problems.Take(20)));
     }
 }
