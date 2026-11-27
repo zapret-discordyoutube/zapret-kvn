@@ -12,6 +12,8 @@ public interface IPlanEnvironment
     (string User, string Password) LoopbackCredentials(string prefix, int passwordLength);
     string NextTunInterfaceName();
     SpeedTestPaths SpeedTest { get; }
+    /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
+    string Path(string constantName);
 }
 
 public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
@@ -19,13 +21,14 @@ public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHtt
 
 /// The call-order-based environment of the golden run (tools/golden_plans.py `Det`); also records the allocation calls so a test can
 /// prove that the C# planner asks for the same things in the same order.
-public sealed class DeterministicEnvironment(SpeedTestPaths speedTest) : IPlanEnvironment
+public sealed class DeterministicEnvironment(SpeedTestPaths speedTest, IReadOnlyDictionary<string, string>? paths = null) : IPlanEnvironment
 {
     public List<(int Preferred, int Chosen)> TcpCalls { get; } = new();
     public int UdpCount { get; private set; }
     public int CredentialCount { get; private set; }
     public int TunCount { get; private set; }
     public SpeedTestPaths SpeedTest { get; } = speedTest;
+    public string Path(string constantName) => paths != null && paths.TryGetValue(constantName, out var p) ? p : throw new KeyNotFoundException(constantName);
 
     public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null)
     {

@@ -55,6 +55,27 @@ public sealed class UrlSplit
         }
     }
 
+    /// `parse_qsl(query, keep_blank_values=True)`: ordered pairs, duplicates kept.
+    public static List<(string Key, string Value)> ParseQueryPairs(string query)
+    {
+        var l = new List<(string, string)>();
+        foreach (var pair in query.Split('&')) { if (pair.Length == 0) continue; int eq = pair.IndexOf('='); l.Add((UnquotePlus(eq < 0 ? pair : pair[..eq]), eq < 0 ? "" : UnquotePlus(pair[(eq + 1)..]))); }
+        return l;
+    }
+
+    public UrlSplit With(string? netloc = null, string? query = null) => new(Scheme, netloc ?? Netloc, Path, query ?? Query, Fragment);
+
+    /// `urlunsplit` / `geturl()`.
+    public string Geturl()
+    {
+        var url = Path;
+        if (Netloc.Length > 0) { if (url.Length > 0 && url[0] != '/') url = "/" + url; url = "//" + Netloc + url; }
+        if (Scheme.Length > 0) url = Scheme + ":" + url;
+        if (Query.Length > 0) url += "?" + Query;
+        if (Fragment.Length > 0) url += "#" + Fragment;
+        return url;
+    }
+
     public static string Unquote(string s) { try { return Uri.UnescapeDataString(s); } catch { return s; } }
     public static string UnquotePlus(string s) => Unquote(s.Replace('+', ' '));
 

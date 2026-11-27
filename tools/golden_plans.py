@@ -51,6 +51,7 @@ def nodes():
         url = (OUT / f"{label}.url.txt").read_text(encoding="utf-8")
         out += [(label, n) for n in parse_subscription_payload(body, headers=headers, source_url=url).nodes]
     out.append(("awg", parse_single((OUT / "awg.conf").read_text(encoding="utf-8"))))
+    for i, (_label, n) in enumerate(out): n.id = f"real-{i}"      # node ids are random UUIDs; the plan only uses them for a log label
     return out
 
 def plain(o):
@@ -76,7 +77,8 @@ def main():
     tpl = Path(ROOT) / "data" / "templates" / "sing-box" / "default.json"
     text = tpl.read_text(encoding="utf-8"); (OUT / "template.json").write_text(text, encoding="utf-8")
     doc = rp.parse_singbox_document(tpl, text)
-    env = {"speed_test_xray": str(rp.SPEED_TEST_XRAY_PATH.resolve()), "speed_test_hysteria": str(rp.SPEED_TEST_HYSTERIA_PATH.resolve()), "speed_test_singbox": str(rp.SPEED_TEST_SINGBOX_PATH.resolve())}
+    paths = {k: str(v.resolve()) for k, v in vars(rp).items() if isinstance(v, Path) and k.isupper()}
+    env = {"template_path": str(tpl), "text_hash": doc.text_hash, "paths": paths, "speed_test_xray": str(rp.SPEED_TEST_XRAY_PATH.resolve()), "speed_test_hysteria": str(rp.SPEED_TEST_HYSTERIA_PATH.resolve()), "speed_test_singbox": str(rp.SPEED_TEST_SINGBOX_PATH.resolve())}
     contracts = [contract_record(doc, m) for m in ("tun", "proxy")]
     (OUT / "contracts.json").write_text(json.dumps({"env": env, "records": contracts}, ensure_ascii=False), encoding="utf-8")
     for c in contracts: print(f"contract {c['mode']:5s}: inbounds={len(c['payload'].get('inbounds', []))} route_rules={len(c['payload'].get('route', {}).get('rules', []))} socks={c['selection']['socks_port']} http={c['selection']['http_port']} clash={c['clash_api_port']} tun_names={c['alloc']['tun']}")

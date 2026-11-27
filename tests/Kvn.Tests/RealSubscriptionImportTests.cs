@@ -11,12 +11,7 @@ public class RealSubscriptionImportTests
     static string H(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
     static string CoreName(ProtocolCore c) => c switch { ProtocolCore.SingBox => "sing-box", ProtocolCore.Xray => "xray", ProtocolCore.Hysteria => "hysteria", ProtocolCore.Amnezia => "amnezia", _ => "naive" };
 
-    static List<(string source, ImportedNode node)> ImportAll()
-    {
-        var all = new List<(string, ImportedNode)>();
-        foreach (var src in new[] { "vless", "hysteria2" }) { var (nodes, _, _) = SubscriptionPayload.Parse(RealData.Body(src)); all.AddRange(nodes.Select(n => (src, n))); }
-        all.Add(("awg", LinkParser.ParseSingle(RealData.Text("awg.conf")))); return all;
-    }
+    static List<(string source, ImportedNode node)> ImportAll() => RealData.ImportAll();
 
     [RealDataFact]
     public void Same_number_of_nodes_per_source_as_the_python_importer()

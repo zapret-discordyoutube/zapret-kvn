@@ -13,8 +13,10 @@ public static class SingboxContracts
     public const int DefaultSocksPort = 1390, DefaultHttpPort = 1391, ClashApiPort = 19090;
     static readonly HashSet<string> ProxyInboundTypes = new() { "socks", "http", "mixed" };
 
+    /// `text` is what Python's text-mode file read yields: universal newlines (CRLF and CR become LF) before hashing and parsing.
     public static SingboxDocument Parse(string sourceName, string text)
     {
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         JsonNode? node; try { node = JsonNode.Parse(text); } catch (System.Text.Json.JsonException e) { throw new ArgumentException($"{sourceName}: Ошибка синтаксиса JSON: {e.Message}"); }
         if (node is not JsonObject obj) throw new ArgumentException($"{sourceName}: корень JSON должен быть объектом");
         return new SingboxDocument(sourceName, text, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant(), obj);

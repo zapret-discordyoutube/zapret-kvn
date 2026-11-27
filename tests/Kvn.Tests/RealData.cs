@@ -11,6 +11,12 @@ public static class RealData
     public sealed record Golden(string source, string scheme, string core, string id, string name, bool has_link, bool has_outbound);
     public static List<Golden> LoadGolden() => JsonSerializer.Deserialize<List<Golden>>(File.ReadAllText(Path.Combine(Dir, "nodes.json")))!;
     public static byte[] Body(string source) => File.ReadAllBytes(Path.Combine(Dir, source + ".body"));
+    public static List<(string source, Kvn.Import.ImportedNode node)> ImportAll()
+    {
+        var all = new List<(string, Kvn.Import.ImportedNode)>();
+        foreach (var src in new[] { "vless", "hysteria2" }) { var (nodes, _, _) = Kvn.Import.SubscriptionPayload.Parse(Body(src)); all.AddRange(nodes.Select(n => (src, n))); }
+        all.Add(("awg", Kvn.Import.LinkParser.ParseSingle(Text("awg.conf")))); return all;
+    }
     public static string Text(string file) => File.ReadAllText(Path.Combine(Dir, file));
 }
 

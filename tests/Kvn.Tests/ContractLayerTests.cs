@@ -16,7 +16,7 @@ public class ContractLayerTests
     [RealDataFact]
     public void Template_hash_matches_python()
     {
-        var (doc, _) = Load(); Assert.Equal(64, doc.TextHash.Length);   // same bytes, same SHA-256 as `parse_singbox_document`
+        var (doc, golden) = Load(); Assert.Equal(golden["env"]!["text_hash"]!.ToString(), doc.TextHash);   // same bytes, same SHA-256 as `parse_singbox_document`
     }
 
     [RealDataFact]
