@@ -117,3 +117,22 @@ public class ServicesTests
         }
     }
 }
+
+/// Not a check: a tool that prepares a data folder with the REAL test person's library (both subscriptions fetched live, plus the AWG config), so the real app
+/// can be started and photographed on win10. Runs only when KVN_PREPARE_DATA names the folder. Prints counts only.
+public class PrepareRealAppData
+{
+    [Fact]
+    public async Task Prepare()
+    {
+        var dir = Environment.GetEnvironmentVariable("KVN_PREPARE_DATA"); if (string.IsNullOrEmpty(dir)) return;   // not requested: nothing to do (and nothing to assert)
+        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "kvn-test-subscription");
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file)); var root = doc.RootElement;
+        var paths = new AppPaths(AppContext.BaseDirectory, dir); Directory.CreateDirectory(dir);
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+        foreach (var (name, key) in new[] { ("Test VLESS", "vless_subscription_url"), ("Test Hysteria2", "hysteria2_subscription_url") })
+            await lib.AddSubscriptionAsync(name, root.GetProperty(key).GetString()!);
+        lib.AddLink(root.GetProperty("awg_conf").GetString()!);
+        File.WriteAllText(Path.Combine(dir, "prepared.txt"), $"subscriptions {lib.State.Subscriptions.Count}, servers {lib.State.Servers.Count}");
+    }
+}

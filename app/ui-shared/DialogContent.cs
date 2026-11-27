@@ -11,9 +11,6 @@ public static class DialogContent
     {
         AddServerVM => new Dialogs.AddServerDialog { DataContext = vm },
         SubVM => new Dialogs.SubDialog { DataContext = vm },
-        RuleVM => new Dialogs.RuleDialog { DataContext = vm },
-        TuneVM => new Dialogs.TuneDialog { DataContext = vm },
-        PickServerVM => new Dialogs.PickServerDialog { DataContext = vm },
         _ => throw new ArgumentException("no dialog for " + vm.GetType().Name),
     };
 }

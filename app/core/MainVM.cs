@@ -1,14 +1,19 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
+using Kvn.Cores;
+using Kvn.Import;
+using Kvn.Services;
 namespace Kvn.Core;
 
 public enum ConnState { Off, Connecting, On, Stopping }
 
 public sealed class MainVM : Obs
 {
-    readonly Action<Action> _post; readonly Random _r = new(11); readonly Timer _timer;
+    readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
+    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn;
+    public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
     public event Action<string>? Notify;           // tray balloon / toast text
@@ -17,95 +22,94 @@ public sealed class MainVM : Obs
     public Cmd GoCmd => new(p => Navigate?.Invoke((string)p!));
 
     readonly bool _persist; public TrafficStats Stats { get; }
-    /// Data folder: KVN_SPIKE_DATA (tests) > "data" next to ZapretKVN.exe (portable build) > %APPDATA%\KvnSpike.
-    public static string DataDir
-    {
-        get
-        {
-            if (Environment.GetEnvironmentVariable("KVN_SPIKE_DATA") is { Length: > 0 } d) return d;
-            var root = Directory.GetParent(AppContext.BaseDirectory.TrimEnd('\\', '/'))?.FullName;
-            if (root != null && Directory.Exists(Path.Combine(root, "data"))) return Path.Combine(root, "data");
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KvnSpike");
-        }
-    }
+    public static string DataDir => AppPaths.Discover().DataDirectory;
     public MainVM(Action<Action> post, bool persist = true)
     {
-        _post = post; _persist = persist; Stats = new TrafficStats(DataDir, persist);
-        _cfgPath = Path.Combine(DataDir, "settings.json");
-        Cfg = LoadSettings();
+        _post = post; _persist = persist; _paths = AppPaths.Discover();
+        // A screenshot run (persist=false) must never touch the user's real data.
+        // (KVN_SHOT_DATA: a prepared copy of real data to photograph; it is only read.)
+        if (!persist) _paths = new AppPaths(_paths.AppDirectory, Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 } sd ? sd : Path.Combine(Path.GetTempPath(), "kvn-shot-" + Environment.ProcessId));
+        Stats = new TrafficStats(_paths.DataDirectory, persist);
+        _cfgPath = _paths.SettingsFile; Cfg = LoadSettings();
+        if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
         Cfg.PropertyChanged += (_, e) => { SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild(); };
-        All = Sample.Servers(); Subs = new(Sample.Subs()); Rules = new(Sample.Rules()); Presets = new(Sample.Presets());
-        Services = new(Sample.Services()); HistoryAll = Sample.History(); Procs = Sample.Procs(); Clients = new(Sample.Clients()); Cores = new(Sample.Cores());
-        foreach (var r in Rules) r.PropertyChanged += (_, _) => Raise(nameof(RuleJson));
-        for (int i = 0; i < 400; i++) All[_r.Next(All.Count)].Ping = _r.Next(24, 420);
-        CurrentServer = All.First(s => s.Proto == "VLESS Reality" && s.Ping > 0); CurrentServer.IsCurrent = false;
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist };
+        _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
+        All = new(); Subs = new(); Cores = new(LoadCores());
+        _conn.StateChanged += s => _post(() => OnLinkState(s));
+        _conn.Log += e => _post(() => OnSessionLog(e));
+        _conn.Traffic += t => _post(() => OnTraffic(t));
+        _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
+        if (persist) _conn.RecoverFromCrash();
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
-        TestAllCmd = Cmd.Async(TestAll); CancelTestCmd = new Cmd(() => _testCts?.Cancel());
-        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State == ConnState.On) await Disconnect(); CurrentServer = Selected; await Connect(); });
-        PingSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; var s = Selected; s.Ping = 0; await Task.Delay(350); s.Ping = _r.Next(22, 380); ShowToast($"{s.Name}: {s.PingText}"); RefreshTop(); });
-        FavoriteCmd = new Cmd(() => { if (Selected != null) { Selected.Favorite = !Selected.Favorite; Rebuild(); } });
+        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
+        PingSelectedCmd = Cmd.Async(async () =>
+        {
+            if (Selected == null) return;
+            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {Selected.PingText}"); }
+            else ShowToast("Задержку можно измерить только у подключённого сервера: проверка остальных выдавала бы их оператору связи");
+        });
+        FavoriteCmd = new Cmd(() => { if (Selected != null) { Selected.Favorite = !Selected.Favorite; _lib.SetFavorite(Selected.StoredId, Selected.Favorite); Rebuild(); } });
         DeleteCmd = new Cmd(() =>
         {
-            if (Selected == null) return; var s = Selected; int at = All.IndexOf(s);
-            All.Remove(s); Selected = null; SelectedRow = null; Rebuild();
-            ShowToast($"Сервер «{s.Name}» удалён", "Отменить", () => { All.Insert(Math.Min(at, All.Count), s); Rebuild(); });
-        });
-        EditCmd = Cmd.Async(async () =>
-        {
             if (Selected == null) return; var s = Selected;
-            var vm = new AddServerVM { Name = s.Name, Address = s.Address, Sni = s.Sni, ProtoIndex = Math.Max(0, Array.IndexOf(AddServerVM.Protos, s.Proto)) }; vm.PortText = s.Port.ToString();
-            if (!await Dialogs!.Edit("Изменить сервер", vm, "Сохранить")) return;
-            s.Name = vm.Name; s.Address = vm.Address; s.Sni = vm.Sni; s.Port = vm.Port; s.Proto = AddServerVM.Protos[vm.ProtoIndex]; s.Touch(); Raise(nameof(Selected)); Rebuild(); ShowToast("Сохранено");
+            if (!s.Manual) { ShowToast("Серверы подписки приходят с сервера подписки: удалите подписку целиком"); return; }
+            if (State != ConnState.Off && s == CurrentServer) { ShowToast("Сначала отключитесь от этого сервера"); return; }
+            _lib.RemoveServer(s.StoredId); All.Remove(s); Selected = null; SelectedRow = null; Rebuild(); ShowToast($"Сервер «{s.Name}» удалён");
         });
-        AddServerCmd = Cmd.Async(async () =>
+        EditCmd = new Cmd(() => ShowToast("Параметры сервера задаёт его ссылка: удалите сервер и добавьте новую ссылку"));
+        AddServerCmd = ImportCmd = Cmd.Async(async () =>
         {
             var vm = new AddServerVM(); if (!await Dialogs!.Edit("Добавить сервер", vm, "Добавить") || !vm.Valid) return;
-            var s = new ServerItem { Id = All.Count + 1, Name = string.IsNullOrWhiteSpace(vm.Name) ? vm.Address : vm.Name, Country = "—", City = "вручную", Group = "Свои", Proto = AddServerVM.Protos[vm.ProtoIndex], Address = vm.Address, Port = vm.Port, Sni = vm.Sni, Uuid = Guid.NewGuid().ToString() };
-            All.Insert(0, s); Rebuild(); ShowToast("Сервер добавлен в группу «Свои»");
+            try { var s = _lib.AddLink(vm.Link); SyncFromLibrary(); SelectedRow = Rows.FirstOrDefault(r => r.Server?.StoredId == s.Id); ShowToast($"Добавлен сервер «{s.Name}»"); }
+            catch (NotPortedException e) { ShowToast("Этот протокол в Dev-сборке ещё не поддержан: " + e.Message.Replace("not ported yet: ", "")); }
+            catch (Exception e) when (e is LinkParseException or ArgumentException or FormatException) { ShowToast("Не удалось разобрать ссылку: " + e.Message); }
         });
         CopyLinkCmd = new Cmd(() => { if (Selected != null) { CopyRequested?.Invoke(Selected.Link); ShowToast("Ссылка скопирована"); } });
-        ImportCmd = Cmd.Async(async () => { var vm = new AddServerVM(); if (await Dialogs!.Edit("Импорт из ссылки", vm, "Импортировать") && vm.Valid) ShowToast("Импортирован 1 сервер"); });
         ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { foreach (var g in All.Select(GroupKey).Distinct()) _collapsed.Add(g); Rebuild(); });
         // subscriptions
-        AddSubCmd = Cmd.Async(async () => { var vm = new SubVM(); if (!await Dialogs!.Edit("Добавить подписку", vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Name)) return; Subs.Add(new SubscriptionItem { Name = vm.Name, Url = vm.Url, Nodes = 0, Traffic = "—", Expires = "—", Updated = "не обновлялась" }); ShowToast("Подписка добавлена"); });
-        RemoveSubCmd = new Cmd(() =>
+        AddSubCmd = Cmd.Async(async () =>
         {
-            if (SelectedSub == null) return; var s = SelectedSub; int at = Subs.IndexOf(s); Subs.Remove(s);
-            ShowToast($"Подписка «{s.Name}» удалена", "Отменить", () => Subs.Insert(Math.Min(at, Subs.Count), s));
+            var vm = new SubVM(); if (!await Dialogs!.Edit("Добавить подписку", vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Url)) return;
+            SubBusy = true;
+            try { var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url); SyncFromLibrary(); ShowToast($"Подписка «{s.Name}»: серверов {_lib.State.Servers.Count(x => x.SubscriptionId == s.Id)}"); }
+            catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
         });
-        UpdateAllCmd = Cmd.Async(UpdateAllSubs); UpdateSubCmd = Cmd.Async(async () => { if (SelectedSub == null) return; await UpdateSub(SelectedSub); });
-        // routing
-        AddRuleCmd = Cmd.Async(async () => { var vm = new RuleVM(); if (!await Dialogs!.Edit("Новое правило", vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Match)) return; var r = new RuleItem { Kind = RuleVM.Kinds[vm.KindIndex], Match = vm.Match, Action = RuleVM.Actions[vm.ActionIndex] }; r.PropertyChanged += (_, _) => Raise(nameof(RuleJson)); Rules.Insert(0, r); SelectedRule = r; Raise(nameof(RuleJson)); });
-        RemoveRuleCmd = new Cmd(() =>
+        RemoveSubCmd = Cmd.Async(async () =>
         {
-            if (SelectedRule == null) return; var r = SelectedRule; int at = Rules.IndexOf(r); Rules.Remove(r); Raise(nameof(RuleJson));
-            ShowToast($"Правило «{r.Match}» удалено", "Отменить", () => { Rules.Insert(Math.Min(at, Rules.Count), r); Raise(nameof(RuleJson)); });
+            if (SelectedSub == null) return; var s = SelectedSub;
+            if (State != ConnState.Off && CurrentServer is { } cur && _lib.State.Servers.Any(x => x.Id == cur.StoredId && x.SubscriptionId == s.Id)) { ShowToast("Сначала отключитесь"); return; }
+            if (!await Dialogs!.Confirm($"Удалить подписку «{s.Name}»?", "Её серверы исчезнут из списка. Подписку можно добавить снова по её адресу.", "Удалить")) return;
+            _lib.RemoveSubscription(s.Id); SyncFromLibrary(); ShowToast("Подписка удалена");
         });
-        RuleUpCmd = new Cmd(() => MoveRule(-1)); RuleDownCmd = new Cmd(() => MoveRule(1));
-        ApplyRoutingCmd = Cmd.Async(async () => { ShowToast("Применяю маршруты…"); Log("INFO", "route", $"Правил: {Rules.Count(r => r.Enabled)}, перезагрузка конфигурации sing-box"); await Task.Delay(700); ShowToast("Маршрутизация применена"); });
-        // zapret
-        TogglePresetCmd = Cmd.Async(async () => { var p = SelectedPreset; if (p == null) return; if (!p.Running) foreach (var o in Presets) o.Running = false; await Task.Delay(500); p.Running = !p.Running; Log("INFO", "zapret", p.Running ? $"Пресет «{p.Name}» запущен ({p.Engine})" : "winws2 остановлен, WinDivert выгружен"); ShowToast(p.Running ? "Обход включён" : "Обход выключен"); });
-        TunePresetCmd = Cmd.Async(async () => { var p = SelectedPreset; if (p == null) return; var vm = new TuneVM { Preset = p.Name }; if (await Dialogs!.Edit("Настройка пресета", vm, "Сохранить")) ShowToast("Параметры пресета сохранены"); });
-        ImportPresetCmd = new Cmd(() => ShowToast("Импорт пресета: выберите файл .cmd или .txt"));
-        // services
-        PinCmd = Cmd.Async(async () => { var s = SelectedService; if (s == null) return; var vm = new PickServerVM(All); if (await Dialogs!.Edit($"Сервер для «{s.Title}»", vm, "Закрепить") && vm.Selected != null) { s.Pinned = vm.Selected; ShowToast($"{s.Title} → {vm.Selected.Name}"); } });
-        UnpinCmd = new Cmd(() => { if (SelectedService != null) SelectedService.Pinned = null; });
+        UpdateAllCmd = Cmd.Async(UpdateAllSubs); UpdateSubCmd = Cmd.Async(async () => { if (SelectedSub == null) return; SubBusy = true; try { await UpdateSub(SelectedSub); SyncFromLibrary(); } finally { SubBusy = false; } });
         // logs
-        ClearLogCmd = new Cmd(() => { _logs.Clear(); RefreshLogs(); }); SaveLogCmd = new Cmd(() => ShowToast("Журнал сохранён в Загрузки"));
-        // updates
-        CheckUpdatesCmd = Cmd.Async(CheckUpdates); InstallUpdateCmd = Cmd.Async(InstallUpdate); UpdateCoreCmd = Cmd.Async(async () => { if (SelectedCore != null) await UpdateCore(SelectedCore); });
-        ClearClientsCmd = new Cmd(() => Clients.Clear());
-        ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
-        DiagCmd = Cmd.Async(async () => { ShowToast("Собираю диагностику…"); await Task.Delay(900); ShowToast("Архив сохранён: zapret-kvn-diagnostics.zip"); });
-        SelectedPreset = Presets[0]; SelectedSub = Subs[0]; SelectedService = Services[0]; SelectedRule = Rules[0]; SelectedCore = Cores[0];
-        Rebuild(); RefreshLogs(); RefreshHistory(); RefreshTop();
-        for (int i = 0; i < 6; i++) Log("INFO", i % 2 == 0 ? "app" : "core", new[] { "Приложение запущено, v0.8.138", "Профиль загружен: 2000 серверов", "Проверка подписок: 3 из 3 актуальны", "Родные ядра найдены: Xray, sing-box, Hysteria, Amnezia, Naive", "WinDivert выгружен, помощники остановлены", "Готово к подключению" }[i]);
+        ClearLogCmd = new Cmd(() => { _logs.Clear(); RefreshLogs(); });
+        SaveLogCmd = new Cmd(() =>
+        {
+            try { Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, $"journal-{DateTime.Now:yyyyMMdd-HHmmss}.txt"); File.WriteAllLines(f, _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}")); CopyRequested?.Invoke(f); ShowToast("Журнал сохранён, путь скопирован: " + f); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowToast("Не удалось сохранить журнал: " + e.Message); }
+        });
+        ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
+        SyncFromLibrary(); RefreshLogs(); RefreshTop();
+        Log("INFO", "app", $"Zapret KVN {Version} запущен"); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
         _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
+    }
+
+    /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
+    public void Shutdown() { try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { } Stats.Save(true); }
+
+    static IEnumerable<CoreInfo> LoadCores()
+    {
+        var dir = AppPaths.Discover().CoreDirectory;
+        string singbox = "—"; try { var mf = Path.Combine(dir, "core-manifest.windows-x64.json"); if (File.Exists(mf)) singbox = JsonDocument.Parse(File.ReadAllText(mf)).RootElement.GetProperty("singbox_build").GetProperty("version").GetString() ?? "—"; } catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException) { }
+        foreach (var (name, file, role, ver) in new[] { ("sing-box", "sing-box.exe", "TUN, маршруты, DNS", singbox), ("Xray", "xray.exe", "VLESS, VMess, Trojan", "—"), ("Hysteria", "hysteria.exe", "Hysteria2", "—"), ("Amnezia", "zapret-amnezia.exe", "WireGuard, AmneziaWG", "—"), ("Naive", "naive.exe", "Naive", "—") })
+            yield return new CoreInfo { Name = name, Version = ver, Role = role, Status = File.Exists(Path.Combine(dir, file)) ? "Установлено" : "Не найдено" };
     }
 
     // ---------- settings ----------
     public Settings Cfg { get; }
-    Settings LoadSettings() { try { if (File.Exists(_cfgPath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(_cfgPath)) ?? new(); } catch { } return new(); }
+    Settings LoadSettings() { try { if (_persist && File.Exists(_cfgPath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(_cfgPath)) ?? new(); } catch { } return new(); }
     void SaveSettings() { if (!_persist) return; try { Directory.CreateDirectory(Path.GetDirectoryName(_cfgPath)!); File.WriteAllText(_cfgPath, JsonSerializer.Serialize(Cfg)); } catch { } }
 
     // ---------- toast ----------
@@ -140,59 +144,96 @@ public sealed class MainVM : Obs
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
-    async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); }
+    async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _conn.DisconnectAsync(); }
     async Task Connect()
     {
-        var s = CurrentServer ?? All.First(); State = ConnState.Connecting;
-        Log("INFO", "core", $"Выбрано ядро {s.Core} для протокола {s.Proto}"); await Task.Delay(700);
-        Log("INFO", "tun", Cfg.Tun ? "TUN-адаптер поднят (sing-box, стек " + new[] { "gvisor", "system", "mixed" }[Cfg.TunStackIndex] + ")" : "Системный прокси включён"); await Task.Delay(700);
-        foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; s.IsCurrent = true; if (s.Ping <= 0) s.Ping = _r.Next(30, 120); _ping = s.Ping;
-        _since = DateTime.Now; _totDown = _totUp = 0; State = ConnState.On; Raise(nameof(PingNowText));
-        Log("INFO", "core", $"Подключено: {s.Name} ({s.Address}:{s.Port}), пинг {s.Ping} мс"); ShowToast("Подключено · " + s.Name);
+        var s = Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault();
+        if (s == null) { ShowToast("Сначала добавьте подписку или сервер"); Navigate?.Invoke("servers/subs"); return; }
+        var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); if (stored == null) { ShowToast("Сервер не найден"); return; }
+        CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
+        try { await _conn.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
+        catch (OperationCanceledException) { Log("INFO", "core", "Подключение отменено"); }
+        catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message); }
+        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось подключиться: " + e.Message); }
     }
-    async Task Disconnect()
+    async Task Disconnect() { await _conn.DisconnectAsync(); }
+
+    void OnLinkState(LinkState s)
     {
-        State = ConnState.Stopping; await Task.Delay(600);
-        var dur = DateTime.Now - _since; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false;
-        HistoryAll.Insert(0, new HistoryItem { When = DateTime.Now, Date = DateTime.Now.ToString("dd.MM HH:mm"), Server = CurrentName, Mode = Cfg.Tun ? "TUN" : "Прокси", Duration = $"{(int)dur.TotalHours} ч {dur.Minutes:00} мин", Down = FormatBytes(_totDown), Up = FormatBytes(_totUp) });
-        _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds();
-        Stats.Save(true); State = ConnState.Off; Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядро остановлено"); RefreshHistory(); ShowToast("Отключено");
+        State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
+        if (s == LinkState.On)
+        {
+            _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true;
+            Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); _ = MeasurePing();
+        }
+        else if (s == LinkState.Off)
+        {
+            foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
+            Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); ShowToast("Отключено");
+        }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex Ansi = new(@"\x1B\[[0-9;]*m", System.Text.RegularExpressions.RegexOptions.Compiled);
+    // Xray: "2026/11/27 19:32:46.850825 [Warning] core: ..."; sing-box: "-0400 2026-11-27 19:32:47 ERROR inbound/http[http-in]: ..."
+    static readonly System.Text.RegularExpressions.Regex CoreStamp = new(@"^(?:[+-]\d{4} )?\d{4}[-/]\d{2}[-/]\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)? ", System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex XrayLevel = new(@"^\[(Debug|Info|Warning|Error)\] ", System.Text.RegularExpressions.RegexOptions.Compiled);
+    static readonly System.Text.RegularExpressions.Regex SingLevel = new(@"^(FATAL|PANIC|ERROR|WARN|INFO|DEBUG|TRACE)\b ?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// Level and clean text of one core output line: the level is what the core itself says, never a guess from words inside the message.
+    public static (string level, string text) ParseCoreLine(string line)
+    {
+        var t = Ansi.Replace(line, "").Trim(); t = CoreStamp.Replace(t, ""); string level = "INFO";
+        var x = XrayLevel.Match(t);
+        if (x.Success) { level = x.Groups[1].Value switch { "Error" => "ERROR", "Warning" => "WARN", _ => "INFO" }; t = t[x.Length..]; }
+        else { var g = SingLevel.Match(t); if (g.Success) { level = g.Groups[1].Value switch { "FATAL" or "PANIC" or "ERROR" => "ERROR", "WARN" => "WARN", _ => "INFO" }; t = t[g.Length..]; } }
+        return (level, t);
+    }
+
+    void OnSessionLog(SessionEvent e)
+    {
+        if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = ParseCoreLine(i > 0 ? t[(i + 1)..] : t); Log(level, src, text); }
+        else Log(e.Kind is "failed" ? "ERROR" : e.Kind is "warn" ? "WARN" : "INFO", "core", e.Text);
+    }
+
+    /// One real request through the tunnel: the latency of the connected server (the only server the app may measure without exposing the others).
+    async Task MeasurePing()
+    {
+        if (_conn.State != LinkState.On || CurrentServer == null) return;
+        try { var t = await _conn.ProbeAsync(); _ping = (int)t.TotalMilliseconds; CurrentServer.Ping = _ping; Raise(nameof(PingNowText)); RefreshTop(); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
+    }
+
+    void OnTraffic(TrafficSample t)
+    {
+        if (_state != ConnState.On) return;
+        _down = t.DownBps / 1e6; _up = t.UpBps / 1e6; _totDown += _down / 8; _totUp += _up / 8;
+        Stats.Add(new Reading(t.At, _down, _up, _ping)); Array.Copy(DownSeries, 1, DownSeries, 0, 89); DownSeries[89] = _down; Array.Copy(UpSeries, 1, UpSeries, 0, 89); UpSeries[89] = _up;
+        SeriesChanged?.Invoke(); RaiseSpeeds(); Raise(nameof(DownValue), nameof(UpValue)); RaiseStats();
     }
     void RaiseSpeeds() => Raise(nameof(DownText), nameof(UpText), nameof(TotalDownText), nameof(TotalUpText));
 
-    string[] _lines = { "Соединение tcp → {h}: через прокси", "DNS {h}: ответ 23 мс", "Маршрут {h}: правило «Прокси»", "UDP 443 → {h}: отклонено (QUIC выключен)", "Потоков: {n}, ошибок 0", "WARP-хоп: рукопожатие {n} мс" };
-    string[] _hosts = { "googlevideo.com", "t.me", "discord.com", "api.openai.com", "yastatic.net", "cdn.jsdelivr.net", "github.com" };
-    void Tick()
-    {
-        _tick++;
-        if (_state != ConnState.On) { return; }
-        var up = DateTime.Now - _since; Uptime = $"{(int)up.TotalHours:00}:{up.Minutes:00}:{up.Seconds:00}";
-        _down = Math.Clamp((_down == 0 ? 60 : _down) + _r.Next(-14, 15), 8, 140); _up = Math.Clamp((_up == 0 ? 18 : _up) + _r.Next(-5, 6), 1, 40);
-        _totDown += _down / 8; _totUp += _up / 8; _ping = Math.Clamp(_ping + _r.Next(-4, 5), 12, 400);
-        Stats.Add(new Reading(DateTime.Now, _down, _up, _ping)); Array.Copy(DownSeries, 1, DownSeries, 0, 89); DownSeries[89] = _down; Array.Copy(UpSeries, 1, UpSeries, 0, 89); UpSeries[89] = _up;
-        SeriesChanged?.Invoke(); RaiseSpeeds(); Raise(nameof(PingNowText), nameof(DownValue), nameof(UpValue)); RaiseStats();
-        if (_tick % 2 == 0) Log(_r.Next(14) == 0 ? "WARN" : "INFO", new[] { "route", "dns", "xray", "tun" }[_r.Next(4)], _lines[_r.Next(_lines.Length)].Replace("{h}", _hosts[_r.Next(_hosts.Length)]).Replace("{n}", _r.Next(3, 140).ToString()));
-    }
-    public void Prefill() { double d = 55, u = 18; var now = DateTime.Now; for (int i = 0; i < 90; i++) { d = Math.Clamp(d + _r.Next(-12, 13), 20, 130); u = Math.Clamp(u + _r.Next(-4, 5), 4, 36); DownSeries[i] = d; UpSeries[i] = u; }
-        d = 40; u = 12; for (int i = -1800; i <= 0; i++) { d = Math.Clamp(d + _r.Next(-9, 10) + (i % 240 == 0 ? 35 : 0), 5, 140); u = Math.Clamp(u + _r.Next(-3, 4), 2, 38); Stats.Add(new Reading(now.AddSeconds(i), d, u, 40 + _r.Next(0, 30))); }
-        _down = d; _up = u; _totDown = 1840; _totUp = 412; SeriesChanged?.Invoke(); RaiseSpeeds(); RaiseStats(); }
+    void Tick() { _tick++; if (_state != ConnState.On) return; var up = DateTime.Now - _since; Uptime = $"{(int)up.TotalHours:00}:{up.Minutes:00}:{up.Seconds:00}"; }
+    public void Prefill() { }
+
     // ---------- diagnostics ----------
     public ObservableCollection<DiagStep> DiagSteps { get; } = new(); bool _diagBusy; string _diagSummary = "Проверка покажет, на каком шаге возникает проблема.";
     public bool NotDiagBusy => !_diagBusy; public string DiagSummary { get => _diagSummary; private set => Set(ref _diagSummary, value); }
     public Cmd RunDiagCmd => Cmd.Async(async () =>
     {
         if (_diagBusy) return; _diagBusy = true; Raise(nameof(NotDiagBusy)); DiagSteps.Clear(); bool on = IsOn; int warn = 0;
+        var core = Path.Combine(_paths.CoreDirectory, "sing-box.exe");
         var plan = new (string name, Func<(bool ok, string detail)> run)[]
         {
-            ("Сетевой адаптер", () => (true, "Ethernet · подключён")), ("DNS-разрешение", () => (true, "ответ за 23 мс")),
-            ($"Родное ядро · {CurrentCore}", () => on ? (true, "запущено") : (false, "не запущено")),
-            ("Туннель (TUN)", () => on ? (true, "адаптер поднят") : (false, "выключен")),
-            ("Сервер отвечает", () => on ? (true, $"{_ping} мс") : (CurrentServer is { Ping: > 0 } ? (true, $"{CurrentServer.Ping} мс") : (false, "не проверялся"))),
+            ("Ядра приложения", () => File.Exists(core) ? (true, "найдены: " + _paths.CoreDirectory) : (false, "не найдены в " + _paths.CoreDirectory)),
+            ("Шаблон маршрутов", () => File.Exists(_paths.TemplateFile) || File.Exists(_paths.ShippedTemplate) ? (true, "sing-box default.json") : (false, "не найден")),
+            ("Сервер выбран", () => CurrentServer != null || All.Count > 0 ? (true, CurrentServer?.Name ?? $"серверов в списке: {All.Count}") : (false, "список пуст: добавьте подписку")),
+            ($"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (false, "не запущено")),
+            ("Туннель", () => on ? (true, Cfg.Tun ? "TUN-адаптер поднят" : "системный прокси включён") : (false, "выключен")),
             ("Трафик идёт", () => on ? (true, $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с") : (false, "нет соединения")),
         };
         foreach (var (name, run) in plan)
         {
-            var st = new DiagStep { Name = name, Status = "running", Detail = "…" }; DiagSteps.Add(st); await Task.Delay(380 + _r.Next(260));
+            var st = new DiagStep { Name = name, Status = "running", Detail = "…" }; DiagSteps.Add(st); await Task.Delay(180);
             var (ok, detail) = run(); st.Detail = detail; st.Status = ok ? "ok" : "warn"; if (!ok) warn++;
         }
         DiagSummary = warn == 0 ? "Всё в порядке: соединение работает." : $"Замечаний: {warn}. {(on ? "Проверьте сервер." : "Нажмите на сферу, чтобы подключиться.")}";
@@ -255,66 +296,40 @@ public sealed class MainVM : Obs
         Rows = rows; CountText = $"{list.Count} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
-    public Cmd TestAllCmd { get; } public Cmd CancelTestCmd { get; } public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
+    public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
     public Cmd AddServerCmd { get; } public Cmd CopyLinkCmd { get; } public Cmd ImportCmd { get; } public Cmd ExpandAllCmd { get; } public Cmd CollapseAllCmd { get; }
-    CancellationTokenSource? _testCts; bool _testing; int _testPct; string _testText = "";
-    public bool Testing { get => _testing; private set { if (Set(ref _testing, value)) Raise(nameof(NotTesting), nameof(TestButtonText)); } }
-    public string TestButtonText => _testing ? "Остановить" : "Проверить все";
-    public Cmd TestToggleCmd => new(() => { if (_testing) _testCts?.Cancel(); else TestAllCmd.Execute(null); }); public bool NotTesting => !_testing;
-    public int TestPercent { get => _testPct; private set => Set(ref _testPct, value); } public string TestText { get => _testText; private set => Set(ref _testText, value); }
-    async Task TestAll()
-    {
-        if (Testing) return; _testCts = new(); var ct = _testCts.Token; Testing = true; var arr = All.ToArray(); int done = 0;
-        try
-        {
-            for (int i = 0; i < arr.Length; i += 50)
-            {
-                ct.ThrowIfCancellationRequested(); await Task.Delay(40, ct);
-                foreach (var s in arr.Skip(i).Take(50)) s.Ping = _r.Next(12) == 0 ? 9999 : _r.Next(18, 460);
-                done = Math.Min(arr.Length, i + 50); TestPercent = done * 100 / arr.Length; TestText = $"{done} / {arr.Length}";
-            }
-            ShowToast("Проверка завершена"); Rebuild();
-        }
-        catch (OperationCanceledException) { ShowToast("Проверка остановлена"); Rebuild(); }
-        finally { Testing = false; TestPercent = 0; TestText = ""; }
-    }
     public IReadOnlyList<ServerItem> Top { get; private set; } = Array.Empty<ServerItem>();
-    void RefreshTop() { Top = All.Where(s => s.Ping is > 0 and < 9999).OrderBy(s => s.Ping).Take(5).ToList(); Raise(nameof(Top)); }
+    void RefreshTop() { Top = All.Where(s => s.Favorite || s.IsCurrent).OrderByDescending(s => s.IsCurrent).ThenBy(s => s.Name).Take(5).ToList(); Raise(nameof(Top)); }
+
+    /// The list on screen is always rebuilt from the saved library: one source of truth, nothing kept twice.
+    public void SyncFromLibrary()
+    {
+        var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = _lib.State.Subscriptions.ToDictionary(x => x.Id, x => x.Name); string? curId = CurrentServer?.StoredId;
+        All.Clear(); int n = 0;
+        foreach (var st in _lib.State.Servers)
+        {
+            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : "Свои", ++n); if (pings.TryGetValue(st.Id, out var p)) item.Ping = p;
+            if (st.Id == curId && State != ConnState.Off) item.IsCurrent = true; All.Add(item);
+        }
+        CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);
+        if (CurrentServer != null && State != ConnState.Off) CurrentServer.IsCurrent = true;
+        string? selId = SelectedSub?.Id; Subs.Clear();
+        foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
+        SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
+        Selected = null; _selRow = null; Rebuild();
+    }
 
     // ---------- subscriptions ----------
     public ObservableCollection<SubscriptionItem> Subs { get; } public SubscriptionItem? SelectedSub { get => _selSub; set { if (Set(ref _selSub, value)) Raise(nameof(HasSub)); } } SubscriptionItem? _selSub; public bool HasSub => _selSub != null;
     public Cmd AddSubCmd { get; } public Cmd RemoveSubCmd { get; } public Cmd UpdateAllCmd { get; } public Cmd UpdateSubCmd { get; }
     bool _subBusy; public bool SubBusy { get => _subBusy; private set { Set(ref _subBusy, value); Raise(nameof(SubIdle)); } } public bool SubIdle => !_subBusy;
-    async Task UpdateSub(SubscriptionItem s) { s.Status = "Обновляется…"; await Task.Delay(800 + _r.Next(600)); s.Updated = "сейчас"; s.Status = "Обновлено"; }
-    async Task UpdateAllSubs() { SubBusy = true; foreach (var s in Subs.ToList()) await UpdateSub(s); SubBusy = false; ShowToast("Подписки обновлены"); }
-
-    // ---------- routing ----------
-    public ObservableCollection<RuleItem> Rules { get; } public RuleItem? SelectedRule { get => _selRule; set => Set(ref _selRule, value); } RuleItem? _selRule;
-    public string[] DefaultOutbounds { get; } = { "Прокси", "Напрямую" }; int _defOut; public int DefaultOutbound { get => _defOut; set { if (Set(ref _defOut, value)) Raise(nameof(RuleJson)); } }
-    public Cmd AddRuleCmd { get; } public Cmd RemoveRuleCmd { get; } public Cmd RuleUpCmd { get; } public Cmd RuleDownCmd { get; } public Cmd ApplyRoutingCmd { get; }
-    void MoveRule(int d) { var r = SelectedRule; if (r == null) return; int i = Rules.IndexOf(r), j = i + d; if (j < 0 || j >= Rules.Count) return; Rules.Move(i, j); SelectedRule = r; Raise(nameof(RuleJson)); }
-    public string RuleJson
+    async Task UpdateSub(SubscriptionItem s)
     {
-        get
-        {
-            var sb = new StringBuilder("{\n  \"route\": {\n    \"rules\": [\n"); var on = Rules.Where(r => r.Enabled).ToList();
-            for (int i = 0; i < on.Count; i++)
-            {
-                var r = on[i]; string key = r.Kind switch { "Домен" => "domain", "Суффикс домена" => "domain_suffix", "IP / CIDR" => "ip_cidr", "Процесс" => "process_name", "Набор правил" => "rule_set", _ => "port" };
-                string outb = r.Action switch { "Прокси" => "proxy", "Напрямую" => "direct", _ => "block" };
-                sb.Append($"      {{ \"{key}\": [\"{r.Match}\"], \"outbound\": \"{outb}\" }}{(i < on.Count - 1 ? "," : "")}\n");
-            }
-            sb.Append($"    ],\n    \"final\": \"{(DefaultOutbound == 0 ? "proxy" : "direct")}\"\n  }}\n}}"); return sb.ToString();
-        }
+        s.Status = "Обновляется…";
+        try { var r = await _lib.UpdateSubscriptionAsync(s.Id); s.Status = "Обновлено"; Log("INFO", "subs", $"Подписка «{s.Name}»: серверов {r.Nodes.Count}, пропущено {r.Skipped}"); foreach (var w in r.Warnings.Take(5)) Log("WARN", "subs", w); }
+        catch (SubscriptionFetchException e) { s.Status = "Ошибка"; Log("ERROR", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }
     }
-
-    // ---------- zapret / masking ----------
-    public ObservableCollection<PresetItem> Presets { get; } public PresetItem? SelectedPreset { get => _selPreset; set => Set(ref _selPreset, value); } PresetItem? _selPreset;
-    public Cmd TogglePresetCmd { get; } public Cmd TunePresetCmd { get; } public Cmd ImportPresetCmd { get; }
-
-    // ---------- services ----------
-    public ObservableCollection<ServiceItem> Services { get; } public ServiceItem? SelectedService { get => _selSvc; set => Set(ref _selSvc, value); } ServiceItem? _selSvc;
-    public Cmd PinCmd { get; } public Cmd UnpinCmd { get; }
+    async Task UpdateAllSubs() { SubBusy = true; try { foreach (var s in Subs.ToList()) await UpdateSub(s); SyncFromLibrary(); ShowToast("Подписки обновлены"); } finally { SubBusy = false; } }
 
     // ---------- logs ----------
     readonly List<LogLine> _logs = new(); IReadOnlyList<LogLine> _vis = Array.Empty<LogLine>(); string _logQ = ""; int _logLvl; bool _logPause;
@@ -332,21 +347,8 @@ public sealed class MainVM : Obs
     void RefreshLogs() { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; LogVisible = _logs.Where(l => Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase))).TakeLast(300).ToList(); }
     public IReadOnlyList<LogLine> RecentLog => _logs.TakeLast(5).Reverse().ToList();
 
-    // ---------- history ----------
-    public List<HistoryItem> HistoryAll { get; } IReadOnlyList<HistoryItem> _hist = Array.Empty<HistoryItem>(); int _histRange = 2;
-    public string[] RangeNames { get; } = { "Сегодня", "Неделя", "Всё время" }; public IReadOnlyList<ProcStat> Procs { get; }
-    public IReadOnlyList<HistoryItem> History { get => _hist; private set => Set(ref _hist, value); }
-    public int HistRange { get => _histRange; set { if (Set(ref _histRange, value)) RefreshHistory(); } }
-    string _histTotal = ""; public string HistoryTotal { get => _histTotal; private set => Set(ref _histTotal, value); }
-    void RefreshHistory() { var from = _histRange switch { 0 => DateTime.Today, 1 => DateTime.Now.AddDays(-7), _ => DateTime.MinValue }; History = HistoryAll.Where(h => h.When >= from).ToList(); HistoryTotal = $"{History.Count} подключений"; }
-
-    // ---------- updates / cores / sharing ----------
-    public ObservableCollection<CoreInfo> Cores { get; } public CoreInfo? SelectedCore { get => _selCore; set => Set(ref _selCore, value); } CoreInfo? _selCore; public ObservableCollection<ClientItem> Clients { get; }
-    public Cmd CheckUpdatesCmd { get; } public Cmd InstallUpdateCmd { get; } public Cmd UpdateCoreCmd { get; } public Cmd ClearClientsCmd { get; } public Cmd ResetCmd { get; } public Cmd DiagCmd { get; }
-    string _updText = "Версия 0.8.138 — актуальная"; int _updPct; bool _updAvail, _updBusy;
-    public string UpdateText { get => _updText; private set => Set(ref _updText, value); } public int UpdatePercent { get => _updPct; private set => Set(ref _updPct, value); }
-    public bool UpdateAvailable { get => _updAvail; private set => Set(ref _updAvail, value); } public bool UpdateBusy { get => _updBusy; private set => Set(ref _updBusy, value); }
-    async Task CheckUpdates() { UpdateBusy = true; UpdateText = "Проверка обновлений…"; await Task.Delay(1100); UpdateBusy = false; UpdateAvailable = true; UpdateText = "Доступна новая версия: v0.8.139"; }
-    async Task InstallUpdate() { UpdateBusy = true; for (int i = 0; i <= 100; i += 4) { UpdatePercent = i; UpdateText = $"Загрузка: {i}%"; await Task.Delay(45); } UpdateText = "Установка и перезапуск…"; await Task.Delay(900); UpdateBusy = false; UpdateAvailable = false; UpdatePercent = 0; UpdateText = "Версия 0.8.139 — актуальная (демо: перезапуск не выполняется)"; }
-    async Task UpdateCore(CoreInfo c) { c.Busy = true; c.Status = "Загрузка…"; for (int i = 0; i <= 100; i += 10) { c.Progress = i; await Task.Delay(70); } c.Busy = false; c.Progress = 0; c.Status = "Актуально"; ShowToast($"{c.Name} обновлён"); }
+    // ---------- about ----------
+    public ObservableCollection<CoreInfo> Cores { get; } public CoreInfo? SelectedCore { get => _selCore; set => Set(ref _selCore, value); } CoreInfo? _selCore;
+    public Cmd ResetCmd { get; }
+    public string VersionLine => $"Версия {Version} · Windows x64";
 }

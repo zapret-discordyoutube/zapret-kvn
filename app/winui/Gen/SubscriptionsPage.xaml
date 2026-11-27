@@ -8,12 +8,11 @@
     </StackPanel></Grid>
     <ListView Grid.Row="1" ItemsSource="{Binding Subs}" SelectedItem="{Binding SelectedSub, Mode=TwoWay}" SelectionMode="Single">
       <ListView.ItemTemplate><DataTemplate>
-        <Grid Height="84" MinWidth="700"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="150"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid Height="84" MinWidth="700"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{Binding Url}" Style="{StaticResource Mono}" Opacity="0.6" Margin="0,2,0,0"/>
             <StackPanel Orientation="Horizontal" Margin="0,4,0,0"><Border Style="{StaticResource Pill}"><TextBlock Text="{Binding Status}" Style="{StaticResource Muted}"/></Border><TextBlock Text="{Binding Updated}" Style="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/></StackPanel></StackPanel>
           <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Nodes}" FontSize="20" FontWeight="SemiBold"/><TextBlock Text="серверов" Style="{StaticResource Muted}"/></StackPanel>
           <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="{Binding Traffic}"/><TextBlock Text="{Binding Expires}" Style="{StaticResource Muted}"/></StackPanel>
-          <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock Text="Автообновление" Style="{StaticResource Muted}" Margin="0,0,0,4"/><ToggleSwitch IsOn="{Binding Auto, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" /></StackPanel>
         </Grid></DataTemplate></ListView.ItemTemplate>
     </ListView>
   </Grid>

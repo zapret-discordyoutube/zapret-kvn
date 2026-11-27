@@ -16,10 +16,9 @@
               <StackPanel>
                 <Button Content="Запустить проверку" Command="{Binding RunDiagCmd}" IsEnabled="{Binding NotDiagBusy}" Margin="0,0,0,10"/>
                 <ItemsControl ItemsSource="{Binding DiagSteps}"><ItemsControl.ItemTemplate><DataTemplate>
-                  <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Glyph}" Foreground="{Binding Status, Converter={StaticResource DiagBrush}}" FontSize="15" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="2" Text="{Binding Detail}" Style="{StaticResource Muted}" VerticalAlignment="Center"/></Grid>
+                  <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <TextBlock VerticalAlignment="Top" Margin="0,2,0,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Glyph}" Foreground="{Binding Status, Converter={StaticResource DiagBrush}}" FontSize="15" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}"/><TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel></Grid>
                 </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
                 <TextBlock Text="{Binding DiagSummary}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
               </StackPanel>
@@ -52,19 +51,15 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border x:Name="CardQuick" Style="{StaticResource Card}" Padding="18,14">
           <StackPanel>
-            <TextBlock Text="Быстрые настройки" Style="{StaticResource Section}" Margin="0,0,0,6"/>
-            <Grid Margin="0,6"><TextBlock Text="Режим TUN" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.Tun, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
-            <Grid Margin="0,6"><TextBlock Text="Системный прокси" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.SysProxy, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
-            <Grid Margin="0,6"><TextBlock Text="Аварийный выключатель" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.KillSwitch, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
-            <Grid Margin="0,6"><TextBlock Text="Блокировать QUIC" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.BlockQuic, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
-            <Grid Margin="0,6"><TextBlock Text="Россия напрямую" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.BypassRu, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
-            <Grid Margin="0,6"><TextBlock Text="WARP как входной хоп" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.WarpHop, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
+            <TextBlock Text="Режим" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+            <Grid Margin="0,6"><TextBlock Text="Весь трафик через туннель (TUN)" VerticalAlignment="Center"/><ToggleSwitch IsOn="{Binding Cfg.Tun, Mode=TwoWay}" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"/></Grid>
+            <TextBlock Text="Выключено: приложения используют системный прокси. Режим применяется при следующем подключении." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
           </StackPanel>
         </Border>
         <StackPanel Grid.Column="2">
           <Border x:Name="CardTop" Style="{StaticResource Card}" Padding="18,14">
             <StackPanel>
-              <TextBlock Text="Самые быстрые серверы" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+              <TextBlock Text="Избранное и текущий сервер" Style="{StaticResource Section}" Margin="0,0,0,6"/>
               <ItemsControl ItemsSource="{Binding Top}"><ItemsControl.ItemTemplate><DataTemplate>
                 <Grid Margin="0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <Border Width="30" Height="22" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Margin="0,0,12,0" VerticalAlignment="Center"><Image Source="{Binding Country, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>

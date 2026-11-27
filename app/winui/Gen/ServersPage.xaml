@@ -7,14 +7,12 @@
       <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Margin="8,0,0,0" Width="160"/>
       <ComboBox Grid.Column="2" ItemsSource="{Binding GroupNames}" SelectedIndex="{Binding Cfg.GroupMode, Mode=TwoWay}" Margin="8,0,0,0" Width="150"/>
       <ToggleButton Grid.Column="3" Style="{StaticResource ChipToggle}" Content="★" IsChecked="{Binding FavOnly, Mode=TwoWay}" Margin="8,0,0,0" ToolTipService.ToolTip="Только избранные"/>
-      <Button Grid.Column="4" Content="{Binding TestButtonText}" Command="{Binding TestToggleCmd}" Margin="18,0,0,0" Padding="14,0"/>
       <Button Grid.Column="5" Style="{StaticResource PrimaryButton}" Command="{Binding AddServerCmd}" Margin="8,0,0,0" Padding="14,0"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE710;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Добавить"/></StackPanel></Button>
       <Button x:Name="MoreBtn" Grid.Column="6" Style="{StaticResource GhostButton}" Margin="8,0,0,0"><FontIcon Glyph="&#xE712;" FontSize="16" /></Button>
     </Grid>
     <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Grid Visibility="{Binding Testing, Converter={StaticResource Vis}}" Margin="16,10,16,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ProgressBar Value="{Binding TestPercent, Mode=OneWay}" Maximum="100" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding TestText}" Style="{StaticResource Muted}" Margin="10,0,0,0"/></Grid>
         <Grid Grid.Row="1" Margin="16,12,16,8">
           <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="56"/><ColumnDefinition Width="*" MinWidth="170"/><ColumnDefinition Width="130"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="140"/><ColumnDefinition Width="92"/></Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="" Style="{StaticResource Muted}"/>

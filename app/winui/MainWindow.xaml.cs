@@ -13,7 +13,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + (System.Reflection.Assembly.GetExecutingAssembly().GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "0"); AppWindow.Resize(new SizeInt32(1320, 860));
+        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; AppWindow.Resize(new SizeInt32(1320, 860));
         _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this);
         foreach (var n in Kvn.Ui.Nav.Items)
         {
@@ -33,9 +33,9 @@ public sealed partial class MainWindow : Window
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
         _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
         _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
-        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Stats.Save(true); _tray.Dispose(); Application.Current.Exit(); });
+        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); Application.Current.Exit(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
-        Closed += (_, _) => { _vm.Stats.Save(true); _tray.Dispose(); };
+        Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); };
         NavView.SelectedItem = NavView.MenuItems[0];
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
         else { if (_vm.Cfg.StartMinimized) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
@@ -127,7 +127,7 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
-        await Task.Delay(2600); _vm.Prefill();
+        await Task.Delay(2600);
         Open("dashboard"); _vm.RunDiagCmd.Execute(null); if (_pages.TryGetValue("dashboard", out var dpg) && dpg is Kvn.Ui.Pages.DashboardPage dp) dp.ExpandDiag(); await Task.Delay(3600); await Save(Path.Combine(dir, $"{theme}-dashboard-diag.png"));
         _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
         _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);
@@ -144,7 +144,7 @@ public sealed partial class MainWindow : Window
             var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
         }
-        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM { Name = "DE Frankfurt 03", Address = "203.0.113.17", Sni = "www.microsoft.com", Link = "vless://11111111-2222-3333-4444-555555555555@203.0.113.17:443?sni=www.microsoft.com#DE%20Frankfurt%2003" }), ("dlg-tune", new TuneVM { Preset = "Универсальный" }) })
+        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM()), ("dlg-sub", new SubVM()) })
         {
             var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-{name}.png"));

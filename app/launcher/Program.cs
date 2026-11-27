@@ -18,8 +18,8 @@ static class Program
         if (!File.Exists(app)) { MessageBoxW(IntPtr.Zero, "Не найдена папка app рядом с ZapretKVN.exe.\nПереустановите программу или распакуйте архив целиком.", Caption, 0x10); return 1; }
         try
         {
-            var psi = new ProcessStartInfo(app) { WorkingDirectory = Path.GetDirectoryName(app)!, UseShellExecute = false };
-            foreach (var a in args) psi.ArgumentList.Add(a);
+            // The app asks for administrator rights (TUN needs them): ShellExecute shows the one UAC prompt, a plain CreateProcess would fail with error 740.
+            var psi = new ProcessStartInfo(app) { WorkingDirectory = Path.GetDirectoryName(app)!, UseShellExecute = true, Verb = "runas", Arguments = string.Join(' ', args.Select(a => a.Contains(' ') ? '"' + a + '"' : a)) };
             Process.Start(psi); return 0;
         }
         catch (Exception e) { MessageBoxW(IntPtr.Zero, "Не удалось запустить программу:\n" + e.Message, Caption, 0x10); return 1; }
@@ -32,7 +32,7 @@ static class Program
         if (!silent)
         {
             if (MessageBoxW(IntPtr.Zero, "Удалить Zapret KVN с этого компьютера?", Caption, 0x24 /* YESNO + QUESTION */) != 6) return 0;
-            purge = MessageBoxW(IntPtr.Zero, "Удалить также настройки и статистику?\n(папка %APPDATA%\\KvnSpike; если оставить, они пригодятся при повторной установке)", Caption, 0x24) == 6;
+            purge = MessageBoxW(IntPtr.Zero, "Удалить также настройки и статистику?\n(папка %APPDATA%\\ZapretKVN-next; если оставить, они пригодятся при повторной установке)", Caption, 0x24) == 6;
         }
         var tmp = Path.Combine(Path.GetTempPath(), "zapretkvn-uninstall-" + Environment.ProcessId + ".exe");
         File.Copy(Environment.ProcessPath!, tmp, true);
@@ -51,7 +51,7 @@ static class Program
             try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch { }
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
             for (int t = 0; t < 10 && Directory.Exists(dir); t++) { try { Directory.Delete(dir, true); } catch { Thread.Sleep(500); } }
-            if (purge) { try { var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KvnSpike"); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { } }
+            if (purge) { try { var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZapretKVN-next"); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { } }
             if (!silent) MessageBoxW(IntPtr.Zero, Directory.Exists(dir) ? "Программа удалена, но часть файлов осталась в папке:\n" + dir : "Zapret KVN удалён.", Caption, 0x40);
         }
         catch (Exception e) { if (!silent) MessageBoxW(IntPtr.Zero, "Не удалось удалить программу:\n" + e.Message, Caption, 0x10); return 1; }
