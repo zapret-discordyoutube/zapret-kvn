@@ -58,7 +58,7 @@ public static class RuntimePlanner
         return node.Core switch
         {
             ProtocolCore.Hysteria => PlanHysteriaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            ProtocolCore.Amnezia => throw new NotPortedException("Amnezia sidecar plan"),
+            ProtocolCore.Amnezia => PlanAmneziaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Xray => throw new NotPortedException("hybrid Xray sidecar plan"),
             ProtocolCore.Naive => throw new NotPortedException("Naive sidecar plan"),
             _ => throw new NotPortedException("native sing-box outbound plan"),
@@ -82,6 +82,37 @@ public static class RuntimePlanner
     };
     // TODO(M2): `redact_runtime_log` (diagnostics/runtime_logging.py) hides addresses embedded in names; until it is ported the label is only whitespace-collapsed.
     static string SafeField(string value, string fallback, int limit) { var clean = string.Join(" ", (value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)); if (clean.Length > limit) clean = clean[..limit]; return clean.Length > 0 ? clean : fallback; }
+
+    static readonly string[] AmneziaEndpointFields = { "address", "private_key", "mtu", "listen_port", "peers", "amnezia" };
+    static readonly HashSet<string> AmneziaMetadata = new() { "type", "tag", "_dns" };
+
+    /// `_plan_amnezia_sidecar_runtime`: the official Amnezia device behind a loopback SOCKS5 relay, DNS hijacked through a direct inbound.
+    static JsonObject PlanAmneziaSidecar(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, string transportTag = "proxy", bool usedSelectedNode = true)
+    {
+        var raw = (JsonObject)node.Outbound.DeepClone();
+        if (raw["system"] is JsonValue sv && sv.TryGetValue<bool>(out var sb) && !sb) raw.Remove("system");
+        var unsupported = raw.Select(kv => kv.Key).Where(k => !AmneziaEndpointFields.Contains(k) && !AmneziaMetadata.Contains(k)).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        if (unsupported.Count > 0) throw new ArgumentException("Amnezia client relay does not support endpoint fields: " + string.Join(", ", unsupported));
+        var endpoint = new JsonObject(); foreach (var key in AmneziaEndpointFields) if (raw[key] is { } v) endpoint[key] = v.DeepClone();
+        if (!endpoint.ContainsKey("mtu")) endpoint["mtu"] = 1280;
+        int relayPort = env.FindFreePort(11819);
+        int dnsPort = env.FindFreePort(11829); if (dnsPort == relayPort) dnsPort = env.FindFreePort(dnsPort + 1);
+        var (user, password) = env.LoopbackCredentials("amnezia-relay", 32);
+        const string dnsTag = "__app_amnezia_dns";
+        if (runtime["inbounds"] is JsonArray existing && existing.Any(i => i is JsonObject o && o["tag"]?.ToString() == dnsTag)) throw new ArgumentException("Reserved Amnezia DNS inbound tag is already in use");
+        SingboxContracts.EnsureArray(runtime, "inbounds").Add(new JsonObject { ["type"] = "direct", ["tag"] = dnsTag, ["listen"] = ProxyHost, ["listen_port"] = dnsPort, ["network"] = "tcp" });
+        ((JsonArray)runtime["outbounds"]!)[proxyIndex] = new JsonObject { ["type"] = "socks", ["tag"] = transportTag, ["server"] = ProxyHost, ["server_port"] = relayPort, ["version"] = "5", ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost };
+        // Physical binding belongs to the relay's mandatory socket contract: no second direct-routing rule.
+        SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(runtime, "route"), "rules").Insert(0, new JsonObject { ["inbound"] = new JsonArray((JsonNode?)dnsTag), ["action"] = "hijack-dns" });
+        DnsContract.Validate(runtime);
+        var plan = NewPlan("amnezia_sidecar", doc, sourcePath, runtime, transportTag == "proxy", usedSelectedNode, sel, clash);
+        plan["amnezia_sidecar"] = new JsonObject
+        {
+            ["relay_port"] = relayPort, ["relay_username"] = user, ["relay_password"] = password, ["context"] = Identity(node),
+            ["config"] = new JsonObject { ["endpoint"] = endpoint, ["listen"] = $"{ProxyHost}:{relayPort}", ["dns_address"] = $"{ProxyHost}:{dnsPort}", ["username"] = user, ["password"] = password },
+        };
+        return plan;
+    }
 
     static JsonObject PlanHysteriaSidecar(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath)
     {

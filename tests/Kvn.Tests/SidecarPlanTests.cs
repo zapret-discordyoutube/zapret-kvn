@@ -31,5 +31,6 @@ public class SidecarPlanTests
         Assert.True(problems.Count == 0, $"{problems.Count} differences over {checkedCount} plans: " + string.Join("; ", problems.Take(24)));
     }
 
+    [RealDataFact] public void AmneziaWG_plans_equal_python_for_the_real_node_in_tun_and_proxy() => CheckSource("awg");
     [RealDataFact] public void Hysteria2_plans_equal_python_for_every_real_node_in_tun_and_proxy() => CheckSource("hysteria2");
 }
