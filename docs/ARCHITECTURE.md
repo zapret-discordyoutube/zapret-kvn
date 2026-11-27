@@ -1,0 +1,70 @@
+# Zapret KVN next: all C#, one process
+
+Owner decision 2026-11-27: the Windows application is rewritten in C# (.NET 10, WinUI 3), as ONE process: UI and logic together,
+no Python, no separate backend service. Goals: faster (start, switching, UI never blocked), architecturally clean, fewer bugs.
+The current Python app (`../windows`) keeps shipping until the new one is stable; this project does not touch it.
+
+## Non-negotiable rules carried over (owner decisions, see `../AGENTS.md` and `../windows/docs/RUNTIME_MODULES.md`)
+
+1. **Native cores, sing-box is the gasket (2026-11-04).** Every protocol runs on its own complete native core: VLESS, VMess, Trojan -> Xray;
+   Hysteria2 -> Hysteria; WireGuard/AWG -> Amnezia; Naive -> stock naive; the rest -> sing-box. sing-box alone owns TUN, routing, DNS,
+   protected sockets. Never reimplement or approximate a protocol in app code. The cores stay separate OS processes (Go/C++), exactly
+   as today. The ownership table is a pure function (`ProtocolCore`, port of `protocol_core.py`) with no capability probing.
+2. **Routing and DNS come from the original core JSON** (sing-box templates, per-section merge on update). No custom routing DSL.
+3. **Tests run on real data (2026-11-25):** real subscription of the vpnbot test person (`~/.config/kvn-test-subscription`, never printed),
+   real planner output, real cores on win10. No invented configs. Differential tests: the C# planner must produce the same
+   runtime JSON as the Python planner for every real node (golden files captured from the Python app).
+4. **Secrets never in logs or exports** (redaction on the writer thread, as `redact_runtime_log` does today).
+5. **Privacy:** domains and IPs stay on the device except in the diagnostics archive the user sends on purpose.
+
+## Layers (each a project; dependencies point down only)
+
+| Project | Contents | Ports from (Python) | Notes |
+|---|---|---|---|
+| `Kvn.Domain` | Node, Subscription, Settings, Rule models; `ProtocolCore` ownership | `application/protocol_core.py`, `profiles/` | pure, no I/O, no UI |
+| `Kvn.Import` | link parsers (vless, vmess, trojan, ss, hysteria2, tuic, naive, wg/awg, happ keys), subscription client | `importer/link_parser.py` (1.5k lines), `happ_keys.py` (1.8k), `subscription_http.py` | pure parsers + one HTTP class |
+| `Kvn.Runtime` | planner: nodes + settings -> sing-box/Xray/Hysteria/Amnezia/Naive configs; template sync; WARP entry; UDP relays; IPv6-first | `engines/singbox/runtime_planner.py` (1.8k), `warp_entry.py`, `template_sync.py` | pure functions, golden-file tested |
+| `Kvn.Cores` | process supervision, health, log redaction, WinDivert/TUN lifecycle through sing-box | `application/controller.py` (5.5k, split), `engines/*/manager.py` | the only layer that starts processes |
+| `Kvn.Services` | selection transaction, probes, traffic stats and peaks, reports, updater, WARP registration | `server_selection`, `network/`, `client_reports/`, `updates/` | async, cancellable, no globals |
+| `Kvn.App` | WinUI 3 shell, pages, view-models, tray (the prototype in `../../kvn-ui-spike` is the start) | `ui/` | thin: presents and switches |
+
+## Runtime model (the "faster" part)
+
+- UI thread only draws. Everything else runs on the thread pool through `async`/`Task` with `CancellationToken`; results come back as
+  immutable snapshots over `Channel<T>` event streams. No timers or polling inside services for the UI's needs; the UI samples at its own pace.
+- State of 2000+ servers is an immutable snapshot with incremental diffs; lists are virtualized; a server switch is one transaction
+  (target vs serving node, as `SelectionTransaction` today) and can never block the UI.
+- Budgets (measured in CI on win10): window visible < 300 ms after launch; runtime plan for 2000 real nodes < 50 ms (Python: 30 ms);
+  server switch UI never blocked > 16 ms; idle CPU ~0 (animations stop when nothing moves).
+- ReadyToRun builds; heavy work (geo data, rule sets) lazy and off the UI thread.
+
+## Process and privilege model
+
+One process, elevated (TUN and WinDivert need it), like the Python app today (requireAdministrator manifest). Verified 2026-11-27: a self-contained
+WinUI 3 build runs elevated and closes cleanly. Consequences to design for: autostart through a Task Scheduler task with highest privileges
+(a Run key cannot elevate silently), tray and drag-and-drop under elevation, installer registers the task. Cores are children of this process
+and are killed with it (job object), which also fixes the stray-helper class of bugs.
+
+## Data and migration
+
+- Same file formats where they matter: the Python app's encrypted state (`profiles/storage.py`), `data/templates`, the core lock
+  (`scripts/core-lock.windows-x64.json`) and the core patches (Go, built by the existing scripts) are reused, not reinvented.
+- First start imports the Python app's data folder once (read-only), asks before connecting (auto connect stays off until reviewed).
+- Side by side install (own folder, own data) until the beta is accepted.
+
+## Milestones (each ends with a real-data proof)
+
+- **M0 foundation:** solution, CI-less build on win10, `Kvn.Domain` + ownership table, real-data test helper (skips without the key).
+- **M1 read-only real data:** parsers + subscription client; UI shows the real servers/subscriptions. Proof: parse all real nodes, same
+  scheme/core/name/count as the Python importer.
+- **M2 planner parity:** `Kvn.Runtime` reproduces Python runtime configs for every real node (golden diff). Proof: zero diff.
+- **M3 connect:** supervise sing-box + Xray/Hysteria/Amnezia/Naive; TUN and proxy modes; a real page through the chain on win10.
+- **M4 features:** selection/probes, WARP entry, IPv6-first, masking (Zapret/winws2), service slots, routing editor, diagnostics.
+- **M5 product:** installer + updater (decided later), reports, migration, tour, localisation (Russian UI), accessibility.
+- **M6 beta** next to the Python app, then the stable release flow of `../AGENTS.md` (same gates).
+
+## Open decisions
+
+- Updater design (reuse the existing signed-zip update store vs a new channel); installer = own small installer (prototype exists) vs MSIX.
+- Where the repository lives (new Forgejo repo under `zapretkvn`); the prototype stays as a design reference.
+- Shrinking the package: the Windows App SDK meta-package pulls ONNX/DirectML (~40 MB) that the app never uses; reference only the needed components.
