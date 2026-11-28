@@ -65,17 +65,6 @@
           </Grid>
         </StackPanel>
       </Grid>
-      <Border x:Name="CardTop" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">
-            <StackPanel>
-              <TextBlock Text="Избранное и текущий сервер" Style="{StaticResource Section}" Margin="0,0,0,6"/>
-              <ItemsControl ItemsSource="{Binding Top}"><ItemsControl.ItemTemplate><DataTemplate>
-                <Grid Margin="0,5"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <Border Width="30" Height="22" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Margin="0,0,12,0" VerticalAlignment="Center"><Image Source="{Binding Country, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>
-                  <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}"/><TextBlock Text="{Binding Proto}" Style="{StaticResource Muted}"/></StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding PingText}" FontWeight="SemiBold" Foreground="{Binding PingKind, Converter={StaticResource PingBrush}}" VerticalAlignment="Center"/>
-                </Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-            </StackPanel>
-          </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -7,15 +7,13 @@ public sealed class TrayIcon : IDisposable
 {
     readonly NotifyIcon _ni; readonly ToolStripMenuItem _toggle; Icon? _icon;
     public event Action? Open, Toggle, Exit;
+    /// The right button: the app shows its own popup menu at this screen point (the native menu is not used).
+    public event Action<System.Drawing.Point>? RightClick;
     public TrayIcon()
     {
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Открыть Zapret KVN", null, (_, _) => Open?.Invoke());
-        _toggle = new ToolStripMenuItem("Подключиться"); _toggle.Click += (_, _) => Toggle?.Invoke(); menu.Items.Add(_toggle);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Выход", null, (_, _) => Exit?.Invoke());
-        _ni = new NotifyIcon { Text = "Zapret KVN", Visible = true, ContextMenuStrip = menu };
-        _ni.DoubleClick += (_, _) => Open?.Invoke();
+        _toggle = new ToolStripMenuItem("Подключиться");
+        _ni = new NotifyIcon { Text = "Zapret KVN", Visible = true };
+        _ni.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) RightClick?.Invoke(Cursor.Position); else if (e.Button == MouseButtons.Left) Open?.Invoke(); };
         SetState("off");
     }
     public void SetState(string key)

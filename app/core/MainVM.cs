@@ -514,7 +514,7 @@ public sealed class MainVM : Obs
     public Cmd CopyHttpCmd => new(() => { CopyRequested?.Invoke(ProxyHttpText); ShowToast("Скопировано: HTTP " + ProxyHttpText); });
     public string ModeText => Cfg.Tun ? "Режим TUN" : "Системный прокси";
     public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : "Через туннель идут программы, которые используют прокси Windows";
-    public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 ? " · " + CurrentCore : "");
+    public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 && !string.Equals(CurrentCore, CurrentProto, StringComparison.OrdinalIgnoreCase) ? " · " + CurrentCore : "");
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);
@@ -587,6 +587,7 @@ public sealed class MainVM : Obs
     {
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
+        Raise(nameof(TrayTitle), nameof(TraySub));
         foreach (var o in All.Where(o => o.IsTarget)) o.IsTarget = false; if (s == LinkState.Connecting && CurrentServer != null) { CurrentServer.IsTarget = true; Rebuild(); }
         if (s == LinkState.On)
         {
@@ -733,6 +734,11 @@ public sealed class MainVM : Obs
         Rows = rows; CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
+    /// Switch to this server (the tray menu): select its row and connect.
+    public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
+    /// The two lines at the top of the tray menu.
+    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting => "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });
     public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
