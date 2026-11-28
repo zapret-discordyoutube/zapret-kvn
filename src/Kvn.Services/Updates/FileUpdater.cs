@@ -13,7 +13,10 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     string NextPath => Path.Combine(Root!, AppSwap.UpdateDir, NextList);
 
     /// What an update to this signed release would take, or null when the copy has no package root. Hashes the installed folder, so it runs off the UI thread.
-    public UpdatePlan? Plan(Manifest manifest) => Root is null ? null : UpdatePlan.Make(manifest, PackageInventory.Scan(appDirectory));
+    public UpdatePlan? Plan(Manifest manifest) => Root is null ? null : UpdatePlan.Make(manifest, PackageInventory.Scan(appDirectory, HashCache));
+
+    /// Checksums of the installed files by size and time, kept between runs (`data\\runtime\\update-hashes.json`).
+    public Kvn.Services.Sharing.HashCache HashCache { get; } = new(Path.Combine(dataDirectory, "runtime", "update-hashes.json"));
 
     /// Download the missing files (neighbours first when there are any), build and verify the new folder and tell the launcher about it. Throws `UpdateException` for a file that does not match the signed list; then nothing is staged.
     public async Task StageAsync(SignedRelease signed, UpdatePlan plan, HttpClient http, IReadOnlyList<Neighbour>? neighbours = null, IProgress<double>? progress = null, CancellationToken ct = default)

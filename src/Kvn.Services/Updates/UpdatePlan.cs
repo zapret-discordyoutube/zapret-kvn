@@ -29,18 +29,27 @@ public sealed record UpdatePlan(IReadOnlyList<FileEntry> Keep, IReadOnlyList<(Fi
     }
 }
 
-/// The hashes of the files of an installed folder (`app\`), by relative path with `/`.
+/// The hashes of the files of an installed folder (`app\`), by relative path with `/`. All cores hash at once, and a file whose size and modification time have not changed since the last scan is not read again (the checksums are kept in `cache`):
+/// the first check of an installation hashes about 500 MB, every later one reads nothing but the directory.
 public static class PackageInventory
 {
-    public static IReadOnlyDictionary<string, InstalledFile> Scan(string directory)
+    public static IReadOnlyDictionary<string, InstalledFile> Scan(string directory, Kvn.Services.Sharing.HashCache? cache = null)
     {
         var result = new System.Collections.Concurrent.ConcurrentDictionary<string, InstalledFile>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(directory)) return result;
-        Parallel.ForEach(Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, file =>
+        // the biggest files first: they decide how long the scan takes, so they must not start last
+        var files = new DirectoryInfo(directory).EnumerateFiles("*", SearchOption.AllDirectories).OrderByDescending(f => f.Length).ToList();
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, file =>
         {
-            try { using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan); var sha = Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant(); result[Path.GetRelativePath(directory, file).Replace('\\', '/')] = new InstalledFile(s.Length, sha); }
+            try
+            {
+                string? sha;
+                if (cache is not null) sha = cache.Sha256(file.FullName);
+                else { using var s = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan); sha = Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant(); }
+                if (sha is not null) result[Path.GetRelativePath(directory, file.FullName).Replace('\\', '/')] = new InstalledFile(file.Length, sha);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         });
-        return result;
+        cache?.SaveIfDirty(); return result;
     }
 }
