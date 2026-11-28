@@ -16,12 +16,13 @@ public static class Nav
         new("servers", "Серверы", "\uE774", false, new Tab[] { new("list", "Список"), new("subs", "Подписки") }),
         new("routing", "Маршрутизация", "\uE8AB", false, new Tab[] { new("rules", "Правила"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }),
         new("zapret", "Zapret", "\uE72E"),
+        new("masking", "Маскировка", "\uE928"),
         new("logs", "Журнал", "\uE9D9"),
         new("settings", "Настройки", "\uE713", true, new Tab[] { new("general", "Параметры"), new("about", "О программе") }),
     };
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
-        "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "logs" => new LogsPage(), "zapret" => new ZapretPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
+        "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "logs" => new LogsPage(), "zapret" => new ZapretPage(), "masking" => new MaskingPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
         "general" => new SettingsPage(), "about" => new AboutPage(),
         _ => throw new ArgumentException(key),
     };

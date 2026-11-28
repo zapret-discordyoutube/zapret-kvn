@@ -133,6 +133,12 @@ public sealed class Settings : Obs
         TcpProxyEnabled = _zTcpOn, QuicProxyEnabled = _zQuicOn, WireguardEnabled = _zWgOn, TcpStrategyId = _zTcp, QuicStrategyId = _zQuic, WireguardStrategyId = _zWg,
         TcpCustomArgs = _zTcpCustom, QuicCustomArgs = _zQuicCustom, WireguardCustomArgs = _zWgCustom,
     };
+    // ---- Masking ("Маскировка"): the document in the format shared with Android (schema, enabled, global, overrides); decisions live in Kvn.Masking ----
+    string _mask = "";
+    public string MaskingDocument { get => _mask; set => Set(ref _mask, value ?? ""); }
+    public Kvn.Masking.MaskingSettings MaskingValue() => Kvn.Masking.Codec.DecodeText(_mask);
+    /// Writes the settings, carrying over keys of the previous document that this build does not know (a rollback keeps what a newer build stored).
+    public void SetMasking(Kvn.Masking.MaskingSettings value) => MaskingDocument = Kvn.Masking.Codec.EncodeText(value, _mask);
     /// Start with Windows (a scheduled task with the highest rights; see Autostart).
     public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
     /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).

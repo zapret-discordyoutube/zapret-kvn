@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Kvn.Cores;
+using Kvn.Masking;
 using Kvn.Runtime;
 using Kvn.Zapret;
 namespace Kvn.Services;
@@ -40,6 +41,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action<string>? Notice;
     /// Our Zapret was in the way of the tunnel: its autostart must be switched off.
     public event Action? ZapretConflict;
+    /// Masking ("Маскировка"): a connect runs a masked COPY of the server, built from the current settings (and the trial of "Подбор"). Null: no masking.
+    public MaskingRuntime? Masking { get; set; }
     public void AttachZapret(ZapretService zapret)
     {
         Zapret = zapret;
@@ -74,6 +77,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
                 var node = PlanNode.From(server.ToImported(), server.Id);
+                if (Masking is { } masking)
+                {
+                    var notes = new List<string>(); var masked = masking.Mask(node, notes); bool changed = !ReferenceEquals(masked, node); node = masked;
+                    var line = masking.TrialLogLine ?? MaskingRuntime.Describe(masking.Current, changed ? 1 : 0, notes); if (line is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "masking", line));
+                }
                 if (Zapret is { } zapret)
                 {
                     if (!zapret.Available) { if (zapret.Required(node)) throw new ZapretException("Не найден winws2.exe: обход Zapret для этого сервера включён, поэтому VPN не запускается"); }

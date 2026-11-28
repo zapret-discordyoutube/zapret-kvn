@@ -14,6 +14,8 @@ public static class DialogContent
         PresetEditVM => new Dialogs.PresetDialog { DataContext = vm },
         StrategyPickVM => new Dialogs.StrategyDialog { DataContext = vm },
         SimpleRuleVM => new Dialogs.SimpleRuleDialog { DataContext = vm },
+        MaskingCustomVM => new Dialogs.MaskingCustomDialog { DataContext = vm },
+        MaskingTuneVM => new Dialogs.MaskingTuneDialog { DataContext = vm },
         _ => throw new ArgumentException("no dialog for " + vm.GetType().Name),
     };
 }

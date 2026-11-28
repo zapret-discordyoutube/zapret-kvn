@@ -3,6 +3,8 @@ using System.Net;
 using Kvn.Cores;
 using Kvn.Domain;
 using Kvn.Import;
+using Kvn.Masking;
+using Kvn.Services;
 using Kvn.Runtime;
 using Xunit;
 namespace Kvn.Tests;
@@ -88,6 +90,47 @@ public class RealCoreTests
         var node = LinkParser.ParseSingle(File.ReadAllText(NaiveKeyFile!).Trim());
         Assert.Equal("naive", node.Scheme); Assert.Equal(ProtocolCore.Naive, ProtocolOwner.Of(node.Info));
         await PageThroughTunnel("naive", PlanNode.From(node, "real-naive"));
+    }
+
+
+    /// Masking on the REAL node: the masked copy the connect would run, with the notes (a note is the reason a feature was left out for this server's shape).
+    static PlanNode MaskedReal(string source, MaskingSettings settings, out List<string> notes)
+    {
+        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == source); Assert.True(index >= 0);
+        var node = PlanNode.From(imported[index].node, $"real-{index}"); notes = new List<string>(); return MaskingRuntime.Mask(node, settings, notes);
+    }
+    static MaskingSettings Global(Preset p, params Preset[] more) => new(true, more.Aggregate(p.Masking, (acc, x) => new MaskSet { WireGuard = x.Masking.WireGuard ?? acc.WireGuard, Xray = x.Masking.Xray is { } xs ? new XrayShaping { Mux = xs.Mux ?? acc.Xray?.Mux, Xmux = xs.Xmux ?? acc.Xray?.Xmux, Fragment = xs.Fragment ?? acc.Xray?.Fragment, Desync = xs.Desync ?? acc.Xray?.Desync } : acc.Xray, Singbox = x.Masking.Singbox ?? acc.Singbox }));
+
+    [RealCoreFact]
+    public async Task Real_VLESS_server_accepts_Xray_mux_and_TLS_fragment_masking_and_still_brings_a_page()
+    {
+        var node = MaskedReal("vless", Global(Presets.XrayMux, Presets.XrayFragmentPreset), out var notes);
+        var stream = node.Outbound["streamSettings"] as System.Text.Json.Nodes.JsonObject;
+        Assert.True(stream?["finalmask"] is not null, "the TLS fragment must be in the Xray config of this real server (notes: " + string.Join(" | ", notes) + ")");
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"masking vless mux+fragment: mux {(node.Outbound["mux"] is not null ? "applied" : "left out")}, notes: {string.Join(" | ", notes)}{Environment.NewLine}");
+        await PageThroughTunnel("vless", node);
+    }
+
+    [RealCoreFact]
+    public async Task Real_AmneziaWG_server_accepts_junk_and_the_DNS_like_I1_packet_and_still_brings_a_page()
+    {
+        var node = MaskedReal("awg", Global(Presets.WireGuardDns()), out var notes);
+        var amnezia = node.Outbound["amnezia"] as System.Text.Json.Nodes.JsonObject; Assert.True(amnezia?["i1"] is not null && amnezia["jc"] is not null, "junk and I1 must be on the endpoint: " + string.Join(" | ", notes));
+        await PageThroughTunnel("awg", node);
+    }
+
+    /// The packet tricks run in sing-box over the WinDivert driver: elevated process only.
+    [RealCoreFact]
+    public async Task Real_VLESS_server_works_with_the_fake_packet_trick_and_with_disorder_in_proxy_mode_elevated()
+    {
+        if (!AdminFactAttribute.Admin) { File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "masking desync: UNPROVEN in this run (not elevated)" + Environment.NewLine); return; }
+        foreach (var preset in new[] { Presets.DesyncFake, Presets.DesyncDisorder })
+        {
+            var node = MaskedReal("vless", Global(preset), out var notes);
+            Assert.True(node.Outbound.ContainsKey(Kvn.Runtime.Desync.CarryKey), $"{preset.Id}: the plan must be carried on the masked outbound (notes: {string.Join(" | ", notes)})");
+            await PageThroughTunnel("vless", node); await Task.Delay(1500);
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"masking desync {preset.Id}: page loaded through the real server{Environment.NewLine}");
+        }
     }
 
     /// The public address as the machine sees it, with no proxy setting. (The template blocks api.ipify.org, ifconfig.me and similar on purpose.)

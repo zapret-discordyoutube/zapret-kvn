@@ -11,7 +11,7 @@ namespace Kvn.Cores;
 
 /// `State`: ok (the server answered, `PingMs` is the RTT) | no_answer (the core did not reach the target through the server) | unmeasured (nothing to measure it
 /// with, or the address cannot be learned: never taken for "dead").
-public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "")
+public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null)
 {
     public const string Ok = "ok", NoAnswer = "no_answer", Unmeasured = "unmeasured";
     public bool Measured => State != Unmeasured;
@@ -130,9 +130,67 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
+    // ---- speed: the same temporary core, a download through it measured by `SpeedMeter` (port of `SpeedTestWorker`) ----
+    /// Foreign targets only: traffic through a VPN goes abroad, and a server whose address is Russian (an entry bridge, a CDN) would otherwise be measured to a Russian site, there and back across the border.
+    public static readonly IReadOnlyDictionary<string, string> SpeedUrlsByCountry = new Dictionary<string, string>
+    {
+        ["nl"] = "https://ams.download.datapacket.com/100mb.bin", ["de"] = "https://fra.download.datapacket.com/100mb.bin", ["gb"] = "https://lon.download.datapacket.com/100mb.bin", ["uk"] = "https://lon.download.datapacket.com/100mb.bin",
+        ["fr"] = "https://par.download.datapacket.com/100mb.bin", ["se"] = "https://sto.download.datapacket.com/100mb.bin", ["no"] = "https://osl.download.datapacket.com/100mb.bin", ["dk"] = "https://sto.download.datapacket.com/100mb.bin",
+        ["fi"] = "https://sto.download.datapacket.com/100mb.bin", ["at"] = "https://fra.download.datapacket.com/100mb.bin", ["ch"] = "https://fra.download.datapacket.com/100mb.bin", ["be"] = "https://ams.download.datapacket.com/100mb.bin",
+        ["lu"] = "https://fra.download.datapacket.com/100mb.bin", ["pl"] = "https://ber.download.datapacket.com/100mb.bin", ["cz"] = "https://ber.download.datapacket.com/100mb.bin", ["ie"] = "https://lon.download.datapacket.com/100mb.bin",
+        ["us"] = "https://ams.download.datapacket.com/100mb.bin",
+    };
+    public const string DefaultSpeedUrl = "https://fra.download.datapacket.com/100mb.bin";
+    public const string SpeedUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+    public const double SpeedTimeoutSec = 6, SpeedWarmupSec = 1.0, SpeedWindowSec = 2.0, SpeedSettleMaxSec = 8.0;
+    public const int SpeedRounds = 1, SpeedRetries = 1;
+    public const long SpeedMaxBytes = 96L * 1024 * 1024;
+    public static string SpeedUrl(string? countryCode) => SpeedUrlsByCountry.TryGetValue((countryCode ?? "").ToLowerInvariant(), out var u) ? u : DefaultSpeedUrl;
+
+    /// The speed of one server in MB/s (the manual test: windowed adaptive measure, one retry), or a "no answer" when nothing came. Same two-step name handling as the latency check.
+    public async Task<ProbeResult> SpeedNodeAsync(PlanNode node, string? countryCode, Action<int>? percent = null, CancellationToken ct = default)
+    {
+        var first = await SpeedOnceAsync(node, countryCode, true, percent, ct);
+        if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
+        var second = await SpeedOnceAsync(node, countryCode, false, percent, ct);
+        return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
+    }
+
+    Task<ProbeResult> SpeedOnceAsync(PlanNode node, string? countryCode, bool trusted, Action<int>? percent, CancellationToken ct) => WithCoreAsync(node, trusted, async port =>
+    {
+        var url = SpeedUrl(countryCode); var results = new List<double>(); int attempts = SpeedRounds + SpeedRetries;
+        for (int attempt = 0; attempt < attempts && !ct.IsCancellationRequested; attempt++)
+        {
+            int from = 20 + 70 * attempt / attempts, to = 20 + 70 * (attempt + 1) / attempts;
+            var bps = await DownloadSpeedAsync(port, url, new SpeedOptions(SpeedTimeoutSec, SpeedMaxBytes, true, SpeedWarmupSec, SpeedWindowSec, SpeedSettleMaxSec), f => percent?.Invoke(from + (int)((to - from) * f)), ct);
+            if (bps is > 0) { results.Add(Math.Round(bps.Value / (1024 * 1024), 2)); if (results.Count >= SpeedRounds) break; }
+        }
+        if (results.Count == 0) return new ProbeResult(ProbeResult.NoAnswer, Reason: "загрузка тестового файла не удалась");
+        if (results.Count > 1) { results.Sort(); results.RemoveAt(0); }   // several rounds: the worst is dropped, the rest averaged
+        return new ProbeResult(ProbeResult.Ok, Mbps: Math.Round(results.Average(), 2));
+    }, ct);
+
+    /// One download through the HTTP proxy on `port`, in bytes per second (null: nothing came). The read of every chunk has its own time limit, like a socket timeout.
+    public static async Task<double?> DownloadSpeedAsync(int port, string url, SpeedOptions options, Action<double>? onFraction = null, CancellationToken ct = default)
+    {
+        using var handler = new SocketsHttpHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}"), UseProxy = true, ConnectTimeout = TimeSpan.FromSeconds(options.Timeout), PooledConnectionLifetime = TimeSpan.Zero };
+        using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan }; var clock = Stopwatch.StartNew(); var buffer = new byte[SpeedMeter.Chunk];
+        return await SpeedMeter.MeasureAsync(async token =>
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url); request.Headers.TryAddWithoutValidation("User-Agent", SpeedUserAgent);
+            using var opening = CancellationTokenSource.CreateLinkedTokenSource(token); opening.CancelAfter(TimeSpan.FromSeconds(options.Timeout));
+            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, opening.Token); response.EnsureSuccessStatusCode();
+            var stream = await response.Content.ReadAsStreamAsync(token);
+            return new SpeedSource(response.Content.Headers.ContentLength ?? 0, async t => { using var read = CancellationTokenSource.CreateLinkedTokenSource(t); read.CancelAfter(TimeSpan.FromSeconds(options.Timeout)); return await stream.ReadAsync(buffer.AsMemory(), read.Token); });
+        }, options, () => clock.Elapsed.TotalSeconds, onFraction, ct);
+    }
+
     public const string NameMissing = "имя сервера не существует";
 
-    async Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct)
+    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct) => WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)), ct);
+
+    /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
+    async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct)
     {
         var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
@@ -181,7 +239,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
                 try { File.Delete(configFile); } catch (IOException) { }   // the config holds the server's keys; the core has read it
                 if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
                 if (!ready) return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро не запустилось");
-                try { return new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)); }
+                try { return await measure(port); }
                 catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { return new ProbeResult(ProbeResult.NoAnswer, Reason: e.InnerException?.Message ?? e.Message); }
             }
             finally { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }

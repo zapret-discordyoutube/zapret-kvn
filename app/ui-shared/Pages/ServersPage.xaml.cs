@@ -16,6 +16,13 @@ public partial class ServersPage : UserControl, IPage
             var f = new MenuFlyout();
             void Add(string t, string g, System.Windows.Input.ICommand c) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
             Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
+            var (maskNow, maskChoices) = vm.MaskingMenuFor(row.Server);
+            if (maskChoices.Count > 0)
+            {
+                var sub = new MenuFlyoutSubItem { Text = "Маскировка: " + maskNow.ToLowerInvariant(), Icon = new FontIcon { Glyph = "\uE928" } };
+                foreach (var (id, title) in maskChoices) sub.Items.Add(new MenuFlyoutItem { Text = title, Command = new Cmd(() => vm.SetServerMasking(row.Server!, id)) });
+                f.Items.Add(sub);
+            }
             Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", vm.DeleteCmd);
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Kvn.Cores;
 using Kvn.Import;
+using Kvn.Masking;
 using Kvn.Services;
 namespace Kvn.Core;
 
@@ -12,7 +13,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ZapretService _zapret;
+    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ZapretService _zapret; readonly MaskingRuntime _masking; string _maskingApplied = "";
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -39,9 +40,12 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
+            if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
+        // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
+        _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -57,12 +61,13 @@ public sealed class MainVM : Obs
         });
         _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         // Zapret: winws2 and the rule for the selected server, brought up BEFORE the cores and stopped with the session.
-        _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p);
+        _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p, node => _masking.DesyncOf(node) is not null);
         _conn.AttachZapret(_zapret);
         _conn.Notice += text => _post(() => { Log("WARN", "zapret", text); ShowToast(text); });
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         Routing = new RoutingVM(new RoutingConfig(_paths), _paths, () => Dialogs, t => ShowToast(t), Log, _post);
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
@@ -183,6 +188,58 @@ public sealed class MainVM : Obs
     }
 
     /// The server the connection runs on changed (or vanished) in a refreshed subscription: restart the connection on the server that is selected now.
+    public MaskingVM Masking { get; private set; } = null!;
+    public MaskingTuneVM? Tune { get; private set; }
+
+    /// Masking edits the runtime copy of the server, so a change rebuilds a running session. While it is switched off the settings do not matter and nothing restarts (an on/off flip does).
+    void OnMaskingChanged()
+    {
+        if (_masking is null) return;
+        var before = Codec.DecodeText(_maskingApplied); var now = Cfg.MaskingValue(); _maskingApplied = Cfg.MaskingDocument;
+        if (!(before.Enabled || now.Enabled) || _masking.TrialRunning) return;
+        if (_conn.State == LinkState.On) { ShowToast("Маскировка изменена: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
+    }
+
+    sealed class TuneHost(MainVM vm) : ITuneHost
+    {
+        public StoredServer? Connected => vm._conn.State == LinkState.On ? vm._conn.Current : null;
+        public int? HttpPort => vm._conn.Mode == TunnelMode.Proxy && vm._conn.HttpPort > 0 ? vm._conn.HttpPort : null;
+        public bool UserStopped => !vm._sup.Desired;
+        public async Task<bool> ReconnectAsync(CancellationToken ct)
+        {
+            var server = vm._conn.Current ?? vm._lib.Selected; if (server is null) return false; var id = server.Id;
+            try { await vm._sup.ReconnectAsync(server, vm.Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy, ct); return vm._conn.State == LinkState.On && vm._conn.Current?.Id == id; }
+            catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException or JsonException or ZapretException) { vm.Log("WARN", "masking", "Подбор: не удалось подключиться: " + e.Message); return false; }
+        }
+        public void Keep(string nodeId, Kvn.Masking.MaskingOverride value) { var s = vm.Cfg.MaskingValue(); var map = new Dictionary<string, Kvn.Masking.MaskingOverride>(s.Overrides); if (value.Kind == Kvn.Masking.OverrideKind.Inherit) map.Remove(nodeId); else map[nodeId] = value; vm.Cfg.SetMasking(s with { OverridesMap = map }); }
+    }
+
+    /// The choices of the server menu «Маскировка» for one server: «как в общих», «выключить» and the presets that fit its protocol; the current one first as a caption.
+    public (string Current, IReadOnlyList<(string Id, string Title)> Choices) MaskingMenuFor(ServerItem? row)
+    {
+        var stored = row is null ? null : _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId); if (stored is null) return ("", Array.Empty<(string, string)>());
+        var protocol = (stored.Outbound["protocol"] ?? stored.Outbound["type"])?.ToString() ?? stored.Scheme;
+        return (Kvn.Masking.Choices.OverrideLabel(Cfg.MaskingValue().OverrideFor(stored.Id)), Kvn.Masking.Choices.ServerChoices(protocol));
+    }
+    public void SetServerMasking(ServerItem row, string choice)
+    {
+        var settings = Cfg.MaskingValue(); Cfg.SetMasking(Kvn.Masking.Choices.WithOverride(settings, new[] { row.StoredId }, choice));
+        ShowToast(settings.Enabled ? $"Маскировка для «{row.Name}» изменена" : $"Выбор для «{row.Name}» сохранён, он начнёт действовать, когда включена маскировка");
+    }
+
+    MaskingTuneRunner? _tuneRunner;
+    /// «Подобрать»: the VPN reconnects with each candidate and loads 256 KB twice through the tunnel; the window shows the table of variants.
+    async Task RunTuneAsync()
+    {
+        var dlg = Dialogs; if (dlg is null) return;
+        if (_tuneRunner is { Running: true }) { ShowToast("Подбор уже идёт"); return; }
+        var runner = _tuneRunner = new MaskingTuneRunner(_masking, new TuneHost(this)); var vm = Tune = new MaskingTuneVM(runner, _post); Raise(nameof(Tune));
+        runner.StateChanged += s => _post(() => { if (s is TuneRunning r) Log("INFO", "masking", $"Подбор: вариант {r.Candidate} из {r.Candidates} — «{r.Title}»"); });
+        _ = runner.RunAsync();
+        await dlg.Edit("Подбор маскировки", vm, "Закрыть");
+        if (runner.Running) { runner.Cancel(); ShowToast("Подбор остановлен, возвращаю прежние настройки"); } else runner.Dismiss();
+    }
+
     async Task ReconnectToSelected()
     {
         if (_conn.State != LinkState.On) return;

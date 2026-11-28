@@ -15,5 +15,6 @@
     <ProjectReference Include="..\Kvn.Cores\Kvn.Cores.csproj" />
     <ProjectReference Include="..\Kvn.Zapret\Kvn.Zapret.csproj" />
     <ProjectReference Include="..\Kvn.Routing\Kvn.Routing.csproj" />
+    <ProjectReference Include="..\Kvn.Masking\Kvn.Masking.csproj" />
   </ItemGroup>
 </Project>

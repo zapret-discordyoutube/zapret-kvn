@@ -149,7 +149,7 @@ public sealed partial class MainWindow : Window
             var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
         }
-        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM()), ("dlg-sub", new SubVM()) })
+        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM()), ("dlg-sub", new SubVM()), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking))) })
         {
             var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-{name}.png"));

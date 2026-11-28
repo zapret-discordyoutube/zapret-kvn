@@ -18,9 +18,9 @@ public sealed class ZapretService : IAsyncDisposable
     public const string ForeignNotice = "Рядом запущен Zapret из другой папки ({0}), возможно Zapret 2 GUI. В режиме VPN (TUN) две программы перехватывают одни и те же пакеты, и трафик через туннель может не идти. Если на «Панели» трафик нулевой или сайты открываются с перебоями, закройте тот Zapret или переключитесь на режим «Прокси». ZapretKVN чужие процессы сам не останавливает.";
     public const string ConflictNotice = "Встроенный Zapret мешал туннелю: через VPN ничего не открывалось, а без Zapret открывается. Zapret остановлен, его автозапуск выключен, и сам он не включится. Включить снова можно на странице Zapret.";
 
-    public ZapretService(string zapretDirectory, BootstrapDns dns, Func<ZapretTargetSettings> targets, Func<string> preset, Action<string> setPreset)
+    public ZapretService(string zapretDirectory, BootstrapDns dns, Func<ZapretTargetSettings> targets, Func<string> preset, Action<string> setPreset, Func<PlanNode, bool>? ownDesync = null)
     {
-        _dir = zapretDirectory; _dns = dns; _targets = targets; _preset = preset; _setPreset = setPreset; Manager = new ZapretManager(zapretDirectory);
+        _ownDesync = ownDesync ?? (_ => false); _dir = zapretDirectory; _dns = dns; _targets = targets; _preset = preset; _setPreset = setPreset; Manager = new ZapretManager(zapretDirectory);
         Manager.Stopped += () => { if (_sessionDepends) RuleLost?.Invoke("winws2 остановился, а правило Zapret нужно этому серверу: VPN остановлен"); };
         Manager.Error += e => Log?.Invoke("[zapret] " + e); Manager.LogLine += l => Log?.Invoke(l);
     }
@@ -53,10 +53,13 @@ public sealed class ZapretService : IAsyncDisposable
     }
 
     Strategy? StrategyFor(ServerEndpoint endpoint) => Strategies.ForServer(_dir, _targets(), endpoint);
+    readonly Func<PlanNode, bool> _ownDesync;
     bool BypassOn(ServerEndpoint endpoint) => _targets().Enabled(endpoint.Kind);
+    /// Bypass is on for the server's kind AND the app does not run its own packet tricks on it: one desync per flow, while sing-box fakes or reorders the server's first packet winws2 leaves it alone (owner 2026-11-16).
+    bool Bypass(PlanNode node, ServerEndpoint endpoint) => BypassOn(endpoint) && !_ownDesync(node);
 
     /// The server's kind has bypass on: the VPN must not start without it.
-    public bool Required(PlanNode node) => Endpoints.ForNode(node) is { } e && BypassOn(e);
+    public bool Required(PlanNode node) => Endpoints.ForNode(node) is { } e && Bypass(node, e);
 
     /// Before any core starts: bring winws2 to the rule this server needs and wait until a process of exactly this plan is up. Throws ZapretException when a required rule cannot be had
     /// (the VPN must not start without it).
@@ -68,10 +71,11 @@ public sealed class ZapretService : IAsyncDisposable
             _sessionDepends = false;
             var endpoint = Endpoints.ForNode(node);
             if (endpoint is null) { await DropRuleAsync(ct); return; }
-            Strategy? strategy; try { strategy = StrategyFor(endpoint); } catch (ArgumentException e) { throw new ZapretException("Zapret: " + e.Message); }
-            if (SitesOn && BypassOn(endpoint) && !EnsurePreset()) throw new ZapretException("Для обхода выбранного сервера сначала выберите пресет Zapret");
+            bool own = _ownDesync(node); if (own) Log?.Invoke("[zapret] у сервера свои пакеты-обманки маскировки: Zapret его пакеты не трогает" + (Manager.Running ? "" : " (Zapret не запущен)"));
+            Strategy? strategy; try { strategy = own ? Strategies.Pass(endpoint.Transport) : StrategyFor(endpoint); } catch (ArgumentException e) { throw new ZapretException("Zapret: " + e.Message); }
+            if (SitesOn && Bypass(node, endpoint) && !EnsurePreset()) throw new ZapretException("Для обхода выбранного сервера сначала выберите пресет Zapret");
             if (strategy is null) { await DropRuleAsync(ct); return; }
-            if (!BypassOn(endpoint) && !Manager.Running && Manager.Plan is null) { _sessionRule = null; return; }   // `pass` with no winws2 at all: nothing touches the server
+            if (!Bypass(node, endpoint) && !Manager.Running && Manager.Plan is null) { _sessionRule = null; return; }   // `pass` with no winws2 at all: nothing touches the server
             // Fresh name resolution on every connect: a previous answer is never proof of readiness (the trusted path teaches the log masking the server's IPs too).
             ResolvedEndpoint resolved; try { resolved = await Endpoints.ResolveAsync(endpoint, _dns, ct); } catch (IOException e) { throw new ZapretException("Zapret: " + e.Message); }
             var rule = new ServerRule(resolved, strategy); var plan = new ZapretPlan(SitePreset, rule);
