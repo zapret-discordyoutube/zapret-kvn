@@ -19,9 +19,21 @@ public sealed partial class MainWindow : Window
         foreach (var n in Kvn.Ui.Nav.Items)
         {
             var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
+            // the tabs of a section are its nested items in the side menu (the tab row on top is gone)
+            if (n.Tabs is { Length: > 1 }) foreach (var tab in n.Tabs) item.MenuItems.Add(new NavigationViewItem { Content = tab.Title, Tag = n.Key + "/" + tab.Key });
             (n.Footer ? NavView.FooterMenuItems : NavView.MenuItems).Add(item);
         }
-        NavView.SelectionChanged += (_, e) => { if (e.SelectedItem is NavigationViewItem i) { var t = _pendingTab; _pendingTab = null; Go((string)i.Tag, t); } };
+        NavView.SelectionChanged += (_, e) =>
+        {
+            if (e.SelectedItem is not NavigationViewItem i) return; var parts = ((string)i.Tag).Split('/'); var t = parts.Length > 1 ? parts[1] : _pendingTab; _pendingTab = null;
+            if (parts.Length == 1 && i.MenuItems.Count > 0)
+            {
+                // a section with tabs was chosen: show the tab it was on (the first one at the start), as the selected nested item
+                i.IsExpanded = true; var current = t ?? (_pages.TryGetValue(parts[0], out var pg) && pg is Kvn.Ui.Controls.TabHost th ? th.CurrentTab : "");
+                var child = i.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => ((string)c.Tag).EndsWith("/" + current)) ?? i.MenuItems.OfType<NavigationViewItem>().First(); NavView.SelectedItem = child; return;
+            }
+            Go(parts[0], t);
+        };
         SetupSearch();
         ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bool win11 = Environment.OSVersion.Version.Build >= 22000;
@@ -91,8 +103,9 @@ public sealed partial class MainWindow : Window
     void Open(string path)
     {
         var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
-        var item = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key);
-        if (NavView.SelectedItem == item) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = item; }
+        var top = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key); var target = top;
+        if (parts.Length > 1) { top.IsExpanded = true; target = top.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => (string)c.Tag == path) ?? top; }
+        if (NavView.SelectedItem == target) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = target; }
     }
     string? _pendingTab;
 
