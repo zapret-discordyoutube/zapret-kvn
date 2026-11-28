@@ -30,9 +30,9 @@ public static class ViewFlyout
         for (int i = 0; i < levels.Count; i++)
         {
             int at = i; var row = Row($"{i + 1}.  {GroupLevels.Title(levels[i])}");
-            row.Children.Add(Tool("", "Выше", () => { if (at > 0) { (levels[at - 1], levels[at]) = (levels[at], levels[at - 1]); SaveLevels(); } }, at > 0));
-            row.Children.Add(Tool("", "Ниже", () => { if (at < levels.Count - 1) { (levels[at + 1], levels[at]) = (levels[at], levels[at + 1]); SaveLevels(); } }, at < levels.Count - 1));
-            row.Children.Add(Tool("", "Убрать уровень", () => { levels.RemoveAt(at); SaveLevels(); }, true)); panel.Children.Add(Boxed(row));
+            Tools(row).Children.Add(Tool("", "Выше", () => { if (at > 0) { (levels[at - 1], levels[at]) = (levels[at], levels[at - 1]); SaveLevels(); } }, at > 0));
+            Tools(row).Children.Add(Tool("", "Ниже", () => { if (at < levels.Count - 1) { (levels[at + 1], levels[at]) = (levels[at], levels[at + 1]); SaveLevels(); } }, at < levels.Count - 1));
+            Tools(row).Children.Add(Tool("", "Убрать уровень", () => { levels.RemoveAt(at); SaveLevels(); }, true)); panel.Children.Add(Boxed(row));
         }
         var free = Enum.GetValues<GroupLevel>().Where(l => !levels.Contains(l)).ToList();
         if (levels.Count < GroupLevels.Max && free.Count > 0)
@@ -48,10 +48,10 @@ public static class ViewFlyout
         for (int i = 0; i < keys.Count; i++)
         {
             int at = i; var key = keys[i]; var row = Row($"{i + 1}.  {SortKey.Title(key.Column)}");
-            row.Children.Add(Tool(key.Descending ? "" : "", key.Descending ? "По убыванию" : "По возрастанию", () => { keys[at] = key with { Descending = !key.Descending }; SaveKeys(); }, true));
-            row.Children.Add(Tool("", "Выше", () => { if (at > 0) { (keys[at - 1], keys[at]) = (keys[at], keys[at - 1]); SaveKeys(); } }, at > 0));
-            row.Children.Add(Tool("", "Ниже", () => { if (at < keys.Count - 1) { (keys[at + 1], keys[at]) = (keys[at], keys[at + 1]); SaveKeys(); } }, at < keys.Count - 1));
-            row.Children.Add(Tool("", "Убрать", () => { keys.RemoveAt(at); SaveKeys(); }, true)); panel.Children.Add(Boxed(row));
+            Tools(row).Children.Add(Tool(key.Descending ? "" : "", key.Descending ? "По убыванию" : "По возрастанию", () => { keys[at] = key with { Descending = !key.Descending }; SaveKeys(); }, true));
+            Tools(row).Children.Add(Tool("", "Выше", () => { if (at > 0) { (keys[at - 1], keys[at]) = (keys[at], keys[at - 1]); SaveKeys(); } }, at > 0));
+            Tools(row).Children.Add(Tool("", "Ниже", () => { if (at < keys.Count - 1) { (keys[at + 1], keys[at]) = (keys[at], keys[at + 1]); SaveKeys(); } }, at < keys.Count - 1));
+            Tools(row).Children.Add(Tool("", "Убрать", () => { keys.RemoveAt(at); SaveKeys(); }, true)); panel.Children.Add(Boxed(row));
         }
         var freeKeys = SortKey.Columns.Where(c => keys.All(k => k.Column != c)).ToList();
         if (freeKeys.Count > 0)
@@ -73,7 +73,13 @@ public static class ViewFlyout
     static TextBlock Head(string text) => new() { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 8, 0, 0) };
     static Button Chip(string text, bool chosen) { var b = Chip0(text, chosen); if (chosen) b.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"]; return b; }
     static Button Chip0(string text, bool chosen) => new() { Content = text, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 6, 6), Background = chosen ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) };
-    static Grid Row(string title) { var g = new Grid { ColumnSpacing = 4 }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) }); return g; }
+    static Grid Row(string title)
+    {
+        var g = new Grid { ColumnSpacing = 4 }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }; Grid.SetColumn(tools, 1); g.Children.Add(tools); return g;
+    }
+    static StackPanel Tools(Grid row) => (StackPanel)row.Children[1];
     static Border Boxed(Grid row) => new() { Child = row, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)), Padding = new Thickness(0, 2, 4, 2) };
     static Button Tool(string glyph, string tip, Action click, bool enabled)
     {
