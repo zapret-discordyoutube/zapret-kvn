@@ -19,5 +19,7 @@
     <ProjectReference Include="..\..\src\Kvn.Runtime\Kvn.Runtime.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Cores\Kvn.Cores.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Services\Kvn.Services.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Zapret\Kvn.Zapret.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Routing\Kvn.Routing.csproj" />
   </ItemGroup>
 </Project>

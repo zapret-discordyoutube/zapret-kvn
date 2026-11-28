@@ -12,7 +12,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger;
+    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ZapretService _zapret;
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -40,6 +40,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
         };
+        if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
@@ -55,6 +56,16 @@ public sealed class MainVM : Obs
             Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary();
         });
         _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        // Zapret: winws2 and the rule for the selected server, brought up BEFORE the cores and stopped with the session.
+        _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p);
+        _conn.AttachZapret(_zapret);
+        _conn.Notice += text => _post(() => { Log("WARN", "zapret", text); ShowToast(text); });
+        _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
+        Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
+        Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
+        Routing = new RoutingVM(new RoutingConfig(_paths), _paths, () => Dialogs, t => ShowToast(t), Log, _post);
+        Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         _pinger = new PingService(new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns), () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null);
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
@@ -127,9 +138,14 @@ public sealed class MainVM : Obs
         });
         ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
         SyncFromLibrary(); RefreshLogs(); RefreshTop();
-        Log("INFO", "app", $"Zapret KVN {Version} запущен"); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
+        Log("INFO", "app", $"Zapret KVN {Version} запущен"); foreach (var note in _startupNotes) Log("INFO", "routing", note); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
         _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
-        if (persist) { _sched.Start(); ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) ApplyLanFirewall(); }   // the path of the cores may have changed (a moved folder): the rule is by program
+        if (persist)
+        {
+            _sched.Start(); ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) ApplyLanFirewall();
+            _ = Task.Run(() => _zapret.Manager.KillOrphans());   // winws2 left over by a crashed run of this installation
+            if (Cfg.ZapretAutostart && _zapret.Available && Cfg.ZapretPreset.Length > 0) _ = Task.Run(async () => { try { await _zapret.StartSitesAsync(Cfg.ZapretPreset); } catch (ZapretException e) { _post(() => Log("ERROR", "zapret", e.Message)); } });
+        }   // the path of the cores may have changed (a moved folder): the rule is by program
     }
 
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
@@ -185,6 +201,7 @@ public sealed class MainVM : Obs
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
+        try { _zapret.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // winws2 goes with the app (the job object is the backstop)
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
     }
 
@@ -198,6 +215,8 @@ public sealed class MainVM : Obs
 
     // ---------- settings ----------
     public Settings Cfg { get; }
+    public ZapretVM Zapret { get; }
+    public RoutingVM Routing { get; }
     Settings LoadSettings() { try { if (_persist && File.Exists(_cfgPath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(_cfgPath)) ?? new(); } catch { } return new(); }
     void SaveSettings() { if (!_persist) return; try { Directory.CreateDirectory(Path.GetDirectoryName(_cfgPath)!); File.WriteAllText(_cfgPath, JsonSerializer.Serialize(Cfg)); } catch { } }
 
@@ -253,7 +272,7 @@ public sealed class MainVM : Obs
         try { await _sup.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
         catch (OperationCanceledException) { Log("INFO", "core", "Подключение отменено"); }
         catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message); }
-        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось подключиться: " + e.Message); }
+        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException or ZapretException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось подключиться: " + e.Message); }
     }
     async Task Disconnect() { await _sup.DisconnectAsync(); }
 

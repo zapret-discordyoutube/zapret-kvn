@@ -113,6 +113,26 @@ public sealed class Settings : Obs
     public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
     public bool ServerIpv6First { get => _v6; set => Set(ref _v6, value); }
+    // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
+    string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;
+    /// The preset winws2 runs for sites when Zapret is switched on.
+    public string ZapretPreset { get => _zPreset; set => Set(ref _zPreset, value ?? ""); }
+    /// Start Zapret for sites together with the app.
+    public bool ZapretAutostart { get => _zAuto; set => Set(ref _zAuto, value); }
+    public bool ZapretTcpEnabled { get => _zTcpOn; set => Set(ref _zTcpOn, value); }
+    public bool ZapretQuicEnabled { get => _zQuicOn; set => Set(ref _zQuicOn, value); }
+    public bool ZapretWireguardEnabled { get => _zWgOn; set => Set(ref _zWgOn, value); }
+    public string ZapretTcpStrategy { get => _zTcp; set => Set(ref _zTcp, value ?? ""); }
+    public string ZapretQuicStrategy { get => _zQuic; set => Set(ref _zQuic, value ?? ""); }
+    public string ZapretWireguardStrategy { get => _zWg; set => Set(ref _zWg, value ?? ""); }
+    public string ZapretTcpCustom { get => _zTcpCustom; set => Set(ref _zTcpCustom, value ?? ""); }
+    public string ZapretQuicCustom { get => _zQuicCustom; set => Set(ref _zQuicCustom, value ?? ""); }
+    public string ZapretWireguardCustom { get => _zWgCustom; set => Set(ref _zWgCustom, value ?? ""); }
+    public Kvn.Zapret.ZapretTargetSettings ZapretTargets() => new()
+    {
+        TcpProxyEnabled = _zTcpOn, QuicProxyEnabled = _zQuicOn, WireguardEnabled = _zWgOn, TcpStrategyId = _zTcp, QuicStrategyId = _zQuic, WireguardStrategyId = _zWg,
+        TcpCustomArgs = _zTcpCustom, QuicCustomArgs = _zQuicCustom, WireguardCustomArgs = _zWgCustom,
+    };
     /// Start with Windows (a scheduled task with the highest rights; see Autostart).
     public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
     /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).

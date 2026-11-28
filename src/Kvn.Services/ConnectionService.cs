@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Kvn.Cores;
 using Kvn.Runtime;
+using Kvn.Zapret;
 namespace Kvn.Services;
 
 public enum TunnelMode { Tun, Proxy }
@@ -33,6 +34,24 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action<TrafficSample>? Traffic;
     /// The tunnel ended by itself (a core died): the reason, already cleaned up.
     public event Action<string>? Dropped;
+    /// Zapret (winws2 + the rule for the selected server), if the app has one: brought to the rule of the server BEFORE any core starts, and stopped with the session.
+    public ZapretService? Zapret { get; private set; }
+    /// Something the person should read (a foreign Zapret next to ours, a conflict between Zapret and the tunnel).
+    public event Action<string>? Notice;
+    /// Our Zapret was in the way of the tunnel: its autostart must be switched off.
+    public event Action? ZapretConflict;
+    public void AttachZapret(ZapretService zapret)
+    {
+        Zapret = zapret;
+        zapret.RuleLost += why => { if (State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(why); }); };   // fail closed: no tunnel without the rule it depends on
+        zapret.Notice += text => Notice?.Invoke(text);
+    }
+    /// Does the control site open by the ordinary path? In TUN mode that path is the tunnel.
+    static async Task<bool> TunnelOpensAsync()
+    {
+        try { using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5) }) { Timeout = TimeSpan.FromSeconds(6) }; using var r = await http.GetAsync("https://www.gstatic.com/generate_204", HttpCompletionOption.ResponseHeadersRead); return (int)r.StatusCode < 500; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
+    }
     /// Timing of the stop, written straight from the worker thread (the UI queue may be blocked while the app exits).
     public Action<string>? Trace { get; set; }
 
@@ -54,7 +73,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 paths.EnsureTemplate();
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
-                var node = PlanNode.From(server.ToImported(), server.Id); var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
+                var node = PlanNode.From(server.ToImported(), server.Id);
+                if (Zapret is { } zapret)
+                {
+                    if (!zapret.Available) { if (zapret.Required(node)) throw new ZapretException("Не найден winws2.exe: обход Zapret для этого сервера включён, поэтому VPN не запускается"); }
+                    else await zapret.PrepareAsync(node, _connectCts.Token);
+                }
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", shareLan: ShareLan, ipv6First: v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", ipv6First: v6);
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
@@ -67,12 +92,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 {
                     _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
-                Set(LinkState.On); Dns.RefreshInBackground(server.Server);   // keep the remembered address of this server fresh (at most once per ten minutes)
+                Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
             }
             catch
             {
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
-                _session = null; Current = null; Set(LinkState.Off); throw;
+                _session = null; Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
             }
         }
         finally { _gate.Release(); }
@@ -102,7 +128,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; } catch { } _trafficCts = null; _traffic = null; T("счётчик трафика остановлен");
             if (ApplySystemProxy) _proxy.Restore();
             var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync(); T("ядра остановлены");
-            Current = null; ConnectedAt = null; Set(LinkState.Off); T("готово");
+            Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
         }
         finally { _gate.Release(); }
     }

@@ -28,7 +28,7 @@ def row(fw, a, inner):
             f'{ic}<StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{a.get("Title","")}"/>{desc}</StackPanel>'
             f'<StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">{inner}</StackPanel></Grid></Border>')
 
-TAB_CHILDREN = {'ServersPage', 'SubscriptionsPage', 'ServicesPage', 'HistoryPage', 'LogsPage', 'SharingPage', 'SettingsPage', 'UpdatesPage', 'AboutPage', 'AboutUsPage'}
+TAB_CHILDREN = {'RulesPage', 'BypassPage', 'CheckPage', 'ConfigPage', 'ServersPage', 'SubscriptionsPage', 'ServicesPage', 'HistoryPage', 'LogsPage', 'SharingPage', 'SettingsPage', 'UpdatesPage', 'AboutPage', 'AboutUsPage'}
 
 def header(fw, a, inner, cls=''):
     """Compact page header. Pages inside a tab host get a slim action row only (the destination title is in the tab bar)."""
