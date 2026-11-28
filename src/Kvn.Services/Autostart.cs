@@ -19,7 +19,13 @@ public static class Autostart
     public sealed record Target(string Executable, string Arguments, string WorkingDirectory);
 
     /// What to start at sign-in: the app, minimized to the tray.
-    public static Target DefaultTarget(string appDirectory) => new(Path.Combine(appDirectory, "ZapretKVN.exe"), "--tray", appDirectory);
+    /// The program to start at logon. A copy laid out as a package (launcher + `app\\`) starts through the LAUNCHER: it applies a staged update before the app starts and rolls back a build that never confirmed itself; started directly, the app would bypass both.
+    /// Any other copy (a development run) starts the exe itself.
+    public static Target DefaultTarget(string appDirectory)
+    {
+        if (Kvn.Swap.AppSwap.RootOf(appDirectory) is { } root) return new(Path.Combine(root, Kvn.Swap.AppSwap.LauncherName), "--tray", root);
+        return new(Path.Combine(appDirectory, "ZapretKVN.exe"), "--tray", appDirectory);
+    }
 
     public static string CurrentUser() => WindowsIdentity.GetCurrent().Name;
 
