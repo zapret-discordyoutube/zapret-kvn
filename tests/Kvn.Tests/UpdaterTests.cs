@@ -165,3 +165,30 @@ public class UpdaterTests : IDisposable
         Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(AppSwap.AppPath(root), manifest));
     }
 }
+
+/// The published Dev release on the real host: the app's own client reads the real feed, the signature is checked with the app's trusted keys, and the update from the real Dev 1 folder is staged out of the real pack by ranges over the internet.
+/// Opt-in (KVN_UPD_LIVE=1): it touches GitHub and downloads a few megabytes.
+public sealed class LiveUpdateFactAttribute : FactAttribute
+{
+    public LiveUpdateFactAttribute() { if (Environment.GetEnvironmentVariable("KVN_UPD_LIVE") != "1") Skip = "set KVN_UPD_LIVE=1 to read the real public Dev feed"; else if (!File.Exists(Path.Combine(RealPackagesFactAttribute.Old, "ZapretKVN.exe"))) Skip = "no real Dev 1 folder (KVN_UPD_OLD)"; }
+}
+
+public class LiveUpdateTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-live-" + Guid.NewGuid().ToString("N")[..8]);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } }
+
+    [LiveUpdateFact]
+    public async Task The_real_public_feed_gives_a_signed_release_and_the_update_stages_from_the_real_pack_by_ranges()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next-test");
+        var client = new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl);
+        var signed = await client.FetchSignedAsync(UpdateSettings.FeedUrl, "0.9.0.0"); Assert.NotNull(signed);
+        var m = signed!.Manifest; Assert.Equal("zapret-kvn-next", m.Product); Assert.Equal("dev", m.Channel); Assert.NotNull(m.Pack); Assert.NotNull(m.Installer); Assert.True(ReleaseManifest.CompareVersions(m.Version, "0.9.0.0") > 0);
+        var old = PackageInventory.Scan(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(m, old);
+        Assert.False(plan.UseInstaller, plan.Reason); Assert.True(plan.FetchBytes < plan.PackBytes);
+        var packUrl = signed.UrlOf(m.Pack!.Name); Assert.True(UpdateSettings.IsTrustedUrl(packUrl));
+        var stage = Path.Combine(_work, "stage"); await new PackFetcher(http, UpdateSettings.IsTrustedUrl).StageAsync(plan, m, packUrl, RealPackagesFactAttribute.Old, stage);
+        var built = PackageInventory.Scan(stage); Assert.Equal(m.Files.Count, built.Count); Assert.All(m.Files, e => Assert.Equal(e.Sha256, built[e.Path].Sha256));
+    }
+}
