@@ -11,17 +11,6 @@
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Border Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,0,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="12" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding CurrentName}" Style="{StaticResource Muted}"/></StackPanel></Border>
-            <Expander x:Name="DiagExpander" Header="Диагностика соединения" Margin="0,18,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-              <StackPanel>
-                <Button Content="Запустить проверку" Command="{Binding RunDiagCmd}" IsEnabled="{Binding NotDiagBusy}" Margin="0,0,0,10"/>
-                <ItemsControl ItemsSource="{Binding DiagSteps}"><ItemsControl.ItemTemplate><DataTemplate>
-                  <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <TextBlock Margin="0,2,0,0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Glyph}" Foreground="{Brush DiagBrush Status}" FontSize="15" VerticalAlignment="Top"/>
-                    <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}"/><TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel></Grid>
-                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                <TextBlock Text="{Binding DiagSummary}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              </StackPanel>
-            </Expander>
           </StackPanel>
         </Border>
         <StackPanel Grid.Column="2">

@@ -15,7 +15,6 @@ public partial class DashboardPage : UserControl, IPage
         var cards = new FrameworkElement[] { CardScene, CardOrb, CardSpeed, CardPing, CardUp, CardTraf, CardQuick, CardTop, CardLog };
         for (int i = 0; i < cards.Length; i++) Anim.SlideIn(cards[i], 70 * i, 22, 420);
     }
-    public void ExpandDiag() { DiagExpander.IsExpanded = true; }
     public void Attach(MainVM vm)
     {
         _vm = vm; Scene.Attach(vm); MiniChart.Attach(vm); CardSpeed.Tapped += (_, _) => vm.OpenChartCmd.Execute(null);

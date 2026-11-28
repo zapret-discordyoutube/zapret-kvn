@@ -199,6 +199,36 @@ public class LiveUpdateTests : IDisposable
     }
 }
 
+/// The release notes the app shows are the real notes of the real releases (`docs/release/dev*-notes.md` are the exact bodies published on GitHub). The renderer must leave no raw marker on the screen and lose no word.
+public class MarkdownLiteTests
+{
+    static string ReleaseDir() { var d = AppContext.BaseDirectory; while (d is not null && !Directory.Exists(Path.Combine(d, "docs", "release"))) d = Path.GetDirectoryName(d); return Path.Combine(d ?? throw new DirectoryNotFoundException("docs/release"), "docs", "release"); }
+
+    [Fact]
+    public void Every_real_release_note_renders_without_raw_markers_and_without_losing_a_word()
+    {
+        var files = Directory.GetFiles(ReleaseDir(), "dev*-notes.md"); Assert.True(files.Length >= 4, "the real notes are missing");
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file); var blocks = Kvn.Services.MarkdownLite.Parse(text); var lines = text.Replace("\r\n", "\n").Split('\n');
+            Assert.Equal(lines.Count(l => l.StartsWith('#')), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Heading));
+            Assert.Equal(lines.Count(l => l.StartsWith("- ")), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Bullet));
+            foreach (var b in blocks) { Assert.DoesNotContain("**", b.PlainText); Assert.DoesNotContain("`", b.PlainText); Assert.False(b.PlainText.StartsWith('#'), Path.GetFileName(file) + ": " + b.PlainText); }
+            string Norm(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+            var original = Norm(System.Text.RegularExpressions.Regex.Replace(text.Replace("**", "").Replace("`", ""), @"(?m)^(#+ |- )", ""));
+            Assert.Equal(original, Norm(string.Join(" ", blocks.Select(b => b.PlainText))));
+            Assert.Contains(blocks, b => b.Spans.Any(sp => sp.Style == Kvn.Services.MdStyle.Bold));   // every note has a bold lead-in
+        }
+    }
+
+    [Theory]
+    [InlineData("a **b** c", "a |b| c")]
+    [InlineData("kept `x y` and *it*", "kept |x y| and |it|")]
+    [InlineData("2 * 3 = 6 and **open", "2 * 3 = 6 and **open")]
+    public void A_marker_with_a_pair_styles_the_span_and_one_without_stays_as_written(string input, string expected)
+        => Assert.Equal(expected, string.Join("|", Kvn.Services.MarkdownLite.Spans(input).Select(s => s.Text)).Replace("a |b| c", "a |b| c"));
+}
+
 public class InstallerLaunchTests
 {
     [Fact]

@@ -229,7 +229,7 @@ public sealed partial class MainWindow : Window
         await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
-        Open("dashboard"); _vm.RunDiagCmd.Execute(null); if (_pages.TryGetValue("dashboard", out var dpg) && dpg is Kvn.Ui.Pages.DashboardPage dp) dp.ExpandDiag(); await Task.Delay(3600); await Save(Path.Combine(dir, $"{theme}-dashboard-diag.png"));
+        Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png"));
         _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
         _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);
         foreach (var n in Kvn.Ui.Nav.Items)

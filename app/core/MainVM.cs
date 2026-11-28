@@ -590,28 +590,50 @@ public sealed class MainVM : Obs
     public void Prefill() { }
 
     // ---------- diagnostics ----------
-    public ObservableCollection<DiagStep> DiagSteps { get; } = new(); bool _diagBusy; string _diagSummary = "Проверка покажет, на каком шаге возникает проблема.";
-    public bool NotDiagBusy => !_diagBusy; public string DiagSummary { get => _diagSummary; private set => Set(ref _diagSummary, value); }
+    // The checks run at the same time (no pauses between them), every row is listed from the start and fills in as its answer comes; the progress is the share of answered checks.
+    public ObservableCollection<DiagStep> DiagSteps { get; } = new(); bool _diagBusy; int _diagProgress; string _diagSummary = "Проверка покажет, на каком шаге возникает проблема.", _diagTitle = "Проверка ещё не запускалась", _diagState = "idle";
+    public bool NotDiagBusy => !_diagBusy; public bool DiagRunning => _diagBusy;
+    public string DiagSummary { get => _diagSummary; private set => Set(ref _diagSummary, value); }
+    public string DiagTitle { get => _diagTitle; private set => Set(ref _diagTitle, value); }
+    /// "idle", "running", "ok" or "warn": the colour and the big icon of the page header.
+    public string DiagState { get => _diagState; private set { if (Set(ref _diagState, value)) Raise(nameof(DiagGlyph)); } }
+    public string DiagGlyph => _diagState switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", _ => "\uE9D9" };
+    public int DiagProgress { get => _diagProgress; private set { if (Set(ref _diagProgress, value)) Raise(nameof(DiagProgressText)); } }
+    public string DiagProgressText => _diagBusy ? $"{_diagProgress}%" : "";
+    static readonly string[] RequiredCores = { "sing-box.exe", "xray.exe", "hysteria.exe", "zapret-amnezia.exe", "naive.exe" };
+    /// What is checked, in the order of the list. `ok`: true is good, false is a problem, null is "not applicable now" (the VPN is off, so a live check has nothing to look at).
+    (string name, Func<(bool? ok, string detail)> run)[] DiagChecks(bool on) => new (string, Func<(bool?, string)>)[]
+    {
+        ("Ядра приложения", () => { var missing = RequiredCores.Where(f => !File.Exists(Path.Combine(_paths.CoreDirectory, f))).ToList(); return missing.Count == 0 ? (true, $"все {RequiredCores.Length} на месте: {_paths.CoreDirectory}") : (false, "не хватает: " + string.Join(", ", missing) + ". Обновите или переустановите приложение"); }),
+        ("Шаблон маршрутов", () => File.Exists(_paths.TemplateFile) || File.Exists(_paths.ShippedTemplate) ? (true, "sing-box default.json") : (false, "шаблон не найден")),
+        ("Подписки", () => { var subs = _lib.State.Subscriptions; if (subs.Count == 0) return (null, "подписок нет"); var bad = subs.Where(x => x.LastError.Length > 0).ToList(); return bad.Count == 0 ? (true, $"подписок: {subs.Count}, серверов: {All.Count}") : (false, $"не обновилась: {string.Join(", ", bad.Select(x => x.Name))}. Откройте «Серверы → Подписки»"); }),
+        ("Выбранный сервер", () => CurrentServer != null ? (true, CurrentServer.Name) : All.Count > 0 ? (false, "серверов " + All.Count + ", но ни один не выбран") : (false, "список пуст: добавьте подписку или сервер")),
+        ($"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (null, "VPN выключен: проверка не применима")),
+        (Cfg.Tun ? "Режим TUN" : "Системный прокси", () =>
+        {
+            if (!on) return (null, "VPN выключен: проверка не применима");
+            if (Cfg.Tun) return (true, "весь трафик идёт через туннель");
+            try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings"); var enabled = k?.GetValue("ProxyEnable") is int i && i == 1; var server = k?.GetValue("ProxyServer") as string ?? ""; return enabled ? (true, "включён в Windows: " + server) : (false, "в Windows выключен: приложения не используют прокси"); }
+            catch (Exception e) when (e is System.Security.SecurityException or IOException) { return (null, "не удалось прочитать настройку Windows"); }
+        }),
+        ("Трафик идёт", () => on ? (true, $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с") : (null, "VPN выключен: проверка не применима")),
+    };
     public Cmd RunDiagCmd => Cmd.Async(async () =>
     {
-        if (_diagBusy) return; _diagBusy = true; Raise(nameof(NotDiagBusy)); DiagSteps.Clear(); bool on = IsOn; int warn = 0;
-        var core = Path.Combine(_paths.CoreDirectory, "sing-box.exe");
-        var plan = new (string name, Func<(bool ok, string detail)> run)[]
+        if (_diagBusy) return; _diagBusy = true; Raise(nameof(NotDiagBusy), nameof(DiagRunning)); DiagProgress = 0; DiagState = "running"; DiagTitle = "Проверяю…"; DiagSummary = "Все проверки идут одновременно."; DiagSteps.Clear();
+        bool on = IsOn; var checks = DiagChecks(on); foreach (var c in checks) DiagSteps.Add(new DiagStep { Name = c.name, Status = "running", Detail = "…" });
+        int finished = 0, problems = 0, skipped = 0;
+        await Task.WhenAll(checks.Select(async (c, i) =>
         {
-            ("Ядра приложения", () => File.Exists(core) ? (true, "найдены: " + _paths.CoreDirectory) : (false, "не найдены в " + _paths.CoreDirectory)),
-            ("Шаблон маршрутов", () => File.Exists(_paths.TemplateFile) || File.Exists(_paths.ShippedTemplate) ? (true, "sing-box default.json") : (false, "не найден")),
-            ("Сервер выбран", () => CurrentServer != null || All.Count > 0 ? (true, CurrentServer?.Name ?? $"серверов в списке: {All.Count}") : (false, "список пуст: добавьте подписку")),
-            ($"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (false, "не запущено")),
-            ("Туннель", () => on ? (true, Cfg.Tun ? "TUN-адаптер поднят" : "системный прокси включён") : (false, "выключен")),
-            ("Трафик идёт", () => on ? (true, $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с") : (false, "нет соединения")),
-        };
-        foreach (var (name, run) in plan)
-        {
-            var st = new DiagStep { Name = name, Status = "running", Detail = "…" }; DiagSteps.Add(st); await Task.Delay(180);
-            var (ok, detail) = run(); st.Detail = detail; st.Status = ok ? "ok" : "warn"; if (!ok) warn++;
-        }
-        DiagSummary = warn == 0 ? "Всё в порядке: соединение работает." : $"Замечаний: {warn}. {(on ? "Проверьте сервер." : "Нажмите на сферу, чтобы подключиться.")}";
-        _diagBusy = false; Raise(nameof(NotDiagBusy));
+            (bool? ok, string detail) r; try { r = await Task.Run(c.run); } catch (Exception e) { r = (false, "проверка не удалась: " + e.Message); }
+            var st = DiagSteps[i]; st.Detail = r.detail; st.Status = r.ok switch { true => "ok", false => "warn", _ => "skip" };
+            if (r.ok == false) problems++; else if (r.ok == null) skipped++;
+            DiagProgress = ++finished * 100 / checks.Length;
+        }));
+        DiagState = problems == 0 ? "ok" : "warn";
+        DiagTitle = problems == 0 ? (on ? "Всё работает" : "Настройки в порядке") : problems == 1 ? "Найдена 1 проблема" : $"Найдено проблем: {problems}";
+        DiagSummary = problems == 0 ? (on ? "Соединение работает, замечаний нет." : "Приложение готово. Проверки живого соединения выполнятся, когда VPN будет включён.") : (on ? "Исправьте отмеченное значком ⚠ и запустите проверку снова." : "Исправьте отмеченное и запустите проверку снова.");
+        _diagBusy = false; Raise(nameof(NotDiagBusy), nameof(DiagRunning), nameof(DiagProgressText));
     });
 
     // ---------- chart, peaks, launches ----------

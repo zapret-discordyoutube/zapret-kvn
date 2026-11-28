@@ -202,5 +202,5 @@ public sealed class DiagStep : Obs
     public string Name { get; set; } = "";
     public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(Glyph)); } }
     public string Detail { get => _detail; set => Set(ref _detail, value); }
-    public string Glyph => _status switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", _ => "\uE739" };
+    public string Glyph => _status switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", "skip" => "\uE738", _ => "\uE739" };
 }
