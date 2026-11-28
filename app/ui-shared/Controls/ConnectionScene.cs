@@ -176,7 +176,15 @@ public sealed class ConnectionScene : UserControl
     // ---- frames ----
     void Kick() { if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
     void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } }
-    void OnFrame(object? s, object e) => Frame(false);
+    // The scene used to be redrawn on every composition frame for as long as the VPN was connected (the owner saw 3 % CPU at idle). Now: no drawing at all while the window is hidden or minimised,
+    // 30 frames a second while the picture is calm, 60 only while real traffic makes the flow worth it.
+    double _lastDraw;
+    void OnFrame(object? s, object e)
+    {
+        if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
+        double now = _clock.Elapsed.TotalSeconds, interval = _level > 0.05 || _pressed || _hover ? 1.0 / 58 : 1.0 / 30;
+        if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; Frame(false);
+    }
     static double TrafficLevel(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
     void Frame(bool force)
     {

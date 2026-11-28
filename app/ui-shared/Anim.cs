@@ -22,7 +22,7 @@ public static class Anim
         ((IAnimatable)o).BeginAnimation(dp, a);
 #else
         if (Running.TryRemove((o, prop), out var old)) old.Stop();
-        var a = new DoubleAnimation { From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(ms)), BeginTime = TimeSpan.FromMilliseconds(delay), AutoReverse = reverse, EnableDependentAnimation = true };
+        var a = new DoubleAnimation { From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(ms)), BeginTime = TimeSpan.FromMilliseconds(delay), AutoReverse = reverse, EnableDependentAnimation = !(prop is "Opacity" or "Angle" or "ScaleX" or "ScaleY" or "X" or "Y") };   // opacity and transforms animate on the compositor, not the UI thread
         if (ease) a.EasingFunction = new CubicEase { EasingMode = reverse ? EasingMode.EaseInOut : EasingMode.EaseOut };
         if (loop) a.RepeatBehavior = RepeatBehavior.Forever;
         Storyboard.SetTarget(a, o); Storyboard.SetTargetProperty(a, prop);
