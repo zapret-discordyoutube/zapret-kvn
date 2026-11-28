@@ -59,6 +59,10 @@ WARP_MASQUE_EDGES_PATCH = "warp-entry-masque-edges.patch"
 # `zapret-warp-edges` (network/warp_edges.py), ядро получает опцией `extra_edges` endpoint-а и пробует сразу после двух первых
 # адресов аккаунта: новые адреса и порты находятся без выпуска приложения (тот же код, что Android 0031).
 WARP_EXTRA_EDGES_PATCH = "warp-entry-extra-edges.patch"
+# Владелец 2026-11-28 (по образцу сканера awg-manager): когда первый адрес WARP не отвечает, ядро один раз пробует настоящими
+# рукопожатиями WireGuard выборку адресов и портов Cloudflare (протокол/warp/scan.go) и берёт отвечающие края следующими
+# кандидатами; в сети, где всё работает, ничего не отправляется (тот же код, что Android 0035).
+WARP_SCAN_PATCH = "warp-entry-scan.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -199,6 +203,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     extra_edges_patch = manifest.parent / WARP_EXTRA_EDGES_PATCH
     apply_exact_patch(source, extra_edges_patch, what="другие края WARP от сервиса", port_hint=(
         f"перенесите патч {extra_edges_patch.name} на новую версию sing-box"))
+    scan_patch = manifest.parent / WARP_SCAN_PATCH
+    apply_exact_patch(source, scan_patch, what="поиск живых краёв WARP", port_hint=(
+        f"перенесите патч {scan_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -253,7 +260,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "warp_masque_timing_patch_sha256": sha256(masque_timing_patch),
                   "warp_masque_sni_patch_sha256": sha256(masque_sni_patch),
                   "warp_masque_edges_patch_sha256": sha256(masque_edges_patch),
-                  "warp_extra_edges_patch_sha256": sha256(extra_edges_patch)}
+                  "warp_extra_edges_patch_sha256": sha256(extra_edges_patch),
+                  "warp_scan_patch_sha256": sha256(scan_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

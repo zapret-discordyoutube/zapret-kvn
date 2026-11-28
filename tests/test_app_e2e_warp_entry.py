@@ -408,6 +408,14 @@ class WarpEntryBlockedAddressE2E(_WarpE2EBase):
         )
 
 
+#: Every WARP address block the core's edge scan probes (protocol/warp/scan.go, core patch warp-entry-scan): a carrier that cuts
+#: WireGuard cuts it to all of them, so a rule that stands for it must too, or the scan finds a free port and WireGuard comes up.
+_WARP_SCAN_RANGES = (
+    "162.159.192.0/22,188.114.96.0/22,8.6.112.0/24,8.34.70.0/24,8.34.146.0/24,8.35.211.0/24,8.39.125.0/24,"
+    "8.39.204.0/24,8.39.214.0/24,8.47.69.0/24"
+)
+
+
 class _FirewallBlocked(_WarpE2EBase):
     """The network drops the WARP WireGuard ports (and, when asked, UDP 443) for the real core: only MASQUE can get through.
 
@@ -420,6 +428,8 @@ class _FirewallBlocked(_WarpE2EBase):
     UDP_PORTS = "2408,500,4500,1701,854,934"
     #: One address whose TCP 443 is dropped too ("" = none).
     TCP_BLOCKED_IP = ""
+    #: The address blocks whose UDP is dropped on every port (the carrier cuts WireGuard to these edges).
+    SCAN_RANGES = _WARP_SCAN_RANGES
     _RULE = "kvn-e2e-warp-block"
 
     @classmethod
@@ -437,6 +447,16 @@ class _FirewallBlocked(_WarpE2EBase):
         )
         if added.returncode != 0:
             raise unittest.SkipTest("cannot add the firewall rule (needs an administrator), netsh code " + str(added.returncode))
+        subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={cls._RULE}-scan"], capture_output=True)
+        added = subprocess.run(
+            [
+                "netsh", "advfirewall", "firewall", "add", "rule", f"name={cls._RULE}-scan", "dir=out", "action=block",
+                "protocol=UDP", f"remoteip={cls.SCAN_RANGES}", f"program={_SINGBOX.resolve()}",
+            ],
+            capture_output=True,
+        )
+        if added.returncode != 0:
+            raise unittest.SkipTest("cannot add the scan firewall rule, netsh code " + str(added.returncode))
         if cls.TCP_BLOCKED_IP:
             # TCP 443 to ONE address (the account's own MASQUE edge): the rule of a censor that cut an address, not a block
             subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={cls._RULE}-tcp"], capture_output=True)
@@ -462,6 +482,7 @@ class _FirewallBlocked(_WarpE2EBase):
         finally:
             subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={cls._RULE}"], capture_output=True)
             subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={cls._RULE}-tcp"], capture_output=True)
+            subprocess.run(["netsh", "advfirewall", "firewall", "delete", "rule", f"name={cls._RULE}-scan"], capture_output=True)
 
     def _tunnel_answered_at(self, transport: str) -> bool:
         return any("WARP tunnel answered at " + transport in line for line in self.logs)
@@ -474,6 +495,21 @@ class WarpEntryWireGuardBlockedE2E(_FirewallBlocked):
     def test_a_real_page_comes_back_over_masque_when_wireguard_is_dropped(self) -> None:
         self._a_real_page_comes_back()
         self.assertTrue(self._tunnel_answered_at("masque-"), "the tunnel did not come up over MASQUE\n" + self._evidence())
+
+
+@unittest.skipUnless(_RUNNABLE, _SKIP)
+class WarpEntryScanE2E(_FirewallBlocked):
+    """The account's block and the fixed alternates are dropped, as is WireGuard on the usual ports, but other WARP blocks
+    answer: the core's edge scan (core patch warp-entry-scan, owner 2026-11-28) finds one with real handshakes and a real page
+    comes back over WireGuard, not MASQUE.  The rule stands for a carrier that cut what the fixed list knows; that a real
+    carrier does is proven only on the owner's network."""
+
+    SCAN_RANGES = "162.159.192.0/22,188.114.96.0/22"
+
+    def test_a_real_page_comes_back_over_a_wireguard_edge_the_scan_found(self) -> None:
+        self._a_real_page_comes_back()
+        self.assertTrue(self._seen("WARP scan: "), "the scan did not run\n" + self._evidence())
+        self.assertFalse(self._tunnel_answered_at("masque-"), "the tunnel came up over MASQUE, not over a scanned edge\n" + self._evidence())
 
 
 @unittest.skipUnless(_RUNNABLE, _SKIP)
@@ -577,7 +613,7 @@ class WarpEntryDeadHopE2E(_WarpE2EBase):
 
     SCHEMES = ("vless",)
     _RULE = "kvn-e2e-warp-dead"
-    _RANGES = "162.159.192.0/22,162.159.198.0/24,188.114.96.0/22"
+    _RANGES = "162.159.198.0/24," + _WARP_SCAN_RANGES
 
     @classmethod
     def setUpClass(cls) -> None:

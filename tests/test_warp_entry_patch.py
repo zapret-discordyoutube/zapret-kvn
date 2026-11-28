@@ -434,5 +434,46 @@ class WarpExtraEdgesPatchTests(unittest.TestCase):
         self.assertLess(text.index("apply_exact_patch(source, extra_edges_patch"), text.index("prepare(source, stage"))
 
 
+SCAN = ROOT / "core-patches/warp-entry-scan.patch"
+ANDROID_SCAN = ROOT.parent / "android/core-patches/0035-warp-edge-scan.patch"
+
+
+class WarpScanPatchTests(unittest.TestCase):
+    """The WARP edge scan (owner 2026-11-28, after awg-manager's scanner; Android 0035)."""
+
+    def test_patch_touches_only_the_hop_files_and_its_option(self) -> None:
+        text = SCAN.read_text(encoding="utf-8")
+        touched = re.findall(r"^diff --git a/(\S+) b/", text, re.MULTILINE)
+        self.assertEqual(
+            sorted(touched),
+            ["option/warp.go", "protocol/warp/endpoint.go", "protocol/warp/recovery.go", "protocol/warp/scan.go",
+             "protocol/warp/scan_handshake.go", "protocol/warp/scan_test.go"],
+        )
+
+    def test_scan_runs_only_after_the_first_candidate_failed_and_can_be_switched_off(self) -> None:
+        text = SCAN.read_text(encoding="utf-8")
+        for needle in ("NoScan bool", "options.Address == \"\" && options.Detour == \"\" && !options.NoScan",
+                       "candidates = spliceScanned(candidates, index, scan())", "scan = nil"):
+            self.assertIn(needle, text)
+
+    def test_the_code_is_the_same_as_android(self) -> None:
+        if not ANDROID_SCAN.is_file():
+            self.skipTest("android repository is not next to windows")
+        android = ANDROID_SCAN.read_text(encoding="utf-8")
+        windows = SCAN.read_text(encoding="utf-8")
+        for needle in ("func newProbe(", "func (p *probe) verify(", "func (s *scanner) run(", "func spliceScanned(",
+                       "TestScanFindsTheLiveEdgeAmongDeadOnes", "TestScanRejectsAForgedResponse",
+                       "candidates = spliceScanned(candidates, index, scan())"):
+            self.assertIn(needle, android, needle)
+            self.assertIn(needle, windows, needle)
+
+    def test_builder_applies_the_patch_after_the_extra_edges_patch_and_records_it(self) -> None:
+        text = BUILDER.read_text(encoding="utf-8")
+        self.assertIn('WARP_SCAN_PATCH = "warp-entry-scan.patch"', text)
+        self.assertIn('"warp_scan_patch_sha256"', text)
+        self.assertLess(text.index("apply_exact_patch(source, extra_edges_patch"), text.index("apply_exact_patch(source, scan_patch"))
+        self.assertLess(text.index("apply_exact_patch(source, scan_patch"), text.index("prepare(source, stage"))
+
+
 if __name__ == "__main__":
     unittest.main()
