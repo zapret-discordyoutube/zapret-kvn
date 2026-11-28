@@ -21,6 +21,7 @@ try {
   & dotnet run --project C:\Users\privacy\kvn-next\app\packtool -c Release -- stage $root "$rel\$New" 2>&1 | ForEach-Object { L "stage: $_" }
   L ("journal after staging: " + ((Get-Content "$root\update\journal.json" -Raw) -replace '\s+', ' '))
   L ("stage folder files: " + (Get-ChildItem "$root\update\stage" -Recurse -File | Measure-Object).Count)
+  $launcherBefore = (Get-FileHash "$root\ZapretKVN.exe" -Algorithm SHA256).Hash
   # 3. the app asks the launcher for the swap and exits (what FileUpdater.RequestRestart + the exit do)
   Start-Process "$root\ZapretKVN.exe" -ArgumentList '--apply-update'; Start-Sleep 2
   L "launcher waiting while the old app still runs: app folder untouched = $(Test-Path "$root\update\stage")"
@@ -33,6 +34,9 @@ try {
   # 4. the new app confirms itself after 20 s of life
   Start-Sleep 20
   L "ok marker: $(if (Test-Path "$root\update\ok") { (Get-Content "$root\update\ok" -Raw).Trim() } else { 'absent' })"
+  # the launcher at the package root follows the launcher inside the new pack (a new icon after an update)
+  $rootNow = (Get-FileHash "$root\ZapretKVN.exe" -Algorithm SHA256).Hash; $packCopy = if (Test-Path "$root\app\launcher\ZapretKVN.exe") { (Get-FileHash "$root\app\launcher\ZapretKVN.exe" -Algorithm SHA256).Hash } else { 'absent' }
+  L "launcher: changed by the update=$($rootNow -ne $launcherBefore); equals the copy in the pack=$($rootNow -eq $packCopy); leftover .old/.new: $((Test-Path "$root\ZapretKVN.exe.old") -or (Test-Path "$root\ZapretKVN.exe.new"))"
   # 5. the next launcher start resolves it: confirmed, the previous generation is deleted
   $q | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3
   Start-Process "$root\ZapretKVN.exe"; Start-Sleep 8
