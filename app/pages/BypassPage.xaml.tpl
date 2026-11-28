@@ -1,5 +1,5 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28" MaxWidth="820" HorizontalAlignment="Left">
+  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
     <PageHeader Sub="Адреса, которые вообще не заходят в адаптер TUN">
       <Button Style="{StaticResource PrimaryButton}" Content="Сохранить" Command="{Binding Routing.SaveBypassCmd}" Padding="18,6"/>
     </PageHeader>

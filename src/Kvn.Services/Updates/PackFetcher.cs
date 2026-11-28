@@ -15,6 +15,10 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
     public string? WorkDirectory { get; set; }
     /// How many files and bytes came from neighbours in the last staging.
     public Kvn.Services.Sharing.ShareClient.PrefillResult FromNeighbours { get; private set; } = new();
+    /// Why neighbours did not give files (a short text each: absent, mismatch, a transport error); for the log.
+    public List<string> NeighbourNotes { get; } = new();
+    /// How long a neighbour may stay silent before it counts as stuck. The sharing client's default (3 s) suits one small file; a build of hundreds of files meets a cold disk and a busy Wi-Fi, so the staging is more patient.
+    public TimeSpan NeighbourTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string newFile, string existingFile, IntPtr security);
 
@@ -42,9 +46,11 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
         foreach (var e in plan.Keep) Link(Path.Combine(installedDir, e.Path), Dest(stageDir, e.Path));
         foreach (var (e, from) in plan.Reuse) Link(Path.Combine(installedDir, from), Dest(stageDir, e.Path));
         long total = Math.Max(1, plan.FetchBytes), done = 0; var missing = new List<FileEntry>();
+        // files with the same content (a bundle holds several) are fetched once and copied to the other names afterwards
+        var wanted = plan.Fetch.GroupBy(e => e.Sha256).Select(g => g.First()).ToList(); var copies = plan.Fetch.GroupBy(e => e.Sha256).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1).Select(e => (First: g.First(), Copy: e))).ToList();
         var work = WorkDirectory ?? Path.Combine(Path.GetDirectoryName(stageDir)!, "peer-work");
-        FromNeighbours = Neighbours.Count > 0 ? await Kvn.Services.Sharing.ShareClient.PrefillAsync(plan.Fetch.Select(e => new Kvn.Services.Sharing.ShareWant(e)), work, Neighbours, everything: true, ct: ct) : new();
-        foreach (var e in plan.Fetch)
+        FromNeighbours = Neighbours.Count > 0 ? await Kvn.Services.Sharing.ShareClient.PrefillAsync(wanted.Select(e => new Kvn.Services.Sharing.ShareWant(e)), work, Neighbours, everything: true, timeout: NeighbourTimeout, why: note => { lock (NeighbourNotes) if (NeighbourNotes.Count < 20) NeighbourNotes.Add(note); }, ct: ct) : new();
+        foreach (var e in wanted)
         {
             var dest = Dest(stageDir, e.Path); var ready = Path.Combine(work, "ready", e.Sha256);
             if (File.Exists(ready)) { Directory.CreateDirectory(Path.GetDirectoryName(dest)!); File.Move(ready, dest, true); if (Verify(dest, e)) { done += e.ZSize; progress?.Report((double)done / total); continue; } TryDelete(dest); }
@@ -60,6 +66,7 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
                 catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested && attempt < Retries) { pending = pending.Where(f => !Verify(Dest(stageDir, f.Path), f)).ToList(); if (pending.Count == 0) break; await Task.Delay(500 * attempt, ct); }
             }
         }
+        foreach (var (first, copy) in copies) { var to = Dest(stageDir, copy.Path); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(Dest(stageDir, first.Path), to, true); }
         // the second pass: the whole folder against the signed list, kept files included
         foreach (var e in manifest.Files) if (!Verify(Dest(stageDir, e.Path), e)) throw new UpdateException($"файл не сошёлся со списком выпуска: {e.Path}", "hash");
         var extra = Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(stageDir, f).Replace('\\', '/')).Except(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase).FirstOrDefault();

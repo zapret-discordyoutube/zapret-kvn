@@ -131,7 +131,14 @@ public sealed partial class MainWindow : Window
             try { var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent(); if (!content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return; await _vm.PasteAsync(await content.GetTextAsync()); }
             catch (Exception) { /* the clipboard is busy or holds something else: nothing to add */ }
         }), false);
+        // F11: the whole screen and back (the window itself, with the title bar hidden, the way a browser does it)
+        var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
+    }
+    void ToggleFullScreen()
+    {
+        var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
+        AppWindow.SetPresenter(presenter);
     }
     // status chip in the title bar (like the "Работает" chip in Zapret GUI)
     void UpdateStatus()

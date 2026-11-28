@@ -4,7 +4,7 @@ namespace Kvn.Services.Updates;
 public sealed record InstalledFile(long Size, string Sha256);
 
 /// What an update has to do, worked out from the signed list and what is on disk. Pure data, no I/O: `Keep` files are already right where they are, `Reuse` files are right but under another installed name, `Fetch` files must be downloaded
-/// (`FetchBytes` is what travels, the Brotli size), the rest of the old folder is simply not carried over. `UseInstaller` says the whole installer is the cheaper or the only way (and why).
+/// (`FetchBytes` is what travels, the Brotli size, counting identical contents once), the rest of the old folder is simply not carried over. `UseInstaller` says the whole installer is the cheaper or the only way (and why).
 public sealed record UpdatePlan(IReadOnlyList<FileEntry> Keep, IReadOnlyList<(FileEntry Entry, string From)> Reuse, IReadOnlyList<FileEntry> Fetch, long FetchBytes, long PackBytes, bool UseInstaller, string Reason)
 {
     /// Above this share of the whole pack the installer wins: one stream, one check, no staging. The two are within a few percent of each other there.
@@ -21,7 +21,7 @@ public sealed record UpdatePlan(IReadOnlyList<FileEntry> Keep, IReadOnlyList<(Fi
             else if (bySha.TryGetValue(e.Sha256, out var other)) reuse.Add((e, other));
             else fetch.Add(e);
         }
-        long pack = manifest.Files.Sum(f => f.ZSize), fetchBytes = fetch.Sum(f => f.ZSize);
+        long pack = manifest.Files.Sum(f => f.ZSize), fetchBytes = fetch.GroupBy(f => f.Sha256).Sum(g => g.First().ZSize);   // files with the same content travel once
         if (manifest.Pack is null) return new UpdatePlan(keep, reuse, fetch, fetchBytes, pack, true, "в выпуске нет архива файлов");
         if (fetch.Count == 0) return new UpdatePlan(keep, reuse, fetch, 0, pack, false, "все файлы уже на месте");
         if (manifest.Installer is not null && pack > 0 && fetchBytes > InstallerShare * pack) return new UpdatePlan(keep, reuse, fetch, fetchBytes, pack, true, "изменилась большая часть файлов");

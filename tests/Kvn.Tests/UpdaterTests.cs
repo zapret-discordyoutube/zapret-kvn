@@ -40,7 +40,7 @@ sealed class RangeServer : IDisposable
             while (left > 0)
             {
                 int n = await f.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left))); if (n == 0) break;
-                if (FlipAt >= from && FlipAt < from + sent + n) buf[FlipAt - from - sent] ^= 0x5A;
+                if (FlipAt >= from + sent && FlipAt < from + sent + n) buf[FlipAt - from - sent] ^= 0x5A;   // only inside the chunk that holds the byte
                 if (cut && sent + n > CutFirstAfter) { await stream.WriteAsync(buf.AsMemory(0, (int)Math.Max(0, CutFirstAfter - sent))); return; }
                 await stream.WriteAsync(buf.AsMemory(0, n)); left -= n; sent += n; Interlocked.Add(ref BytesSent, n);
             }
@@ -73,7 +73,7 @@ public class UpdaterTests : IDisposable
         foreach (var e in plan.Keep) Assert.Equal(e.Sha256, old[e.Path].Sha256);                                   // kept: really the same bytes at the same path
         foreach (var e in plan.Fetch) Assert.True(!old.TryGetValue(e.Path, out var o) || o.Sha256 != e.Sha256);       // fetched: really different or absent
         foreach (var (e, from) in plan.Reuse) Assert.Equal(e.Sha256, old[from].Sha256);
-        Assert.Equal(plan.Fetch.Sum(f => f.ZSize), plan.FetchBytes);
+        Assert.Equal(plan.Fetch.GroupBy(f => f.Sha256).Sum(g => g.First().ZSize), plan.FetchBytes);   // identical contents count once
         Assert.NotEmpty(plan.Fetch);                        // two different builds: something changed
         Assert.NotEmpty(plan.Keep);                         // and a lot did not: that is the point of the file-level update
         Assert.True(plan.FetchBytes < plan.PackBytes, $"nothing saved: {plan.FetchBytes} of {plan.PackBytes}");
@@ -113,12 +113,18 @@ public class UpdaterTests : IDisposable
     public async Task Files_come_from_a_neighbour_by_hash_and_the_release_host_is_not_asked_for_them()
     {
         var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old));
-        using var peer = new ShareServer(new InstalledFiles(RealPackagesFactAttribute.New, manifest.Files), "127.0.0.1", 0, null, true); peer.Start();
+        // the new build has hundreds of changed files: two streams would answer 503 to some and they would (correctly) fall back to the host
+        using var peer = new ShareServer(new InstalledFiles(RealPackagesFactAttribute.New, manifest.Files), "127.0.0.1", 0, null, true, maxStreams: 8); peer.Start();
         using var dead = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); dead.Dispose();    // closed: any request to the release host would fail
         var fetcher = new PackFetcher(new HttpClient()) { Neighbours = new[] { new Neighbour("127.0.0.1", peer.Port) }, WorkDirectory = Path.Combine(_work, "peer") }; var stage = Path.Combine(_work, "stage-peer");
-        await fetcher.StageAsync(plan, manifest, dead.Url, RealPackagesFactAttribute.Old, stage);
+        try { await fetcher.StageAsync(plan, manifest, dead.Url, RealPackagesFactAttribute.Old, stage); }
+        catch (HttpRequestException)
+        {
+            var absent = plan.Fetch.Where(f => !File.Exists(Path.Combine(stage, f.Path.Replace('/', '\\')))).ToList();
+            Assert.Fail($"not all from the neighbour: fetch {plan.Fetch.Count} (distinct {plan.Fetch.Select(f => f.Sha256).Distinct().Count()}), from neighbours {fetcher.FromNeighbours.Files}, absent {absent.Count}; neighbour notes: " + string.Join(" | ", fetcher.NeighbourNotes.Take(6)));
+        }
         foreach (var e in manifest.Files) Assert.Equal(e.Sha256, Files(stage)[e.Path].Sha256);
-        Assert.Equal(plan.Fetch.Count(f => f.Size >= 0), fetcher.FromNeighbours.Files);
+        Assert.Equal(plan.Fetch.Select(f => f.Sha256).Distinct().Count(), fetcher.FromNeighbours.Files);   // one transfer per distinct content
     }
 
     // ----- the swap: a real package root with the real Dev 1 folder, the new folder staged by the fetcher -----

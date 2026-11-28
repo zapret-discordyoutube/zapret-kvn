@@ -1,5 +1,5 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28" MaxWidth="820" HorizontalAlignment="Left">
+  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
     <PageHeader Sub="Какое правило сработает для сайта и куда пойдёт трафик"/>
     <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBox Text="{Txt Routing.CheckHost}" Hint="Адрес сайта: youtube.com или https://example.org/page"/>
