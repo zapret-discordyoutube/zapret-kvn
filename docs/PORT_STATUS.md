@@ -14,8 +14,9 @@ How each area was proven. "Parity" = the same inputs through the shipped Python 
 | Masking | `Kvn.Masking` | 2304 cells equal; real VLESS/AWG accept; WinDivert tricks ran (effect on a real censor NOT proven) |
 | Happ crypt links | `Kvn.Import/HappCrypt` | 6 real vectors; ChaCha20 vs OpenSSL |
 | Traffic history, per-program traffic | `Kvn.Services` | real recorded clash answers through both |
-| WARP entry hop | `Kvn.Runtime/Warp*` | 40 plans equal; real core lines; account delivery. NOT ported: the app's own account registration and the MASQUE registration |
+| WARP entry hop | `Kvn.Runtime/Warp*`, `Kvn.Cores/WarpRegistration` | 40 plans equal; real core lines; account delivery; the app's own WireGuard and MASQUE registration (plain and TLS-split routes, via-VPN fallback, give-up watch): X25519 and request text equal to Python, ClientHello cut captured on the wire, real API accounts and a real hop probe. A provider that really blocks the API: unproven |
 | Updater | `Kvn.Services/Updates` | managed Ed25519 vs Python; real signed manifest of release v0.8.140 verified; download checks on a real HTTP server; no Dev release feed yet |
+| Sharing of update files | `Kvn.Services/Sharing` | addresses, replies, discovery packets, NAT-PMP/PCP packets and every router answer equal to the Python modules; real interop with the Python implementation over loopback (C# server to Python client, C# client to Python server over plain HTTP, two C# copies over TLS). Limits: the Windows TLS stack cannot handshake with the Python apps' Ed25519 certificate (internet side towards old Python copies); a real router and two real computers on a network: unproven; the consumer side (taking files for an update) waits for the file-level updater |
 
-Not ported yet: service slots, sharing, diagnostics export and client reports, the structured routing editor, hot switch for Xray/Hysteria servers, the tour.
+Not ported yet: client reports to the service, the file-level updater (delta files, apply and swap: the app updates with the installer for now), the signed Dev release pipeline. The other features of the plan are ported; what each proof covers and does not cover is in the rows above and in `.memory`.
 Measurements of startup and speed are deliberately postponed until the whole application is written (owner, 2026-11-28).

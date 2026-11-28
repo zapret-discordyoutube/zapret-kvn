@@ -154,6 +154,10 @@ public sealed class Settings : Obs
     bool _tourDone;
     /// The tour was walked or closed: it does not start by itself again.
     public bool TourDone { get => _tourDone; set => Set(ref _tourDone, value); }
+    bool _shareLan = true, _shareNet;
+    /// Give the update files to computers of the local network (on by default) and, only on the person's wish, over the internet.
+    public bool ShareUpdatesLan { get => _shareLan; set => Set(ref _shareLan, value); }
+    public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
     Dictionary<string, string> _slotPins = new();
     /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
     public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }

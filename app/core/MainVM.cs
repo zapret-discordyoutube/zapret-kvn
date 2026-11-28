@@ -6,6 +6,7 @@ using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
+using Kvn.Services.Sharing;
 using Kvn.Services.Diagnostics;
 namespace Kvn.Core;
 
@@ -46,6 +47,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
             if (e.PropertyName == nameof(Settings.WarpEntry)) OnWarpChanged();
+            if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
@@ -83,6 +85,10 @@ public sealed class MainVM : Obs
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         Updates = new UpdateVM(_paths.AppDirectory, t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
+        // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
+        _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => Log("INFO", "share", t)) : null;
+        Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
+        if (persist) ApplySharing();
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         var routingConfig = new RoutingConfig(_paths); Routing = new RoutingVM(routingConfig, _paths, () => Dialogs, t => ShowToast(t), Log, _post);
@@ -265,6 +271,9 @@ public sealed class MainVM : Obs
         if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
     }
     public StructureVM Structure { get; private set; } = null!;
+    public SharingVM Sharing { get; private set; } = null!; SharingService? _sharing;
+    /// The switches changed (or the program started): bring both sharings in line. The trip to the network and the Windows commands run in the background so that the window does not wait.
+    void ApplySharing() { var service = _sharing; if (service is null) return; _ = Task.Run(async () => { try { await service.RefreshAsync(); } catch (Exception e) { _post(() => Log("WARN", "share", "раздача обновлений не переключилась: " + e.Message)); } }); }
     public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
     public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
     public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
@@ -338,6 +347,7 @@ public sealed class MainVM : Obs
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
         try { _zapret.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // winws2 goes with the app (the job object is the backstop)
+        try { _sharing?.StopAsync().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // the ports close and the firewall rule of the internet sharing goes
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
     }
 

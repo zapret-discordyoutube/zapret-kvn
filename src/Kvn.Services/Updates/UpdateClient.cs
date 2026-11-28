@@ -4,6 +4,8 @@ namespace Kvn.Services.Updates;
 
 public sealed class UpdateException(string message, string code) : Exception(message) { public string Code { get; } = code; }
 /// A verified offer: the signed list says what the version is, and where its installer lies.
+/// A release of the feed with its signed list verified: the raw bytes and the signature, the list itself and the way to find an asset's address.
+public sealed record SignedRelease(JsonObject Release, JsonArray Assets, byte[] Raw, string Signature, Manifest Manifest, Func<string, string> UrlOf);
 public sealed record UpdateOffer(string Version, string Notes, Manifest Manifest, string InstallerUrl);
 
 /// Checking for a new version and fetching it (the client half of `updates/app_updater.py`, without its mirrors and delta zips): the release feed names the files of the newest release; the program takes only `update-manifest.json` and its
@@ -23,23 +25,31 @@ public sealed class UpdateClient(HttpClient http, string product, string channel
         return buffer.ToArray();
     }
 
-    /// The offer for a version newer than `installed`, or null when there is none. Throws `UpdateException` / `ManifestException` when the release cannot be believed.
-    public async Task<UpdateOffer?> CheckAsync(string feedUrl, string installed, CancellationToken ct = default)
+    /// The newest release of the feed with its signed list read and verified (the signature over the BYTES): the raw list and the signature are kept so that they can be saved or handed to neighbours. Null when
+    /// the list is not newer than `installed` (and `allowSame` is off): nothing newer is not an error.
+    public async Task<SignedRelease?> FetchSignedAsync(string feedUrl, string installed, bool allowSame = false, CancellationToken ct = default)
     {
         // GitHub lists releases (pre-releases too) as an array, Forgejo "latest" is one object
-        JsonObject? release; try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? list.OfType<JsonObject>().FirstOrDefault() : feed as JsonObject; } catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера выпусков не читается", "feed"); }
+        JsonObject? release; try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? list.OfType<JsonObject>().FirstOrDefault() : feed as JsonObject; } catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера не разобрался", "feed"); }
         if (release?["assets"] is not JsonArray assets) throw new UpdateException("в ответе сервера нет файлов выпуска", "feed");
         string UrlOf(string name) => assets.OfType<JsonObject>().Where(a => a["name"]?.ToString() == name).Select(a => a["browser_download_url"]?.ToString() ?? "").FirstOrDefault() ?? "";
         var manifestUrl = UrlOf(ReleaseManifest.ManifestName); var signatureUrl = UrlOf(ReleaseManifest.SignatureName);
         if (manifestUrl.Length == 0 || signatureUrl.Length == 0) throw new ManifestException("в выпуске нет подписанного списка", "nosig");
         var raw = await GetAsync(manifestUrl, ReleaseManifest.MaxManifestBytes, ct); var signature = System.Text.Encoding.ASCII.GetString(await GetAsync(signatureUrl, MaxSignatureBytes, ct));
         Manifest manifest;
-        try { manifest = ReleaseManifest.LoadSigned(raw, signature, trustedKeys, product, channel, installed); }
-        catch (ManifestException e) when (e.Code == "stale") { return null; }   // nothing newer: not an error
+        try { manifest = ReleaseManifest.LoadSigned(raw, signature, trustedKeys, product, channel, installed, allowSame); }
+        catch (ManifestException e) when (e.Code == "stale") { return null; }
+        return new SignedRelease(release, assets, raw, signature, manifest, UrlOf);
+    }
+
+    /// The offer for a version newer than `installed`, or null when there is none. Throws `UpdateException` / `ManifestException` when the release cannot be believed.
+    public async Task<UpdateOffer?> CheckAsync(string feedUrl, string installed, CancellationToken ct = default)
+    {
+        var signed = await FetchSignedAsync(feedUrl, installed, false, ct); if (signed is null) return null; var manifest = signed.Manifest;
         if (manifest.Installer is null) throw new ManifestException("в подписанном списке выпуска нет архива", "format");
-        var installerUrl = UrlOf(manifest.Installer.Name); if (installerUrl.Length == 0) throw new UpdateException("в выпуске нет установщика, названного в списке", "feed");
+        var installerUrl = signed.UrlOf(manifest.Installer.Name); if (installerUrl.Length == 0) throw new UpdateException("в выпуске нет установщика, названного в списке", "feed");
         if (!_trusted(installerUrl)) throw new UpdateException("адрес установщика не из списка доверенных", "url");
-        return new UpdateOffer(manifest.Version, release["body"]?.ToString() ?? "", manifest, installerUrl);
+        return new UpdateOffer(manifest.Version, signed.Release["body"]?.ToString() ?? "", manifest, installerUrl);
     }
 
     /// Download the installer of the offer into `directory`: the size and the SHA-256 come from the signed list only; a file that does not match is deleted and refused.

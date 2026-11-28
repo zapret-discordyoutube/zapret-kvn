@@ -1,0 +1,4908 @@
+{
+ "addresses": [
+  {
+   "a": "10.0.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "10.0.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "10.255.255.255",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "10.255.255.255",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "172.15.255.255",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "172.15.255.255",
+    4000
+   ],
+   "clean_local": [
+    "172.15.255.255",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "172.16.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "172.16.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "172.31.255.255",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "172.31.255.255",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "172.32.0.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "172.32.0.1",
+    4000
+   ],
+   "clean_local": [
+    "172.32.0.1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "192.168.1.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "192.168.1.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "192.167.1.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "192.167.1.1",
+    4000
+   ],
+   "clean_local": [
+    "192.167.1.1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "169.254.1.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "169.254.1.1",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "127.0.0.1",
+   "lan": false,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "127.0.0.1",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "0.0.0.0",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "0.0.0.0",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "255.255.255.255",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "255.255.255.255",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "100.64.0.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "общий адрес провайдера (CGNAT)",
+    false
+   ]
+  },
+  {
+   "a": "100.127.255.255",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "общий адрес провайдера (CGNAT)",
+    false
+   ]
+  },
+  {
+   "a": "100.128.0.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "100.128.0.1",
+    4000
+   ],
+   "clean_local": [
+    "100.128.0.1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "8.8.8.8",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "8.8.8.8",
+    4000
+   ],
+   "clean_local": [
+    "8.8.8.8",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "1.1.1.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "1.1.1.1",
+    4000
+   ],
+   "clean_local": [
+    "1.1.1.1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "192.0.2.5",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "192.0.2.5",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "198.18.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "198.18.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "198.19.255.255",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "198.19.255.255",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "198.51.100.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "198.51.100.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "203.0.113.9",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "203.0.113.9",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "240.0.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "240.0.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "224.0.0.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "224.0.0.1",
+    4000
+   ],
+   "clean_local": [
+    "224.0.0.1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "192.0.0.9",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "192.0.0.9",
+    4000
+   ],
+   "clean_local": [
+    "192.0.0.9",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "192.0.0.10",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "192.0.0.10",
+    4000
+   ],
+   "clean_local": [
+    "192.0.0.10",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "192.0.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "192.0.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "192.0.0.170",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "192.0.0.170",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "192.0.0.171",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "192.0.0.171",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "::1",
+   "lan": false,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "::1",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "::",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "::",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "fe80::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fe80::1",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "fe80::1%eth0",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fe80::1%eth0",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "fc00::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fc00::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "fd12:3456::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fd12:3456::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "2001:db8::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "2001:db8::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "2001::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "2001::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "2001:1::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:1::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:1::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:1::2",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:1::2",
+    4000
+   ],
+   "clean_local": [
+    "2001:1::2",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:3::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:3::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:3::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:4:112::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:4:112::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:4:112::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:20::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:20::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:20::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:30::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:30::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:30::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2001:200::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2001:200::1",
+    4000
+   ],
+   "clean_local": [
+    "2001:200::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2002::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "2002::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "2606:4700::1111",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2606:4700::1111",
+    4000
+   ],
+   "clean_local": [
+    "2606:4700::1111",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "2a00:1450:4001::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "2a00:1450:4001::1",
+    4000
+   ],
+   "clean_local": [
+    "2a00:1450:4001::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "::ffff:10.0.0.1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "10.0.0.1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "::ffff:8.8.8.8",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "8.8.8.8",
+    4000
+   ],
+   "clean_local": [
+    "8.8.8.8",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "::ffff:127.0.0.1",
+   "lan": false,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "127.0.0.1",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "64:ff9b::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "64:ff9b::1",
+    4000
+   ],
+   "clean_local": [
+    "64:ff9b::1",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "64:ff9b:1::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "64:ff9b:1::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "100::1",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "100::1",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": " ",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3.4.5",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "01.2.3.4",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3.04",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "256.1.1.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3.-4",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3.4 ",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": " 1.2.3.4",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "+1.2.3.4",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "١.٢.٣.٤",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "0x7f.0.0.1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "localhost",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "[::1]",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "::1/128",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "10.0.0.1/8",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "g::1",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1:2:3:4:5:6:7:8:9",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1::2::3",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "1.2.3.4%x",
+   "lan": false,
+   "lan_loop": false,
+   "clean": null,
+   "clean_local": null,
+   "kind": [
+    "неизвестен",
+    false
+   ]
+  },
+  {
+   "a": "12.34.56.78",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "12.34.56.78",
+    4000
+   ],
+   "clean_local": [
+    "12.34.56.78",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "82.230.180.56",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "82.230.180.56",
+    4000
+   ],
+   "clean_local": [
+    "82.230.180.56",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "242.167.77.228",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "242.167.77.228",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "38.158.13.55",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "38.158.13.55",
+    4000
+   ],
+   "clean_local": [
+    "38.158.13.55",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "101.19.39.14",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "101.19.39.14",
+    4000
+   ],
+   "clean_local": [
+    "101.19.39.14",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "166.163.164.80",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "166.163.164.80",
+    4000
+   ],
+   "clean_local": [
+    "166.163.164.80",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "12.92.127.208",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "12.92.127.208",
+    4000
+   ],
+   "clean_local": [
+    "12.92.127.208",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "18.139.47.51",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "18.139.47.51",
+    4000
+   ],
+   "clean_local": [
+    "18.139.47.51",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "210.63.8.36",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "210.63.8.36",
+    4000
+   ],
+   "clean_local": [
+    "210.63.8.36",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "137.47.144.43",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "137.47.144.43",
+    4000
+   ],
+   "clean_local": [
+    "137.47.144.43",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "24.24.232.17",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "24.24.232.17",
+    4000
+   ],
+   "clean_local": [
+    "24.24.232.17",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "93.157.201.248",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "93.157.201.248",
+    4000
+   ],
+   "clean_local": [
+    "93.157.201.248",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "149.49.152.93",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "149.49.152.93",
+    4000
+   ],
+   "clean_local": [
+    "149.49.152.93",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "14.217.4.117",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "14.217.4.117",
+    4000
+   ],
+   "clean_local": [
+    "14.217.4.117",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "232.226.93.148",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "232.226.93.148",
+    4000
+   ],
+   "clean_local": [
+    "232.226.93.148",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "129.231.78.245",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "129.231.78.245",
+    4000
+   ],
+   "clean_local": [
+    "129.231.78.245",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "54.246.117.204",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "54.246.117.204",
+    4000
+   ],
+   "clean_local": [
+    "54.246.117.204",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "9.153.80.216",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "9.153.80.216",
+    4000
+   ],
+   "clean_local": [
+    "9.153.80.216",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "22.0.163.90",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "22.0.163.90",
+    4000
+   ],
+   "clean_local": [
+    "22.0.163.90",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "111.3.103.90",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "111.3.103.90",
+    4000
+   ],
+   "clean_local": [
+    "111.3.103.90",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "107.13.84.155",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "107.13.84.155",
+    4000
+   ],
+   "clean_local": [
+    "107.13.84.155",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "17.226.11.143",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "17.226.11.143",
+    4000
+   ],
+   "clean_local": [
+    "17.226.11.143",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "61.156.23.36",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "61.156.23.36",
+    4000
+   ],
+   "clean_local": [
+    "61.156.23.36",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "23.56.247.217",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "23.56.247.217",
+    4000
+   ],
+   "clean_local": [
+    "23.56.247.217",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "141.17.110.206",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "141.17.110.206",
+    4000
+   ],
+   "clean_local": [
+    "141.17.110.206",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "108.173.74.38",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "108.173.74.38",
+    4000
+   ],
+   "clean_local": [
+    "108.173.74.38",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "15.33.221.182",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "15.33.221.182",
+    4000
+   ],
+   "clean_local": [
+    "15.33.221.182",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "211.172.148.175",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "211.172.148.175",
+    4000
+   ],
+   "clean_local": [
+    "211.172.148.175",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "144.193.146.207",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "144.193.146.207",
+    4000
+   ],
+   "clean_local": [
+    "144.193.146.207",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "31.177.124.35",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "31.177.124.35",
+    4000
+   ],
+   "clean_local": [
+    "31.177.124.35",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "242.140.16.93",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "242.140.16.93",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "57.38.48.89",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "57.38.48.89",
+    4000
+   ],
+   "clean_local": [
+    "57.38.48.89",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "161.112.179.56",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "161.112.179.56",
+    4000
+   ],
+   "clean_local": [
+    "161.112.179.56",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "160.159.118.181",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "160.159.118.181",
+    4000
+   ],
+   "clean_local": [
+    "160.159.118.181",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "149.63.72.241",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "149.63.72.241",
+    4000
+   ],
+   "clean_local": [
+    "149.63.72.241",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "242.157.13.169",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "242.157.13.169",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "15.214.48.241",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "15.214.48.241",
+    4000
+   ],
+   "clean_local": [
+    "15.214.48.241",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "147.189.4.207",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "147.189.4.207",
+    4000
+   ],
+   "clean_local": [
+    "147.189.4.207",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "149.230.10.245",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "149.230.10.245",
+    4000
+   ],
+   "clean_local": [
+    "149.230.10.245",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "101.140.218.20",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "101.140.218.20",
+    4000
+   ],
+   "clean_local": [
+    "101.140.218.20",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "12.177.226.156",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "12.177.226.156",
+    4000
+   ],
+   "clean_local": [
+    "12.177.226.156",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "249.235.218.204",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "249.235.218.204",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "56.152.209.144",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "56.152.209.144",
+    4000
+   ],
+   "clean_local": [
+    "56.152.209.144",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "11.236.215.176",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "11.236.215.176",
+    4000
+   ],
+   "clean_local": [
+    "11.236.215.176",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "142.129.151.62",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "142.129.151.62",
+    4000
+   ],
+   "clean_local": [
+    "142.129.151.62",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "219.196.150.203",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "219.196.150.203",
+    4000
+   ],
+   "clean_local": [
+    "219.196.150.203",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "34.23.190.173",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "34.23.190.173",
+    4000
+   ],
+   "clean_local": [
+    "34.23.190.173",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "74.35.213.150",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "74.35.213.150",
+    4000
+   ],
+   "clean_local": [
+    "74.35.213.150",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "107.76.178.66",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "107.76.178.66",
+    4000
+   ],
+   "clean_local": [
+    "107.76.178.66",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "36.237.230.164",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "36.237.230.164",
+    4000
+   ],
+   "clean_local": [
+    "36.237.230.164",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "138.106.99.236",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "138.106.99.236",
+    4000
+   ],
+   "clean_local": [
+    "138.106.99.236",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "30.39.161.192",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "30.39.161.192",
+    4000
+   ],
+   "clean_local": [
+    "30.39.161.192",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "146.39.102.88",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "146.39.102.88",
+    4000
+   ],
+   "clean_local": [
+    "146.39.102.88",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "78.248.170.56",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "78.248.170.56",
+    4000
+   ],
+   "clean_local": [
+    "78.248.170.56",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "143.109.5.88",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "143.109.5.88",
+    4000
+   ],
+   "clean_local": [
+    "143.109.5.88",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "208.237.168.47",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "208.237.168.47",
+    4000
+   ],
+   "clean_local": [
+    "208.237.168.47",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "174.151.186.148",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "174.151.186.148",
+    4000
+   ],
+   "clean_local": [
+    "174.151.186.148",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "46.68.21.139",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "46.68.21.139",
+    4000
+   ],
+   "clean_local": [
+    "46.68.21.139",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "26.97.219.226",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "26.97.219.226",
+    4000
+   ],
+   "clean_local": [
+    "26.97.219.226",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "148.227.191.145",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "148.227.191.145",
+    4000
+   ],
+   "clean_local": [
+    "148.227.191.145",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "146.58.115.105",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "146.58.115.105",
+    4000
+   ],
+   "clean_local": [
+    "146.58.115.105",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "163.143.213.71",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "163.143.213.71",
+    4000
+   ],
+   "clean_local": [
+    "163.143.213.71",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "48.24.80.197",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "48.24.80.197",
+    4000
+   ],
+   "clean_local": [
+    "48.24.80.197",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "95.85.114.3",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "95.85.114.3",
+    4000
+   ],
+   "clean_local": [
+    "95.85.114.3",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "24.241.53.210",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "24.241.53.210",
+    4000
+   ],
+   "clean_local": [
+    "24.241.53.210",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "140.56.251.41",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "140.56.251.41",
+    4000
+   ],
+   "clean_local": [
+    "140.56.251.41",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "182.76.228.34",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "182.76.228.34",
+    4000
+   ],
+   "clean_local": [
+    "182.76.228.34",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "16.18.240.55",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "16.18.240.55",
+    4000
+   ],
+   "clean_local": [
+    "16.18.240.55",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "144.122.112.195",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "144.122.112.195",
+    4000
+   ],
+   "clean_local": [
+    "144.122.112.195",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "15.66.5.180",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "15.66.5.180",
+    4000
+   ],
+   "clean_local": [
+    "15.66.5.180",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "158.119.105.177",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "158.119.105.177",
+    4000
+   ],
+   "clean_local": [
+    "158.119.105.177",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "52.185.181.223",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "52.185.181.223",
+    4000
+   ],
+   "clean_local": [
+    "52.185.181.223",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "127.21.5.36",
+   "lan": false,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "127.21.5.36",
+    4000
+   ],
+   "kind": [
+    "служебный",
+    false
+   ]
+  },
+  {
+   "a": "174.46.177.84",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "174.46.177.84",
+    4000
+   ],
+   "clean_local": [
+    "174.46.177.84",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "136.30.209.98",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "136.30.209.98",
+    4000
+   ],
+   "clean_local": [
+    "136.30.209.98",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "109.118.176.126",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "109.118.176.126",
+    4000
+   ],
+   "clean_local": [
+    "109.118.176.126",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "198.248.119.24",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "198.248.119.24",
+    4000
+   ],
+   "clean_local": [
+    "198.248.119.24",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "80.107.242.239",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "80.107.242.239",
+    4000
+   ],
+   "clean_local": [
+    "80.107.242.239",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "119.49.175.16",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "119.49.175.16",
+    4000
+   ],
+   "clean_local": [
+    "119.49.175.16",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "149.231.97.209",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "149.231.97.209",
+    4000
+   ],
+   "clean_local": [
+    "149.231.97.209",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "236.102.167.135",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "236.102.167.135",
+    4000
+   ],
+   "clean_local": [
+    "236.102.167.135",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "116.3.228.48",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "116.3.228.48",
+    4000
+   ],
+   "clean_local": [
+    "116.3.228.48",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "92.144.169.88",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "92.144.169.88",
+    4000
+   ],
+   "clean_local": [
+    "92.144.169.88",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "76.189.135.173",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "76.189.135.173",
+    4000
+   ],
+   "clean_local": [
+    "76.189.135.173",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "63.152.226.119",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "63.152.226.119",
+    4000
+   ],
+   "clean_local": [
+    "63.152.226.119",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "203.92.116.39",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "203.92.116.39",
+    4000
+   ],
+   "clean_local": [
+    "203.92.116.39",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "46.5.49.154",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "46.5.49.154",
+    4000
+   ],
+   "clean_local": [
+    "46.5.49.154",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "178.241.76.148",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "178.241.76.148",
+    4000
+   ],
+   "clean_local": [
+    "178.241.76.148",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "199.162.234.32",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "199.162.234.32",
+    4000
+   ],
+   "clean_local": [
+    "199.162.234.32",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "62.125.27.251",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "62.125.27.251",
+    4000
+   ],
+   "clean_local": [
+    "62.125.27.251",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "20.244.115.63",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "20.244.115.63",
+    4000
+   ],
+   "clean_local": [
+    "20.244.115.63",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "147.13.110.175",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "147.13.110.175",
+    4000
+   ],
+   "clean_local": [
+    "147.13.110.175",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "76.221.32.85",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "76.221.32.85",
+    4000
+   ],
+   "clean_local": [
+    "76.221.32.85",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "134.115.71.33",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "134.115.71.33",
+    4000
+   ],
+   "clean_local": [
+    "134.115.71.33",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "126.191.242.6",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "126.191.242.6",
+    4000
+   ],
+   "clean_local": [
+    "126.191.242.6",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "224.9.2.199",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "224.9.2.199",
+    4000
+   ],
+   "clean_local": [
+    "224.9.2.199",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "87.238.5.205",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "87.238.5.205",
+    4000
+   ],
+   "clean_local": [
+    "87.238.5.205",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "186.188.237.32",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "186.188.237.32",
+    4000
+   ],
+   "clean_local": [
+    "186.188.237.32",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "114.230.204.58",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "114.230.204.58",
+    4000
+   ],
+   "clean_local": [
+    "114.230.204.58",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "73.182.74.8",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "73.182.74.8",
+    4000
+   ],
+   "clean_local": [
+    "73.182.74.8",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "155.228.188.252",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "155.228.188.252",
+    4000
+   ],
+   "clean_local": [
+    "155.228.188.252",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "250.236.189.56",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "250.236.189.56",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "18.189.74.206",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "18.189.74.206",
+    4000
+   ],
+   "clean_local": [
+    "18.189.74.206",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "30.57.143.16",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "30.57.143.16",
+    4000
+   ],
+   "clean_local": [
+    "30.57.143.16",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "131.14.7.188",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "131.14.7.188",
+    4000
+   ],
+   "clean_local": [
+    "131.14.7.188",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "107.10.24.232",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "107.10.24.232",
+    4000
+   ],
+   "clean_local": [
+    "107.10.24.232",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "42.58.244.212",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "42.58.244.212",
+    4000
+   ],
+   "clean_local": [
+    "42.58.244.212",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "193.211.252.255",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "193.211.252.255",
+    4000
+   ],
+   "clean_local": [
+    "193.211.252.255",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "87.144.248.46",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "87.144.248.46",
+    4000
+   ],
+   "clean_local": [
+    "87.144.248.46",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "38.232.117.85",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "38.232.117.85",
+    4000
+   ],
+   "clean_local": [
+    "38.232.117.85",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "238.234.203.226",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "238.234.203.226",
+    4000
+   ],
+   "clean_local": [
+    "238.234.203.226",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "125.44.175.130",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "125.44.175.130",
+    4000
+   ],
+   "clean_local": [
+    "125.44.175.130",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "107.244.108.105",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "107.244.108.105",
+    4000
+   ],
+   "clean_local": [
+    "107.244.108.105",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "10.9.124.151",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "10.9.124.151",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "246.70.225.244",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "246.70.225.244",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "171.16.49.208",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "171.16.49.208",
+    4000
+   ],
+   "clean_local": [
+    "171.16.49.208",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "19.222.239.134",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "19.222.239.134",
+    4000
+   ],
+   "clean_local": [
+    "19.222.239.134",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "195.186.234.158",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "195.186.234.158",
+    4000
+   ],
+   "clean_local": [
+    "195.186.234.158",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "142.222.13.122",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "142.222.13.122",
+    4000
+   ],
+   "clean_local": [
+    "142.222.13.122",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "146.177.211.242",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "146.177.211.242",
+    4000
+   ],
+   "clean_local": [
+    "146.177.211.242",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "202.2.19.94",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "202.2.19.94",
+    4000
+   ],
+   "clean_local": [
+    "202.2.19.94",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "5712:4242:5051:c1cc:d17f:9aca:e01f:5057",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "5712:4242:5051:c1cc:d17f:9aca:e01f:5057",
+    4000
+   ],
+   "clean_local": [
+    "5712:4242:5051:c1cc:d17f:9aca:e01f:5057",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "7f26:144b:9828:9fcd:59a5:4a7b:b1fe:e08f",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "7f26:144b:9828:9fcd:59a5:4a7b:b1fe:e08f",
+    4000
+   ],
+   "clean_local": [
+    "7f26:144b:9828:9fcd:59a5:4a7b:b1fe:e08f",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "119a:72d1:74c9:df6a:cc01:1cdd:9474:31b",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "119a:72d1:74c9:df6a:cc01:1cdd:9474:31b",
+    4000
+   ],
+   "clean_local": [
+    "119a:72d1:74c9:df6a:cc01:1cdd:9474:31b",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "451a:bd81:f1d6:9ed6:17f5:e837:d708:20fe",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "451a:bd81:f1d6:9ed6:17f5:e837:d708:20fe",
+    4000
+   ],
+   "clean_local": [
+    "451a:bd81:f1d6:9ed6:17f5:e837:d708:20fe",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "10a3:d6b2:aa05:e11a:b271:5945:795e:8229",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "10a3:d6b2:aa05:e11a:b271:5945:795e:8229",
+    4000
+   ],
+   "clean_local": [
+    "10a3:d6b2:aa05:e11a:b271:5945:795e:8229",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "4f42:6dcb:b394:fb36:bb2d:420f:f88:80b",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "4f42:6dcb:b394:fb36:bb2d:420f:f88:80b",
+    4000
+   ],
+   "clean_local": [
+    "4f42:6dcb:b394:fb36:bb2d:420f:f88:80b",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "ae65:8f33:fe3b:890b:93f4:48b3:a5aa:3c81",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "ae65:8f33:fe3b:890b:93f4:48b3:a5aa:3c81",
+    4000
+   ],
+   "clean_local": [
+    "ae65:8f33:fe3b:890b:93f4:48b3:a5aa:3c81",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "b774:eb52:48db:40af:7215:8370:d269:a9a5",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "b774:eb52:48db:40af:7215:8370:d269:a9a5",
+    4000
+   ],
+   "clean_local": [
+    "b774:eb52:48db:40af:7215:8370:d269:a9a5",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "58d5:563d:ab2c:d31e:e315:1288:62c3:3a4f",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "58d5:563d:ab2c:d31e:e315:1288:62c3:3a4f",
+    4000
+   ],
+   "clean_local": [
+    "58d5:563d:ab2c:d31e:e315:1288:62c3:3a4f",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "5aff:b229:7631:a992:f0ce:5835:5c6:af07",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "5aff:b229:7631:a992:f0ce:5835:5c6:af07",
+    4000
+   ],
+   "clean_local": [
+    "5aff:b229:7631:a992:f0ce:5835:5c6:af07",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "7e62:aa0a:1df9:fd78:9c65:3938:2b05:37e6",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "7e62:aa0a:1df9:fd78:9c65:3938:2b05:37e6",
+    4000
+   ],
+   "clean_local": [
+    "7e62:aa0a:1df9:fd78:9c65:3938:2b05:37e6",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "4995:2399:c4aa:eac1:37dc:76fb:f17:a300",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "4995:2399:c4aa:eac1:37dc:76fb:f17:a300",
+    4000
+   ],
+   "clean_local": [
+    "4995:2399:c4aa:eac1:37dc:76fb:f17:a300",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "65dc:9f50:3f63:af83:bd05:61e6:211c:70cf",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "65dc:9f50:3f63:af83:bd05:61e6:211c:70cf",
+    4000
+   ],
+   "clean_local": [
+    "65dc:9f50:3f63:af83:bd05:61e6:211c:70cf",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "7f1b:103c:df15:82b0:eab4:77d2:6415:479c",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "7f1b:103c:df15:82b0:eab4:77d2:6415:479c",
+    4000
+   ],
+   "clean_local": [
+    "7f1b:103c:df15:82b0:eab4:77d2:6415:479c",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "66d2:2876:72fd:f202:2a96:fb1a:14a0:f9e7",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "66d2:2876:72fd:f202:2a96:fb1a:14a0:f9e7",
+    4000
+   ],
+   "clean_local": [
+    "66d2:2876:72fd:f202:2a96:fb1a:14a0:f9e7",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "230d:977e:e225:7159:4720:771f:8ca8:1811",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "230d:977e:e225:7159:4720:771f:8ca8:1811",
+    4000
+   ],
+   "clean_local": [
+    "230d:977e:e225:7159:4720:771f:8ca8:1811",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "8cdb:305f:dd2e:1609:6e36:aab0:d1bc:52d9",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "8cdb:305f:dd2e:1609:6e36:aab0:d1bc:52d9",
+    4000
+   ],
+   "clean_local": [
+    "8cdb:305f:dd2e:1609:6e36:aab0:d1bc:52d9",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "fc89:1b4a:6a50:df4d:b4d6:6a3a:4746:9a4d",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fc89:1b4a:6a50:df4d:b4d6:6a3a:4746:9a4d",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "6164:99c9:e25a:7605:aec6:f024:5bd8:6d40",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "6164:99c9:e25a:7605:aec6:f024:5bd8:6d40",
+    4000
+   ],
+   "clean_local": [
+    "6164:99c9:e25a:7605:aec6:f024:5bd8:6d40",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "153e:7c2a:26a2:c0bd:3b12:87ff:f52d:df5d",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "153e:7c2a:26a2:c0bd:3b12:87ff:f52d:df5d",
+    4000
+   ],
+   "clean_local": [
+    "153e:7c2a:26a2:c0bd:3b12:87ff:f52d:df5d",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "a894:8c89:3b61:8676:26bb:7dbd:2d1c:9af0",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "a894:8c89:3b61:8676:26bb:7dbd:2d1c:9af0",
+    4000
+   ],
+   "clean_local": [
+    "a894:8c89:3b61:8676:26bb:7dbd:2d1c:9af0",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "d4c2:8c2e:7c26:847f:316:909e:3bbb:e9ea",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "d4c2:8c2e:7c26:847f:316:909e:3bbb:e9ea",
+    4000
+   ],
+   "clean_local": [
+    "d4c2:8c2e:7c26:847f:316:909e:3bbb:e9ea",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "482c:9cbc:4343:5cc5:2eae:5cf:96d0:cc5f",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "482c:9cbc:4343:5cc5:2eae:5cf:96d0:cc5f",
+    4000
+   ],
+   "clean_local": [
+    "482c:9cbc:4343:5cc5:2eae:5cf:96d0:cc5f",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "88da:f401:6b40:13ef:254b:c4e:10c:4759",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "88da:f401:6b40:13ef:254b:c4e:10c:4759",
+    4000
+   ],
+   "clean_local": [
+    "88da:f401:6b40:13ef:254b:c4e:10c:4759",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "5190:88f5:90fb:bd11:9c1c:aaf7:5e87:66ed",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "5190:88f5:90fb:bd11:9c1c:aaf7:5e87:66ed",
+    4000
+   ],
+   "clean_local": [
+    "5190:88f5:90fb:bd11:9c1c:aaf7:5e87:66ed",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "dbf4:a8b2:b0c4:312d:2020:3626:f3fe:39c0",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "dbf4:a8b2:b0c4:312d:2020:3626:f3fe:39c0",
+    4000
+   ],
+   "clean_local": [
+    "dbf4:a8b2:b0c4:312d:2020:3626:f3fe:39c0",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "a7ab:e1c2:9e1a:8ef4:f341:e07a:83f7:3f16",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "a7ab:e1c2:9e1a:8ef4:f341:e07a:83f7:3f16",
+    4000
+   ],
+   "clean_local": [
+    "a7ab:e1c2:9e1a:8ef4:f341:e07a:83f7:3f16",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "74e6:9a5d:dd2:7a65:bd62:8881:ad1b:72db",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "74e6:9a5d:dd2:7a65:bd62:8881:ad1b:72db",
+    4000
+   ],
+   "clean_local": [
+    "74e6:9a5d:dd2:7a65:bd62:8881:ad1b:72db",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "f3ae:d0b6:c7ac:1491:def8:8334:e647:cb8f",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "f3ae:d0b6:c7ac:1491:def8:8334:e647:cb8f",
+    4000
+   ],
+   "clean_local": [
+    "f3ae:d0b6:c7ac:1491:def8:8334:e647:cb8f",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "8f2c:6ec8:cc41:69a3:ae3a:2b7f:dfe0:1893",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "8f2c:6ec8:cc41:69a3:ae3a:2b7f:dfe0:1893",
+    4000
+   ],
+   "clean_local": [
+    "8f2c:6ec8:cc41:69a3:ae3a:2b7f:dfe0:1893",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "64e5:cad:6623:7a04:65e7:e423:6472:f1a3",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "64e5:cad:6623:7a04:65e7:e423:6472:f1a3",
+    4000
+   ],
+   "clean_local": [
+    "64e5:cad:6623:7a04:65e7:e423:6472:f1a3",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "6683:6886:a260:cd0b:7b45:145c:1a81:682c",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "6683:6886:a260:cd0b:7b45:145c:1a81:682c",
+    4000
+   ],
+   "clean_local": [
+    "6683:6886:a260:cd0b:7b45:145c:1a81:682c",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "fc13:2d0d:113d:b17d:30cb:c97d:fef:7928",
+   "lan": true,
+   "lan_loop": true,
+   "clean": null,
+   "clean_local": [
+    "fc13:2d0d:113d:b17d:30cb:c97d:fef:7928",
+    4000
+   ],
+   "kind": [
+    "частный (за другим роутером или NAT провайдера)",
+    false
+   ]
+  },
+  {
+   "a": "1c24:42f9:298c:b3a5:70cc:ec31:3571:810a",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "1c24:42f9:298c:b3a5:70cc:ec31:3571:810a",
+    4000
+   ],
+   "clean_local": [
+    "1c24:42f9:298c:b3a5:70cc:ec31:3571:810a",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "1a35:8ca0:d75:985d:99c9:4309:570d:c195",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "1a35:8ca0:d75:985d:99c9:4309:570d:c195",
+    4000
+   ],
+   "clean_local": [
+    "1a35:8ca0:d75:985d:99c9:4309:570d:c195",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "895f:d7b3:26b9:4c7f:9118:bb16:f:49c8",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "895f:d7b3:26b9:4c7f:9118:bb16:f:49c8",
+    4000
+   ],
+   "clean_local": [
+    "895f:d7b3:26b9:4c7f:9118:bb16:f:49c8",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "9d1d:e2a0:5d15:8a2f:f2ee:4e45:19f9:919c",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "9d1d:e2a0:5d15:8a2f:f2ee:4e45:19f9:919c",
+    4000
+   ],
+   "clean_local": [
+    "9d1d:e2a0:5d15:8a2f:f2ee:4e45:19f9:919c",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "353c:631c:dfd4:3f37:1200:339d:687:39fa",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "353c:631c:dfd4:3f37:1200:339d:687:39fa",
+    4000
+   ],
+   "clean_local": [
+    "353c:631c:dfd4:3f37:1200:339d:687:39fa",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "a268:aa87:2607:679d:6050:914a:9d33:a01c",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "a268:aa87:2607:679d:6050:914a:9d33:a01c",
+    4000
+   ],
+   "clean_local": [
+    "a268:aa87:2607:679d:6050:914a:9d33:a01c",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  },
+  {
+   "a": "9a2e:f80f:58ee:8571:f499:8d7c:4093:f6de",
+   "lan": false,
+   "lan_loop": false,
+   "clean": [
+    "9a2e:f80f:58ee:8571:f499:8d7c:4093:f6de",
+    4000
+   ],
+   "clean_local": [
+    "9a2e:f80f:58ee:8571:f499:8d7c:4093:f6de",
+    4000
+   ],
+   "kind": [
+    "белый",
+    true
+   ]
+  }
+ ],
+ "ports": [
+  {
+   "p": 0,
+   "clean": null
+  },
+  {
+   "p": 1023,
+   "clean": null
+  },
+  {
+   "p": 1024,
+   "clean": [
+    "8.8.8.8",
+    1024
+   ]
+  },
+  {
+   "p": 4000,
+   "clean": [
+    "8.8.8.8",
+    4000
+   ]
+  },
+  {
+   "p": 65535,
+   "clean": [
+    "8.8.8.8",
+    65535
+   ]
+  },
+  {
+   "p": 65536,
+   "clean": null
+  },
+  {
+   "p": -1,
+   "clean": null
+  },
+  {
+   "p": true,
+   "clean": null
+  },
+  {
+   "p": 1.5,
+   "clean": null
+  },
+  {
+   "p": "4000",
+   "clean": null
+  },
+  {
+   "p": null,
+   "clean": null
+  }
+ ],
+ "decodes": [
+  {
+   "in": "{\"manifest\":\"bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP9tYW5pZmVzdC1ieXRlcwD/bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP8=\",\"signature\":\"c2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2ln\"}",
+   "out": [
+    "bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP9tYW5pZmVzdC1ieXRlcwD/bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP8=",
+    "c2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2ln"
+   ]
+  },
+  {
+   "in": "{\"manifest\": \"!!!\", \"signature\": \"AAAA\"}",
+   "out": null
+  },
+  {
+   "in": "{\"manifest\": \"eA==\"}",
+   "out": null
+  },
+  {
+   "in": "not json",
+   "out": null
+  },
+  {
+   "in": "{\"manifest\": \"\", \"signature\": \"AAAA\"}",
+   "out": null
+  },
+  {
+   "in": "{\"manifest\": \"eA==\", \"signature\": \"c3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3M=\"}",
+   "out": null
+  },
+  {
+   "in": "{\"manifest\": \"YQ\", \"signature\": \"YQ==\"}",
+   "out": null
+  },
+  {
+   "in": "[1]",
+   "out": null
+  },
+  {
+   "in": "{\"manifest\": 5, \"signature\": \"AAAA\"}",
+   "out": null
+  }
+ ],
+ "reply": {
+  "raw": "bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP9tYW5pZmVzdC1ieXRlcwD/bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP8=",
+  "sig": "c2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2ln",
+  "text": "{\"manifest\":\"bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP9tYW5pZmVzdC1ieXRlcwD/bWFuaWZlc3QtYnl0ZXMA/21hbmlmZXN0LWJ5dGVzAP8=\",\"signature\":\"c2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2lnc2ln\"}"
+ },
+ "peer_encode": [
+  {
+   "peers": [
+    [
+     "8.8.8.8",
+     4000
+    ],
+    [
+     "1.1.1.1",
+     65535
+    ]
+   ],
+   "product": "zapret-kvn",
+   "version": "0.8.1",
+   "text": "{\"peers\":[[\"8.8.8.8\",4000],[\"1.1.1.1\",65535]],\"product\":\"zapret-kvn\",\"version\":\"0.8.1\"}"
+  },
+  {
+   "peers": [
+    [
+     "8.8.8.8",
+     4000
+    ],
+    [
+     "8.8.8.8",
+     4000
+    ],
+    [
+     "8.8.8.8",
+     4000
+    ]
+   ],
+   "product": "",
+   "version": "",
+   "text": "{\"peers\":[[\"8.8.8.8\",4000],[\"8.8.8.8\",4000],[\"8.8.8.8\",4000]]}"
+  },
+  {
+   "peers": [],
+   "product": "x",
+   "version": "",
+   "text": "{\"peers\":[],\"product\":\"x\",\"version\":\"\"}"
+  }
+ ],
+ "peer_parse": [
+  {
+   "in": "{\"peers\": [[\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"10.0.0.1\", 4000], [\"1.1.1.1\", 80], [\"1.1.1.1\", true], [5, 5], \"x\", [\"9.9.9.9\", 5000, 1]], \"product\": \"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\", \"version\": 5}",
+   "out": [
+    [
+     [
+      "8.8.8.8",
+      4000
+     ]
+    ],
+    "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+    ""
+   ]
+  },
+  {
+   "in": "{\"peers\": \"x\"}",
+   "out": [
+    [],
+    "",
+    ""
+   ]
+  },
+  {
+   "in": "[1]",
+   "out": [
+    [],
+    "",
+    ""
+   ]
+  },
+  {
+   "in": "garbage",
+   "out": [
+    [],
+    "",
+    ""
+   ]
+  },
+  {
+   "in": "{\"peers\": [[\"2606:4700::1111\", 4443]], \"product\": \"zapret-kvn\", \"version\": \"1.2.3\"}",
+   "out": [
+    [
+     [
+      "2606:4700::1111",
+      4443
+     ]
+    ],
+    "zapret-kvn",
+    "1.2.3"
+   ]
+  },
+  {
+   "in": "{\"peers\": [[\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000], [\"8.8.8.8\", 4000]]}",
+   "out": [
+    [
+     [
+      "8.8.8.8",
+      4000
+     ]
+    ],
+    "",
+    ""
+   ]
+  }
+ ],
+ "packs": [
+  {
+   "fields": {
+    "op": "who",
+    "product": "zapret-kvn-next",
+    "version": "0.9.0.3"
+   },
+   "text": "{\"z\":\"zapret-share\",\"v\":1,\"op\":\"who\",\"product\":\"zapret-kvn-next\",\"version\":\"0.9.0.3\"}"
+  },
+  {
+   "fields": {
+    "op": "here",
+    "product": "p",
+    "version": "v",
+    "port": 41234
+   },
+   "text": "{\"z\":\"zapret-share\",\"v\":1,\"op\":\"here\",\"product\":\"p\",\"version\":\"v\",\"port\":41234}"
+  }
+ ],
+ "unpacks": [
+  {
+   "in": "{\"z\":\"zapret-share\",\"v\":1,\"op\":\"who\",\"product\":\"zapret-kvn-next\",\"version\":\"0.9.0.3\"}",
+   "ok": true
+  },
+  {
+   "in": "{\"z\":\"zapret-share\",\"v\":2}",
+   "ok": false
+  },
+  {
+   "in": "{\"z\":\"other\",\"v\":1}",
+   "ok": false
+  },
+  {
+   "in": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ok": false
+  },
+  {
+   "in": "",
+   "ok": false
+  },
+  {
+   "in": "{\"z\":\"zapret-share\",\"v\":1.0}",
+   "ok": true
+  },
+  {
+   "in": "{\"z\":\"zapret-share\",\"v\":true}",
+   "ok": true
+  },
+  {
+   "in": "[1]",
+   "ok": false
+  }
+ ],
+ "pcp_req": "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000",
+ "pcp_req_unmap": "020100000000000000000000000000000000ffffc0a80137000102030405060708090a0b06000000a0289c4000000000000000000000000000000000",
+ "pmp": [
+  "0000",
+  "00020000a028a02800000e10",
+  "00020000a028000000000000"
+ ],
+ "nonce": "000102030405060708090a0b",
+ "natpmp": [
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    [
+     "203.0.113.7",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000200000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "роутер не разрешает открывать порты (NOT_AUTHORIZED)"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000800000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "у роутера не хватает места под ещё один проброс"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281006300000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "код ответа 99"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000e100000000000000000000000000000000000000000000000000000000006000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "ответ роутера не к нашему запросу"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0201000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    null
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "silent"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffc0a80909"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    [
+     "192.168.9.9",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028000000000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    [
+     "203.0.113.7",
+     0,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028d90300000000000000000000ffff08080808"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    [
+     "8.8.8.8",
+     55555,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "008000000000000508080404"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "pcp",
+   "replies": [
+    "0281000000000000000000000000"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137000102030405060708090a0b06000000a028a02800000000000000000000000000000000"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "0082000000000005a028a02800000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    [
+     "8.8.4.4",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "0082000000000005a028c35000000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    [
+     "8.8.4.4",
+     50000,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    null
+   ],
+   "sent": [
+    "0000"
+   ],
+   "out": [
+    null,
+    "silent"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    null
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    null,
+    "silent"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000010000000508080404"
+   ],
+   "sent": [
+    "0000"
+   ],
+   "out": [
+    null,
+    "роутер не поддерживает эту версию NAT-PMP"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000030000000508080404"
+   ],
+   "sent": [
+    "0000"
+   ],
+   "out": [
+    null,
+    "у роутера нет сети снаружи"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "0082000200000005a028a02800000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    null,
+    "роутер не разрешает открывать порты"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "0082006300000005a028a02800000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    null,
+    "код ответа 99"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "0081000000000005a028a02800000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "018000000000000000000000"
+   ],
+   "sent": [
+    "0000"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "00800000000000050a010101",
+    "0082000000000005a028a02800000e10"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    [
+     "10.1.1.1",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    ""
+   ]
+  },
+  {
+   "name": "natpmp",
+   "replies": [
+    "008000000000000508080404",
+    "00820000"
+   ],
+   "sent": [
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    null,
+    "unsupported"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffff08080808"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137428973f0ffcd055132cc380706000000a028a02800000000000000000000000000000000",
+    "0000"
+   ],
+   "out": [
+    null,
+    "",
+    "",
+    "ответ роутера не к нашему запросу"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    null,
+    null,
+    null
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137de964813ed8babd4dd2a062606000000a028a02800000000000000000000000000000000",
+    "0000"
+   ],
+   "out": [
+    null,
+    "",
+    "",
+    "silent"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "028100010000000000000000000000000000000000000000",
+    "008000000000000508080404",
+    "0082000000000005a028a02800000e10"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a8013778abcf103ff44485df98d2cc06000000a028a02800000000000000000000000000000000",
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    [
+     "8.8.4.4",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    "natpmp",
+    "192.168.1.1",
+    ""
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffff64400101",
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137a8db3838cc0c23b82ff68d8606000000a028a02800000000000000000000000000000000",
+    "0000"
+   ],
+   "out": [
+    null,
+    "",
+    "",
+    "ответ роутера не к нашему запросу"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "0281000200000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffcb007107",
+    "008000010000000508080404"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137d1f7bfbb6f3df5f5472dbabe06000000a028a02800000000000000000000000000000000",
+    "0000"
+   ],
+   "out": [
+    null,
+    "",
+    "",
+    "роутер не разрешает открывать порты (NOT_AUTHORIZED)"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    null,
+    "008000000000000509090909",
+    "0082000000000005a028a02800000e10"
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a801378f2a02ea0e9bb888d95aa48d06000000a028a02800000000000000000000000000000000",
+    "0000",
+    "00020000a028a02800000e10"
+   ],
+   "out": [
+    [
+     "9.9.9.9",
+     41000,
+     "192.168.1.55",
+     41000
+    ],
+    "natpmp",
+    "192.168.1.1",
+    ""
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "0281000000000e1000000000000000000000000000000000000102030405060708090a0b06000000a028a02800000000000000000000ffffc0a80109",
+    null
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137c8578dd4512b72575216cf9406000000a028a02800000000000000000000000000000000",
+    "0000"
+   ],
+   "out": [
+    null,
+    "",
+    "",
+    "ответ роутера не к нашему запросу"
+   ]
+  },
+  {
+   "name": "try_open",
+   "replies": [
+    "028100010000000000000000000000000000000000000000",
+    "008000000000000564460001",
+    "0082000000000005a028a02800000e10",
+    null
+   ],
+   "sent": [
+    "0201000000000e1000000000000000000000ffffc0a80137ab332260af18856be9a1afa406000000a028a02800000000000000000000000000000000",
+    "0000",
+    "00020000a028a02800000e10",
+    "00020000a028000000000000"
+   ],
+   "out": [
+    null,
+    "natpmp",
+    "192.168.1.1",
+    "внешний адрес роутера не белый: общий адрес провайдера (CGNAT)"
+   ]
+  }
+ ],
+ "gateways": {
+  "route": "Active Routes:\nNetwork Destination        Netmask          Gateway       Interface  Metric\n          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.55     25\n          0.0.0.0          0.0.0.0       10.0.0.1       10.0.0.7      5\n          0.0.0.0          0.0.0.0     203.0.113.1    203.0.113.9     1\n          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.60     30\n",
+  "lan": [
+   "192.168.1.55",
+   "172.20.4.9"
+  ],
+  "out": [
+   "203.0.113.1",
+   "10.0.0.1",
+   "192.168.1.1"
+  ]
+ },
+ "profiles": [
+  {
+   "line": "Private:Internet",
+   "out": true
+  },
+  {
+   "line": "DomainAuthenticated:LocalNetwork",
+   "out": true
+  },
+  {
+   "line": "Public:Internet",
+   "out": false
+  },
+  {
+   "line": "Private:Disconnected",
+   "out": false
+  },
+  {
+   "line": "Private:",
+   "out": false
+  },
+  {
+   "line": "private:internet",
+   "out": true
+  },
+  {
+   "line": " Private : Internet ",
+   "out": true
+  },
+  {
+   "line": "Public:Internet\nPrivate:NoTraffic",
+   "out": false
+  },
+  {
+   "line": "",
+   "out": false
+  },
+  {
+   "line": "x",
+   "out": false
+  }
+ ],
+ "rows": [
+  {
+   "event": [
+    1700000000.0,
+    "in",
+    "lan",
+    "10.0.0.5",
+    "file",
+    "Zapret.exe",
+    5000000,
+    "ok"
+   ],
+   "row": [
+    "22:13:20",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.5",
+    "Файл Zapret.exe",
+    "4.8 МБ",
+    "отдано"
+   ]
+  },
+  {
+   "event": [
+    1700000001.0,
+    "out",
+    "internet",
+    "8.8.8.8",
+    "file",
+    "a.dll",
+    700,
+    "failed"
+   ],
+   "row": [
+    "22:13:21",
+    "От вас",
+    "Интернет",
+    "8.8.8.8",
+    "Файл a.dll",
+    "700 Б",
+    "сбой"
+   ]
+  },
+  {
+   "event": [
+    1700000002.0,
+    "in",
+    "lan",
+    "10.0.0.5",
+    "search",
+    "",
+    0,
+    "ok"
+   ],
+   "row": [
+    "22:13:22",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.5",
+    "Вопрос в сети: у кого есть версия?",
+    "—",
+    "отвечено"
+   ]
+  },
+  {
+   "event": [
+    1700000003.0,
+    "in",
+    "internet",
+    "1.1.1.1",
+    "manifest",
+    "",
+    3000,
+    "ok"
+   ],
+   "row": [
+    "22:13:23",
+    "К вам",
+    "Интернет",
+    "1.1.1.1",
+    "Подписанный список выпуска",
+    "3 КБ",
+    "отвечено"
+   ]
+  },
+  {
+   "event": [
+    1700000004.0,
+    "in",
+    "lan",
+    "10.0.0.6",
+    "request",
+    "",
+    0,
+    "refused"
+   ],
+   "row": [
+    "22:13:24",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.6",
+    "Посторонний запрос",
+    "—",
+    "отказано"
+   ]
+  },
+  {
+   "event": [
+    1700000005.0,
+    "out",
+    "lan",
+    "10.0.0.7",
+    "file",
+    "b.dll",
+    0,
+    "not_found"
+   ],
+   "row": [
+    "22:13:25",
+    "От вас",
+    "Локальная сеть",
+    "10.0.0.7",
+    "Файл b.dll",
+    "—",
+    "нет такого"
+   ]
+  },
+  {
+   "event": [
+    1700000006.0,
+    "in",
+    "lan",
+    "10.0.0.8",
+    "file",
+    "",
+    1500,
+    "interrupted"
+   ],
+   "row": [
+    "22:13:26",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.8",
+    "Файл ?",
+    "1 КБ",
+    "прервано"
+   ]
+  },
+  {
+   "event": [
+    1700000007.0,
+    "in",
+    "lan",
+    "10.0.0.9",
+    "peers",
+    "",
+    90,
+    "busy"
+   ],
+   "row": [
+    "22:13:27",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.9",
+    "Обмен адресами",
+    "90 Б",
+    "заняты"
+   ]
+  },
+  {
+   "event": [
+    1700000008.0,
+    "in",
+    "lan",
+    "10.0.0.9",
+    "file",
+    "c.dll",
+    1572864,
+    "ok"
+   ],
+   "row": [
+    "22:13:28",
+    "К вам",
+    "Локальная сеть",
+    "10.0.0.9",
+    "Файл c.dll",
+    "1.5 МБ",
+    "отдано"
+   ]
+  }
+ ],
+ "sizes": [
+  {
+   "n": -5,
+   "t": "—"
+  },
+  {
+   "n": 0,
+   "t": "—"
+  },
+  {
+   "n": 1,
+   "t": "1 Б"
+  },
+  {
+   "n": 1023,
+   "t": "1023 Б"
+  },
+  {
+   "n": 1024,
+   "t": "1 КБ"
+  },
+  {
+   "n": 1536,
+   "t": "2 КБ"
+  },
+  {
+   "n": 2047,
+   "t": "2 КБ"
+  },
+  {
+   "n": 1048575,
+   "t": "1024 КБ"
+  },
+  {
+   "n": 1048576,
+   "t": "1.0 МБ"
+  },
+  {
+   "n": 1572864,
+   "t": "1.5 МБ"
+  },
+  {
+   "n": 5000000,
+   "t": "4.8 МБ"
+  },
+  {
+   "n": 1099511627776,
+   "t": "1048576.0 МБ"
+  }
+ ],
+ "status": [
+  {
+   "snap": {
+    "available": false
+   },
+   "lines": [
+    "Раздача ещё не запускалась: она стартует через минуту после запуска программы."
+   ]
+  },
+  {
+   "snap": {
+    "available": true,
+    "lan_port": 4100,
+    "lan_switch": true,
+    "internet_running": true,
+    "internet_address": "1.2.3.4:5"
+   },
+   "lines": [
+    "Раздача по локальной сети: включена, порт 4100",
+    "Раздача через интернет: включена, ваш адрес для других — 1.2.3.4:5"
+   ]
+  },
+  {
+   "snap": {
+    "available": true,
+    "lan_port": null,
+    "lan_switch": false,
+    "internet_switch": false
+   },
+   "lines": [
+    "Раздача по локальной сети: выключена",
+    "Раздача через интернет: выключена"
+   ]
+  },
+  {
+   "snap": {
+    "available": true,
+    "lan_port": 0,
+    "lan_switch": true,
+    "internet_switch": true,
+    "internet_running": true
+   },
+   "lines": [
+    "Раздача по локальной сети: не работает",
+    "Раздача через интернет: включена, ваш адрес для других — ?"
+   ]
+  }
+ ],
+ "summaries": [
+  {
+   "s": {
+    "events": 3,
+    "visitors": 2,
+    "given_bytes": 1500000,
+    "taken_bytes": 0
+   },
+   "t": "Обращений: 3 · разных гостей: 2 · отдано: 1.4 МБ · получено: —"
+  },
+  {
+   "s": {},
+   "t": "Обращений: 0 · разных гостей: 0 · отдано: — · получено: —"
+  }
+ ]
+}

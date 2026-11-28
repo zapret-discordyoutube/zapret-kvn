@@ -19,12 +19,13 @@ public static class Nav
         new("masking", "Маскировка", "\uE928"),
         new("history", "История", "\uE81C"),
         new("logs", "Журнал", "\uE9D9"),
+        new("sharing", "Кто подключается", "\uE72D", true),
         new("settings", "Настройки", "\uE713", true, new Tab[] { new("general", "Параметры"), new("about", "О программе"), new("aboutus", "О нас"), new("updates", "Обновления") }),
     };
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
         "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "zapret" => new ZapretPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
-        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(),
+        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "sharing" => new SharingPage(),
         _ => throw new ArgumentException(key),
     };
 }

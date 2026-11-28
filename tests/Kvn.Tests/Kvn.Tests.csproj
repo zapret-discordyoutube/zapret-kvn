@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="corpus\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="share_peer.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kvn.Domain\Kvn.Domain.csproj" />
