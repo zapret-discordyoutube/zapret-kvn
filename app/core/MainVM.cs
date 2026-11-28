@@ -6,6 +6,7 @@ using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
+using Kvn.Services.Diagnostics;
 namespace Kvn.Core;
 
 public enum ConnState { Off, Connecting, On, Stopping }
@@ -161,6 +162,11 @@ public sealed class MainVM : Obs
         {
             try { Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, $"journal-{DateTime.Now:yyyyMMdd-HHmmss}.txt"); File.WriteAllLines(f, _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}")); CopyRequested?.Invoke(f); ShowToast("Журнал сохранён, путь скопирован: " + f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowToast("Не удалось сохранить журнал: " + e.Message); }
+        });
+        SaveDiagnosticsCmd = new Cmd(() =>
+        {
+            try { var f = ExportDiagnostics(); CopyRequested?.Invoke(f); ShowToast("Диагностика сохранена, путь скопирован: " + f); Log("INFO", "app", "Диагностика сохранена: " + f); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { ShowToast("Не удалось сохранить диагностику: " + e.Message); }
         });
         ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
         SyncFromLibrary(); RefreshLogs(); RefreshTop();
@@ -526,6 +532,7 @@ public sealed class MainVM : Obs
     public void SyncFromLibrary()
     {
         var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = _lib.State.Subscriptions.ToDictionary(x => x.Id, x => x.Name); string? curId = CurrentServer?.StoredId;
+        LogRedactor.Shared.Registry.RegisterServers(_lib.State.Servers.Select(x => (x.Id, x.Server)));   // from now on a server's address is masked in the file journal
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
         {
@@ -565,7 +572,7 @@ public sealed class MainVM : Obs
     public string[] LevelNames { get; } = { "Все уровни", "INFO и выше", "WARN и выше", "Только ERROR" };
     public int LogLevel { get => _logLvl; set { if (Set(ref _logLvl, value)) RefreshLogs(); } } public string LogQuery { get => _logQ; set { if (Set(ref _logQ, value)) RefreshLogs(); } }
     public bool LogPaused { get => _logPause; set { if (Set(ref _logPause, value) && !value) RefreshLogs(); } }
-    public Cmd ClearLogCmd { get; } public Cmd SaveLogCmd { get; }
+    public Cmd ClearLogCmd { get; } public Cmd SaveLogCmd { get; } public Cmd SaveDiagnosticsCmd { get; }
     public void Log(string level, string src, string text)
     {
         var line = new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }; _logs.Add(line); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
@@ -581,11 +588,35 @@ public sealed class MainVM : Obs
             {
                 Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, "app.log");
                 if (File.Exists(f) && new FileInfo(f).Length > 2 * 1024 * 1024) File.Move(f, Path.Combine(_paths.LogDirectory, "app.1.log"), true);
-                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {l.Level,-5} {l.Source,-8} {l.Text}{Environment.NewLine}");
+                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {l.Level,-5} {l.Source,-8} {LogRedactor.Shared.Registry.Redact(l.Text)}{Environment.NewLine}");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
     readonly object _fileGate = new();
+    readonly DiagnosticsExport _diag = new(LogRedactor.Shared);
+
+    /// The archive for support (`diagnostics-<time>.zip` in the logs folder): the redacted state, the journal, the install/start logs. Secrets and server addresses never enter it.
+    string ExportDiagnostics()
+    {
+        var stored = _lib.State;
+        var state = new System.Text.Json.Nodes.JsonObject
+        {
+            ["schema"] = 1, ["settings"] = JsonSerializer.SerializeToNode(Cfg), ["selected_server_id"] = stored.SelectedServerId,
+            ["subscriptions"] = JsonSerializer.SerializeToNode(stored.Subscriptions),
+            ["servers"] = new System.Text.Json.Nodes.JsonArray(stored.Servers.Select(x => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = x.Id, ["name"] = x.Name, ["scheme"] = x.Scheme, ["server"] = x.Server, ["port"] = x.Port, ["group"] = x.Group, ["subscription_id"] = x.SubscriptionId, ["favorite"] = x.Favorite, ["link"] = x.Link,
+                ["outbound"] = System.Text.Json.Nodes.JsonNode.Parse(x.OutboundJson),
+            }).ToArray()),
+        };
+        var runtime = new System.Text.Json.Nodes.JsonObject { ["schema"] = 1, ["connected"] = State == ConnState.On, ["state"] = State.ToString(), ["tun"] = Cfg.Tun, ["servers"] = stored.Servers.Count };
+        Directory.CreateDirectory(_paths.LogDirectory);
+        var zip = Path.Combine(_paths.LogDirectory, $"diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
+        var lines = _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}").ToList();
+        _diag.Write(zip, state, stored.Servers.Select(x => (x.Id, x.Server)), lines, new System.Text.Json.Nodes.JsonArray(), runtime, Version);
+        _diag.AppendSupportFiles(zip, _paths.LogDirectory, Version);
+        return zip;
+    }
     static int Rank(string l) => l switch { "ERROR" => 3, "WARN" => 2, "INFO" => 1, _ => 0 };
     void RefreshLogs() { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; LogVisible = _logs.Where(l => Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase))).TakeLast(300).ToList(); }
     public IReadOnlyList<LogLine> RecentLog => _logs.TakeLast(5).Reverse().ToList();
