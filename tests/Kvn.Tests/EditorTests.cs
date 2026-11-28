@@ -116,7 +116,7 @@ public class EditorTests
     [Fact]
     public void The_language_flags_real_mistakes_offers_options_with_their_summaries_and_describes_the_option_under_the_caret()
     {
-        var lang = Winws2Language.Instance; var buffer = TextBuffer.From("--lua-init=@lua/a.lua\n--wf-tcp-out\n--no-such-option=1\ntext\n--new=1\n");
+        var lang = Winws2Language.Instance; var buffer = TextBuffer.From("--lua-init=@lua/a.lua\n--fuzz\n--no-such-option=1\ntext\n--new=1\n");
         var diag = lang.Diagnose(buffer); Assert.Contains(diag, d => d.Line == 1 && d.Severity == Severity.Error); Assert.Contains(diag, d => d.Line == 2 && d.Message.Contains("Неизвестная опция")); Assert.Contains(diag, d => d.Line == 3 && d.Severity == Severity.Error); Assert.Contains(diag, d => d.Line == 4);
         var typing = TextBuffer.From("--wf-t"); var c = lang.Complete(typing, new TextPos(0, 6), explicitRequest: false); Assert.NotNull(c); var item = Assert.Single(c!.Items, i => i.Label == "--wf-tcp-out");
         Assert.Equal(lang.Find("wf-tcp-out")!.Summary, item.Detail); Assert.Equal((0, 6), (c.Start, c.End)); Assert.StartsWith("--wf-tcp-out", lang.Describe(TextBuffer.From("--wf-tcp-out=80"), new TextPos(0, 5)));
