@@ -59,6 +59,8 @@ public sealed class EditorModel
     // ---------------- typing and deleting
     public void Type(string text) { Apply(HasSelection ? SelStart : Caret, HasSelection ? SelEnd : Caret, text.Replace("\r\n", "\n").Replace('\r', '\n'), typing: text.Length == 1 && !HasSelection); }
     public void Paste(string text) => Apply(HasSelection ? SelStart : Caret, HasSelection ? SelEnd : Caret, text.Replace("\r\n", "\n").Replace('\r', '\n'), typing: false);
+    /// Replaces a range (a chosen completion, a quick fix) as its own undo step and puts the caret after the new text.
+    public void Replace(TextPos from, TextPos to, string text) => Apply(from, to, text.Replace("\r\n", "\n").Replace('\r', '\n'), typing: false);
     public string Cut() { var text = SelectedText; if (HasSelection) Apply(SelStart, SelEnd, "", false); return text; }
 
     public void Backspace()
