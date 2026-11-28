@@ -177,6 +177,31 @@ public class ServicesTests
     }
 
     [RealCoreFact]
+    public async Task The_system_proxy_switch_decides_whether_Windows_proxy_is_touched_in_proxy_mode()
+    {
+        const string key = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+        object? Get(string n) { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key); return k?.GetValue(n); }
+        var before = (Get("ProxyEnable"), Get("ProxyServer"), Get("ProxyOverride"));
+        foreach (var switchOn in new[] { false, true })
+        {
+            var paths = TempPaths(RealCoreFactAttribute.CoreDir); Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+            var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+            using var srv = new RealBodyServer(RealData.Body("vless")); await lib.AddSubscriptionAsync("t", srv.Url);
+            await using var svc = new ConnectionService(paths) { SystemProxyEnabled = switchOn };
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            await svc.ConnectAsync(lib.State.Servers.First(), TunnelMode.Proxy, cts.Token);
+            Assert.Equal(LinkState.On, svc.State);
+            // The ports listen either way: a program set up by hand can use them.
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+            Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+            if (switchOn) { Assert.Equal(1, Get("ProxyEnable")); Assert.Equal($"127.0.0.1:{svc.HttpPort}", Get("ProxyServer")); }
+            else Assert.Equal(before, (Get("ProxyEnable"), Get("ProxyServer"), Get("ProxyOverride")));
+            await svc.DisconnectAsync();
+            Assert.Equal(before, (Get("ProxyEnable"), Get("ProxyServer"), Get("ProxyOverride")));
+        }
+    }
+
+    [RealCoreFact]
     public async Task Real_servers_connect_through_the_service_report_traffic_and_disconnect_clean()
     {
         foreach (var source in new[] { "vless", "hysteria2", "awg" })
