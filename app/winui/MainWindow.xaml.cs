@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
         SetupToasts();
+        if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
         NavView.SelectedItem = NavView.MenuItems[0];
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };

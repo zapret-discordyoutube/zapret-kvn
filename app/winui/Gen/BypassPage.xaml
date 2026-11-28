@@ -1,10 +1,11 @@
-<UserControl x:Class="Kvn.Ui.Pages.BypassPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28" MaxWidth="820" HorizontalAlignment="Left">
+<UserControl x:Class="Kvn.Ui.Pages.BypassPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
+  <Grid Margin="36,12,36,20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="Адреса, которые вообще не заходят в адаптер TUN" Style="{StaticResource Muted}" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
       <Button Style="{StaticResource PrimaryButton}" Content="Сохранить" Command="{Binding Routing.SaveBypassCmd}" Padding="18,6"/>
     </StackPanel></Grid>
-    <TextBlock Text="Игры и сервисы, которым мешает любой туннель: их адреса уходят через обычную сетевую карту. Правило «напрямую» этого не делает: пакеты всё равно проходят через адаптер. Единица здесь — адрес или подсеть, программу в TUN исключить нельзя." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-    <TextBox Text="{Binding Routing.BypassText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="NoWrap" Height="260" FontFamily="Consolas" PlaceholderText="203.0.113.7&#10;24.105.0.0/18&#10;2001:db8::/32" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
-    <TextBlock Text="{Binding Routing.BypassNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-  </StackPanel></ScrollViewer>
+    <TextBlock Grid.Row="1" Text="Игры и сервисы, которым мешает любой туннель: их адреса уходят через обычную сетевую карту. Правило «напрямую» этого не делает: пакеты всё равно проходят через адаптер. Единица здесь — адрес или подсеть, программу в TUN исключить нельзя." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+    <ctl:CodeEditor x:Name="Editor" Grid.Row="2" Language="plaintext" Minimap="False" Text="{Binding Routing.BypassText, Mode=TwoWay}"/>
+    <TextBlock Grid.Row="3" Text="{Binding Routing.BypassNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+  </Grid>
 </UserControl>
