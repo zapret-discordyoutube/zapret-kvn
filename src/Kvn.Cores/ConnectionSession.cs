@@ -17,6 +17,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 {
     static readonly HashSet<string> SecretKeys = new() { "password", "pass", "private_key", "pre_shared_key", "header_protection_key", "publicKey", "shortId", "id", "obfs_password", "secret" };
     readonly List<ManagedProcess> _cores = new(); readonly SecretRedactor _redactor = new(); JobObject? _job; CancellationTokenSource? _watchCts;
+    ManagedProcess? _xray; readonly List<string> _pruned = new();
+    /// Pool servers the Xray core refused at the start (their outbound tags); they are not in the running pool.
+    public IReadOnlyList<string> PrunedOutboundTags => _pruned;
+    /// The control port of the core did not answer, so the core was restarted with the selected server alone: a switch needs a restart for the rest of the session.
+    public bool SingleNodeXray { get; private set; }
     public SessionState State { get; private set; } = SessionState.Idle;
     public int SocksPort { get; private set; }
     public int HttpPort { get; private set; }
@@ -65,6 +70,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false)); return path;
     }
 
+    /// A core that failed to start leaves the session's list (the watcher must not take it for a core that died later).
+    async Task Discard(ManagedProcess process) { lock (_cores) _cores.Remove(process); await process.DisposeAsync(); }
+
     ManagedProcess Launch(string name, string exe, params string[] args) => Launch(name, exe, false, args);
 
     ManagedProcess Launch(string name, string exe, bool redirectStdin, params string[] args)
@@ -96,6 +104,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             catch { both.Cancel(); try { await Task.WhenAll(sidecarTask, frontTask); } catch { } throw (sidecarTask.IsFaulted ? sidecarTask : frontTask.IsFaulted ? frontTask : sidecarTask.IsCanceled ? sidecarTask : frontTask).Exception?.InnerException ?? new OperationCanceledException(ct); }
             // The front starts on an inert target; the selected member of the provider is pinned through the Clash API before the connection is declared up.
             if (outcome == "native_singbox" && plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } selected && clash > 0) await SelectOutboundAsync(clash, "proxy", selected, ct);
+            if (outcome == "hybrid_xray_sidecar") await PinXrayPoolAsync(plan, ct);
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
         }
@@ -113,6 +122,43 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         var provider = (config["providers"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(p => p["tag"]?.ToString() == "__app_nodes");
         if (provider?["path"]?.ToString() is not { Length: > 0 } path) throw new SessionException("StartFailed", "в плане есть серверы пула, но нет файла провайдера", Array.Empty<string>());
         Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, payload.ToJsonString(), new System.Text.UTF8Encoding(false));
+    }
+
+    /// Fixes the Xray balancer on the selected server right after the start (the pool's balancer is random until then). A pool of one needs nothing. When the control port does not answer the core is restarted with
+    /// the selected server alone: a random server of a hundred is not acceptable, and a start with one server works without the port.
+    async Task PinXrayPoolAsync(JsonObject plan, CancellationToken ct)
+    {
+        var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!; var selected = plan["selected_outbound_tag"]?.ToString() ?? "";
+        if (selected.Length == 0 || XrayControl.PoolSize(config) < 2) return;
+        var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, sc["api_port"]!.GetValue<int>(), XrayControl.BalancerTag, selected, ct);
+        if (ok) return;
+        Emit("warn", $"[core-switch] xray: управляющий порт не ответил ({output}); ядро перезапускается с одним выбранным сервером, смена сервера теперь идёт перезапуском");
+        var reduced = XrayControl.SingleNodeConfig(config, selected) ?? throw new SessionException("StartFailed", "в пуле Xray нет выбранного сервера", Tail());
+        if (_xray is not null) await Discard(_xray);
+        var sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", reduced)); _xray = sidecar; sc["config"] = reduced; SingleNodeXray = true;
+        await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
+    }
+
+    /// The hot switch of the Xray pool (port of the hybrid branch of `_hot_switch_selected_node_steps`): the balancer of the running core is pinned to the other server, then sing-box moves its `proxy` selector to the
+    /// other loopback relay (`interrupt_exist_connections` cuts what flows through the old one, so every connection is rebuilt through the new server). Nothing is restarted. False means the caller must reconnect;
+    /// a refused cut-over puts the previous server back first.
+    public async Task<bool> SwitchXrayPoolAsync(JsonObject plan, string outboundTag, string previousTag, CancellationToken ct = default)
+    {
+        if (State != SessionState.Connected || SingleNodeXray || plan["xray_sidecar"] is not JsonObject sc) return false;
+        int api = sc["api_port"]?.GetValue<int>() ?? 0, clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; if (api <= 0 || clash <= 0) return false;
+        var relays = (plan["hybrid_relay_selector_tags"] as JsonArray)?.Select(x => x!.ToString()).ToList() ?? new(); var now = plan["hybrid_relay_selected_tag"]?.ToString() ?? "";
+        if (relays.Count < 2) { Emit("warn", "[core-switch] fallback: the relay generations are unavailable"); return false; }
+        var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, outboundTag, ct);
+        if (!ok) { Emit("warn", $"[core-switch] xray control plane rejected {outboundTag}: {output}"); return false; }
+        var next = relays.First(r => r != now);
+        try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0); }
+        catch (SessionException e)
+        {
+            Emit("warn", $"[core-switch] hybrid cut-over rejected ({e.Message}); restoring the previous Xray outbound");
+            if (previousTag.Length > 0 && previousTag != outboundTag) await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, previousTag, ct);
+            return false;
+        }
+        plan["hybrid_relay_selected_tag"] = next; plan["selected_outbound_tag"] = outboundTag; return true;
     }
 
     /// Port of `selector_api.select_outbound_when_ready`: PUT /proxies/<selector> {"name": tag}; a refused connection or a timeout means the control plane is not ready yet and is retried until the window ends;
@@ -142,9 +188,22 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         {
             case "hybrid_xray_sidecar":
             {
-                var sc = plan["xray_sidecar"]!.AsObject(); var cfg = Write("xray.json", sc["config"]!);
-                sidecar = Launch("xray", bundle.Xray, "run", "-c", cfg);
-                await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
+                // The pool holds every Xray server of the library: the core stops parsing at the first outbound it cannot build and names its tag. That server is taken out and the start is repeated
+                // (up to six times); what was refused is reported in `PrunedOutboundTags` so the caller keeps it out of the next pool.
+                var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!;
+                for (int attempt = 0; ; attempt++)
+                {
+                    sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", config)); _xray = sidecar;
+                    try { await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct); break; }
+                    catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException)
+                    {
+                        await Task.Delay(100, ct);   // the last lines of the core may still be on their way from the pipe
+                        var tag = XrayControl.FailedOutboundTag(sidecar.Log.Tail(80));
+                        if (tag.Length == 0 || attempt >= XrayControl.MaxPoolPruneRetries || !XrayControl.Prune(config, tag)) throw;
+                        _pruned.Add(tag); await Discard(sidecar);
+                        Emit("log", $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
+                    }
+                }
                 break;
             }
             case "hysteria_sidecar":

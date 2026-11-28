@@ -58,6 +58,9 @@ public sealed class ZapretService : IAsyncDisposable
     /// Bypass is on for the server's kind AND the app does not run its own packet tricks on it: one desync per flow, while sing-box fakes or reorders the server's first packet winws2 leaves it alone (owner 2026-11-16).
     bool Bypass(PlanNode node, ServerEndpoint endpoint) => BypassOn(endpoint) && !_ownDesync(node);
 
+    /// winws2 plays no part: nothing runs and there is no plan, so a server may be changed under a running tunnel without a rule following it (with a rule or a preset the full path prepares the new server's rule).
+    public bool IdleForSwitch => !Manager.Running && Manager.Plan is null;
+
     /// The server's kind has bypass on: the VPN must not start without it.
     public bool Required(PlanNode node) => Endpoints.ForNode(node) is { } e && Bypass(node, e);
 

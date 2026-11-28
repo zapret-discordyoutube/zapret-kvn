@@ -101,7 +101,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
-                var pool = node.Core != Kvn.Domain.ProtocolCore.SingBox ? null : PoolProvider?.Invoke().Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
+                var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);
                 if (WarpDirectory is { Length: > 0 } warpDir)
                 {
@@ -114,6 +114,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
+                if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan;
                 if (mode == TunnelMode.Proxy && ApplySystemProxy) _proxy.Enable("127.0.0.1", session.HttpPort);
                 ConnectedAt = DateTime.Now;
@@ -169,11 +170,57 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         finally { _gate.Release(); }
     }
 
-    /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front).
+    // ---- the Xray pool: servers the core refused stay out of the pool until their settings change (port of `_xray_pool_quarantine`) ----
+    readonly Dictionary<string, string> _xrayQuarantine = new();   // server id -> hash of the outbound that was refused
+    static string OutboundHash(StoredServer x) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(x.OutboundJson)));
+    bool XrayQuarantined(StoredServer x)
+    {
+        lock (_xrayQuarantine)
+        {
+            if (!_xrayQuarantine.TryGetValue(x.Id, out var hash)) return false;
+            if (hash == OutboundHash(x)) return true;
+            _xrayQuarantine.Remove(x.Id); return false;   // the server was edited or refreshed: it may be tried again
+        }
+    }
+
+    /// The core refused these pool servers at the start: they are quarantined and taken out of the plan. Throws when the refused one is the selected server (the person is told which).
+    void QuarantineRefused(JsonObject plan, IReadOnlyList<string> tags, StoredServer selected)
+    {
+        var byTag = new Dictionary<string, string>(); if (plan["selector_tags"] is JsonObject all) foreach (var kv in all) byTag[kv.Value!.ToString()] = kv.Key;
+        var servers = PoolProvider?.Invoke().ToDictionary(x => x.Id) ?? new(); var names = new List<string>(); bool selectedRefused = false;
+        foreach (var tag in tags)
+        {
+            if (!byTag.TryGetValue(tag, out var id)) continue;
+            if (servers.TryGetValue(id, out var refused)) lock (_xrayQuarantine) _xrayQuarantine[id] = OutboundHash(refused); else if (id == selected.Id) lock (_xrayQuarantine) _xrayQuarantine[id] = OutboundHash(selected);
+            names.Add(servers.TryGetValue(id, out var r) ? (r.Name.Length > 0 ? r.Name : id) : id);
+            ((JsonObject)plan["selector_tags"]!).Remove(id); if (plan["xray_sidecar"]?["outbound_pool_tags"] is JsonObject pool) pool.Remove(id);
+            if (id == selected.Id) selectedRefused = true;
+        }
+        if (names.Count == 0) return;
+        Log?.Invoke(new SessionEvent(DateTime.Now, "xray-pool", $"[xray-pool] ядро Xray не приняло серверы, они убраны из пула: {string.Join(", ", names.Take(5))}" + (names.Count > 5 ? $" и ещё {names.Count - 5}" : "")));
+        if (selectedRefused) throw new ArgumentException($"Xray не принял выбранный сервер «{selected.Name}»: его настройки не подходят текущему ядру. Выберите другой сервер или обновите подписку.");
+    }
+
+    /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front,
+    /// the session has no switchable pool, or a Zapret rule is in play: the new server's rule needs the full path). Two paths: the sing-box selector of its own pool (one Clash API call), and the Xray pool
+    /// (the balancer is pinned to the other server and sing-box moves to the other relay, see `ConnectionSession.SwitchXrayPoolAsync`).
     public async Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default)
     {
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
-        try { await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0); } catch (SessionException) { return false; }
+        if (Zapret is { } z && !z.IdleForSwitch) return false;
+        try
+        {
+            switch (_plan["outcome"]?.ToString())
+            {
+                case "native_singbox": await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0); break;
+                case "hybrid_xray_sidecar":
+                    var previous = Current is { } now && tags[now.Id] is { } was ? was.ToString() : "";
+                    if (!await _session.SwitchXrayPoolAsync(_plan, tag.ToString(), previous, ct)) return false;
+                    break;
+                default: return false;
+            }
+        }
+        catch (SessionException) { return false; }
         Current = server; return true;
     }
 
