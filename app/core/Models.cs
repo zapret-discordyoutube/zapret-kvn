@@ -101,6 +101,7 @@ public sealed class CoreInfo : Obs
 {
     string _status = "Актуально"; int _progress; bool _busy;
     public string Name { get; set; } = "";
+    public string Glyph { get; set; } = "\uE774"; public bool Ok { get; set; } = true; public string OkKey => Ok ? "ok" : "warn";
     public string Version { get; set; } = "";
     public string Role { get; set; } = "";
     public string Status { get => _status; set => Set(ref _status, value); }

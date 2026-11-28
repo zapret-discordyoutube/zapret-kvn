@@ -45,6 +45,12 @@ public static class Anim
         var tt = new TranslateTransform { Y = dy }; e.RenderTransform = tt; e.Opacity = 0;
         Run(e, "Opacity", 0, 1, ms, delay); Run(tt, "Y", dy, 0, ms + 60, delay);
     }
+    /// One full turn of a picture (the logo): a rotation about its centre, slow at the end.
+    public static void Spin(FrameworkElement e, int ms = 900)
+    {
+        if (e.RenderTransform is not RotateTransform rt) { rt = new RotateTransform(); e.RenderTransform = rt; }
+        e.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5); Run(rt, "Angle", 0, 360, ms);
+    }
     public static void Scale(FrameworkElement e, double to, int ms = 160)
     {
         if (e.RenderTransform is not ScaleTransform st) { st = new ScaleTransform { ScaleX = 1, ScaleY = 1 }; e.RenderTransform = st; }

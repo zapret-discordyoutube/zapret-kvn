@@ -140,7 +140,8 @@ public sealed partial class MainWindow : Window
                 var pt = e.GetCurrentPoint(Root).Position; var hits = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(pt, Root).Take(3).Select(x => (x as FrameworkElement)?.Name is { Length: > 0 } n ? n : x.GetType().Name);
                 _vm.Log("INFO", "ui", $"нажатие мыши {pt.X:0},{pt.Y:0}: {string.Join(" > ", hits)}");
             }), true);
-        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
+        TitleLogo.Tapped += (_, _) => Anim.Spin(TitleLogo);
+        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
@@ -152,7 +153,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (Root.XamlRoot is not { } xr) return; double scale = xr.RasterizationScale; var rects = new List<Windows.Graphics.RectInt32>();
-            foreach (FrameworkElement el in new FrameworkElement[] { BackBtn, StatusBtn, SearchBox })
+            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, BackBtn, StatusBtn, SearchBox })
             {
                 if (el.ActualWidth <= 0) continue; var b = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
                 rects.Add(new Windows.Graphics.RectInt32((int)(b.X * scale), (int)(b.Y * scale), (int)Math.Ceiling(b.Width * scale), (int)Math.Ceiling(b.Height * scale)));

@@ -349,12 +349,30 @@ public sealed class MainVM : Obs
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
     }
 
+    /// The cores of the app with the versions the real core manifest of the bundle pins (`sources[].version`), and whether each file is there.
     static IEnumerable<CoreInfo> LoadCores()
     {
-        var dir = AppPaths.Discover().CoreDirectory;
-        string singbox = "—"; try { var mf = Path.Combine(dir, "core-manifest.windows-x64.json"); if (File.Exists(mf)) singbox = JsonDocument.Parse(File.ReadAllText(mf)).RootElement.GetProperty("singbox_build").GetProperty("version").GetString() ?? "—"; } catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException) { }
-        foreach (var (name, file, role, ver) in new[] { ("sing-box", "sing-box.exe", "TUN, маршруты, DNS", singbox), ("Xray", "xray.exe", "VLESS, VMess, Trojan", "—"), ("Hysteria", "hysteria.exe", "Hysteria2", "—"), ("Amnezia", "zapret-amnezia.exe", "WireGuard, AmneziaWG", "—"), ("Naive", "naive.exe", "Naive", "—") })
-            yield return new CoreInfo { Name = name, Version = ver, Role = role, Status = File.Exists(Path.Combine(dir, file)) ? "Установлено" : "Не найдено" };
+        var dir = AppPaths.Discover().CoreDirectory; var versions = new Dictionary<string, string>();
+        try
+        {
+            var mf = Path.Combine(dir, "core-manifest.windows-x64.json");
+            if (File.Exists(mf)) foreach (var src in JsonDocument.Parse(File.ReadAllText(mf)).RootElement.GetProperty("sources").EnumerateArray())
+                if (src.TryGetProperty("id", out var id) && src.TryGetProperty("version", out var ver)) versions[id.GetString() ?? ""] = (ver.GetString() ?? "").Replace("app/", "");
+        }
+        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException) { }
+        string V(string id) => versions.TryGetValue(id, out var v) && v.Length > 0 ? v : "—";
+        foreach (var (name, file, role, ver, glyph) in new[]
+        {
+            ("sing-box", "sing-box.exe", "Склеивает всё: TUN, маршруты, DNS и защищённые сокеты", V("sing-box-extended"), "\uE774"),
+            ("Xray", "xray.exe", "VLESS, VMess, Trojan на любых транспортах", V("xray-core"), "\uE839"),
+            ("Hysteria", "hysteria.exe", "Hysteria2 по QUIC", V("hysteria"), "\uE945"),
+            ("Amnezia", "zapret-amnezia.exe", "WireGuard и AmneziaWG", V("amnezia"), "\uE72E"),
+            ("Naive", "naive.exe", "NaiveProxy: трафик, похожий на обычный Chrome", V("naive"), "\uE8D4"),
+        })
+        {
+            bool there = File.Exists(Path.Combine(dir, file));
+            yield return new CoreInfo { Name = name, Version = ver, Role = role, Glyph = glyph, Ok = there, Status = there ? "Установлено" : "Не найдено" };
+        }
     }
 
     // ---------- settings ----------

@@ -24,10 +24,10 @@ public partial class AboutUsPage : UserControl, IPage
             var tile = new Border { Width = 44, Height = 44, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(primary ? Windows.UI.Color.FromArgb(60, 255, 255, 255) : Windows.UI.Color.FromArgb(34, 128, 128, 128)), VerticalAlignment = VerticalAlignment.Center };
             if (AboutUsData.Icons.TryGetValue(link.Icon, out var icon))
             {
-                var mark = new PathIcon { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), icon.Path), Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                if (primary) mark.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
-                else if (icon.Brand is { } brand) mark.Foreground = new SolidColorBrush(Hex(brand));
-                tile.Child = mark;
+                // the brand paths are drawn on a 24x24 canvas: keep that canvas (a viewbox scales it as a whole), so a mark is never cropped or squeezed to its own bounding box
+                Windows.UI.Color color = primary ? Microsoft.UI.Colors.White : icon.Brand is { } brand ? Hex(brand) : Windows.UI.Color.FromArgb(255, 200, 200, 200);
+                var path = new Microsoft.UI.Xaml.Shapes.Path { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), icon.Path), Width = 24, Height = 24, Stretch = Stretch.None, Fill = icon.Brand is null && !primary ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] : new SolidColorBrush(color) };
+                tile.Child = new Viewbox { Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 24, Height = 24, Children = { path } } };
             }
             grid.Children.Add(tile);
             var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 }; Grid.SetColumn(texts, 1);
