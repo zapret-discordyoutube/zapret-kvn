@@ -14,7 +14,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; AppWindow.Resize(new SizeInt32(1320, 860));
-        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this);
+        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
         foreach (var n in Kvn.Ui.Nav.Items)
         {
             var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };

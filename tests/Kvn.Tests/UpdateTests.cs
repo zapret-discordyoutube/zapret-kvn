@@ -65,3 +65,78 @@ public class UpdateTests
         Assert.Equal(1, ReleaseManifest.CompareVersions("0.8.140", "0.8.139")); Assert.Equal(0, ReleaseManifest.CompareVersions("1.2", "1.2.0.0")); Assert.Equal(-1, ReleaseManifest.CompareVersions("0.9", "0.10")); Assert.Throws<ManifestException>(() => ReleaseManifest.CompareVersions("1.2.3.4.5", "1"));
     }
 }
+
+/// A tiny real HTTP server over a TCP listener: path -> bytes (the release feed and its files).
+sealed class FileServer : IDisposable
+{
+    readonly System.Net.Sockets.TcpListener _l = new(System.Net.IPAddress.Loopback, 0); readonly Task _loop; public Dictionary<string, byte[]> Files { get; } = new();
+    public string Base => $"http://127.0.0.1:{((System.Net.IPEndPoint)_l.LocalEndpoint).Port}";
+    public FileServer() { _l.Start(); _loop = Task.Run(async () => { while (true) { System.Net.Sockets.TcpClient c; try { c = await _l.AcceptTcpClientAsync(); } catch (Exception) { return; } _ = Task.Run(() => Serve(c)); } }); }
+    async Task Serve(System.Net.Sockets.TcpClient c)
+    {
+        using (c) { var s = c.GetStream(); var buf = new byte[4096]; int n = await s.ReadAsync(buf); var line = System.Text.Encoding.ASCII.GetString(buf, 0, n).Split(' ')[1];
+            if (Files.TryGetValue(line, out var body)) { await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n")); await s.WriteAsync(body); }
+            else await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")); }
+    }
+    public void Dispose() => _l.Stop();
+}
+
+public class UpdateClientTests
+{
+    static readonly byte[] Seed = Enumerable.Range(0, 32).Select(i => (byte)(i * 3 + 1)).ToArray();
+    static IReadOnlyDictionary<string, byte[]> Keys => new Dictionary<string, byte[]> { ["testkey"] = Ed25519.PublicKeyFromSeed(Seed) };
+
+    static (FileServer Server, byte[] Installer) Release(string version, Action<JsonObject>? tamper = null, byte[]? served = null)
+    {
+        var server = new FileServer(); var installer = RandomNumberGenerator.GetBytes(300_000); var name = $"ZapretKVN-Setup-{version}.exe";
+        var manifest = new JsonObject { ["schema"] = 1, ["product"] = "zapret-kvn-next", ["channel"] = "dev", ["version"] = version, ["created"] = 1795000000, ["key"] = "testkey", ["files"] = new JsonArray(new JsonObject { ["path"] = "ZapretKVN.exe", ["size"] = 5, ["sha256"] = new string('a', 64) }),
+            ["installer"] = new JsonObject { ["name"] = name, ["size"] = installer.Length, ["sha256"] = Convert.ToHexString(SHA256.HashData(installer)).ToLowerInvariant() } };
+        tamper?.Invoke(manifest); var raw = System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString()); var sig = Convert.ToBase64String(Ed25519.Sign(Seed, raw));
+        server.Files["/feed"] = System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["tag_name"] = "v" + version, ["body"] = "Release notes", ["assets"] = new JsonArray(
+            new JsonObject { ["name"] = "update-manifest.json", ["browser_download_url"] = server.Base + "/m" }, new JsonObject { ["name"] = "update-manifest.json.sig", ["browser_download_url"] = server.Base + "/s" }, new JsonObject { ["name"] = name, ["browser_download_url"] = server.Base + "/i" }) }.ToJsonString());
+        server.Files["/m"] = raw; server.Files["/s"] = System.Text.Encoding.ASCII.GetBytes(sig); server.Files["/i"] = served ?? installer; return (server, installer);
+    }
+
+    [Fact]
+    public async Task A_newer_signed_release_is_offered_downloaded_and_checked_against_the_signed_list()
+    {
+        var (server, installer) = Release("0.9.5"); using var _ = server; using var http = new HttpClient(); var client = new UpdateClient(http, "zapret-kvn-next", "dev", Keys); var dir = Path.Combine(Path.GetTempPath(), "kvn-upd-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Assert.Null(await client.CheckAsync(server.Base + "/feed", "0.9.5")); Assert.Null(await client.CheckAsync(server.Base + "/feed", "0.9.6"));   // nothing newer: no offer, no error
+            var offer = await client.CheckAsync(server.Base + "/feed", "0.9.0"); Assert.NotNull(offer); Assert.Equal("0.9.5", offer!.Version); Assert.Equal("Release notes", offer.Notes);
+            double last = 0; var path = await client.DownloadAsync(offer, dir, new Progress<double>(p => last = p)); Assert.Equal(installer, File.ReadAllBytes(path)); Assert.False(File.Exists(path + ".part"));
+            await Task.Delay(100); Assert.True(last > 0.9);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public async Task A_tampered_list_a_wrong_product_a_swapped_installer_and_an_untrusted_address_are_refused()
+    {
+        using var http = new HttpClient(); var dir = Path.Combine(Path.GetTempPath(), "kvn-upd-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var (s1, _) = Release("0.9.5"); using (s1) { s1.Files["/m"][50] ^= 1; var e = await Assert.ThrowsAsync<ManifestException>(() => new UpdateClient(http, "zapret-kvn-next", "dev", Keys).CheckAsync(s1.Base + "/feed", "0.9.0")); Assert.Equal("sign", e.Code); }
+            var (s2, _) = Release("0.9.5"); using (s2) { var e = await Assert.ThrowsAsync<ManifestException>(() => new UpdateClient(http, "zapret-kvn", "stable", Keys).CheckAsync(s2.Base + "/feed", "0.9.0")); Assert.Equal("product", e.Code); }
+            var (s3, installer3) = Release("0.9.5", served: RandomNumberGenerator.GetBytes(300_000)); using (s3)
+            { var offer = (await new UpdateClient(http, "zapret-kvn-next", "dev", Keys).CheckAsync(s3.Base + "/feed", "0.9.0"))!; var e = await Assert.ThrowsAsync<UpdateException>(() => new UpdateClient(http, "zapret-kvn-next", "dev", Keys).DownloadAsync(offer, dir)); Assert.Equal("hash", e.Code); Assert.Empty(Directory.Exists(dir) ? Directory.GetFiles(dir) : Array.Empty<string>()); }
+            var (s4, _) = Release("0.9.5", served: new byte[400_000]); using (s4)
+            { var offer = (await new UpdateClient(http, "zapret-kvn-next", "dev", Keys).CheckAsync(s4.Base + "/feed", "0.9.0"))!; var e = await Assert.ThrowsAsync<UpdateException>(() => new UpdateClient(http, "zapret-kvn-next", "dev", Keys).DownloadAsync(offer, dir)); Assert.Equal("size", e.Code); }
+            var (s5, _) = Release("0.9.5"); using (s5) { var e = await Assert.ThrowsAsync<UpdateException>(() => new UpdateClient(http, "zapret-kvn-next", "dev", Keys, url => false).CheckAsync(s5.Base + "/feed", "0.9.0")); Assert.Equal("url", e.Code); }
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    /// The REAL public feed of the stable Python app with its real signed list: the whole chain of the check runs on real data (the installer itself, 100+ MB, is not downloaded here).
+    [Fact]
+    public async Task The_real_public_release_feed_gives_a_verified_offer_with_the_Python_apps_trusted_keys()
+    {
+        var golden = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "manifest.golden.json")))!; var trusted = golden["trusted"]!.AsObject().ToDictionary(kv => kv.Key, kv => Convert.FromBase64String(kv.Value!.ToString()));
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(40) }; UpdateOffer? offer;
+        try { offer = await new UpdateClient(http, "zapret-kvn", "stable", trusted).CheckAsync("https://git.zapret.moe/api/v1/repos/zapretkvn/zapret-kvn/releases/latest", "0.8.100"); }
+        catch (HttpRequestException e) { File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "update feed: UNPROVEN, the feed is not reachable from here: " + e.Message + Environment.NewLine); return; }
+        Assert.NotNull(offer); Assert.True(ReleaseManifest.CompareVersions(offer!.Version, "0.8.140") >= 0); Assert.StartsWith("ZapretKVN-v", offer.Manifest.Installer!.Name);   // the real list names the zip of the release as its installer Assert.True(offer.Manifest.Installer.Size > 50_000_000);
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"update feed: verified offer {offer.Version}, installer {offer.Manifest.Installer.Name}{Environment.NewLine}");
+    }
+}

@@ -18,6 +18,8 @@ public sealed class MainVM : Obs
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
+    /// The installer of an update was started: the app must close so that it can replace the files.
+    public event Action? ExitRequested;
     public event Action<string>? Notify;           // tray balloon / toast text
     public event Action<string>? CopyRequested;
     public event Action<string>? Navigate;
@@ -77,6 +79,7 @@ public sealed class MainVM : Obs
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        Updates = new UpdateVM(_paths.AppDirectory, t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         Routing = new RoutingVM(new RoutingConfig(_paths), _paths, () => Dialogs, t => ShowToast(t), Log, _post);
@@ -211,7 +214,7 @@ public sealed class MainVM : Obs
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
     }
-    public MaskingVM Masking { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
+    public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
     public MaskingTuneVM? Tune { get; private set; }
 
     /// Masking edits the runtime copy of the server, so a change rebuilds a running session. While it is switched off the settings do not matter and nothing restarts (an on/off flip does).
