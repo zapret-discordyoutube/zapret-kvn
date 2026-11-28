@@ -97,4 +97,27 @@ public static class AppSwap
     }
 
     static bool TryDelete(string dir) { if (!Directory.Exists(dir)) return true; try { Directory.Delete(dir, true); return true; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } }
+
+    /// The launcher (`ZapretKVN.exe` at the package root) is outside the folder that an update swaps, so it used to stay as it was installed (an old icon, old fixes). A build now carries its own launcher inside the signed pack
+    /// (`app\launcher\ZapretKVN.exe`); the app, running from `app\`, compares it with the one at the root and replaces it by renames (a running exe can be renamed, so the launcher need not be closed): the old one is moved aside, the new one moved in,
+    /// and any failure puts the old one back. Returns true when the launcher was replaced.
+    public static bool RefreshLauncher(string root)
+    {
+        var fresh = Path.Combine(root, App, "launcher", LauncherName); var current = Path.Combine(root, LauncherName);
+        if (!File.Exists(fresh) || !File.Exists(current) || Sha(fresh) == Sha(current)) return false;
+        var staged = current + ".new"; var aside = current + ".old";
+        try
+        {
+            File.Copy(fresh, staged, true); if (File.Exists(aside)) File.Delete(aside);
+            File.Move(current, aside); File.Move(staged, current);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            try { if (!File.Exists(current) && File.Exists(aside)) File.Move(aside, current); if (File.Exists(staged)) File.Delete(staged); } catch (Exception) { }
+            return false;
+        }
+        try { File.Delete(aside); } catch (Exception) { }   // a copy that is still running keeps it: it goes at the next start
+        return true;
+    }
+    static string Sha(string file) { using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)); }
 }

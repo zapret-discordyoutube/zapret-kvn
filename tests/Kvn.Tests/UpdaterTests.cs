@@ -279,6 +279,31 @@ public class PackagedZapretTests
     }
 }
 
+/// The launcher at the package root used to stay as it was installed (the owner saw the OLD icon on ZapretKVN.exe after several updates). With the REAL Dev 5 launcher at a root and the REAL launcher that the new pack carries inside `app\launcher`:
+/// the app replaces it by renames, leaves nothing behind, and a second call does nothing.
+public class LauncherRefreshTests
+{
+    static string Sha(string f) { using var s = File.OpenRead(f); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)); }
+
+    [RealPackagesFact]
+    public void The_launcher_at_the_root_follows_the_launcher_inside_the_pack_by_renames_and_a_second_call_does_nothing()
+    {
+        var fresh = Path.Combine(RealPackagesFactAttribute.New, "launcher", "ZapretKVN.exe"); Assert.True(File.Exists(fresh), "the pack does not carry the launcher");
+        var zip = Environment.GetEnvironmentVariable("KVN_OLD_ZIP") ?? @"C:\Users\privacy\kvn-releases\0.9.0-dev5\ZapretKVN-0.9.0-dev5-portable-win-x64.zip"; Assert.True(File.Exists(zip), "the old package is not there: " + zip);
+        var root = Path.Combine(Path.GetTempPath(), "kvn-launch-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(Path.Combine(root, "app", "launcher"));
+        try
+        {
+            File.Copy(fresh, Path.Combine(root, "app", "launcher", "ZapretKVN.exe"));
+            using (var archive = System.IO.Compression.ZipFile.OpenRead(zip)) archive.GetEntry("ZapretKVN.exe")!.ExtractToFile(Path.Combine(root, "ZapretKVN.exe"));
+            var exe = Path.Combine(root, "ZapretKVN.exe"); Assert.NotEqual(Sha(fresh), Sha(exe));   // the old launcher really differs
+            Assert.True(Kvn.Swap.AppSwap.RefreshLauncher(root)); Assert.Equal(Sha(fresh), Sha(exe));
+            Assert.False(File.Exists(exe + ".old")); Assert.False(File.Exists(exe + ".new"));
+            Assert.False(Kvn.Swap.AppSwap.RefreshLauncher(root));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+}
+
 /// The cores of the real packaged folder: Dev 1-5 shipped without naive.exe, so the app said «Не найден naive.exe» on the first Naive server. Every core the app can ask for must be there and equal the hash its own manifest pins.
 public class PackagedCoresTests
 {

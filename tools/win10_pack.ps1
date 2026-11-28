@@ -31,6 +31,8 @@ try {
   Set-Location "$Root\launcher"
   L 'publish launcher'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true "-p:Version=$asmVer" -nologo -v:m -o "$out\launcher" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\ZapretKVN.exe"
+  # the launcher also rides inside the signed pack: the app refreshes the launcher at the package root from this copy (AppSwap.RefreshLauncher), so an update brings a new icon and launcher fixes
+  New-Item -ItemType Directory "$out\stage\app\launcher" -Force | Out-Null; Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\app\launcher\ZapretKVN.exe"
   L ("launcher: {0:N1} MB" -f ((Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB))
   & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" "$out\payload.zip"
   New-Item -ItemType Directory "$out\stage\data" | Out-Null; "Здесь хранятся настройки, подписки и журнал портативной версии Zapret KVN." | Set-Content "$out\stage\data\README.txt" -Encoding UTF8
