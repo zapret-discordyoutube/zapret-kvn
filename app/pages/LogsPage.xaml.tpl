@@ -7,10 +7,15 @@
       <ComboBox Grid.Column="1" ItemsSource="{Binding LevelNames}" SelectedIndex="{Binding LogLevel, Mode=TwoWay}" Margin="8,0,0,0" Width="170"/>
       <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="Пауза" VerticalAlignment="Center" Margin="0,0,10,0"/><Toggle Bind="LogPaused"/></StackPanel>
     </Grid>
-    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="6">
-      <ListView x:Name="LogList" ItemsSource="{Binding LogVisible}" SelectionMode="None">
+    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="2,6">
+      <ListView x:Name="LogList" ItemsSource="{Binding LogVisible}" SelectionMode="None" IsItemClickEnabled="False">
+        <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="10,0"/><Setter Property="Margin" Value="0"/><Setter Property="UseSystemFocusVisuals" Value="False"/></Style></ListView.ItemContainerStyle>
         <ListView.ItemTemplate><DataTemplate>
-          <StackPanel Orientation="Horizontal" Height="26"><TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Opacity="0.6" Width="72" VerticalAlignment="Center"/><TextBlock Text="{Binding Level}" Style="{StaticResource Mono}" FontWeight="SemiBold" Foreground="{Brush LevelBrush Level}" Width="52" VerticalAlignment="Center"/><TextBlock Text="{Binding Source}" Style="{StaticResource Mono}" Opacity="0.7" Width="70" VerticalAlignment="Center"/><TextBlock Text="{Binding Text}" Style="{StaticResource Mono}" VerticalAlignment="Center"/></StackPanel>
+          <Grid Height="20" ColumnSpacing="10" ToolTipService.ToolTip="{Binding Text}"><Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="44"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Opacity="0.55" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{Binding Level}" Style="{StaticResource Mono}" FontWeight="SemiBold" Foreground="{Brush LevelBrush Level}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="{Binding Source}" Style="{StaticResource Mono}" Opacity="0.65" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding Text}" Style="{StaticResource Mono}" IsTextSelectionEnabled="True" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid>
         </DataTemplate></ListView.ItemTemplate>
       </ListView>
     </Border>

@@ -26,6 +26,12 @@ try {
   if (-not $chip) { throw "StatusBtn not found" }
   $r = $chip.Current.BoundingRectangle; L "chip at $([int]$r.X),$([int]$r.Y) size $([int]$r.Width)x$([int]$r.Height); text: $($text.Current.Name)"
   $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
+  # 0. no pointer event reaches the app from injected mouse input on this VM (not even on the search box), so the handler is exercised through UI Automation Invoke, which raises the same Click event
+  function Press { $chip.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+  Press; L "invoked (connect)"; Start-Sleep 14
+  L "after invoke 1: proxy enable=$((Get-ItemProperty $key).ProxyEnable)"
+  Press; L "invoked (disconnect)"; Start-Sleep 8
+  L "after invoke 2: proxy enable=$((Get-ItemProperty $key).ProxyEnable); cores left=$(@(Get-Process | Where-Object { $_.ProcessName -match 'xray|sing-box|hysteria|zapret-amnezia' }).Count)"
   [Mouse]::Click($cx, $cy); $under = [Windows.Automation.AutomationElement]::FromPoint((New-Object Windows.Point($cx, $cy))); L "clicked (connect) at $cx,$cy; element under the cursor: id=$($under.Current.AutomationId) class=$($under.Current.ClassName)"; Start-Sleep 14
   L "after click 1: chip=$((Find 'StatusBtn').Current.Name); proxy enable=$((Get-ItemProperty $key).ProxyEnable)"
   [Mouse]::Click($cx, $cy); L "clicked (disconnect)"; Start-Sleep 8
