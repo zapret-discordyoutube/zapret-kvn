@@ -25,6 +25,10 @@ public sealed record ProbeResult(string State, int? PingMs = null, string Reason
 /// and their time is a circle client → server → target → back, that is the RTT to the server (a cold time with all handshakes is 800-1000 ms instead of the real 40-120).
 public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, BootstrapDns dns)
 {
+    /// With the WARP entry hop on, every connection to our server must enter through WARP so the provider never sees the server address. A probe starts its own temporary core that dials the server directly, outside the live tunnel,
+    /// so it would show that address: until it can enter through the hop it is not made, and this is said instead (owner decision 2026-11-25; port of `network/entry_hop.py`). The probe of the ACTIVE proxy runs inside the live core and is unaffected.
+    public static bool WarpEntryActive { get; set; }
+    public const string WarpRefusal = "Замер сервера идёт мимо входа через WARP и показал бы адрес сервера провайдеру. Выключите вход через WARP, чтобы замерить";
     public const string ProbeHost = "www.gstatic.com", ProbePath = "/generate_204";
     public const int WarmRequests = 2;
     public static readonly TimeSpan CoreStartTimeout = TimeSpan.FromSeconds(10), RequestTimeout = TimeSpan.FromSeconds(8);
@@ -156,7 +160,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
-    Task<ProbeResult> SpeedOnceAsync(PlanNode node, string? countryCode, bool trusted, Action<int>? percent, bool checkServices, CancellationToken ct) => WithCoreAsync(node, trusted, async port =>
+    Task<ProbeResult> SpeedOnceAsync(PlanNode node, string? countryCode, bool trusted, Action<int>? percent, bool checkServices, CancellationToken ct) => WarpEntryActive ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, trusted, async port =>
     {
         var url = SpeedUrl(countryCode); var results = new List<double>(); int attempts = SpeedRounds + SpeedRetries;
         for (int attempt = 0; attempt < attempts && !ct.IsCancellationRequested; attempt++)
@@ -190,7 +194,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     public const string NameMissing = "имя сервера не существует";
 
-    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct) => WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)), ct);
+    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct) => WarpEntryActive ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)), ct);
 
     /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
     async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct)

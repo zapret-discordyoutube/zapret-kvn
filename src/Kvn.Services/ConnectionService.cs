@@ -43,6 +43,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action? ZapretConflict;
     /// Masking ("Маскировка"): a connect runs a masked COPY of the server, built from the current settings (and the trial of "Подбор"). Null: no masking.
     public MaskingRuntime? Masking { get; set; }
+    /// The WARP entry hop (owner decision 2026-11-25, default off): the folder with the account files (`warp-entry-profile.json` and its `.masque`); null = the hop is off. With it on the connection enters through Cloudflare WARP and the
+    /// provider never sees the server address.
+    public string? WarpDirectory { get; set; }
+    public const string WarpNoAccount = "Вход через WARP включён, но аккаунта WARP нет: он приходит вместе с подпиской сервиса. Обновите подписку или выключите вход через WARP.";
+    WarpHopHealth? _hop; readonly System.Diagnostics.Stopwatch _hopClock = new();
     /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
     public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
     JsonObject? _plan;
@@ -98,6 +103,14 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
                 var pool = node.Core != Kvn.Domain.ProtocolCore.SingBox ? null : PoolProvider?.Invoke().Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);
+                if (WarpDirectory is { Length: > 0 } warpDir)
+                {
+                    var profile = Path.Combine(warpDir, WarpDelivery.AccountFile);
+                    if (!WarpDelivery.AccountFileReady(profile) || !WarpDelivery.MasqueFileReady(WarpDelivery.MasqueAccountPath(profile))) throw new ArgumentException(WarpNoAccount);
+                    WarpPlan.Apply(plan, profile, mode == TunnelMode.Tun, env); _hop = new WarpHopHealth(); _hopClock.Restart();
+                    Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
+                }
+                else _hop = null;
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
@@ -125,6 +138,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     void OnSessionEvent(SessionEvent e)
     {
         Log?.Invoke(e);
+        if (_hop is { } hop && e.Kind == "log")
+        {
+            if (hop.Timeline(e.Text, _hopClock.Elapsed.TotalSeconds) is { } step) Log?.Invoke(new SessionEvent(DateTime.Now, "warp", "[warp-entry] " + step));
+            if (hop.Observe(e.Text) is { } warning) Notice?.Invoke(warning);
+        }
         if (e.Kind == "failed" && State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(e.Text); });
     }
 

@@ -79,6 +79,8 @@ public sealed record UpdateOutcome(string SubscriptionId, bool Success, string M
 /// still there (favorites, renames, the selection): servers are matched like `subscription_service.reconcile_subscription` does.
 public sealed class Library
 {
+    /// The headers of every answered subscription request (also a 304): the service puts the WARP account and the extra edges there.
+    public event Action<IReadOnlyDictionary<string, string>>? HeadersReceived;
     public const int ParserRevision = 2;   // SUBSCRIPTION_PARSER_REVISION
     public const string AwaitingName = "Подписка (ждёт VPN)";
     readonly StateStore _store; readonly SubscriptionService _fetch; readonly object _gate = new();
@@ -98,7 +100,7 @@ public sealed class Library
     {
         var sub = new StoredSubscription { Id = NewId(url), Name = (name ?? "").Trim(), Url = (url ?? "").Trim() }; configure?.Invoke(sub);
         FetchResult result;
-        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); }
+        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); }
         catch (SubscriptionUnreachableException e) when (e.TunnelUntried && proxyPort <= 0)
         {
             lock (_gate)
@@ -139,7 +141,7 @@ public sealed class Library
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
         FetchResult result;
-        try { result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); }
+        try { result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };

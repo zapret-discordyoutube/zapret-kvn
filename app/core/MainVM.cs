@@ -42,6 +42,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
+            if (e.PropertyName == nameof(Settings.WarpEntry)) OnWarpChanged();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
@@ -49,6 +50,9 @@ public sealed class MainVM : Obs
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
         _conn.ProcessStats += snaps => _post(() => History.SetLive(snaps));
+        // WARP entry: the account comes with the subscription headers; probes refuse to knock on a server directly while the hop is on.
+        _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
+        _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
         _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) == Kvn.Domain.ProtocolCore.SingBox).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
@@ -202,6 +206,11 @@ public sealed class MainVM : Obs
     }
 
     /// The server the connection runs on changed (or vanished) in a refreshed subscription: restart the connection on the server that is selected now.
+    void OnWarpChanged()
+    {
+        _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
+        if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
+    }
     public MaskingVM Masking { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
     public MaskingTuneVM? Tune { get; private set; }
 

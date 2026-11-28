@@ -146,6 +146,9 @@ public sealed class Settings : Obs
         TcpProxyEnabled = _zTcpOn, QuicProxyEnabled = _zQuicOn, WireguardEnabled = _zWgOn, TcpStrategyId = _zTcp, QuicStrategyId = _zQuic, WireguardStrategyId = _zWg,
         TcpCustomArgs = _zTcpCustom, QuicCustomArgs = _zQuicCustom, WireguardCustomArgs = _zWgCustom,
     };
+    bool _warp;
+    /// WARP as the entry to our server (default off): the connection enters through Cloudflare WARP and the provider never sees the server address.
+    public bool WarpEntry { get => _warp; set => Set(ref _warp, value); }
     // ---- Masking ("Маскировка"): the document in the format shared with Android (schema, enabled, global, overrides); decisions live in Kvn.Masking ----
     string _mask = "";
     public string MaskingDocument { get => _mask; set => Set(ref _mask, value ?? ""); }

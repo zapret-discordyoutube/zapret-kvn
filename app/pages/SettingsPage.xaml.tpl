@@ -14,6 +14,7 @@
     <Row Icon="E839" Title="Прокси для устройств в сети" Desc="Приставка, телевизор или телефон без своего VPN подключаются к прокси этого компьютера. Открывается только для домашней сети"><Toggle Bind="Cfg.LanProxy"/></Row>
     <TextBlock Text="{Binding LanProxyHint}" Style="{StaticResource Muted}" Margin="46,0,0,10" TextWrapping="Wrap"/>
     <Row Icon="E774" Title="К серверу сначала по IPv6" Desc="Если у сети есть IPv6, соединение с сервером начинается с него и быстро откатывается на IPv4. Так обходится блокировка адреса IPv4"><Toggle Bind="Cfg.ServerIpv6First"/></Row>
+    <Row Icon="E753" Title="Вход через WARP" Desc="Соединение с сервером идёт через Cloudflare WARP, и провайдер не видит адрес сервера. Нужен аккаунт WARP из подписки сервиса. Пинг и тест скорости отдельных серверов при этом не делаются, чтобы не показать адрес"><Toggle Bind="Cfg.WarpEntry"/></Row>
     <TextBlock Text="Автоматика" Style="{StaticResource Section}"/>
     <Row Icon="E72C" Title="Переподключаться самому" Desc="Если ядро упало или сменилась сеть, соединение поднимается заново. Главный выключатель всей автоматики"><Toggle Bind="Cfg.AutoReconnect"/></Row>
     <Row Icon="E702" Title="Перезапуск при смене сети" Desc="Другая точка Wi-Fi, кабель, мобильная сеть: туннель стартует заново на новой сети"><Toggle Bind="Cfg.ReconnectOnNetworkChange"/></Row>
