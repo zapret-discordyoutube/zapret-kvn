@@ -95,6 +95,8 @@ public sealed class ShareServer : IDisposable
     static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled), RangeRe = new(@"^bytes=(\d+)-$", RegexOptions.Compiled);
     readonly InstalledFiles _files; readonly Func<string, bool> _admits; readonly SemaphoreSlim _slots; readonly X509Certificate2? _certificate;
     readonly Func<IEnumerable<(string Host, int Port)>>? _peers; readonly (string Product, string Version) _identity; readonly Func<(byte[] Raw, byte[] Signature)?>? _manifest;
+    /// More connections than this at once are closed at the door: a neighbour that opens many sockets and says nothing must not keep the machine's threads (the Python server has no such cap).
+    public const int MaxConnections = 64; readonly SemaphoreSlim _doors = new(MaxConnections, MaxConnections);
     readonly ActivityLog? _activity; readonly string _via; readonly TcpListener _listener; readonly CancellationTokenSource _cts = new(); Task? _loop;
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(15);
 
@@ -115,7 +117,8 @@ public sealed class ShareServer : IDisposable
         while (!_cts.IsCancellationRequested)
         {
             TcpClient client; try { client = await _listener.AcceptTcpClientAsync(_cts.Token); } catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException) { return; }
-            _ = Task.Run(() => Handle(client));
+            if (!_doors.Wait(0)) { client.Dispose(); continue; }
+            _ = Task.Run(async () => { try { await Handle(client); } finally { _doors.Release(); } });
         }
     }
 

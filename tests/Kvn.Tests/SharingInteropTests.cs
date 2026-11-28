@@ -120,4 +120,21 @@ public class SharingInteropTests
         }
         finally { try { Directory.Delete(work, true); } catch (IOException) { } }
     }
+
+    [Fact(Timeout = 60_000)]
+    public async Task A_neighbour_that_opens_many_silent_connections_cannot_hold_more_than_the_cap_and_the_server_keeps_answering()
+    {
+        var entries = new List<FileEntry>(); var dir = Path.Combine(Path.GetTempPath(), "kvn-share-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(dir); var bytes = new byte[40_000]; new Random(1).NextBytes(bytes); File.WriteAllBytes(Path.Combine(dir, "a.bin"), bytes);
+        entries.Add(new FileEntry("a.bin", bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()));
+        using var server = new ShareServer(new InstalledFiles(dir, entries), "127.0.0.1", 0, null, true); server.Start(); var held = new List<System.Net.Sockets.TcpClient>();
+        try
+        {
+            for (int i = 0; i < ShareServer.MaxConnections + 40; i++) { var c = new System.Net.Sockets.TcpClient(); await c.ConnectAsync("127.0.0.1", server.Port); held.Add(c); }   // silent: they send nothing
+            await Task.Delay(500); int closedAtTheDoor = 0; foreach (var c in held) { try { if (c.Client.Poll(0, System.Net.Sockets.SelectMode.SelectRead) && c.Client.Available == 0) closedAtTheDoor++; } catch (System.Net.Sockets.SocketException) { closedAtTheDoor++; } }
+            Assert.True(closedAtTheDoor >= 30, $"{closedAtTheDoor} of {held.Count} silent connections were closed at the door");
+            foreach (var c in held) c.Dispose(); held.Clear(); await Task.Delay(300);   // they leave: the server answers an honest request again
+            var got = await ShareClient.PrefillAsync(new[] { new ShareWant(entries[0]) }, Path.Combine(dir, "work"), new[] { new Neighbour("127.0.0.1", server.Port) }, everything: true); Assert.Equal(1, got.Files);
+        }
+        finally { foreach (var c in held) c.Dispose(); try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
 }
