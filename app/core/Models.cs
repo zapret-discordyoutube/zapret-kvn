@@ -150,6 +150,10 @@ public sealed class Settings : Obs
     bool _accentSystem = true; string _accentHex = "#0078D4";
     public bool AccentFollowsSystem { get => _accentSystem; set { if (Set(ref _accentSystem, value)) Raise(nameof(AccentCustom)); } }
     public bool AccentCustom => !_accentSystem;
+    // The local proxy (SOCKS5+HTTP on one port, HTTP on the other) is always on while connected; its ports can be changed (applied at the next connection).
+    int _socksPort = 1390, _httpPort = 1391;
+    public int ProxySocksPort { get => _socksPort; set => Set(ref _socksPort, Math.Clamp(value, 1024, 65535)); }
+    public int ProxyHttpPort { get => _httpPort; set => Set(ref _httpPort, Math.Clamp(value, 1024, 65535)); }
     /// `#RRGGBB`; used when `AccentFollowsSystem` is off.
     public string AccentHex { get => _accentHex; set => Set(ref _accentHex, value); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }

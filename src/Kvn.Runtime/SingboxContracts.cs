@@ -58,8 +58,8 @@ public static class SingboxContracts
         ProxyPortSelection? selection = null;
         for (int attempt = 0; attempt < 500; attempt++)
         {
-            int socks = DefaultSocksPort + attempt * 2, http = DefaultHttpPort + attempt * 2; if (http > 65535) break;
-            if (Available(socks) && Available(http)) { selection = new(DefaultSocksPort, DefaultHttpPort, socks, http); break; }
+            var wanted = env.RequestedProxyPorts; int socks = wanted.Socks + attempt * 2, http = wanted.Http + attempt * 2; if (http > 65535 || socks > 65535) break;
+            if (socks != http && Available(socks) && Available(http)) { selection = new(wanted.Socks, wanted.Http, socks, http); break; }
         }
         if (selection is null) throw new InvalidOperationException("Не удалось подобрать свободные локальные SOCKS/HTTP порты для sing-box.");
         inbounds.Add(new JsonObject { ["type"] = "mixed", ["tag"] = "socks-in", ["listen"] = listen, ["listen_port"] = selection.SocksPort });

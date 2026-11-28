@@ -32,6 +32,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ShareLan { get; set; }
     /// "IPv6 to the VPN server first": used only when the setting is on AND the network itself has IPv6 (else an attempt would only lose time).
     public bool ServerIpv6First { get; set; } = true;
+    /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
+    public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort, ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
+    public int SocksPort => _session?.SocksPort ?? 0;
     /// Set false for tests and machines where the system proxy must stay untouched.
     public bool ApplySystemProxy { get; set; } = true;
     public event Action<LinkState>? StateChanged;
@@ -241,7 +244,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     if (!zapret.Available) { if (zapret.Required(node)) throw new ZapretException("Не найден winws2.exe: обход Zapret для этого сервера включён, поэтому VPN не запускается"); }
                     else await zapret.PrepareAsync(node, _connectCts.Token);
                 }
-                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort) };
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);

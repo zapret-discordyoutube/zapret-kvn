@@ -8,6 +8,8 @@ namespace Kvn.Cores;
 public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirectory, BootstrapDns? dns = null) : IPlanEnvironment
 {
     const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    /// Set by the connection service from the settings; the planner asks for these two ports first.
+    public (int Socks, int Http) RequestedProxyPorts { get; set; } = (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
     public SpeedTestPaths SpeedTest { get; } = new(System.IO.Path.Combine(dataDirectory, "speedtest", "xray-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "hysteria-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "sing-box-speedtest.exe"));
 
     static bool TryBind(IPAddress address, int port)

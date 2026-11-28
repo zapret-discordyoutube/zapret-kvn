@@ -12,6 +12,8 @@ public interface IPlanEnvironment
     (string User, string Password) LoopbackCredentials(string prefix, int passwordLength);
     string NextTunInterfaceName();
     SpeedTestPaths SpeedTest { get; }
+    /// The local SOCKS5 (mixed) and HTTP ports the person wants (Settings); the defaults are the historic 1390 and 1391. If one is busy the planner moves both on by 2.
+    (int Socks, int Http) RequestedProxyPorts => (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
     /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
     string Path(string constantName);
     /// Addresses remembered after a trusted DoH answer for a server name (`network/bootstrap_dns.cached_addresses`).
