@@ -18,7 +18,8 @@ public sealed class MainVM : Obs
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
     readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
-    public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
+    /// The build the person runs, as the Dev line names it: `0.9.0.5` is «0.9.0-dev5» (the fourth number is the build); a tree build without it stays «0.9.0-dev». Reports say which build runs by this text.
+    public static string Version => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}-dev" + (ver.Revision > 0 ? ver.Revision.ToString() : "") : "0.9.0-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
     /// The installer of an update was started: the app must close so that it can replace the files.

@@ -14,16 +14,17 @@
     <Grid x:Name="TitleBarGrid" Padding="14,0,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+        <Button x:Name="BackBtn" Style="{StaticResource GhostButton}" Padding="0" MinWidth="34" MinHeight="34" IsEnabled="False" ToolTipService.ToolTip="Назад"><FontIcon Glyph="&#xE72B;" FontSize="14"/></Button>
         <Border Width="26" Height="26" CornerRadius="7"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#4CA0FF" Offset="0"/><GradientStop Color="#7C5CFF" Offset="1"/></LinearGradientBrush></Border.Background><FontIcon Glyph="&#xE72E;" FontSize="13" Foreground="White"/></Border>
         <TextBlock Text="Zapret KVN" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <Border CornerRadius="10" Padding="8,2" Background="#22808080" VerticalAlignment="Center"><TextBlock x:Name="VersionText" FontSize="11" Opacity="0.75"/></Border>
-        <Border x:Name="StatusChip" CornerRadius="10" Padding="9,3" Background="#22808080" VerticalAlignment="Center">
+        <Button x:Name="StatusBtn" Style="{StaticResource GhostButton}" Padding="0" MinWidth="0" MinHeight="0" VerticalAlignment="Center"><Border x:Name="StatusChip" CornerRadius="11" Padding="10,4" Background="#22808080" BorderThickness="1" BorderBrush="Transparent" RenderTransformOrigin="0.5,0.5" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="7"><Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"/><TextBlock x:Name="StatusText" FontSize="12" VerticalAlignment="Center"/></StackPanel>
-        </Border>
+        </Border></Button>
       </StackPanel>
       <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" MaxWidth="560" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="28,0" PlaceholderText="Найти в разделах, серверах и настройках…   Ctrl+K" QueryIcon="Find" TextMemberPath="Title" ItemTemplate="{StaticResource HitTemplate}" MaxSuggestionListHeight="460"/>
     </Grid>
-    <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" OpenPaneLength="248" IsPaneToggleButtonVisible="False">
+    <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" OpenPaneLength="248" IsPaneToggleButtonVisible="True">
       <Grid>
         <ctl:SlideHost x:Name="Host"/>
         <ContentControl x:Name="Overlay" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

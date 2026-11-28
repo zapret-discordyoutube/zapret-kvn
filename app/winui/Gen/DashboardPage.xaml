@@ -7,9 +7,6 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border x:Name="CardOrb" Style="{StaticResource Card}" Padding="24">
           <StackPanel>
-            <TextBlock Text="Статус" Style="{StaticResource Muted}"/>
-            <TextBlock Text="{Binding StateText}" FontSize="30" FontWeight="SemiBold" Margin="0,2,0,0"/>
-            <TextBlock Text="{Binding StateHint}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,22"/>
             <TextBlock Text="{Binding DiagnosisText}" Visibility="{Binding HasDiagnosis, Converter={StaticResource Vis}}" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Binding ShowReportButton, Converter={StaticResource Vis}}" HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Binding HasReportNote, Converter={StaticResource Vis}}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>

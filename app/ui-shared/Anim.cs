@@ -50,6 +50,16 @@ public static class Anim
         if (e.RenderTransform is not ScaleTransform st) { st = new ScaleTransform { ScaleX = 1, ScaleY = 1 }; e.RenderTransform = st; }
         Run(st, "ScaleX", st.ScaleX, to, ms); Run(st, "ScaleY", st.ScaleY, to, ms);
     }
+    /// Move a brush to a colour with its alpha (the status chip glows with a see-through tint, which `ColorTo` cannot say).
+    public static void ColorToArgb(SolidColorBrush b, byte a, byte r, byte g, byte bl, int ms = 320)
+    {
+#if WPF
+        b.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(System.Windows.Media.Color.FromArgb(a, r, g, bl), new Duration(TimeSpan.FromMilliseconds(ms))));
+#else
+        var an = new ColorAnimation { To = Windows.UI.Color.FromArgb(a, r, g, bl), Duration = new Duration(TimeSpan.FromMilliseconds(ms)), EnableDependentAnimation = true, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        Storyboard.SetTarget(an, b); Storyboard.SetTargetProperty(an, "Color"); var sb = new Storyboard(); sb.Children.Add(an); sb.Begin();
+#endif
+    }
     public static void ColorTo(SolidColorBrush b, byte r, byte g, byte bl, int ms = 420)
     {
 #if WPF

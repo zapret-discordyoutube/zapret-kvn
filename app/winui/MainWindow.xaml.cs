@@ -6,6 +6,7 @@ namespace Spike;
 
 public sealed partial class MainWindow : Window
 {
+    readonly Stack<string> _back = new(); bool _goingBack;
     readonly MainVM _vm; readonly Dictionary<string, FrameworkElement> _pages = new(); readonly TrayIcon _tray = new(); bool _exiting; string _key = "";
     readonly string[] _args = Environment.GetCommandLineArgs();
     string? Arg(string n) { int i = Array.IndexOf(_args, n); return i >= 0 && i + 1 < _args.Length ? _args[i + 1] : null; }
@@ -27,7 +28,7 @@ public sealed partial class MainWindow : Window
         if (win11) { try { SystemBackdrop = new MicaBackdrop(); Root.Background = null; } catch { } }
         ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
         _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); };
-        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) ShowChart(); if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
+        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
@@ -76,7 +77,7 @@ public sealed partial class MainWindow : Window
 
     void Go(string key, string? tab = null)
     {
-        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); _key = key;
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack();
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         if (!_pages.TryGetValue(key, out var p))
         {
@@ -133,19 +134,43 @@ public sealed partial class MainWindow : Window
             catch (Exception) { /* the clipboard is busy or holds something else: nothing to add */ }
         }), false);
         // F11: the whole screen and back (the window itself, with the title bar hidden, the way a browser does it)
+        BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
+        var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
     }
+    /// The title-bar back button: closes the full-screen traffic chart first, else returns to the page the person came from.
+    void GoBack()
+    {
+        if (_vm.ChartOpen) { _vm.CloseChartCmd.Execute(null); return; }
+        if (_back.Count == 0) return;
+        _goingBack = true; try { Open(_back.Pop()); } finally { _goingBack = false; UpdateBack(); }
+    }
+    void UpdateBack() => BackBtn.IsEnabled = _vm.ChartOpen || _back.Count > 0;
     void ToggleFullScreen()
     {
         var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
         AppWindow.SetPresenter(presenter);
     }
     // status chip in the title bar (like the "Работает" chip in Zapret GUI)
+    SolidColorBrush? _dotBrush, _chipBrush, _edgeBrush; string _chipState = "";
+    /// The status line of the title bar: the colour of the state (grey off, amber connecting, green on), a ring that glows while the VPN is live, a dot that pulses while it works, a short pop when the state changes. A click on it starts or stops the VPN.
     void UpdateStatus()
     {
         var on = _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
-        StatusDot.Fill = new SolidColorBrush(c); StatusText.Text = _vm.StateText; StatusChip.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B));
+        StatusText.Text = _vm.StateText; ToolTipService.SetToolTip(StatusBtn, on || busy ? "Нажмите, чтобы отключиться" : "Нажмите, чтобы подключиться");
+        if (_dotBrush == null)
+        {
+            _dotBrush = new SolidColorBrush(c); _chipBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B)); _edgeBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, c.R, c.G, c.B));
+            StatusDot.Fill = _dotBrush; StatusChip.Background = _chipBrush; StatusChip.BorderBrush = _edgeBrush; StatusChip.RenderTransform = new ScaleTransform();
+        }
+        else { Anim.ColorToArgb(_dotBrush, 255, c.R, c.G, c.B); Anim.ColorToArgb(_chipBrush, 40, c.R, c.G, c.B); }
+        Anim.ColorToArgb(_edgeBrush!, (byte)(on || busy ? 160 : 0), c.R, c.G, c.B, 420);
+        var key = on ? "on" : busy ? "busy" : "off";
+        if (key == _chipState) return;
+        bool first = _chipState.Length == 0; _chipState = key;
+        if (key == "off") Anim.Stop(StatusDot, "Opacity", 1); else Anim.Run(StatusDot, "Opacity", 1, 0.3, busy ? 600 : 1500, loop: true, reverse: true);
+        if (!first && StatusChip.RenderTransform is ScaleTransform st) { Anim.Run(st, "ScaleX", 1, 1.1, 170, reverse: true); Anim.Run(st, "ScaleY", 1, 1.1, 170, reverse: true); }
     }
 
     void ApplyTheme(int i)

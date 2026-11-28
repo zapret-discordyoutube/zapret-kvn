@@ -51,7 +51,7 @@ public sealed class TrafficChart : UserControl
     void Refresh()
     {
         if (_vm == null) return; double W = ActualWidth, H = ActualHeight; if (W < 40 || H < 30) return; _c.Children.Clear(); _c.Width = W; _c.Height = H;
-        double L = _full ? 58 : 0, R = _full ? 20 : 0, T = _full ? 16 : 6, B = _full ? 32 : 6, pw = W - L - R, ph = H - T - B;
+        double L = _full ? 58 : 0, R = _full ? 20 : 0, T = _full ? 30 : 6, B = _full ? 32 : 6, pw = W - L - R, ph = H - T - B;
         double range = _full ? _vm.RangeSeconds : 90; var now = DateTime.Now; var from = now.AddSeconds(-range);
         var all = _vm.Stats.Samples; int first = all.Count; for (int i = all.Count - 1; i >= 0 && all[i].At >= from; i--) first = i;
         int n = all.Count - first; bool showD = !_full || _vm.ShowDown, showU = !_full || _vm.ShowUp;
@@ -66,7 +66,7 @@ public sealed class TrafficChart : UserControl
         }
         if (_full)
         {
-            Label("Мбит/с", L - 8, T - 16, Muted, 11, right: true);
+            Label("Мбит/с", L - 52, T - 30, Muted, 11);
             for (int i = 0; i <= 6; i++) { double x = L + pw * i / 6; var t = from.AddSeconds(range * i / 6); _c.Children.Add(new Line { X1 = x, X2 = x, Y1 = T, Y2 = T + ph, Stroke = new SolidColorBrush(A(Muted, 22)), StrokeThickness = 1 }); Label(t.ToString(range <= 900 ? "HH:mm:ss" : "HH:mm"), x, T + ph + 8, Muted, 11, center: true); }
         }
         if (n < 2) { Label("Нет данных: подключитесь, чтобы увидеть график", L + pw / 2, T + ph / 2 - 8, Muted, 13, center: true); return; }
