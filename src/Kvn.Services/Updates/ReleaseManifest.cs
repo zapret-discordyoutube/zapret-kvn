@@ -19,9 +19,17 @@ public static class ReleaseManifest
     static readonly Regex ShaRe = new(@"\A[0-9a-f]{64}\z", RegexOptions.Compiled), VersionRe = new(@"\A\d{1,6}(?:\.\d{1,6}){1,3}\z", RegexOptions.Compiled), NameRe = new(@"\A[a-z][a-z0-9-]{0,31}\z", RegexOptions.Compiled);
     static readonly string[] PatchKinds = { "zstd", "bsdiff" }; static readonly Dictionary<string, string> PatchFields = new() { ["zstd"] = "patches", ["bsdiff"] = "bsdiff" };
 
+    /// Python's `repr` of a string (the messages of the reader quote values with `!r`): single quotes unless the text has a single and no double quote, backslash and control characters escaped.
+    static string Repr(string? text)
+    {
+        text ??= ""; var quote = text.Contains('\'') && !text.Contains('"') ? '"' : '\''; var sb = new StringBuilder().Append(quote);
+        foreach (var c in text) sb.Append(c switch { '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", _ when c == quote => "\\" + c, _ when c < 32 || c == 127 => $"\\x{(int)c:x2}", _ => c.ToString() });
+        return sb.Append(quote).ToString();
+    }
+
     public static long[] VersionKey(string? version)
     {
-        var text = (version ?? "").Trim(); if (!VersionRe.IsMatch(text)) throw new ManifestException($"неверный номер версии: '{version}'", "format");
+        var text = (version ?? "").Trim(); if (!VersionRe.IsMatch(text)) throw new ManifestException($"неверный номер версии: {Repr(version)}", "format");
         var parts = text.Split('.').Select(long.Parse).ToList(); while (parts.Count < 4) parts.Add(0); return parts.ToArray();
     }
     public static int CompareVersions(string left, string right) { var a = VersionKey(left); var b = VersionKey(right); for (int i = 0; i < 4; i++) if (a[i] != b[i]) return a[i] > b[i] ? 1 : -1; return 0; }
@@ -92,7 +100,7 @@ public static class ReleaseManifest
     /// The path of a file inside the program folder: no way out and no drives.
     public static string SafeRelativePath(string text)
     {
-        if (text.Length == 0 || text.Contains('\\') || text.Contains(':') || text.StartsWith('/') || text.Split('/').Any(p => p is "" or "." or "..")) throw new ManifestException($"в списке выпуска неверный путь файла: '{text}'", "format");
+        if (text.Length == 0 || text.Contains('\\') || text.Contains(':') || text.StartsWith('/') || text.Split('/').Any(p => p is "" or "." or "..")) throw new ManifestException($"в списке выпуска неверный путь файла: {Repr(text)}", "format");
         return text;
     }
 }
