@@ -89,12 +89,12 @@ public sealed class MainVM : Obs
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS): wired, and silent in a Dev build (`ReportsPolicy`): the reporter writes and sends nothing and runs no probe until the owner decides.
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
-            t => Log("INFO", "report", t), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe() : null, null,
+            t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe() : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off"), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn);
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } };
         if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => AppErrors.NoteCrash(e.Exception); _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
-        _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => Log("INFO", "share", t)) : null;
+        _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
@@ -281,7 +281,7 @@ public sealed class MainVM : Obs
     public StructureVM Structure { get; private set; } = null!;
     public SharingVM Sharing { get; private set; } = null!; SharingService? _sharing; ClientReporter _reporter = null!;
     /// The switches changed (or the program started): bring both sharings in line. The trip to the network and the Windows commands run in the background so that the window does not wait.
-    void ApplySharing() { var service = _sharing; if (service is null) return; _ = Task.Run(async () => { try { await service.RefreshAsync(); } catch (Exception e) { _post(() => Log("WARN", "share", "раздача обновлений не переключилась: " + e.Message)); } }); }
+    void ApplySharing() { var service = _sharing; if (service is null) return; _ = Task.Run(async () => { try { await service.RefreshAsync(); } catch (Exception e) { _post(() => Log("WARN", "share", $"раздача обновлений не переключилась: {e.GetType().Name} {e.Message} {(e.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim()}")); } }); }
     public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
     public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
     public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;

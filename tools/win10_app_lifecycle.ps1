@@ -7,7 +7,7 @@ $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 Set-ItemProperty $key ProxyEnable 0; Remove-ItemProperty $key ProxyServer -ErrorAction SilentlyContinue   # a clean start state
 $before = (Get-ItemProperty $key).ProxyEnable; $beforeSrv = (Get-ItemProperty $key).ProxyServer
 L "proxy before: enable=$before server=$beforeSrv"
-$env:KVN_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"
+$env:KVN_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
 $p = Start-Process $exe -PassThru
 Start-Sleep -Seconds 12
 L "app alive: $(-not $p.HasExited)"
