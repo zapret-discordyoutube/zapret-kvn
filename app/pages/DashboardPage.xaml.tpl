@@ -10,6 +10,9 @@
             <TextBlock Text="Статус" Style="{StaticResource Muted}"/>
             <TextBlock Text="{Binding StateText}" FontSize="30" FontWeight="SemiBold" Margin="0,2,0,0"/>
             <TextBlock Text="{Binding StateHint}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,22"/>
+            <TextBlock Text="{Binding DiagnosisText}" Visibility="{Vis HasDiagnosis}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
+            <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Button Command="{Binding GoCmd}" CommandParameter="servers" HorizontalAlignment="Stretch" Padding="0,10"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="15" Margin="0,0,10,0" VerticalAlignment="Center"/><TextBlock Text="Сменить сервер" VerticalAlignment="Center"/></StackPanel></Button>
             <Border Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,30,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="12" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding CurrentName}" Style="{StaticResource Muted}"/></StackPanel></Border>
             <Expander x:Name="DiagExpander" Header="Диагностика соединения" Margin="0,18,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">

@@ -7,11 +7,11 @@ namespace Kvn.Services.Reports;
 /// What a connect attempt looked like when it ended (the facts the reporter turns into a report).
 public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool Succeeded, bool Cancelled, string? ErrorMessage, long ElapsedMs, long StartedAtMs, int Number, Relay? Relay, int HttpPort);
 
-/// Whether this build may report to the service at all. The reports go to a production service (vpnbot's ingest); a Dev build of the new app must not put its attempts into the figures of the shipped apps until the owner decides it (plan item «Client reports»,
-/// owner decision pending). So the answer is a constant, not a setting: flipping it is a code change that follows that decision. (The Python app's own guard is the same idea: only the shipped exe reports, and a developer's run from source never does.)
+/// Whether this build may report to the service. The reports go to a production service (vpnbot's ingest). Owner decision 2026-11-28: Dev builds report too. The switch stays a constant (not a setting) so a test or tool build can turn it off in one place;
+/// `persist` is false in tests and tools, which never write or send.
 public static class ReportsPolicy
 {
-    public const bool SendsFromDevBuilds = false;
+    public const bool SendsFromDevBuilds = true;
     public static bool Enabled(bool persist) => persist && SendsFromDevBuilds;
 }
 

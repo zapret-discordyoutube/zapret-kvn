@@ -44,8 +44,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     void CoreLine(string engine, string line)
     {
         if (RuntimeErrors.IsDeprecationNotice(line)) { lock (_noticeEngines) _noticeEngines.Add(engine); if (!_notices.FirstTime(engine, line)) return; }
+        else if (Journal is { } journal && RuntimeErrors.IsCoreErrorLine(line)) journal.Record(RuntimeErrors.CoreFailure(engine, "runtime", line));   // error evidence outside the bounded log (the support archive reads it)
         Emit("log", $"[{engine}] {line}");
     }
+    /// The app-wide journal of core error lines (lives for the whole run, not for one connection); null in tests that do not look at it.
+    public RuntimeErrors.Journal? Journal { get; set; }
     /// The «N repeats hidden» lines, after a start.
     public void FlushNoticeSummaries() { string[] engines; lock (_noticeEngines) engines = _noticeEngines.ToArray(); foreach (var engine in engines) foreach (var text in _notices.DrainSummary(engine)) Emit("log", text); }
 

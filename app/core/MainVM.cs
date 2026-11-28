@@ -86,11 +86,13 @@ public sealed class MainVM : Obs
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         Updates = new UpdateVM(_paths.AppDirectory, t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
-        // Connection reports to the service (docs of the Python app: CLIENT_REPORTS): wired, and silent in a Dev build (`ReportsPolicy`): the reporter writes and sends nothing and runs no probe until the owner decides.
+        // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe() : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off"), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn);
+        _conn.AttemptStarted += n => _reporter.BeginAttempt(n);
+        _reporter.FailureChanged += f => _post(() => SetFailure(f));
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } };
         if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => AppErrors.NoteCrash(e.Exception); _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
@@ -393,8 +395,21 @@ public sealed class MainVM : Obs
         : t.Contains("сохранён") || t.Contains("скопирован") || t.Contains("удалён") || t.Contains("удалена") || t.Contains("добавлен") || t.Contains("обновлен") || t.Contains("закреплён") ? "success" : "info";
 
     // ---------- connection ----------
+    // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
+    FailureReport? _failure;
+    void SetFailure(FailureReport? f) { _failure = f; Raise(nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
+    bool FailureShown => _failure is not null && _state == ConnState.Off;
+    public string DiagnosisText => !FailureShown ? "" : _failure!.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "";
+    public bool HasDiagnosis => DiagnosisText.Length > 0;
+    public bool ShowReportButton => FailureShown && _failure!.Status is SendStatus.Available or SendStatus.Sending or SendStatus.Queued;
+    public string ReportButtonText => FailureShown && _failure!.Status == SendStatus.Sending ? "Отправляем…" : "Отправить отчёт";
+    public bool CanSendReport => FailureShown && !_failure!.Checking && _failure.Status != SendStatus.Sending;
+    public string ReportNote => !FailureShown ? "" : _failure!.Status switch { SendStatus.Sent => "Отчёт отправлен", SendStatus.Queued => "Отчёт в очереди, отправим при первой связи", _ => "" };
+    public bool HasReportNote => ReportNote.Length > 0;
+    public Cmd SendReportCmd => Cmd.Async(async () => { await _reporter.ForceReport(); });
+
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
-    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting)); } }
+    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); } }
     public string StateKey => _state.ToString().ToLowerInvariant();
     public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
     public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}", _ => "Закрываю соединения" };
@@ -684,10 +699,16 @@ public sealed class MainVM : Obs
         Directory.CreateDirectory(_paths.LogDirectory);
         var zip = Path.Combine(_paths.LogDirectory, $"diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
         var lines = _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}").ToList();
-        _diag.Write(zip, state, stored.Servers.Select(x => (x.Id, x.Server)), lines, new System.Text.Json.Nodes.JsonArray(), runtime, Version);
+        _diag.Write(zip, state, stored.Servers.Select(x => (x.Id, x.Server)), lines, JournalNode(), runtime, Version);
         _diag.AppendSupportFiles(zip, _paths.LogDirectory, Version);
         return zip;
     }
+    /// The journal of core errors as `runtime_errors.json` has it in the Python archive: one object per record, the failure's fields in snake case, then the times and the count.
+    System.Text.Json.Nodes.JsonArray JournalNode() => new(_conn.ErrorJournal.Snapshot().Select(r => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject
+    {
+        ["failure"] = new System.Text.Json.Nodes.JsonObject { ["component"] = r.Failure.Component, ["stage"] = r.Failure.Stage, ["message"] = r.Failure.Message, ["code"] = r.Failure.Code, ["action"] = r.Failure.Action, ["session_generation"] = r.Failure.SessionGeneration, ["target_generation"] = r.Failure.TargetGeneration, ["target_id"] = r.Failure.TargetId },
+        ["first_seen"] = r.FirstSeen, ["last_seen"] = r.LastSeen, ["occurrences"] = r.Occurrences,
+    }).ToArray());
     static int Rank(string l) => l switch { "ERROR" => 3, "WARN" => 2, "INFO" => 1, _ => 0 };
     void RefreshLogs() { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; LogVisible = _logs.Where(l => Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase))).TakeLast(300).ToList(); }
     public IReadOnlyList<LogLine> RecentLog => _logs.TakeLast(5).Reverse().ToList();

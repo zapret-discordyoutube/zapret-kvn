@@ -58,7 +58,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action? WarpAccountRegistered;
     /// A connect attempt ended (connected, failed or cancelled): the facts the client reports are made of.
     public event Action<Kvn.Services.Reports.ConnectAttempt>? Attempt;
+    /// A new connect attempt began (its number): the notice of the previous failure leaves the screen.
+    public event Action<int>? AttemptStarted;
     int _attemptNumber;
+    /// Core error lines of the whole run, for the support archive.
+    public Kvn.Cores.RuntimeErrors.Journal ErrorJournal { get; } = new();
     /// Test seam: how the direct routes reach the API (null: the real ones). A test makes them fail like a provider that resets the request; the registration through the VPN stays real.
     public WarpRequester? WarpDirectRequester { get; set; }
     public const string WarpDirectFailed = "Не удалось зарегистрировать аккаунт WARP напрямую: провайдер блокирует запрос. Это подключение идёт без входа через WARP, адрес сервера на этот раз виден провайдеру. После подключения аккаунт будет зарегистрирован через VPN, и вход через WARP включится сам.";
@@ -218,7 +222,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
             Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber);
+            var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber); AttemptStarted?.Invoke(attemptNumber);
             ConnectionSession? session = null;
             try
             {
@@ -264,7 +268,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal };
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
                 session.FlushNoticeSummaries();
