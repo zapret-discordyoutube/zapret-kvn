@@ -19,7 +19,8 @@ function Runs($d) { [bool](Get-Process ZapretKVN -ErrorAction SilentlyContinue |
 function Setup($ver, $argList) {
   # what UpdateSettings.LaunchInstaller does: no shell, no window, the argument list of UpdateSettings.InstallerArguments
   $psi = New-Object System.Diagnostics.ProcessStartInfo("$rel\$ver\ZapretKVN-Setup-$ver.exe"); $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-  foreach ($a in $argList) { $psi.ArgumentList.Add($a) }
+  # Windows PowerShell 5.1 has no ArgumentList: the same quoting by hand (an argument with a space is wrapped whole, as .NET does)
+  $psi.Arguments = ($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
   $sw = [Diagnostics.Stopwatch]::StartNew(); $p = [Diagnostics.Process]::Start($psi); $windows = 0
   while (-not $p.HasExited) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { $windows++ }; Start-Sleep -Milliseconds 200 }
   L ("  setup $ver $($argList -join ' '): exit $($p.ExitCode) in $([int]$sw.Elapsed.TotalSeconds) s, window seen in $windows samples")
