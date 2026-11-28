@@ -33,7 +33,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// "IPv6 to the VPN server first": used only when the setting is on AND the network itself has IPv6 (else an attempt would only lose time).
     public bool ServerIpv6First { get; set; } = true;
     /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
-    public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort, ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
+    public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
+    public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
     public int SocksPort => _session?.SocksPort ?? 0;
     /// Set false for tests and machines where the system proxy must stay untouched.
     public bool ApplySystemProxy { get; set; } = true;
