@@ -30,7 +30,7 @@
         <ContentControl x:Name="Overlay" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         <ItemsControl x:Name="ToastStack" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Width="420">
           <ItemsControl.ItemTemplate><DataTemplate>
-            <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="1" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
               <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <FontIcon Glyph="{Binding Glyph}" FontSize="16" Foreground="{Binding Kind, Converter={StaticResource ToastBrush}}" VerticalAlignment="Top" Margin="0,2,0,0"/>
