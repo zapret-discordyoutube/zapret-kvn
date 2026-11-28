@@ -8,8 +8,17 @@
     <Row Icon="E8BB" Title="Закрытие окна сворачивает в трей" Desc="Приложение продолжит работать в фоне"><Toggle Bind="Cfg.CloseToTray"/></Row>
     <Row Icon="EA8F" Title="Уведомления" Desc="Сообщения о подключении и ошибках, когда окно скрыто"><Toggle Bind="Cfg.Notifications"/></Row>
     <Row Icon="E8AF" Title="Подключаться при запуске" Desc="К последнему выбранному серверу"><Toggle Bind="Cfg.AutoConnect"/></Row>
+    <Row Icon="E7E8" Title="Запускать вместе с Windows" Desc="Приложение стартует при входе в систему, свёрнутым в трей, без запроса прав"><Toggle Bind="Cfg.LaunchOnStartup"/></Row>
     <TextBlock Text="Подключение" Style="{StaticResource Section}"/>
     <Row Icon="E968" Title="Режим TUN" Desc="Включено: весь трафик системы идёт через туннель. Выключено: системный прокси"><Toggle Bind="Cfg.Tun"/></Row>
+    <TextBlock Text="Автоматика" Style="{StaticResource Section}"/>
+    <Row Icon="E72C" Title="Переподключаться самому" Desc="Если ядро упало или сменилась сеть, соединение поднимается заново. Главный выключатель всей автоматики"><Toggle Bind="Cfg.AutoReconnect"/></Row>
+    <Row Icon="E702" Title="Перезапуск при смене сети" Desc="Другая точка Wi-Fi, кабель, мобильная сеть: туннель стартует заново на новой сети"><Toggle Bind="Cfg.ReconnectOnNetworkChange"/></Row>
+    <Row Icon="E8AB" Title="Менять мёртвый сервер" Desc="Если сервер не отвечает и трафика нет, берётся следующий. Медленный сервер не меняется, выбранный вручную тоже"><Toggle Bind="Cfg.AutoSwitch"/></Row>
+    <TextBlock Text="Подписки" Style="{StaticResource Section}"/>
+    <Row Icon="E895" Title="Обновлять подписки сами" Desc="По сроку, который назначил провайдер (по умолчанию раз в сутки). Если прямой путь закрыт, через VPN"><Toggle Bind="Cfg.SubscriptionsAutoUpdate"/></Row>
+    <Row Icon="E72C" Title="Проверять при запуске" Desc="Сразу после старта посмотреть, какие подписки пора обновить"><Toggle Bind="Cfg.SubscriptionsCheckOnStartup"/></Row>
+    <Row Icon="E916" Title="Как часто смотреть" Desc="Как часто приложение проверяет, чей срок обновления подошёл"><ComboBox SelectedIndex="{Binding Cfg.SubscriptionsCheckIndex, Mode=TwoWay}" Width="190"><ComboBoxItem Content="Каждые 5 минут"/><ComboBoxItem Content="Каждые 15 минут"/><ComboBoxItem Content="Каждые 30 минут"/><ComboBoxItem Content="Каждый час"/><ComboBoxItem Content="Каждые 3 часа"/><ComboBoxItem Content="Каждые 6 часов"/><ComboBoxItem Content="Каждые 12 часов"/><ComboBoxItem Content="Раз в сутки"/></ComboBox></Row>
     <TextBlock Text="Данные" Style="{StaticResource Section}"/>
     <Row Icon="E777" Title="Сбросить настройки" Desc="Вернуть значения по умолчанию. Серверы и подписки остаются"><Button Content="Сбросить" Command="{Binding ResetCmd}" Padding="16,6"/></Row>
   </StackPanel></ScrollViewer>

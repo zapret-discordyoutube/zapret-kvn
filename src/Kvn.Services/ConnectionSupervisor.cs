@@ -54,6 +54,14 @@ public sealed class ConnectionSupervisor : IDisposable
 
     public async Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; await _conn.DisconnectAsync(); }
 
+    /// Restart the connection on `server` by the app's own decision (the selected server changed in a refreshed subscription): not a manual choice, nothing is pinned.
+    public async Task ReconnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
+    {
+        await _busy.WaitAsync(ct);
+        try { _desired = true; _mode = mode; _lastTarget = server; await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+        finally { _busy.Release(); }
+    }
+
     /// Re-enabling the automatic switching releases the pin of a manually chosen server.
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 

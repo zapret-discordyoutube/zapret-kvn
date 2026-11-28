@@ -12,7 +12,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn;
+    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched;
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -32,9 +32,27 @@ public sealed class MainVM : Obs
         Stats = new TrafficStats(_paths.DataDirectory, persist);
         _cfgPath = _paths.SettingsFile; Cfg = LoadSettings();
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
-        Cfg.PropertyChanged += (_, e) => { SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild(); };
+        Cfg.PropertyChanged += (_, e) =>
+        {
+            SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild();
+            if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
+            if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
+        };
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist };
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
+        // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
+        _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
+        _sup.Log += l => _post(() => Log("INFO", "auto", l));
+        _sup.Switched += (to, why) => _post(() => { CurrentServer = All.FirstOrDefault(x => x.StoredId == to.Id) ?? CurrentServer; ShowToast("Переключено на «" + to.Name + "»"); });
+        _sup.GaveUp += why => _post(() => { Log("ERROR", "auto", why); ShowToast(why); });
+        _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
+        _sched.Finished += (name, outcome, error) => _post(() =>
+        {
+            if (error is not null) { Log("WARN", "subs", $"Подписка «{name}»: {error}"); return; }
+            if (outcome!.NotModified) { Log("INFO", "subs", $"Подписка «{name}»: не изменилась"); return; }
+            Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary();
+        });
+        _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.Log += e => _post(() => OnSessionLog(e));
@@ -98,13 +116,37 @@ public sealed class MainVM : Obs
         SyncFromLibrary(); RefreshLogs(); RefreshTop();
         Log("INFO", "app", $"Zapret KVN {Version} запущен"); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
         _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
+        if (persist) { _sched.Start(); ApplyAutostart(repairOnly: true); }
+    }
+
+    /// The scheduled task that starts the app with Windows follows the setting; a moved portable folder is repaired at every start. Off the UI thread: schtasks is slow.
+    void ApplyAutostart(bool repairOnly = false)
+    {
+        var exe = Environment.ProcessPath; if (exe is null) return; var target = new Autostart.Target(exe, "--tray", Path.GetDirectoryName(exe)!); bool on = Cfg.LaunchOnStartup;
+        _ = Task.Run(() =>
+        {
+            if (repairOnly) { Autostart.Repair(on, target, m => _post(() => Log("WARN", "app", m))); return; }
+            try { Autostart.Apply(on, target); _post(() => Log("INFO", "app", on ? "Автозапуск с Windows включён" : "Автозапуск с Windows выключен")); }
+            catch (AutostartException e) { _post(() => { Log("ERROR", "app", "Автозапуск: " + e.Message); ShowToast("Не удалось изменить автозапуск: " + e.Message); }); }
+        });
+    }
+
+    /// The server the connection runs on changed (or vanished) in a refreshed subscription: restart the connection on the server that is selected now.
+    async Task ReconnectToSelected()
+    {
+        if (_conn.State != LinkState.On) return;
+        var stored = _lib.Selected; Log("INFO", "subs", "Выбранный сервер изменился в подписке: перезапускаю соединение");
+        if (stored is null) { await _sup.DisconnectAsync(); return; }
+        CurrentServer = All.FirstOrDefault(x => x.StoredId == stored.Id) ?? CurrentServer;
+        try { await _sup.ReconnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
+        catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось переподключиться: " + e.Message); }
     }
 
     /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
     public void Shutdown()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _timer.Dispose(); Stats.Save(true);
+        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
@@ -156,19 +198,19 @@ public sealed class MainVM : Obs
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
-    async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _conn.DisconnectAsync(); }
+    async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _sup.DisconnectAsync(); }
     async Task Connect()
     {
         var s = Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault();
         if (s == null) { ShowToast("Сначала добавьте подписку или сервер"); Navigate?.Invoke("servers/subs"); return; }
         var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); if (stored == null) { ShowToast("Сервер не найден"); return; }
         CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
-        try { await _conn.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
+        try { await _sup.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
         catch (OperationCanceledException) { Log("INFO", "core", "Подключение отменено"); }
         catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message); }
         catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось подключиться: " + e.Message); }
     }
-    async Task Disconnect() { await _conn.DisconnectAsync(); }
+    async Task Disconnect() { await _sup.DisconnectAsync(); }
 
     void OnLinkState(LinkState s)
     {
@@ -177,6 +219,7 @@ public sealed class MainVM : Obs
         {
             _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true;
             Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); _ = MeasurePing();
+            _ = _sched.RetryViaTunnelAsync();   // subscriptions that could not load while the VPN was off load now, through it
         }
         else if (s == LinkState.Off)
         {

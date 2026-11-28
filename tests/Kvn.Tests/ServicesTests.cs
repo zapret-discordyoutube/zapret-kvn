@@ -274,3 +274,39 @@ public class PrepareRealAppData
         File.WriteAllText(Path.Combine(dir, "prepared.txt"), $"subscriptions {lib.State.Subscriptions.Count}, servers {lib.State.Servers.Count}");
     }
 }
+
+/// Real Task Scheduler on the VM; creating a task with the highest rights needs an elevated process, so it runs through tools/win10_admin_test.sh.
+public sealed class AdminFactAttribute : FactAttribute
+{
+    public static bool Admin => new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    public AdminFactAttribute() { if (!Admin) Skip = "UNPROVEN in this run: needs an elevated process (tools/win10_admin_test.sh)"; }
+}
+
+public class AutostartTests
+{
+    [Fact]
+    public void The_task_description_names_this_user_the_highest_rights_and_the_tray_start()
+    {
+        var xml = Autostart.BuildTaskXml(new Autostart.Target(@"C:\Apps\Zapret KVN\ZapretKVN.exe", "--tray", @"C:\Apps\Zapret KVN"), @"PC\privacy & co");
+        var doc = System.Xml.Linq.XDocument.Parse(xml); string V(string n) => doc.Descendants().First(e => e.Name.LocalName == n).Value;
+        Assert.Equal("HighestAvailable", V("RunLevel")); Assert.Equal(@"PC\privacy & co", V("UserId")); Assert.Equal(@"C:\Apps\Zapret KVN\ZapretKVN.exe", V("Command")); Assert.Equal("--tray", V("Arguments")); Assert.Equal("PT0S", V("ExecutionTimeLimit"));
+        Assert.DoesNotContain("ZapretKVN Autostart<", xml);   // the Python app's own task is never touched: this one has its own name
+        Assert.NotEqual("ZapretKVN Autostart", Autostart.TaskName);
+    }
+
+    [AdminFact]
+    public void The_scheduled_task_is_created_found_repaired_after_a_move_and_removed()
+    {
+        var here = new Autostart.Target(Path.Combine(AppContext.BaseDirectory, "ZapretKVN.exe"), "--tray", AppContext.BaseDirectory);
+        try
+        {
+            Autostart.Disable(); Assert.False(Autostart.IsRegistered());
+            Autostart.Enable(here); Assert.True(Autostart.IsRegistered()); Assert.Equal(here.Executable, Autostart.RegisteredCommand(), ignoreCase: true);
+            // The portable folder moved: the next start finds the task pointing at the old place and fixes it.
+            var moved = new Autostart.Target(Path.Combine(Path.GetTempPath(), "moved", "ZapretKVN.exe"), "--tray", Path.Combine(Path.GetTempPath(), "moved"));
+            Autostart.Repair(true, moved); Assert.Equal(moved.Executable, Autostart.RegisteredCommand(), ignoreCase: true);
+            Autostart.Repair(false, moved); Assert.False(Autostart.IsRegistered());
+        }
+        finally { Autostart.Disable(); }
+    }
+}

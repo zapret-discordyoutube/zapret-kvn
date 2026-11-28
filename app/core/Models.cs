@@ -100,7 +100,7 @@ public sealed class SubVM : Obs
 
 public sealed class Settings : Obs
 {
-    int _theme, _group = 1; bool _min, _tray = true, _notif = true, _autoConn, _tun = true;
+    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun = true, _launch, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
@@ -109,6 +109,24 @@ public sealed class Settings : Obs
     /// true: TUN (the whole system goes through the tunnel); false: system proxy.
     public bool Tun { get => _tun; set => Set(ref _tun, value); }
     public int GroupMode { get => _group; set => Set(ref _group, value); }
+    /// Start with Windows (a scheduled task with the highest rights; see Autostart).
+    public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
+    /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).
+    public bool AutoReconnect { get => _autoReconnect; set => Set(ref _autoReconnect, value); }
+    public bool ReconnectOnNetworkChange { get => _netChange; set => Set(ref _netChange, value); }
+    /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced.
+    public bool AutoSwitch { get => _autoSwitch; set => Set(ref _autoSwitch, value); }
+    public bool SubscriptionsAutoUpdate { get => _subsAuto; set => Set(ref _subsAuto, value); }
+    public bool SubscriptionsCheckOnStartup { get => _subsStartup; set => Set(ref _subsStartup, value); }
+    /// How often the app looks which subscriptions are due, minutes (5..1440).
+    public int SubscriptionsCheckMinutes { get => _subsMinutes; set => Set(ref _subsMinutes, Math.Clamp(value, 5, 1440)); }
+    public static readonly int[] CheckMinuteChoices = { 5, 15, 30, 60, 180, 360, 720, 1440 };
+    /// The position of the interval in the drop-down (the nearest choice for a value from an older file).
+    public int SubscriptionsCheckIndex
+    {
+        get => Array.IndexOf(CheckMinuteChoices, CheckMinuteChoices.OrderBy(c => Math.Abs(c - _subsMinutes)).First());
+        set { if (value >= 0 && value < CheckMinuteChoices.Length) { SubscriptionsCheckMinutes = CheckMinuteChoices[value]; Raise(); } }
+    }
 }
 
 public sealed class DiagStep : Obs
