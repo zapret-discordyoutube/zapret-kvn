@@ -1,6 +1,6 @@
 ﻿$out = "C:\Users\privacy\kvn-run-log.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
-$exe = (Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Select-Object -First 1).FullName
+$exe = (Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 $data = "C:\Users\privacy\kvn-run-data2"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse
 '{"CloseToTray":false,"Tun":false,"AutoConnect":true,"StartMinimized":false}' | Set-Content "$data\settings.json" -Encoding UTF8
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"

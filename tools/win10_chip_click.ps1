@@ -9,7 +9,7 @@ public static class Mouse { [DllImport("user32.dll")] public static extern bool 
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); } }
 '@
 [Mouse]::SetProcessDPIAware() | Out-Null   # physical pixels, like UI Automation reports them
-$exe = (Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Select-Object -First 1).FullName
+$exe = (Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 $data = "C:\Users\privacy\kvn-chip-data"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse
 '{"CloseToTray":false,"Tun":false,"AutoConnect":false,"StartMinimized":false}' | Set-Content "$data\settings.json" -Encoding UTF8
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"; Set-ItemProperty $key ProxyEnable 0
