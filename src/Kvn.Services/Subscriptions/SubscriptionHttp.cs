@@ -37,6 +37,7 @@ public sealed class SubscriptionHttp(string appVersion)
     {
         var text = (value ?? "").Trim(); var u = Kvn.Import.UrlSplit.Parse(text);
         if (u.Scheme is "http" or "https" && u.Hostname is not null) return ResolveLauncherPage(u) ?? (text, null);
+        if (Kvn.Import.HappCrypt.IsHappCryptLink(text)) return ResolveHappCrypt(text);
         if (u.Scheme is "happ" or "incy" or "v2raytun")
         {
             if (u.Netloc.ToLowerInvariant().Contains("crypt") || u.Path.ToLowerInvariant().TrimStart('/').StartsWith("crypt")) throw new SubscriptionFetchException("Зашифрованные ссылки Happ пока не поддерживаются этим клиентом");
@@ -51,6 +52,16 @@ public sealed class SubscriptionHttp(string appVersion)
             }
         }
         throw new SubscriptionFetchException("Ссылка подписки должна начинаться с http:// или https:// (или быть открытой ссылкой add/import Happ, INCY, v2RayTun)");
+    }
+
+    /// `happ://crypt*` -> the plain subscription URL it hides.
+    static (string Url, string? ProfileHint) ResolveHappCrypt(string link)
+    {
+        string payload;
+        try { payload = Kvn.Import.HappCrypt.Decrypt(link).Text; } catch (Kvn.Import.HappCryptException e) { throw new SubscriptionFetchException(e.Message); }
+        var candidate = DecodeWrappedUrl(payload.Trim()); var inner = Kvn.Import.UrlSplit.Parse(candidate);
+        if (inner.Scheme is "http" or "https" && inner.Hostname is not null) return (candidate, "happ");
+        throw new SubscriptionFetchException("Расшифрованная ссылка Happ не содержит адрес подписки HTTP/HTTPS");
     }
 
     static (string, string)? ResolveLauncherPage(Kvn.Import.UrlSplit u)
