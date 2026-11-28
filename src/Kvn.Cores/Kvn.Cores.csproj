@@ -10,4 +10,7 @@
     <ProjectReference Include="..\Kvn.Import\Kvn.Import.csproj" />
     <ProjectReference Include="..\Kvn.Runtime\Kvn.Runtime.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="runtime-errors.json" LogicalName="runtime-errors.json" />
+  </ItemGroup>
 </Project>

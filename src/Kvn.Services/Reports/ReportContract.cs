@@ -173,6 +173,9 @@ public static class ReportContract
 
     static object? Plain(JsonNode? n) => n is JsonValue v ? (v.TryGetValue<string>(out var s) ? s : v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<long>(out var l) ? l : v.TryGetValue<double>(out var d) ? d : null) : null;
 
+    /// The details of a queue line or an app-error file, cleaned (`_details_from`).
+    public static AttemptDetails DetailsFromQueue(JsonObject data) => DetailsFrom(data);
+
     static AttemptDetails DetailsFrom(JsonObject data)
     {
         int? Int(string key) => Plain(data[key]) is long l && data[key]!.GetValueKind() == JsonValueKind.Number ? (l is >= int.MinValue and <= int.MaxValue ? (int)l : -1) : null;   // a wrong type drops out in `Cleaned`
@@ -330,10 +333,12 @@ public static class ReportContract
         };
     }
 
-    static long PyInt(JsonObject data, string key)
+    static long PyInt(JsonObject data, string key) { if (!data.ContainsKey(key)) throw new KeyNotFoundException(key); return PyInt(data[key]); }
+
+    /// Python's `int(value)` of a JSON value: a number (a float is cut), a bool, or a string of digits; anything else is an error.
+    public static long PyInt(JsonNode? node)
     {
-        if (!data.ContainsKey(key)) throw new KeyNotFoundException(key);
-        if (data[key] is not JsonValue v) throw new FormatException();
+        if (node is not JsonValue v) throw new FormatException();
         if (v.TryGetValue<bool>(out var b)) return b ? 1 : 0;
         if (v.TryGetValue<long>(out var l)) return l;
         if (v.TryGetValue<double>(out var d)) { if (double.IsNaN(d) || double.IsInfinity(d)) throw new FormatException(); return (long)Math.Truncate(d); }

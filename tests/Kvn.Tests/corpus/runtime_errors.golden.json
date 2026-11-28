@@ -1,0 +1,2015 @@
+{
+ "rows": [
+  {
+   "m": "\u001b[31mERROR\u001b[0m hy2://auth@example.com:443/?obfs-password=cover&pinSHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd password=another \"client_key\": \"private material\"",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": " не содержит auth для Hysteria.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "\"error\": \"dial error: dial tcp4 8.8.8.8:443: connect: connection refused\"",
+   "c": [
+    "TARGET_DESTINATION_UNREACHABLE",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "\"error\":\"dial error: blocked by ACL\"",
+   "c": [
+    "TARGET_DESTINATION_UNREACHABLE",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "(?i)((?:[\\\"']?)(?:auth|password|passwd|obfs[-_]?password|pinsha256|pin_sha256|clientkey|client_key|privatekey|private_key|publickey|public_key|shortid|uuid|presharedkey|pre_shared_key|header[_-]?protection[_-]?key|certificate_sha256|token|ech)(?:[\\\"']?)\\s*[=:]\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;}]+)",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "(?i)\\b(auth|password|obfs-password|privatekey|presharedkey|token|uuid)\\s*[:=]\\s*[^\\s;,]+",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "+0300 2026-11-25 23:43:53 ERROR endpoint/warp[kvn-warp-entry]: Post \"<URL скрыт>\": read tcp 192.168.1.2:29054->8.6.112.0:443: wsarecv: An existing connection was forcibly closed by the remote host.",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "+0300 2026-11-26 00:07:40 ERROR [1316337261 15ms] connection: open connection to [<сервер 17e86f8758cc>] using outbound/warp[kvn-warp-entry]: endpoint not initialized",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "+0300 2026-11-26 00:07:40 ERROR [3405634934 6.45s] connection: open connection to <сервер 9cd8dfb20f14>:8443 using outbound/warp[kvn-warp-entry]: lookup <сервер 9cd8dfb20f14>: context deadline exceeded",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "-0400 2026-11-25 18:04:18 WARN endpoint/warp[kvn-warp-entry]: WARP handshake did not answer at 162.159.192.10:2408, trying the next address",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "-0400 2026-11-25 18:04:22 WARN endpoint/warp[kvn-warp-entry]: WARP handshake did not answer at 162.159.192.10:500, trying the next address",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "-0400 2026-11-27 06:50:30 WARN endpoint/warp[kvn-warp-entry]: WARP handshake did not answer at masque-http2 sni=yandex.ru, trying the next address",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "-0400 2026-11-27 11:11:22 WARN endpoint/warp[kvn-warp-entry]: WARP candidate ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-09-06T14:07:48+03:00\tWARN\tSOCKS5 TCP error\t{\"reqAddr\":\"%s:443\",\"error\":\"connection refused\"}",
+   "c": [
+    "TARGET_CONNECTION_REFUSED",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-09-06T14:07:48+03:00\tWARN\tSOCKS5 TCP error\t{\"reqAddr\":\"%s:443\",\"error\":\"no certificate matches the pinned hash\"}",
+   "c": [
+    "TARGET_PIN_MISMATCH",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-09-25T10:00:00+03:00\tWARN\tSOCKS5 TCP error\t{\"addr\": \"127.0.0.1:52001\", \"reqAddr\": \"dns.google:443\", \"error\": \"dial error: dial tcp4 8.8.8.8:443: connect: connection refused\"}",
+   "c": [
+    "TARGET_DESTINATION_UNREACHABLE",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-09-25T10:00:00+03:00\tWARN\tSOCKS5 TCP error\t{\"addr\": \"127.0.0.1:52002\", \"reqAddr\": \"example.com:443\", \"error\": \"connect error: timeout: no recent network activity\"}",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-10-01T18:45:45+03:00\tWARN\tSOCKS5 TCP error\t{\"addr\": \"127.0.0.1:38705\", \"reqAddr\": \"example.com:443\", \"error\": \"timeout: no recent network activity\"}",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026-10-01T18:45:46+03:00\tWARN\tSOCKS5 TCP error\t{\"addr\": \"127.0.0.1:19864\", \"reqAddr\": \"example.com:443\", \"error\": \"authentication error, HTTP status code: 301\"}",
+   "c": [
+    "TARGET_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026/09/27 01:14:01.431184 from tcp:127.0.0.1:58933 rejected proxy/socks: failed to read request > EOF",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "2026/10/18 13:28:06 [Error] The feature x is gone",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "A confirmed Hysteria handshake survives blocked external probe addresses.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "A failed download or check of an update as an app error (vpnbot «app_error live» 2026-11-20): its short code.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "A failed install as an app error once, on the first start after it (vpnbot «app_error live» 2026-11-20).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "A read timeout is the stall itself; a reset or an early close is FIN/RST (inconclusive).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "A step did not complete before its hard deadline.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "A subscription that could not be fetched: the HTTP class when the server answered, else the transport error.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "AC6c (country_flags part) — themed border + cache reset on themeChanged.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "An app error from anywhere in the app; never raises.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "An error as a probe result: before the connection was up a RST is ``refused``, after it ``reset``.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Awaitable step: wait until the QProcess finishes (or timeout).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Awaitable step: wait until the QProcess reaches Running (or fails/timeout).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Call on disconnect to reset session counters.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "ConnectionRefusedError: [WinError 10061] refused",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "ERROR authentication error: invalid user",
+   "c": [
+    "TARGET_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR connection upload closed: read tcp 127.0.0.1:19200->127.0.0.1:59045: wsarecv",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR connection using outbound/hysteria2[__app_nodes/node_hash]: CRYPTO_ERROR 0x150 (remote)",
+   "c": [
+    "TARGET_TLS_INTERNAL",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR server certificate SHA-256 mismatch",
+   "c": [
+    "TARGET_PIN_MISMATCH",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR unique failure kind ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR upstream returned odd status 781: untouched details",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR using outbound/mystery[unknown-tag]: failed",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "ERROR x509: certificate signed by unknown authority",
+   "c": [
+    "TARGET_TLS_UNKNOWN_AUTHORITY",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Errors raised by pywin32 calls (``pywintypes.error``), recognised without importing pywin32.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Fail closed: a session that needs winws2 must not outlive it.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Fill the form for an existing subscription, or reset it for a new one.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Future did not complete before timeout",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Handshake did not complete",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Hysteria relay локально открыт, но удалённый handshake не готов: functional HTTPS probes failed: _ssl.c:993: timed out",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Hysteria2 URI is missing authentication",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Hysteria2 authentication contains a control character",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "JSON корректен. Внимание: в конфиге есть FakeDNS; некоторые версии Xray-core могут падать на старте. Если запуск завершается с panic, отключите FakeDNS или обновите Xray core.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "No authenticated handshake observed",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "No authenticated handshake observed; ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "No authenticated handshake observed; a: timed out",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "Package moves must preserve startup paths and bundled error resources.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Path check and «Отправить отчёт» beside a connection error (owner decision 2026-11-19).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Qt fatal: %s (стеки потоков: %s)",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Remove transport credentials and server addresses, keeping the error reason.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Return ``(document, \"\")`` or ``(None, error)`` for editor text.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "SOCKS CONNECT rejected (reply=",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "SOCKS CONNECT rejected (reply=4)",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "SOCKS authentication method rejected",
+   "c": [
+    "LOCAL_RELAY_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "SOCKS authentication rejected",
+   "c": [
+    "LOCAL_RELAY_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "The core's own local SOCKS inbound refused the connection: the app's side, proves nothing about the path.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "The profile store could not be read or written, as an app error (vpnbot «app_error live» 2026-11-20).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "True for ``pywintypes.error``: a Win32 API call refused by Windows (its own class, not an OSError).",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Verify that the configured SOCKS authentication succeeds on loopback.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "WARN DNS_FALLBACK server=app-bootstrap-lkg",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "WARN SOCKS5 TCP error {\"addr\":\"127.0.0.1:28327\",\"reqAddr\":\"dns.quad9.net:443\",\"error\":\"read tcp4 127.0.0.1:11809->127.0.0.1:28327: wsarecv: An existing connection was forcibly closed by the remote host.\"}",
+   "c": [
+    "LOCAL_CLIENT_CONNECTION_CLOSED",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "WARN connect error: timeout: no recent network activity",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "WARN x509: certificate signed by unknown authority",
+   "c": [
+    "TARGET_TLS_UNKNOWN_AUTHORITY",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[Warning] connection reset",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[amnezia][stage=address_family] first handshake goes over IPv6 and IPv4, the first answer wins",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "[auto-switch] active server unreachable for ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "[client-report] app error ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[client-report] the ingest refused ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "[core-switch] failed with error: ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[core-switch] hybrid cut-over rejected; restoring previous Xray outbound",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[hysteria][attempt=1 stage=health_check] WARNING: HTTPS timeout",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[hysteria][attempt=1 stage=remote_handshake node=\"4stok\"] WARN SOCKS5 TCP error {\"reqAddr\": \"www.google.com:443\", \"error\": \"connect error: timeout: no recent network activity\"}",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[hysteria][attempt=1 stage=remote_handshake] ERROR authentication failed",
+   "c": [
+    "TARGET_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[hysteria][attempt=1 stage=runtime node=\"Hipse\"] WARN SOCKS5 TCP error {\"error\": \"connect error: write udp [::]:63722-><сервер>:443: wsasendto: A socket operation was attempted to an unreachable network.\"}",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[hysteria][attempt=3 node=\"Server\"] SOCKS5 TCP error {\"error\":\"connect error: timeout: no recent network activity\"}",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[sing-box][engine=sing-box role=front mode=proxy generation=1] +0300 2026-11-26 00:49:40 ERROR [2452425249 8ms] connection: open connection to chatgpt.com:443 using outbound/selector[zapret-slot-ai]: dial tcp 127.0.0.1:0->127.0.0.1:11820: connectex: No connection could be made",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[transition] coordinated stop failed with error: ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[transition] failed with error: ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[transition] pre-stop failed with error: ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "[window] Windows refused a window message call (%s); handled by Qt",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "\\]: (?:WARP candidate masque-\\S+(?: sni=\\S+)? did not answer|WARP handshake did not answer at masque-\\S+(?: sni=\\S+)?, trying)",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "\\]: WARP handshake did not answer at \\S*?:(\\d+), trying",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "\\]: lookup .*deadline exceeded",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "\\b(?:error|fatal|panic|warn(?:ing)?|rejected)\\b",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "_ssl.c:993 handshake timed out",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "_ssl.c:993: The handshake operation timed out",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "``hy2://auth@name:443,5000-6000/?…`` → тот же URI с адресом вместо имени.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "authentication error: invalid user",
+   "c": [
+    "TARGET_AUTH_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "browser-fetch: context deadline exceeded",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "client connect error: CRYPTO_ERROR 0x12a (local): no certificate matches the pinned hash",
+   "c": [
+    "TARGET_PIN_MISMATCH",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: An existing connection was forcibly closed by the remote host.",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: CRYPTO_ERROR 0x12a (local): no certificate matches the pinned hash",
+   "c": [
+    "TARGET_PIN_MISMATCH",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: CRYPTO_ERROR 0x150 (remote): tls: internal error",
+   "c": [
+    "TARGET_TLS_INTERNAL",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: INTERNAL_ERROR (local): no certificate matches the pinned hash",
+   "c": [
+    "TARGET_PIN_MISMATCH",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: connection refused",
+   "c": [
+    "TARGET_CONNECTION_REFUSED",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect error: timeout: no recent network activity",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "connect: connection refused",
+   "c": [
+    "TARGET_CONNECTION_REFUSED",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "curl: transfer closed with bytes remaining",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "dial tcp 185.109.21.120:8443: i/o timeout",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "failed hy2://auth@hy.example:443/?obfs-password=cover-secret",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "familymemory.Default.Reset()",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://AUTH-SENTINEL@example.com:443/",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://auth-secret@example/?obfs-password=cover-secret",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://auth@cooldown.example:443/",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://auth@current.example:443/",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://auth@maintenance.example:443/",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hy2://auth@selected.example:443/",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hysteria2://auth@example/?obfs-password=secret",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hysteria://example.com:8443/?auth=secret&upmbps=50&down_mbps=100&peer=cdn.example.com&alpn=h3,h2&obfs=mask#HY1",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hysteria://example.com:8443/?auth=secret&upmbps=50&downmbps=100",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hysteria://example.com:8443/?auth=secret&upmbps=50&downmbps=100&insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "hysteria://hy.example:8443/?auth=secret&upmbps=50&downmbps=100#HY",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "invalid hysteria2 link: missing authentication password",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "local SOCKS relay and functional HTTPS handshake are ready",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "lookup example.com: context deadline exceeded",
+   "c": [
+    "TARGET_NETWORK_TIMEOUT",
+    "recover_once"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "no authenticated handshake observed",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "outbound/hysteria2[hy]: remote error: access denied by policy",
+   "c": [
+    "TARGET_DESTINATION_UNREACHABLE",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "outbound/hysteria2[hy]: remote error: dial tcp4 8.8.8.8:443: connect: connection refused",
+   "c": [
+    "TARGET_DESTINATION_UNREACHABLE",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "read tcp4 127.0.0.1:11809->198.51.100.3:443: connection reset by peer",
+   "c": [
+    "TARGET_CONNECTION_CLOSED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "remote error: tls: bad certificate",
+   "c": [
+    "TARGET_TLS_REJECTED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "rpc error: balancer not found",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "sing-box process error: ReadError",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "sing-box rejected the plan: ",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "the reason is reset after the episode",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "transport error observed (",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "vpnbot 2026-11-20: the ingest's clock for attempted_at, and a refused batch never takes good reports along.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "{\"error\": \"connect error: dial udp 192.0.2.1:443: connection refused\"}",
+   "c": [
+    "TARGET_CONNECTION_REFUSED",
+    "recover_once"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Из обработчиков сигналов: fail-closed без ожидания в GUI-потоке.",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "plain text",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "2026/11/28 10:00:00.123456 [Warning] core: The feature WebSocket transport (with ALPN http/1.1, etc.) is deprecated and will be removed",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": true
+  },
+  {
+   "m": "[Warning] app/x: The feature gRPC is deprecated in 2027",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": true
+  },
+  {
+   "m": "[Info] The feature X is deprecated",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "ERROR something",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "rejected by peer",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "this warning is fine",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  },
+  {
+   "m": "Warnings: 3",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": false,
+   "dep": false
+  },
+  {
+   "m": "panic: runtime error",
+   "c": [
+    "CORE_UNCLASSIFIED",
+    "stop"
+   ],
+   "err": true,
+   "dep": false
+  }
+ ],
+ "journal": [
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence a 100",
+   "kw": {},
+   "len": 1,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 100",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1001.5,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence a 101",
+   "kw": {},
+   "len": 1,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 101",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1003.0,
+     2
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence b 7",
+   "kw": {
+    "session_generation": 1
+   },
+   "len": 2,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 101",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1003.0,
+     2
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence b 7",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     1,
+     0,
+     "",
+     1004.5,
+     1004.5,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "singbox",
+   "stage": "start",
+   "message": "connection upload closed",
+   "kw": {},
+   "len": 3,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 101",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1003.0,
+     2
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence b 7",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     1,
+     0,
+     "",
+     1004.5,
+     1004.5,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "singbox",
+   "stage": "start",
+   "message": "FATAL: authentication failed 55",
+   "kw": {
+    "target_id": "x"
+   },
+   "len": 4,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 101",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1003.0,
+     2
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence b 7",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     1,
+     0,
+     "",
+     1004.5,
+     1004.5,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence a 102",
+   "kw": {},
+   "len": 4,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 102",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1009.0,
+     3
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence b 7",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     1,
+     0,
+     "",
+     1004.5,
+     1004.5,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence c",
+   "kw": {},
+   "len": 5,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 102",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1009.0,
+     3
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence b 7",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     1,
+     0,
+     "",
+     1004.5,
+     1004.5,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence c",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1010.5,
+     1010.5,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence d",
+   "kw": {},
+   "len": 5,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 102",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1009.0,
+     3
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence c",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1010.5,
+     1010.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence d",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1012.0,
+     1012.0,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "xray",
+   "stage": "run",
+   "message": "ERROR evidence a 1",
+   "kw": {},
+   "len": 5,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 1",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1013.5,
+     4
+    ],
+    [
+     "singbox",
+     "start",
+     "connection upload closed",
+     "CORE_STREAM_CANCELED",
+     "record_only",
+     0,
+     0,
+     "",
+     1006.0,
+     1006.0,
+     1
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence c",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1010.5,
+     1010.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence d",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1012.0,
+     1012.0,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "hy",
+   "stage": "run",
+   "message": "ERROR evidence e",
+   "kw": {
+    "target_generation": 3
+   },
+   "len": 5,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 1",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1013.5,
+     4
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence c",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1010.5,
+     1010.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence d",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1012.0,
+     1012.0,
+     1
+    ],
+    [
+     "hy",
+     "run",
+     "ERROR evidence e",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     3,
+     "",
+     1015.0,
+     1015.0,
+     1
+    ]
+   ]
+  },
+  {
+   "component": "hy",
+   "stage": "run",
+   "message": "ERROR evidence e",
+   "kw": {
+    "target_generation": 3
+   },
+   "len": 5,
+   "snap": [
+    [
+     "xray",
+     "run",
+     "ERROR evidence a 1",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1001.5,
+     1013.5,
+     4
+    ],
+    [
+     "singbox",
+     "start",
+     "FATAL: authentication failed 55",
+     "TARGET_AUTH_REJECTED",
+     "stop",
+     0,
+     0,
+     "x",
+     1007.5,
+     1007.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence c",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1010.5,
+     1010.5,
+     1
+    ],
+    [
+     "xray",
+     "run",
+     "ERROR evidence d",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     0,
+     "",
+     1012.0,
+     1012.0,
+     1
+    ],
+    [
+     "hy",
+     "run",
+     "ERROR evidence e",
+     "CORE_UNCLASSIFIED",
+     "stop",
+     0,
+     3,
+     "",
+     1015.0,
+     1016.5,
+     2
+    ]
+   ]
+  }
+ ],
+ "filter": {
+  "seq": [
+   true,
+   false,
+   true,
+   false,
+   false,
+   true,
+   true,
+   false
+  ],
+  "lines": [
+   [
+    "xray",
+    "2026/11/28 10:00:00.1 [Warning] core: The feature WebSocket is deprecated 1"
+   ],
+   [
+    "xray",
+    "2026/11/28 10:00:01.2 [Warning] core: The feature WebSocket is deprecated 2"
+   ],
+   [
+    "xray",
+    "other 5"
+   ],
+   [
+    "xray",
+    "other 6"
+   ],
+   [
+    "xray",
+    "other 7"
+   ],
+   [
+    "singbox",
+    "other 5"
+   ],
+   [
+    "xray",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 1"
+   ],
+   [
+    "xray",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 2"
+   ]
+  ],
+  "drain": {
+   "xray": [
+    "[xray] скрыто повторов: 1 — [Warning] core: The feature WebSocket is deprecated 1",
+    "[xray] скрыто повторов: 2 — other 5",
+    "[xray] скрыто повторов: 1 — xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "singbox": [],
+   "again": [],
+   "after": [
+    true
+   ]
+  }
+ },
+ "unknown": "CORE_UNCLASSIFIED"
+}

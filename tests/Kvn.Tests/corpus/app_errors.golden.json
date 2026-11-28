@@ -1,0 +1,3012 @@
+{
+ "codes": [
+  [
+   "crash",
+   "",
+   null
+  ],
+  [
+   "crash",
+   "  ",
+   null
+  ],
+  [
+   "crash",
+   "plain",
+   "crash:plain"
+  ],
+  [
+   "crash",
+   "has space",
+   "crash:has_space"
+  ],
+  [
+   "crash",
+   "Мой код",
+   "crash:_______"
+  ],
+  [
+   "crash",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "crash:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  [
+   "crash",
+   "ok_1.2-3",
+   "crash:ok_1.2-3"
+  ],
+  [
+   "crash",
+   "🇩🇪x",
+   "crash:__x"
+  ],
+  [
+   "crash",
+   "tab\tx",
+   "crash:tab_x"
+  ],
+  [
+   "crash",
+   "x/y\\z",
+   "crash:x_y_z"
+  ],
+  [
+   "crash",
+   " lead",
+   "crash:lead"
+  ],
+  [
+   "crash",
+   "a:b",
+   "crash:a_b"
+  ],
+  [
+   "crash",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   "crash:________________________________________________________________"
+  ],
+  [
+   "crash",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "crash:________________________________________________________________"
+  ],
+  [
+   "start",
+   "",
+   null
+  ],
+  [
+   "start",
+   "  ",
+   null
+  ],
+  [
+   "start",
+   "plain",
+   "start:plain"
+  ],
+  [
+   "start",
+   "has space",
+   "start:has_space"
+  ],
+  [
+   "start",
+   "Мой код",
+   "start:_______"
+  ],
+  [
+   "start",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  [
+   "start",
+   "ok_1.2-3",
+   "start:ok_1.2-3"
+  ],
+  [
+   "start",
+   "🇩🇪x",
+   "start:__x"
+  ],
+  [
+   "start",
+   "tab\tx",
+   "start:tab_x"
+  ],
+  [
+   "start",
+   "x/y\\z",
+   "start:x_y_z"
+  ],
+  [
+   "start",
+   " lead",
+   "start:lead"
+  ],
+  [
+   "start",
+   "a:b",
+   "start:a_b"
+  ],
+  [
+   "start",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   "start:________________________________________________________________"
+  ],
+  [
+   "start",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "start:________________________________________________________________"
+  ],
+  [
+   "sub",
+   "",
+   null
+  ],
+  [
+   "sub",
+   "  ",
+   null
+  ],
+  [
+   "sub",
+   "plain",
+   "sub:plain"
+  ],
+  [
+   "sub",
+   "has space",
+   "sub:has_space"
+  ],
+  [
+   "sub",
+   "Мой код",
+   "sub:_______"
+  ],
+  [
+   "sub",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  [
+   "sub",
+   "ok_1.2-3",
+   "sub:ok_1.2-3"
+  ],
+  [
+   "sub",
+   "🇩🇪x",
+   "sub:__x"
+  ],
+  [
+   "sub",
+   "tab\tx",
+   "sub:tab_x"
+  ],
+  [
+   "sub",
+   "x/y\\z",
+   "sub:x_y_z"
+  ],
+  [
+   "sub",
+   " lead",
+   "sub:lead"
+  ],
+  [
+   "sub",
+   "a:b",
+   "sub:a_b"
+  ],
+  [
+   "sub",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   "sub:________________________________________________________________"
+  ],
+  [
+   "sub",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "sub:________________________________________________________________"
+  ],
+  [
+   "Bad",
+   "",
+   null
+  ],
+  [
+   "Bad",
+   "  ",
+   null
+  ],
+  [
+   "Bad",
+   "plain",
+   null
+  ],
+  [
+   "Bad",
+   "has space",
+   null
+  ],
+  [
+   "Bad",
+   "Мой код",
+   null
+  ],
+  [
+   "Bad",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   null
+  ],
+  [
+   "Bad",
+   "ok_1.2-3",
+   null
+  ],
+  [
+   "Bad",
+   "🇩🇪x",
+   null
+  ],
+  [
+   "Bad",
+   "tab\tx",
+   null
+  ],
+  [
+   "Bad",
+   "x/y\\z",
+   null
+  ],
+  [
+   "Bad",
+   " lead",
+   null
+  ],
+  [
+   "Bad",
+   "a:b",
+   null
+  ],
+  [
+   "Bad",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   null
+  ],
+  [
+   "Bad",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "  ",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "plain",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "has space",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "Мой код",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "ok_1.2-3",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "🇩🇪x",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "tab\tx",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "x/y\\z",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   " lead",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "a:b",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   null
+  ],
+  [
+   "toolongprefix_toolongprefix",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   null
+  ],
+  [
+   "",
+   "",
+   null
+  ],
+  [
+   "",
+   "  ",
+   null
+  ],
+  [
+   "",
+   "plain",
+   null
+  ],
+  [
+   "",
+   "has space",
+   null
+  ],
+  [
+   "",
+   "Мой код",
+   null
+  ],
+  [
+   "",
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   null
+  ],
+  [
+   "",
+   "ok_1.2-3",
+   null
+  ],
+  [
+   "",
+   "🇩🇪x",
+   null
+  ],
+  [
+   "",
+   "tab\tx",
+   null
+  ],
+  [
+   "",
+   "x/y\\z",
+   null
+  ],
+  [
+   "",
+   " lead",
+   null
+  ],
+  [
+   "",
+   "a:b",
+   null
+  ],
+  [
+   "",
+   "ключключключключключключключключключключключключключключключключключключключключключключключключключключключключключключ",
+   null
+  ],
+  [
+   "",
+   "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   null
+  ]
+ ],
+ "frames": [
+  [
+   "Kvn.Services.X.Run",
+   null,
+   "Kvn.Services.X.Run:0"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   0,
+   "Kvn.Services.X.Run:0"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   5,
+   "Kvn.Services.X.Run:5"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   -3,
+   "Kvn.Services.X.Run:0"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   1000000,
+   "Kvn.Services.X.Run:999999"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   999999,
+   "Kvn.Services.X.Run:999999"
+  ],
+  [
+   "Kvn.Services.X.Run",
+   123,
+   "Kvn.Services.X.Run:123"
+  ],
+  [
+   ".leading.dot",
+   null,
+   "leading.dot:0"
+  ],
+  [
+   ".leading.dot",
+   0,
+   "leading.dot:0"
+  ],
+  [
+   ".leading.dot",
+   5,
+   "leading.dot:5"
+  ],
+  [
+   ".leading.dot",
+   -3,
+   "leading.dot:0"
+  ],
+  [
+   ".leading.dot",
+   1000000,
+   "leading.dot:999999"
+  ],
+  [
+   ".leading.dot",
+   999999,
+   "leading.dot:999999"
+  ],
+  [
+   ".leading.dot",
+   123,
+   "leading.dot:123"
+  ],
+  [
+   "a b",
+   null,
+   "a_b:0"
+  ],
+  [
+   "a b",
+   0,
+   "a_b:0"
+  ],
+  [
+   "a b",
+   5,
+   "a_b:5"
+  ],
+  [
+   "a b",
+   -3,
+   "a_b:0"
+  ],
+  [
+   "a b",
+   1000000,
+   "a_b:999999"
+  ],
+  [
+   "a b",
+   999999,
+   "a_b:999999"
+  ],
+  [
+   "a b",
+   123,
+   "a_b:123"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   null,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:0"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   0,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:0"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   5,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:5"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   -3,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:0"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   1000000,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:999999"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   999999,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:999999"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   123,
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:123"
+  ],
+  [
+   "Тип.метод",
+   null,
+   "___._____:0"
+  ],
+  [
+   "Тип.метод",
+   0,
+   "___._____:0"
+  ],
+  [
+   "Тип.метод",
+   5,
+   "___._____:5"
+  ],
+  [
+   "Тип.метод",
+   -3,
+   "___._____:0"
+  ],
+  [
+   "Тип.метод",
+   1000000,
+   "___._____:999999"
+  ],
+  [
+   "Тип.метод",
+   999999,
+   "___._____:999999"
+  ],
+  [
+   "Тип.метод",
+   123,
+   "___._____:123"
+  ],
+  [
+   "😀.m",
+   null,
+   "_.m:0"
+  ],
+  [
+   "😀.m",
+   0,
+   "_.m:0"
+  ],
+  [
+   "😀.m",
+   5,
+   "_.m:5"
+  ],
+  [
+   "😀.m",
+   -3,
+   "_.m:0"
+  ],
+  [
+   "😀.m",
+   1000000,
+   "_.m:999999"
+  ],
+  [
+   "😀.m",
+   999999,
+   "_.m:999999"
+  ],
+  [
+   "😀.m",
+   123,
+   "_.m:123"
+  ],
+  [
+   "",
+   null,
+   null
+  ],
+  [
+   "",
+   0,
+   null
+  ],
+  [
+   "",
+   5,
+   null
+  ],
+  [
+   "",
+   -3,
+   null
+  ],
+  [
+   "",
+   1000000,
+   null
+  ],
+  [
+   "",
+   999999,
+   null
+  ],
+  [
+   "",
+   123,
+   null
+  ],
+  [
+   "...",
+   null,
+   null
+  ],
+  [
+   "...",
+   0,
+   null
+  ],
+  [
+   "...",
+   5,
+   null
+  ],
+  [
+   "...",
+   -3,
+   null
+  ],
+  [
+   "...",
+   1000000,
+   null
+  ],
+  [
+   "...",
+   999999,
+   null
+  ],
+  [
+   "...",
+   123,
+   null
+  ],
+  [
+   "a<b>c$d",
+   null,
+   "a<b>c$d:0"
+  ],
+  [
+   "a<b>c$d",
+   0,
+   "a<b>c$d:0"
+  ],
+  [
+   "a<b>c$d",
+   5,
+   "a<b>c$d:5"
+  ],
+  [
+   "a<b>c$d",
+   -3,
+   "a<b>c$d:0"
+  ],
+  [
+   "a<b>c$d",
+   1000000,
+   "a<b>c$d:999999"
+  ],
+  [
+   "a<b>c$d",
+   999999,
+   "a<b>c$d:999999"
+  ],
+  [
+   "a<b>c$d",
+   123,
+   "a<b>c$d:123"
+  ],
+  [
+   "name-with-dash",
+   null,
+   "name-with-dash:0"
+  ],
+  [
+   "name-with-dash",
+   0,
+   "name-with-dash:0"
+  ],
+  [
+   "name-with-dash",
+   5,
+   "name-with-dash:5"
+  ],
+  [
+   "name-with-dash",
+   -3,
+   "name-with-dash:0"
+  ],
+  [
+   "name-with-dash",
+   1000000,
+   "name-with-dash:999999"
+  ],
+  [
+   "name-with-dash",
+   999999,
+   "name-with-dash:999999"
+  ],
+  [
+   "name-with-dash",
+   123,
+   "name-with-dash:123"
+  ]
+ ],
+ "modules": [
+  [
+   "C:\\Users\\bob\\app\\xray_fluent\\application\\controller.py",
+   "xray_fluent.application.controller"
+  ],
+  [
+   "/x/zapret_update/fetch.py",
+   "zapret_update.fetch"
+  ],
+  [
+   "C:\\Python312\\Lib\\socket.py",
+   "socket"
+  ],
+  [
+   "",
+   "unknown"
+  ],
+  [
+   "weird",
+   "weird"
+  ],
+  [
+   "a/b/c",
+   "c"
+  ],
+  [
+   "xray_fluent",
+   "xray_fluent"
+  ],
+  [
+   "x\\xray_fluent\\m.pyc",
+   "xray_fluent.m"
+  ],
+  [
+   "///",
+   "unknown"
+  ],
+  [
+   "C:\\a\\xray_fluent\\b\\c\\d.pyw",
+   "xray_fluent.b.c.d"
+  ]
+ ],
+ "valid": [
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:ValueError",
+    "frames": [
+     "a.b:1"
+    ],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:Bad Value",
+    "frames": [],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "start",
+    "code": "start:CORE_X",
+    "frames": [],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "nope",
+    "code": "x:y",
+    "frames": [],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "update",
+    "code": "update:failed",
+    "frames": [],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "storage",
+    "code": "storage:disk_full",
+    "frames": [
+     "Kvn.Services.ConnectionService.Run:42",
+     "Mod.func:0"
+    ],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "subscription",
+    "code": "sub:timeout",
+    "frames": [],
+    "sub": {
+     "ours": true,
+     "route": "direct"
+    }
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "subscription",
+    "code": "sub:timeout",
+    "frames": [],
+    "sub": {
+     "ours": false,
+     "route": "tunnel"
+    }
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "subscription",
+    "code": "sub:timeout",
+    "frames": [],
+    "sub": {
+     "ours": true,
+     "route": "satellite"
+    }
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:X",
+    "frames": [],
+    "sub": {
+     "ours": true,
+     "route": "direct"
+    }
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:X",
+    "frames": [
+     "m.f:0",
+     "m.f:1",
+     "m.f:2",
+     "m.f:3",
+     "m.f:4",
+     "m.f:5",
+     "m.f:6",
+     "m.f:7",
+     "m.f:8",
+     "m.f:9",
+     "m.f:10",
+     "m.f:11",
+     "m.f:12",
+     "m.f:13",
+     "m.f:14",
+     "m.f:15",
+     "m.f:16"
+    ],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:X",
+    "frames": [
+     "m.f:0",
+     "m.f:1",
+     "m.f:2",
+     "m.f:3",
+     "m.f:4",
+     "m.f:5",
+     "m.f:6",
+     "m.f:7",
+     "m.f:8",
+     "m.f:9",
+     "m.f:10",
+     "m.f:11",
+     "m.f:12",
+     "m.f:13",
+     "m.f:14",
+     "m.f:15"
+    ],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "crash",
+    "code": "crash:X",
+    "frames": [
+     "bad frame"
+    ],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "permission",
+    "code": "perm:denied",
+    "frames": [],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "start",
+    "code": "port:bind",
+    "frames": [],
+    "sub": null
+   },
+   "valid": true
+  },
+  {
+   "error": {
+    "step": "start",
+    "code": "start:",
+    "frames": [],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "start",
+    "code": "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "frames": [],
+    "sub": null
+   },
+   "valid": false
+  },
+  {
+   "error": {
+    "step": "start",
+    "code": "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "frames": [],
+    "sub": null
+   },
+   "valid": true
+  }
+ ],
+ "record_json": [
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:ValueError\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"frames\":[\"a.b:1\"]}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:ValueError\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"frames\":[\"a.b:1\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:ValueError\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"frames\":[\"a.b:1\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:CORE_X",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:CORE_X\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\"}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:CORE_X",
+     "frames": [],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:CORE_X\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:CORE_X",
+     "frames": [],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:CORE_X\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "update",
+     "code": "update:failed",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"update\",\"code\":\"update:failed\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\"}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "update",
+     "code": "update:failed",
+     "frames": [],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"update\",\"code\":\"update:failed\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "update",
+     "code": "update:failed",
+     "frames": [],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"update\",\"code\":\"update:failed\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "storage",
+     "code": "storage:disk_full",
+     "frames": [
+      "Kvn.Services.ConnectionService.Run:42",
+      "Mod.func:0"
+     ],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"storage\",\"code\":\"storage:disk_full\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"frames\":[\"Kvn.Services.ConnectionService.Run:42\",\"Mod.func:0\"]}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "storage",
+     "code": "storage:disk_full",
+     "frames": [
+      "Kvn.Services.ConnectionService.Run:42",
+      "Mod.func:0"
+     ],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"storage\",\"code\":\"storage:disk_full\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"frames\":[\"Kvn.Services.ConnectionService.Run:42\",\"Mod.func:0\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "storage",
+     "code": "storage:disk_full",
+     "frames": [
+      "Kvn.Services.ConnectionService.Run:42",
+      "Mod.func:0"
+     ],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"storage\",\"code\":\"storage:disk_full\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"frames\":[\"Kvn.Services.ConnectionService.Run:42\",\"Mod.func:0\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": true,
+      "route": "direct"
+     }
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"subscription\":{\"ours\":true,\"route\":\"direct\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": true,
+      "route": "direct"
+     }
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"subscription\":{\"ours\":true,\"route\":\"direct\"},\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": true,
+      "route": "direct"
+     }
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"subscription\":{\"ours\":true,\"route\":\"direct\"},\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": false,
+      "route": "tunnel"
+     }
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"subscription\":{\"ours\":false,\"route\":\"tunnel\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": false,
+      "route": "tunnel"
+     }
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"subscription\":{\"ours\":false,\"route\":\"tunnel\"},\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": false,
+      "route": "tunnel"
+     }
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"subscription\",\"code\":\"sub:timeout\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"subscription\":{\"ours\":false,\"route\":\"tunnel\"},\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:X",
+     "frames": [
+      "m.f:0",
+      "m.f:1",
+      "m.f:2",
+      "m.f:3",
+      "m.f:4",
+      "m.f:5",
+      "m.f:6",
+      "m.f:7",
+      "m.f:8",
+      "m.f:9",
+      "m.f:10",
+      "m.f:11",
+      "m.f:12",
+      "m.f:13",
+      "m.f:14",
+      "m.f:15"
+     ],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:X\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"frames\":[\"m.f:0\",\"m.f:1\",\"m.f:2\",\"m.f:3\",\"m.f:4\",\"m.f:5\",\"m.f:6\",\"m.f:7\",\"m.f:8\",\"m.f:9\",\"m.f:10\",\"m.f:11\",\"m.f:12\",\"m.f:13\",\"m.f:14\",\"m.f:15\"]}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:X",
+     "frames": [
+      "m.f:0",
+      "m.f:1",
+      "m.f:2",
+      "m.f:3",
+      "m.f:4",
+      "m.f:5",
+      "m.f:6",
+      "m.f:7",
+      "m.f:8",
+      "m.f:9",
+      "m.f:10",
+      "m.f:11",
+      "m.f:12",
+      "m.f:13",
+      "m.f:14",
+      "m.f:15"
+     ],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:X\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"frames\":[\"m.f:0\",\"m.f:1\",\"m.f:2\",\"m.f:3\",\"m.f:4\",\"m.f:5\",\"m.f:6\",\"m.f:7\",\"m.f:8\",\"m.f:9\",\"m.f:10\",\"m.f:11\",\"m.f:12\",\"m.f:13\",\"m.f:14\",\"m.f:15\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "crash",
+     "code": "crash:X",
+     "frames": [
+      "m.f:0",
+      "m.f:1",
+      "m.f:2",
+      "m.f:3",
+      "m.f:4",
+      "m.f:5",
+      "m.f:6",
+      "m.f:7",
+      "m.f:8",
+      "m.f:9",
+      "m.f:10",
+      "m.f:11",
+      "m.f:12",
+      "m.f:13",
+      "m.f:14",
+      "m.f:15"
+     ],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"crash\",\"code\":\"crash:X\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"frames\":[\"m.f:0\",\"m.f:1\",\"m.f:2\",\"m.f:3\",\"m.f:4\",\"m.f:5\",\"m.f:6\",\"m.f:7\",\"m.f:8\",\"m.f:9\",\"m.f:10\",\"m.f:11\",\"m.f:12\",\"m.f:13\",\"m.f:14\",\"m.f:15\"],\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "permission",
+     "code": "perm:denied",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"permission\",\"code\":\"perm:denied\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\"}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "permission",
+     "code": "perm:denied",
+     "frames": [],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"permission\",\"code\":\"perm:denied\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "permission",
+     "code": "perm:denied",
+     "frames": [],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"permission\",\"code\":\"perm:denied\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "port:bind",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"port:bind\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\"}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "port:bind",
+     "frames": [],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"port:bind\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "port:bind",
+     "frames": [],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"port:bind\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"count\":1,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\"}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "frames": [],
+     "sub": null
+    },
+    "count": 7,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "tok.en",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"count\":7,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"tok.en\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  },
+  {
+   "rec": {
+    "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "error": {
+     "step": "start",
+     "code": "start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "frames": [],
+     "sub": null
+    },
+    "count": 200000,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "bad token",
+    "details": {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    }
+   },
+   "json": "{\"kind\":\"app_error\",\"schema\":1,\"install_id\":\"0123456789abcdef0123456789abcdef\",\"report_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"app\":{\"name\":\"zapret-kvn\",\"version\":\"0.9.0.3\",\"platform\":\"windows\"},\"step\":\"start\",\"code\":\"start:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"count\":100000,\"occurred_at\":\"2027-01-15T08:01:30Z\",\"sent_via\":\"direct\",\"network_token\":\"bad token\",\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}"
+  }
+ ],
+ "store": [
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "0.9.0.3",
+    "",
+    null,
+    null
+   ],
+   "ret": {
+    "report_id": "3aae2084f0db48e03543a16fde8fcb1d",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   }
+  },
+  {
+   "label": "one",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}}],\"sent\":{},\"seen\":0}",
+   "size": 1
+  },
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "0.9.0.3",
+    "tok.en",
+    {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    },
+    1800000000500
+   ],
+   "ret": {
+    "report_id": "3aae2084f0db48e03543a16fde8fcb1d",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 2,
+    "occurred_at_ms": 1800000000000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   }
+  },
+  {
+   "label": "same error again",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}}],\"sent\":{},\"seen\":0}",
+   "size": 1
+  },
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "0.9.1",
+    "",
+    null,
+    null
+   ],
+   "ret": {
+    "report_id": "d71d258064bb397e3c085289fd9406a4",
+    "error": {
+     "step": "crash",
+     "code": "crash:ValueError",
+     "frames": [
+      "a.b:1"
+     ],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000001000,
+    "app_version": "0.9.1",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   }
+  },
+  {
+   "label": "other version",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}}],\"sent\":{},\"seen\":0}",
+   "size": 2
+  },
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "start",
+     "code": "start:CORE_X",
+     "frames": [],
+     "sub": null
+    },
+    "0.9.0.3",
+    "bad token",
+    {
+     "server_ip": "203.0.113.7",
+     "port": 443,
+     "transport": "ws",
+     "security": "reality",
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "xray",
+       "1.2.3"
+      ],
+      [
+       "os",
+       "10.0.1"
+      ]
+     ],
+     "warp_retries": null
+    },
+    null
+   ],
+   "ret": {
+    "report_id": "5ac4a000bf051def4e5f9256b701c909",
+    "error": {
+     "step": "start",
+     "code": "start:CORE_X",
+     "frames": [],
+     "sub": null
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000001000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": "wifi",
+     "settings": {
+      "mode": "tun",
+      "dns": null,
+      "masking": "on",
+      "quic_blocked": null,
+      "ipv6": null,
+      "warp_entry": null
+     },
+     "versions": [
+      [
+       "os",
+       "10.0.1"
+      ],
+      [
+       "xray",
+       "1.2.3"
+      ]
+     ],
+     "warp_retries": null
+    }
+   }
+  },
+  {
+   "label": "other error",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"5ac4a000bf051def4e5f9256b701c909\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}}],\"sent\":{},\"seen\":0}",
+   "size": 3
+  },
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": true,
+      "route": "direct"
+     }
+    },
+    "0.9.0.3",
+    "",
+    null,
+    null
+   ],
+   "ret": {
+    "report_id": "01c6e8cef6ebe0be7114976db329223b",
+    "error": {
+     "step": "subscription",
+     "code": "sub:timeout",
+     "frames": [],
+     "sub": {
+      "ours": true,
+      "route": "direct"
+     }
+    },
+    "count": 1,
+    "occurred_at_ms": 1800000001000,
+    "app_version": "0.9.0.3",
+    "network_token": "",
+    "details": {
+     "server_ip": null,
+     "port": null,
+     "transport": null,
+     "security": null,
+     "network_type": null,
+     "settings": null,
+     "versions": [],
+     "warp_retries": null
+    }
+   }
+  },
+  {
+   "label": "subscription",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"5ac4a000bf051def4e5f9256b701c909\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{},\"seen\":0}",
+   "size": 4
+  },
+  {
+   "op": "add",
+   "args": [
+    {
+     "step": "nope",
+     "code": "x:y",
+     "frames": [],
+     "sub": null
+    },
+    "0.9.0.3",
+    "",
+    null,
+    null
+   ],
+   "ret": null
+  },
+  {
+   "label": "invalid",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"5ac4a000bf051def4e5f9256b701c909\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{},\"seen\":0}",
+   "size": 4
+  },
+  {
+   "op": "due",
+   "limit": 2,
+   "ret": [
+    {
+     "report_id": "3aae2084f0db48e03543a16fde8fcb1d",
+     "error": {
+      "step": "crash",
+      "code": "crash:ValueError",
+      "frames": [
+       "a.b:1"
+      ],
+      "sub": null
+     },
+     "count": 2,
+     "occurred_at_ms": 1800000000000,
+     "app_version": "0.9.0.3",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "d71d258064bb397e3c085289fd9406a4",
+     "error": {
+      "step": "crash",
+      "code": "crash:ValueError",
+      "frames": [
+       "a.b:1"
+      ],
+      "sub": null
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.1",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "after due",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"3aae2084f0db48e03543a16fde8fcb1d\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":2,\"t\":1800000000000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"5ac4a000bf051def4e5f9256b701c909\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{},\"seen\":0}",
+   "size": 4
+  },
+  {
+   "op": "sent",
+   "ids": [
+    "3aae2084f0db48e03543a16fde8fcb1d"
+   ]
+  },
+  {
+   "label": "after sent",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"5ac4a000bf051def4e5f9256b701c909\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{\"crash:ValueError|0.9.0.3\":1800000006000},\"seen\":0}",
+   "size": 3
+  },
+  {
+   "op": "due",
+   "limit": 10,
+   "ret": [
+    {
+     "report_id": "d71d258064bb397e3c085289fd9406a4",
+     "error": {
+      "step": "crash",
+      "code": "crash:ValueError",
+      "frames": [
+       "a.b:1"
+      ],
+      "sub": null
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.1",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "5ac4a000bf051def4e5f9256b701c909",
+     "error": {
+      "step": "start",
+      "code": "start:CORE_X",
+      "frames": [],
+      "sub": null
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.0.3",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": "wifi",
+      "settings": {
+       "mode": "tun",
+       "dns": null,
+       "masking": "on",
+       "quic_blocked": null,
+       "ipv6": null,
+       "warp_entry": null
+      },
+      "versions": [
+       [
+        "os",
+        "10.0.1"
+       ],
+       [
+        "xray",
+        "1.2.3"
+       ]
+      ],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "01c6e8cef6ebe0be7114976db329223b",
+     "error": {
+      "step": "subscription",
+      "code": "sub:timeout",
+      "frames": [],
+      "sub": {
+       "ours": true,
+       "route": "direct"
+      }
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.0.3",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "repeat while on its way",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"4121b9ebbd80f1549ba712b6e233c601\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000006010,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{\"crash:ValueError|0.9.0.3\":1800000006000,\"start:CORE_X|0.9.0.3\":1800000006010},\"seen\":0}",
+   "size": 3
+  },
+  {
+   "op": "due",
+   "limit": 10,
+   "ret": [
+    {
+     "report_id": "d71d258064bb397e3c085289fd9406a4",
+     "error": {
+      "step": "crash",
+      "code": "crash:ValueError",
+      "frames": [
+       "a.b:1"
+      ],
+      "sub": null
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.1",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "4121b9ebbd80f1549ba712b6e233c601",
+     "error": {
+      "step": "start",
+      "code": "start:CORE_X",
+      "frames": [],
+      "sub": null
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000006010,
+     "app_version": "0.9.0.3",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": "wifi",
+      "settings": {
+       "mode": "tun",
+       "dns": null,
+       "masking": "on",
+       "quic_blocked": null,
+       "ipv6": null,
+       "warp_entry": null
+      },
+      "versions": [
+       [
+        "os",
+        "10.0.1"
+       ],
+       [
+        "xray",
+        "1.2.3"
+       ]
+      ],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "01c6e8cef6ebe0be7114976db329223b",
+     "error": {
+      "step": "subscription",
+      "code": "sub:timeout",
+      "frames": [],
+      "sub": {
+       "ours": true,
+       "route": "direct"
+      }
+     },
+     "count": 1,
+     "occurred_at_ms": 1800000001000,
+     "app_version": "0.9.0.3",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "a day later",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"d71d258064bb397e3c085289fd9406a4\",\"step\":\"crash\",\"code\":\"crash:ValueError\",\"frames\":[\"a.b:1\"],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.1\",\"n\":\"\",\"x\":{}},{\"id\":\"4121b9ebbd80f1549ba712b6e233c601\",\"step\":\"start\",\"code\":\"start:CORE_X\",\"frames\":[],\"count\":1,\"t\":1800000006010,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{\"network_type\":\"wifi\",\"settings\":{\"mode\":\"tun\",\"masking\":\"on\"},\"versions\":{\"os\":\"10.0.1\",\"xray\":\"1.2.3\"}}},{\"id\":\"01c6e8cef6ebe0be7114976db329223b\",\"step\":\"subscription\",\"code\":\"sub:timeout\",\"frames\":[],\"count\":1,\"t\":1800000001000,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{},\"ours\":true,\"route\":\"direct\"}],\"sent\":{\"crash:ValueError|0.9.0.3\":1800000006000,\"start:CORE_X|0.9.0.3\":1800000006010},\"seen\":0}",
+   "size": 3
+  },
+  {
+   "op": "due",
+   "limit": 10,
+   "ret": []
+  },
+  {
+   "label": "a week later: all old",
+   "file": "{\"v\":1,\"pending\":[],\"sent\":{\"crash:ValueError|0.9.0.3\":1800000006000,\"start:CORE_X|0.9.0.3\":1800000006010},\"seen\":0}",
+   "size": 0
+  },
+  {
+   "label": "forty kinds",
+   "file": "{\"v\":1,\"pending\":[{\"id\":\"94e5bf9d046c12bb5cea9e257072e751\",\"step\":\"crash\",\"code\":\"crash:Kind8\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"1363bad917137ba2cb8cba138a4c58c5\",\"step\":\"crash\",\"code\":\"crash:Kind9\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"fe71fa2953d07d30fab1c8acc8f4ea20\",\"step\":\"crash\",\"code\":\"crash:Kind10\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"45e2931321c33717c8bcb43aac31be8a\",\"step\":\"crash\",\"code\":\"crash:Kind11\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"6e175a278149d7f03df441bb33b8668c\",\"step\":\"crash\",\"code\":\"crash:Kind12\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"35ab9a902b1f9bc8726a1a3f0c14bb43\",\"step\":\"crash\",\"code\":\"crash:Kind13\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"06255be192f1404e7d0f799d8741f66c\",\"step\":\"crash\",\"code\":\"crash:Kind14\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"009028264d2a62ccc2313392e72aacf2\",\"step\":\"crash\",\"code\":\"crash:Kind15\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"125adef9d65bef358a432381b99f27e8\",\"step\":\"crash\",\"code\":\"crash:Kind16\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"336358bd02b3fcede7da5fba40d28df6\",\"step\":\"crash\",\"code\":\"crash:Kind17\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"bf97ecf0413e21f79c5923c094e989d2\",\"step\":\"crash\",\"code\":\"crash:Kind18\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"7bf2a11798cddb9a0296971519985362\",\"step\":\"crash\",\"code\":\"crash:Kind19\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"84ef5a03826f8411e84dbb42ea2c1199\",\"step\":\"crash\",\"code\":\"crash:Kind20\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"178907bdf873030bf07224c205de303b\",\"step\":\"crash\",\"code\":\"crash:Kind21\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"17061d9b7d963d8934df00ef356f8e1f\",\"step\":\"crash\",\"code\":\"crash:Kind22\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"123a4caf2bd089d230e28e11b5ae581d\",\"step\":\"crash\",\"code\":\"crash:Kind23\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"60ba69401deac7010d9d8a308c04dd2f\",\"step\":\"crash\",\"code\":\"crash:Kind24\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"4741d01e5b1c3076d83fca838cdd2f9a\",\"step\":\"crash\",\"code\":\"crash:Kind25\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"1995f5094f77cb5f3d1fa087cf92a02a\",\"step\":\"crash\",\"code\":\"crash:Kind26\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"5448741ec2d1ffef063bf9b6898720f6\",\"step\":\"crash\",\"code\":\"crash:Kind27\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"964ae3917f48841c2b1eb5fa876fd4bd\",\"step\":\"crash\",\"code\":\"crash:Kind28\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"8e5a5df4dc5cac0f6deab7fdceaafb7c\",\"step\":\"crash\",\"code\":\"crash:Kind29\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"7975ce2b7fc5c2becf8aa892b06b3bf1\",\"step\":\"crash\",\"code\":\"crash:Kind30\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"944be27d46e4537c1c9a75c95abcf7fa\",\"step\":\"crash\",\"code\":\"crash:Kind31\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"67b5c0c1d4e199ee00ed4cfe0bf28d88\",\"step\":\"crash\",\"code\":\"crash:Kind32\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"5d537fe5878ec5da30b7fa757cc9e8a4\",\"step\":\"crash\",\"code\":\"crash:Kind33\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"de422d97b755365486692abdab7b9dfb\",\"step\":\"crash\",\"code\":\"crash:Kind34\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"1aea583190b35038d2f37bb182408906\",\"step\":\"crash\",\"code\":\"crash:Kind35\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"4b8dabfbe2a53da6627be6c2c7bc2687\",\"step\":\"crash\",\"code\":\"crash:Kind36\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"7b9022539119cc2a7c2856bdebcfbece\",\"step\":\"crash\",\"code\":\"crash:Kind37\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"01634874ac70d370b343a82ff17b2059\",\"step\":\"crash\",\"code\":\"crash:Kind38\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}},{\"id\":\"892730792b7bcd0baecf57363540effb\",\"step\":\"crash\",\"code\":\"crash:Kind39\",\"frames\":[],\"count\":1,\"t\":1800777606011,\"ver\":\"0.9.0.3\",\"n\":\"\",\"x\":{}}],\"sent\":{\"crash:ValueError|0.9.0.3\":1800000006000,\"start:CORE_X|0.9.0.3\":1800000006010},\"seen\":0}",
+   "size": 32
+  }
+ ],
+ "reads": [
+  {
+   "text": "",
+   "pending": [],
+   "sent": {},
+   "seen": 0
+  },
+  {
+   "text": "not json",
+   "pending": [],
+   "sent": {},
+   "seen": 0
+  },
+  {
+   "text": "[1]",
+   "pending": [],
+   "sent": {},
+   "seen": 0
+  },
+  {
+   "text": "{\"pending\": \"x\"}",
+   "pending": [],
+   "sent": {},
+   "seen": 0
+  },
+  {
+   "text": "{\"v\": 1, \"pending\": [{\"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"step\": \"crash\", \"code\": \"crash:X\", \"frames\": [], \"count\": \"3\", \"t\": 5, \"ver\": \"1\"}, {\"id\": \"short\", \"step\": \"crash\", \"code\": \"crash:X\", \"frames\": [], \"count\": 1, \"t\": 5, \"ver\": \"1\"}, {\"id\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"step\": \"crash\", \"code\": \"crash:X\", \"frames\": [], \"count\": 0, \"t\": 5, \"ver\": \"1\", \"ours\": true, \"route\": \"direct\"}, {\"id\": \"cccccccccccccccccccccccccccccccc\", \"step\": \"subscription\", \"code\": \"sub:x\", \"frames\": [], \"count\": 5, \"t\": 5, \"ver\": \"1\", \"ours\": true, \"route\": \"direct\", \"n\": \"tok\", \"x\": {\"network_type\": \"wifi\", \"port\": 5}}, 5, {\"id\": \"dddddddddddddddddddddddddddddddd\", \"step\": \"crash\", \"code\": \"crash:X\", \"count\": 1, \"t\": 5}], \"sent\": {\"x\": 5, \"y\": \"z\"}, \"seen\": 3}",
+   "pending": [
+    {
+     "report_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "error": {
+      "step": "crash",
+      "code": "crash:X",
+      "frames": [],
+      "sub": null
+     },
+     "count": 3,
+     "occurred_at_ms": 5,
+     "app_version": "1",
+     "network_token": "",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": null,
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    },
+    {
+     "report_id": "cccccccccccccccccccccccccccccccc",
+     "error": {
+      "step": "subscription",
+      "code": "sub:x",
+      "frames": [],
+      "sub": {
+       "ours": true,
+       "route": "direct"
+      }
+     },
+     "count": 5,
+     "occurred_at_ms": 5,
+     "app_version": "1",
+     "network_token": "tok",
+     "details": {
+      "server_ip": null,
+      "port": null,
+      "transport": null,
+      "security": null,
+      "network_type": "wifi",
+      "settings": null,
+      "versions": [],
+      "warp_retries": null
+     }
+    }
+   ],
+   "sent": {
+    "x": 5
+   },
+   "seen": 3
+  }
+ ],
+ "sub_status": [
+  [
+   null,
+   "sub:other",
+   "direct"
+  ],
+  [
+   200,
+   "sub:http_other",
+   "direct"
+  ],
+  [
+   302,
+   "sub:http_other",
+   "direct"
+  ],
+  [
+   399,
+   "sub:http_other",
+   "direct"
+  ],
+  [
+   400,
+   "sub:http_4xx",
+   "direct"
+  ],
+  [
+   404,
+   "sub:http_4xx",
+   "direct"
+  ],
+  [
+   499,
+   "sub:http_4xx",
+   "direct"
+  ],
+  [
+   500,
+   "sub:http_5xx",
+   "direct"
+  ],
+  [
+   503,
+   "sub:http_5xx",
+   "direct"
+  ],
+  [
+   599,
+   "sub:http_5xx",
+   "direct"
+  ],
+  [
+   600,
+   "sub:http_other",
+   "direct"
+  ]
+ ],
+ "starts": [
+  [
+   "",
+   "start:CORE_UNCLASSIFIED"
+  ],
+  [
+   "something odd",
+   "start:CORE_UNCLASSIFIED"
+  ],
+  [
+   "bind: Only one usage of each socket address",
+   "port:bind"
+  ],
+  [
+   "listen tcp 127.0.0.1:1080: bind: address already in use",
+   "port:bind"
+  ],
+  [
+   "connection upload closed",
+   "start:CORE_STREAM_CANCELED"
+  ],
+  [
+   "remote error: tls: bad certificate",
+   "start:TARGET_TLS_REJECTED"
+  ],
+  [
+   "authentication failed",
+   "start:TARGET_AUTH_REJECTED"
+  ],
+  [
+   "dial tcp 1.2.3.4:443: i/o timeout",
+   "start:TARGET_NETWORK_TIMEOUT"
+  ],
+  [
+   null,
+   "start:failed"
+  ]
+ ]
+}
