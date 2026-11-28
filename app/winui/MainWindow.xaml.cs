@@ -165,11 +165,12 @@ public sealed partial class MainWindow : Window
     /// The title-bar back button: closes the full-screen traffic chart first, else returns to the page the person came from.
     void GoBack()
     {
+        if (_page != null) { _page.Close(false); return; }
         if (_vm.ChartOpen) { _vm.CloseChartCmd.Execute(null); return; }
         if (_back.Count == 0) return;
         _goingBack = true; try { Open(_back.Pop()); } finally { _goingBack = false; UpdateBack(); }
     }
-    void UpdateBack() => BackBtn.IsEnabled = _vm.ChartOpen || _back.Count > 0;
+    void UpdateBack() => BackBtn.IsEnabled = _page != null || _vm.ChartOpen || _back.Count > 0;
     void ToggleFullScreen()
     {
         var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
@@ -201,6 +202,29 @@ public sealed partial class MainWindow : Window
         bool dark = i == 2 || (i == 0 && Application.Current.RequestedTheme == ApplicationTheme.Dark); var fg = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
         AppWindow.TitleBar.ButtonForegroundColor = fg; AppWindow.TitleBar.ButtonHoverForegroundColor = fg; UpdateStatus();
     }
+    // ---- full-screen pages in place of dialogs ----
+    Kvn.Ui.Controls.FullPage? _page;
+    /// «Раздел › Вкладка» of the page that is open now: the front of every breadcrumb.
+    List<string> RootCrumbs()
+    {
+        var crumbs = new List<string>(); var item = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == _key); if (item == null) return crumbs; crumbs.Add(item.Title);
+        if (item.Tabs is { Length: > 1 } && _pages.TryGetValue(_key, out var p) && p is Kvn.Ui.Controls.TabHost th && item.Tabs.FirstOrDefault(t => t.Key == th.CurrentTab) is { } tab) crumbs.Add(tab.Title);
+        return crumbs;
+    }
+    /// Shows `body` as a page over the whole window under the title bar and waits until it is closed; true when the main action was taken.
+    async Task<bool> ShowPage(string title, FrameworkElement body, string? primary, string close, Func<bool>? onPrimary = null)
+    {
+        _page?.Close(false);
+        var crumbs = RootCrumbs(); crumbs.Add(title);
+        var page = new Kvn.Ui.Controls.FullPage(crumbs, body, primary, close, onPrimary); _page = page;
+        PageLayer.Children.Clear(); PageLayer.Children.Add(page); PageLayer.Visibility = Visibility.Visible; UpdateBack(); Anim.SlideIn(page, 0, 24, 240);
+        var ok = await page.Done;
+        if (ReferenceEquals(_page, page)) { _page = null; PageLayer.Visibility = Visibility.Collapsed; PageLayer.Children.Clear(); UpdateBack(); }
+        return ok;
+    }
+    /// Screenshot runs: close the page that is open.
+    void CloseFullPage() => _page?.Close(false);
+
     Kvn.Ui.Pages.ChartOverlay? _overlay;
     void ShowChart()
     {
@@ -273,7 +297,7 @@ public sealed partial class MainWindow : Window
     {
         readonly MainWindow _w; public Dlg(MainWindow w) { _w = w; }
         public Task<bool> Confirm(string title, string text, string ok) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok);
-        public Task<bool> Edit(string title, object vm, string ok) => Show(title, DialogContent.For(vm), ok);
+        public Task<bool> Edit(string title, object vm, string ok) => _w.ShowPage(title, DialogContent.For(vm), ok, "Отмена");
         /// The big read-only window: fills most of the app window, sections with rows (selectable text), the primary button copies `CopyText` and keeps the window open.
         public async Task Details(DetailsVM vm)
         {
@@ -285,15 +309,9 @@ public sealed partial class MainWindow : Window
                 int row = 0; foreach (var kv in g.Rows) { grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var k = new TextBlock { Text = kv.Key, Opacity = 0.65, TextWrapping = TextWrapping.Wrap }; var v = new TextBlock { Text = kv.Value.Length == 0 ? "—" : kv.Value, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap }; Grid.SetRow(k, row); Grid.SetRow(v, row); Grid.SetColumn(v, 1); grid.Children.Add(k); grid.Children.Add(v); row++; }
                 section.Children.Add(new Border { Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0), BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], Child = grid }); panel.Children.Add(section);
             }
-            double width = Math.Max(640, _w.Root.ActualWidth - 120), height = Math.Max(360, _w.Root.ActualHeight - 60);
-            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = vm.Title, Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Width = width - 80, MaxHeight = height - 180 }, CloseButtonText = "Закрыть", DefaultButton = ContentDialogButton.Close, RequestedTheme = _w.Root.ActualTheme };
-            d.Resources["ContentDialogMaxWidth"] = width; d.Resources["ContentDialogMinWidth"] = width; d.Resources["ContentDialogMaxHeight"] = height;
-            if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0)
-            {
-                d.PrimaryButtonText = vm.CopyLabel; d.DefaultButton = ContentDialogButton.Primary;
-                d.PrimaryButtonClick += (_, e) => { e.Cancel = true; var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
-            }
-            await d.ShowAsync();
+            Action? copy = null;
+            if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0) copy = () => { var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
+            await _w.ShowPage(vm.Title, panel, copy is null ? null : vm.CopyLabel, "Закрыть", copy is null ? null : () => { copy(); return false; });   // the copy button keeps the page open
         }
         async Task<bool> Show(string title, object content, string ok)
         {

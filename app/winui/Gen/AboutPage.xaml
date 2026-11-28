@@ -18,7 +18,9 @@
         </Grid>
       </Border>
     </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+    <StackPanel Spacing="12" Margin="0,24,0,0">
     <Border Style="{StaticResource RowCard}" ><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE897;" FontSize="20" Margin="0,0,16,0" VerticalAlignment="Center" Grid.Column="0"/><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Экскурсия по приложению"/><TextBlock Text="Короткий показ: где что находится и с чего начать" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel><StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"><Button Content="Показать экскурсию" Command="{Binding StartTourCmd}" Padding="14,6"/></StackPanel></Grid></Border>
     <Border Style="{StaticResource RowCard}" ><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE946;" FontSize="20" Margin="0,0,16,0" VerticalAlignment="Center" Grid.Column="0"/><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Dev-сборка"/><TextBlock Text="Первая сборка нового приложения: без автообновления, несколько протоколов и страниц ещё впереди" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel><StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0"></StackPanel></Grid></Border>
+    </StackPanel>
   </StackPanel></ScrollViewer>
 </UserControl>

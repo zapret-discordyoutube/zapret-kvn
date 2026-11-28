@@ -42,5 +42,6 @@
         </ItemsControl>
       </Grid>
     </NavigationView>
+    <Grid x:Name="PageLayer" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
   </Grid>
 </Window>

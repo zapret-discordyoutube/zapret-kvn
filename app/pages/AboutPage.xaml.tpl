@@ -18,7 +18,9 @@
         </Grid>
       </Border>
     </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+    <StackPanel Spacing="12" Margin="0,24,0,0">
     <Row Icon="E897" Title="Экскурсия по приложению" Desc="Короткий показ: где что находится и с чего начать"><Button Content="Показать экскурсию" Command="{Binding StartTourCmd}" Padding="14,6"/></Row>
     <Row Icon="E946" Title="Dev-сборка" Desc="Первая сборка нового приложения: без автообновления, несколько протоколов и страниц ещё впереди"/>
+    </StackPanel>
   </StackPanel></ScrollViewer>
 </UserControl>

@@ -57,21 +57,46 @@ public sealed class TourLayer
         Place(step, target); _next.Focus(FocusState.Programmatic);
     }
 
+    Rect? _curLit; double _curX = double.NaN, _curY; Microsoft.UI.Dispatching.DispatcherQueueTimer? _tween;
+
     void Place(TourStep step, Rect? target)
     {
-        double w = _root.ActualWidth, h = _root.ActualHeight; var full = new RectangleGeometry { Rect = new Rect(0, 0, w, h) }; var group = new GeometryGroup { FillRule = FillRule.EvenOdd }; group.Children.Add(full);
-        _card.Measure(new Size(_card.Width, h)); double cw = _card.Width, ch = _card.DesiredSize.Height; double x, y;
-        if (step.Hero || target is null || target.Value.Width < 2) { _frame.Visibility = Visibility.Collapsed; x = (w - cw) / 2; y = (h - ch) / 2; }
+        double w = _root.ActualWidth, h = _root.ActualHeight; _card.Measure(new Size(_card.Width, h)); double cw = _card.Width, ch = _card.DesiredSize.Height; double x, y; Rect? lit = null;
+        if (step.Hero || target is null || target.Value.Width < 2) { x = (w - cw) / 2; y = (h - ch) / 2; }
         else
         {
-            var t = target.Value; var x0 = Math.Max(0, t.X - 6); var y0 = Math.Max(0, t.Y - 6); var lit = new Rect(x0, y0, Math.Max(2, Math.Min(w - x0, t.Width + 12)), Math.Max(2, Math.Min(h - y0, t.Height + 12))); group.Children.Add(new RectangleGeometry { Rect = lit });
-            _frame.Visibility = Visibility.Visible; Canvas.SetLeft(_frame, lit.X); Canvas.SetTop(_frame, lit.Y); _frame.Width = lit.Width; _frame.Height = lit.Height;
+            var t = target.Value; var x0 = Math.Max(0, t.X - 6); var y0 = Math.Max(0, t.Y - 6); var r = new Rect(x0, y0, Math.Max(2, Math.Min(w - x0, t.Width + 12)), Math.Max(2, Math.Min(h - y0, t.Height + 12))); lit = r;
             // to the right of the target if there is room, else below, else above, else on top of the page's middle
-            if (lit.Right + 16 + cw <= w) { x = lit.Right + 16; y = lit.Y; }
-            else if (lit.Bottom + 16 + ch <= h) { x = lit.X; y = lit.Bottom + 16; }
-            else if (lit.Y - 16 - ch >= 0) { x = lit.X; y = lit.Y - 16 - ch; }
+            if (r.Right + 16 + cw <= w) { x = r.Right + 16; y = r.Y; }
+            else if (r.Bottom + 16 + ch <= h) { x = r.X; y = r.Bottom + 16; }
+            else if (r.Y - 16 - ch >= 0) { x = r.X; y = r.Y - 16 - ch; }
             else { x = (w - cw) / 2; y = (h - ch) / 2; }
         }
-        x = Math.Max(12, Math.Min(x, w - cw - 12)); y = Math.Max(12, Math.Min(y, h - ch - 12)); Canvas.SetLeft(_card, x); Canvas.SetTop(_card, y); _dim.Data = group;
+        x = Math.Max(12, Math.Min(x, w - cw - 12)); y = Math.Max(12, Math.Min(y, h - ch - 12)); Glide(lit, x, y);
+    }
+
+    /// Draws one frame: the dimmed page with a hole round the lit element, the blue frame on the hole and the card.
+    void Apply(Rect? lit, double x, double y)
+    {
+        double w = _root.ActualWidth, h = _root.ActualHeight; var group = new GeometryGroup { FillRule = FillRule.EvenOdd }; group.Children.Add(new RectangleGeometry { Rect = new Rect(0, 0, w, h) });
+        if (lit is { } l) { group.Children.Add(new RectangleGeometry { Rect = l }); _frame.Visibility = Visibility.Visible; Canvas.SetLeft(_frame, l.X); Canvas.SetTop(_frame, l.Y); _frame.Width = l.Width; _frame.Height = l.Height; }
+        else _frame.Visibility = Visibility.Collapsed;
+        Canvas.SetLeft(_card, x); Canvas.SetTop(_card, y); _dim.Data = group;
+    }
+
+    /// From one step to the next the blue frame and the card slide (ease-out, 380 ms) instead of jumping; the first step and a change to or from a step without a target appear at once.
+    void Glide(Rect? lit, double x, double y)
+    {
+        _tween?.Stop(); var from = _curLit; double fx = _curX, fy = _curY; bool known = !double.IsNaN(fx); _curLit = lit; _curX = x; _curY = y;
+        if (!known) { Apply(lit, x, y); return; }
+        var start = Environment.TickCount64; const int ms = 380;
+        _tween = _card.DispatcherQueue.CreateTimer(); _tween.Interval = TimeSpan.FromMilliseconds(15);
+        _tween.Tick += (timer, _) =>
+        {
+            double p = Math.Min(1, (Environment.TickCount64 - start) / (double)ms), e = 1 - Math.Pow(1 - p, 3);
+            Rect? now = lit; if (from is { } f && lit is { } t) now = new Rect(f.X + (t.X - f.X) * e, f.Y + (t.Y - f.Y) * e, f.Width + (t.Width - f.Width) * e, f.Height + (t.Height - f.Height) * e);
+            Apply(now, fx + (x - fx) * e, fy + (y - fy) * e); if (p >= 1) timer.Stop();
+        };
+        _tween.Start();
     }
 }
