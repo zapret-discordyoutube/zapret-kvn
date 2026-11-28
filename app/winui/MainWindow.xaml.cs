@@ -14,7 +14,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; AppWindow.Resize(new SizeInt32(1320, 860));
+        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
         _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
         foreach (var n in Kvn.Ui.Nav.Items)
         {
@@ -134,10 +134,32 @@ public sealed partial class MainWindow : Window
             catch (Exception) { /* the clipboard is busy or holds something else: nothing to add */ }
         }), false);
         // F11: the whole screen and back (the window itself, with the title bar hidden, the way a browser does it)
-        BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
+        if (Environment.GetEnvironmentVariable("KVN_UI_TRACE") == "1")   // test aid: where does a mouse press land? (never on in a normal run)
+            Root.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+            {
+                var pt = e.GetCurrentPoint(Root).Position; var hits = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(pt, Root).Take(3).Select(x => (x as FrameworkElement)?.Name is { Length: > 0 } n ? n : x.GetType().Name);
+                _vm.Log("INFO", "ui", $"нажатие мыши {pt.X:0},{pt.Y:0}: {string.Join(" > ", hits)}");
+            }), true);
+        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
+        BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
+    }
+    /// A custom title bar drags the window wherever the app has not said "clicks here are the app's": the back button, the status chip and the search box are declared as passthrough rectangles (in window pixels), so a mouse click reaches them.
+    void UpdateTitleBarPassthrough()
+    {
+        try
+        {
+            if (Root.XamlRoot is not { } xr) return; double scale = xr.RasterizationScale; var rects = new List<Windows.Graphics.RectInt32>();
+            foreach (FrameworkElement el in new FrameworkElement[] { BackBtn, StatusBtn, SearchBox })
+            {
+                if (el.ActualWidth <= 0) continue; var b = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
+                rects.Add(new Windows.Graphics.RectInt32((int)(b.X * scale), (int)(b.Y * scale), (int)Math.Ceiling(b.Width * scale), (int)Math.Ceiling(b.Height * scale)));
+            }
+            Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { /* the window is not ready yet: the next size change sets it */ }
     }
     /// The title-bar back button: closes the full-screen traffic chart first, else returns to the page the person came from.
     void GoBack()
