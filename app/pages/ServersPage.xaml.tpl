@@ -1,4 +1,4 @@
-<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
   <Grid Margin="36,12,36,20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Grid.Row="0" Margin="0,0,0,10">
@@ -36,8 +36,10 @@
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
-              <Grid Visibility="{Vis NotHeader}" Background="{Brush RowBrush Server.RowState}" CornerRadius="6">
+              <Grid Visibility="{Vis NotHeader}" CornerRadius="6" ctl:RowFx.State="{Binding Server.RowState}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+                <Border Tag="wash" Grid.ColumnSpan="8" CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
+                <Border Tag="underline" Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="6,0,6,0" CornerRadius="1" Opacity="0" IsHitTestVisible="False"/>
                 <Border Grid.ColumnSpan="8" Width="4" HorizontalAlignment="Left" CornerRadius="2" Margin="-16,5,0,5" Background="{Brush RowBarBrush Server.RowState}"/>
                 <Button Command="{Binding DataContext.ToggleFavoriteCmd, ElementName=Table}" CommandParameter="{Binding Server}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="26" MinHeight="26" Width="26" Height="26" ToolTipService.ToolTip="В избранное / убрать из избранного"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Server.Star}" Foreground="#F5A623" FontSize="13"/></Button>
                 <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTipService.ToolTip="{Binding Server.Country}"><Border Width="28" Height="20" CornerRadius="3" Background="#22808080"><TextBlock Text="{Binding Server.Country}" Style="{StaticResource Muted}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border Width="28" Height="20" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080"><Image Source="{Brush FlagImage Server.Country}" Stretch="UniformToFill"/></Border></Grid>

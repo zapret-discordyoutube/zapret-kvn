@@ -85,13 +85,45 @@ public class PasteFlowTests
     }
 
     [RealDataFact]
+    public async Task A_rebuild_of_the_server_table_keeps_the_rows_and_only_moves_or_inserts_what_changed()
+    {
+        var accept = new RecordingDialogs(confirm: true); var (vm, data) = Make(accept);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).Select(x => x.node.Link).Distinct().Take(12).ToList(); Assert.True(links.Count >= 3);
+            Assert.True(await vm.PasteAsync(string.Join("\n", links))); var before = vm.Rows.ToList(); Assert.True(before.Count >= 3);
+            var actions = new List<System.Collections.Specialized.NotifyCollectionChangedAction>(); vm.Rows.CollectionChanged += (_, e) => actions.Add(e.Action);
+            vm.Rebuild(); Assert.Empty(actions); Assert.Equal(before, vm.Rows.ToList());   // nothing changed: nothing touched, the very same row objects
+            vm.SortCmd.Execute("name"); Assert.DoesNotContain(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, actions); Assert.DoesNotContain(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, actions);
+            Assert.Equal(before.Count, vm.Rows.Count); Assert.All(vm.Rows, r => Assert.Contains(r, before));   // a re-sort reuses every row object
+            var target = vm.All[0]; target.IsTarget = true; Assert.Equal("target", target.RowState); Assert.Equal(before.Count, vm.Rows.Count);   // marking the server being connected does not rebuild the table
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+
+    [RealDataFact]
+    public async Task The_diagnostics_do_not_call_an_unchosen_server_a_problem_when_the_list_has_servers()
+    {
+        var accept = new RecordingDialogs(confirm: true); var (vm, data) = Make(accept);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).GroupBy(x => x.node.Scheme).Select(g => g.First().node.Link).ToList();
+            Assert.True(await vm.PasteAsync(string.Join("\n", links))); vm.SyncFromLibrary(); Assert.Null(vm.Selected);
+            vm.RunDiagCmd.Execute(null); for (int i = 0; i < 200 && (vm.DiagRunning || vm.DiagSteps.Count == 0 || vm.DiagSteps.Any(x => x.Status == "running")); i++) await Task.Delay(100);
+            var step = vm.DiagSteps.First(x => x.Name == "Выбранный сервер"); Assert.Equal("ok", step.Status); Assert.Contains("подключится", step.Detail);
+            Assert.DoesNotContain(vm.DiagSteps, x => x.Name.Contains("—"));   // no «Родное ядро · —»
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+
+    [RealDataFact]
     public async Task A_pasted_subscription_address_opens_the_subscription_window_and_the_details_window_opens_for_a_real_server()
     {
         var dialogs = new RecordingDialogs(confirm: false); var (vm, data) = Make(dialogs);
         try
         {
             Assert.True(await vm.PasteAsync("https://example.org/sub/token-for-the-test")); var asked = Assert.Single(dialogs.Asked); Assert.Equal("https://example.org/sub/token-for-the-test", Assert.IsType<SubVM>(asked.Vm).Url); Assert.Empty(vm.Subs);
-            dialogs.Answer = true; Assert.True(await vm.PasteAsync(RealData.ImportAll().First(x => x.node.Scheme == "vless" && !x.node.Link.Contains('\n')).node.Link)); await vm.ShowServerDetails(vm.All.First()); Assert.Equal(1, dialogs.DetailsShown);
+            dialogs.Answer = true; Assert.True(await vm.PasteAsync(RealData.ImportAll().First(x => x.node.Scheme == "vless" && !x.node.Link.Contains('\n')).node.Link)); await vm.ShowServerDetails(vm.All.First()); Assert.Contains(dialogs.Asked, a => a.Vm is ServerPageVM);   // the server page is a full-window page now (Edit with a ServerPageVM), not the old details window
         }
         finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }

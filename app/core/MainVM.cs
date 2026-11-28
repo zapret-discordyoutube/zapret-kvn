@@ -591,7 +591,7 @@ public sealed class MainVM : Obs
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         Raise(nameof(TrayTitle), nameof(TraySub));
-        foreach (var o in All.Where(o => o.IsTarget)) o.IsTarget = false; if (s == LinkState.Connecting && CurrentServer != null) { CurrentServer.IsTarget = true; Rebuild(); }
+        foreach (var o in All.Where(o => o.IsTarget)) o.IsTarget = false; if (s == LinkState.Connecting && CurrentServer != null) CurrentServer.IsTarget = true;
         if (s == LinkState.On)
         {
             _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true; Rebuild();
@@ -649,8 +649,16 @@ public sealed class MainVM : Obs
         ("Ядра приложения", () => { var missing = RequiredCores.Where(f => !File.Exists(Path.Combine(_paths.CoreDirectory, f))).ToList(); return missing.Count == 0 ? (true, $"все {RequiredCores.Length} на месте: {_paths.CoreDirectory}") : (false, "не хватает: " + string.Join(", ", missing) + ". Обновите или переустановите приложение"); }),
         ("Шаблон маршрутов", () => File.Exists(_paths.TemplateFile) || File.Exists(_paths.ShippedTemplate) ? (true, "sing-box default.json") : (false, "шаблон не найден")),
         ("Подписки", () => { var subs = _lib.State.Subscriptions; if (subs.Count == 0) return (null, "подписок нет"); var bad = subs.Where(x => x.LastError.Length > 0).ToList(); return bad.Count == 0 ? (true, $"подписок: {subs.Count}, серверов: {All.Count}") : (false, $"не обновилась: {string.Join(", ", bad.Select(x => x.Name))}. Откройте «Серверы → Подписки»"); }),
-        ("Выбранный сервер", () => CurrentServer != null ? (true, CurrentServer.Name) : All.Count > 0 ? (false, "серверов " + All.Count + ", но ни один не выбран") : (false, "список пуст: добавьте подписку или сервер")),
-        ($"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (null, "VPN выключен: проверка не применима")),
+        ("Выбранный сервер", () =>
+        {
+            if (CurrentServer is { } cur) return (true, $"{cur.Name} · {cur.Proto}");
+            if (All.Count == 0) return (false, "список пуст: добавьте подписку или сервер");
+            if (on) return (null, "соединение идёт через сервер, которого уже нет в списке");
+            // nothing chosen is not a fault: the connect button takes the last used server, or the first one of the list
+            var next = _lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null; next ??= All.First();
+            return (true, $"выбирать не обязательно: подключится «{next.Name}»");
+        }),
+        (CurrentServer is null ? "Родное ядро" : $"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (null, "VPN выключен: проверка не применима")),
         (Cfg.Tun ? "Режим TUN" : "Системный прокси", () =>
         {
             if (!on) return (null, "VPN выключен: проверка не применима");
@@ -701,8 +709,10 @@ public sealed class MainVM : Obs
     public List<ServerItem> All { get; }
     readonly HashSet<string> _collapsed = new();
     string _search = ""; int _protoFilter; string _sortKey = "ping"; bool _sortDesc; bool _favOnly; ServerItem? _sel; ServerRow? _selRow;
-    IReadOnlyList<ServerRow> _rows = Array.Empty<ServerRow>(); string _count = "";
-    public IReadOnlyList<ServerRow> Rows { get => _rows; private set => Set(ref _rows, value); }
+    string _count = "";
+    /// One collection for the life of the page: a rebuild applies only the inserts, moves and removals (see `Rebuild`), so the table keeps its rows, selection and scroll position.
+    public System.Collections.ObjectModel.ObservableCollection<ServerRow> Rows { get; } = new();
+    readonly Dictionary<ServerItem, ServerRow> _serverRows = new(); readonly Dictionary<string, ServerRow> _headerRows = new();
     public string CountText { get => _count; private set => Set(ref _count, value); }
     public string Search { get => _search; set { if (Set(ref _search, value)) Rebuild(); } }
     public int ProtoFilter { get => _protoFilter; set { if (Set(ref _protoFilter, value)) Rebuild(); } }
@@ -726,15 +736,30 @@ public sealed class MainVM : Obs
         var list = q.ToList(); var rows = new List<ServerRow>(list.Count + 16);
         // the server the VPN is connected through goes first, under its own heading, and is not repeated in its group
         var connected = State == ConnState.Off ? null : list.FirstOrDefault(x => x.IsCurrent);
-        if (connected is not null) { rows.Add(new ServerRow { IsHeader = true, Title = "Подключено", Count = 1, Expanded = true, ToggleCmd = new Cmd(() => { }) }); rows.Add(new ServerRow { Server = connected }); list = list.Where(x => x != connected).ToList(); }
-        if (Cfg.GroupMode == 0) rows.AddRange(list.Select(s => new ServerRow { Server = s }));
+        var usedServers = new Dictionary<ServerItem, ServerRow>(); var usedHeaders = new Dictionary<string, ServerRow>();
+        ServerRow RowOf(ServerItem x) { if (!_serverRows.TryGetValue(x, out var r)) r = new ServerRow { Server = x }; usedServers[x] = r; return r; }
+        ServerRow HeaderOf(string title, int count, bool expanded, Action toggle) { if (!_headerRows.TryGetValue(title, out var h)) h = new ServerRow { IsHeader = true, Title = title }; h.Count = count; h.Expanded = expanded; h.ToggleCmd = new Cmd(toggle); usedHeaders[title] = h; return h; }
+        if (connected is not null) { rows.Add(HeaderOf("Подключено", 1, true, () => { })); rows.Add(RowOf(connected)); list = list.Where(x => x != connected).ToList(); }
+        if (Cfg.GroupMode == 0) rows.AddRange(list.Select(RowOf));
         else foreach (var g in list.GroupBy(GroupKey).OrderByDescending(g => g.Count()))
             {
-                var hdr = new ServerRow { IsHeader = true, Title = g.Key, Count = g.Count(), Expanded = !_collapsed.Contains(g.Key) }; var key = g.Key;
-                hdr.ToggleCmd = new Cmd(() => { if (!_collapsed.Add(key)) _collapsed.Remove(key); Rebuild(); }); rows.Add(hdr);
-                if (hdr.Expanded) rows.AddRange(g.Select(s => new ServerRow { Server = s }));
+                var key = g.Key; var hdr = HeaderOf(key, g.Count(), !_collapsed.Contains(key), () => { if (!_collapsed.Add(key)) _collapsed.Remove(key); Rebuild(); }); rows.Add(hdr);
+                if (hdr.Expanded) rows.AddRange(g.Select(RowOf));
             }
-        Rows = rows; CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
+        _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
+        SyncRows(rows); CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
+    }
+    /// Make `Rows` equal `target` with the fewest changes: rows that stay are left alone (no reload, no flicker), a server that moves is moved, only new rows are inserted.
+    void SyncRows(List<ServerRow> target)
+    {
+        var keep = new HashSet<ServerRow>(target);
+        for (int i = Rows.Count - 1; i >= 0; i--) if (!keep.Contains(Rows[i])) Rows.RemoveAt(i);
+        for (int i = 0; i < target.Count; i++)
+        {
+            if (i < Rows.Count && ReferenceEquals(Rows[i], target[i])) continue;
+            int at = -1; for (int j = i + 1; j < Rows.Count; j++) if (ReferenceEquals(Rows[j], target[i])) { at = j; break; }
+            if (at >= 0) Rows.Move(at, i); else Rows.Insert(i, target[i]);
+        }
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
     /// Switch to this server (the tray menu): select its row and connect.
@@ -752,7 +777,7 @@ public sealed class MainVM : Obs
     /// The list on screen is always rebuilt from the saved library: one source of truth, nothing kept twice.
     public void SyncFromLibrary()
     {
-        var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = _lib.State.Subscriptions.ToDictionary(x => x.Id, x => x.Name); string? curId = CurrentServer?.StoredId;
+        var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = _lib.State.Subscriptions.ToDictionary(x => x.Id, x => x.Name); string? curId = CurrentServer?.StoredId; var prevCurrent = CurrentServer;
         LogRedactor.Shared.Registry.RegisterServers(_lib.State.Servers.Select(x => (x.Id, x.Server)));   // from now on a server's address is masked in the file journal
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
@@ -761,6 +786,9 @@ public sealed class MainVM : Obs
             if (st.Id == curId && State != ConnState.Off) item.IsCurrent = true; All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);
+        // The list was rebuilt (a subscription refresh gives the servers new ids, or the server left the subscription) while the VPN runs through a server: find it again by what it is,
+        // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».
+        if (CurrentServer is null && prevCurrent is not null && State != ConnState.Off) CurrentServer = All.FirstOrDefault(s => s.Address == prevCurrent.Address && s.Port == prevCurrent.Port && s.Proto == prevCurrent.Proto) ?? prevCurrent;
         if (CurrentServer != null && State != ConnState.Off) CurrentServer.IsCurrent = true;
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));

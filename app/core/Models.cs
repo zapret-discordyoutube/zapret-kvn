@@ -83,8 +83,9 @@ public sealed class ServerItem : Obs
 public sealed class ServerRow : Obs
 {
     public bool IsHeader { get; init; }
-    public string Title { get; init; } = "";
-    public int Count { get; init; }
+    string _title = ""; int _count;
+    public string Title { get => _title; set => Set(ref _title, value); }
+    public int Count { get => _count; set => Set(ref _count, value); }
     public ServerItem? Server { get; init; }
     bool _exp = true;
     public bool Expanded { get => _exp; set { if (Set(ref _exp, value)) Raise(nameof(Chevron)); } }
