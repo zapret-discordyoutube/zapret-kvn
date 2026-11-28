@@ -70,6 +70,21 @@ public class PasteFlowTests
     }
 
     [RealDataFact]
+    public async Task The_star_of_a_row_toggles_the_favourite_of_that_very_server_and_the_choice_survives_a_rebuild_from_the_library()
+    {
+        var accept = new RecordingDialogs(confirm: true); var (vm, data) = Make(accept);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).GroupBy(x => x.node.Scheme).Select(g => g.First().node.Link).ToList(); Assert.True(links.Count >= 2);
+            Assert.True(await vm.PasteAsync(string.Join("\n", links))); var id = vm.All[^1].StoredId; Assert.False(vm.All.First(x => x.StoredId == id).Favorite);
+            vm.ToggleFavoriteCmd.Execute(vm.All.First(x => x.StoredId == id)); Assert.True(vm.All.First(x => x.StoredId == id).Favorite);
+            vm.SyncFromLibrary(); Assert.True(vm.All.First(x => x.StoredId == id).Favorite); Assert.Contains(vm.Top, x => x.StoredId == id);   // it also shows in «Избранное»
+            vm.ToggleFavoriteCmd.Execute(vm.All.First(x => x.StoredId == id)); vm.SyncFromLibrary(); Assert.False(vm.All.First(x => x.StoredId == id).Favorite);
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+
+    [RealDataFact]
     public async Task A_pasted_subscription_address_opens_the_subscription_window_and_the_details_window_opens_for_a_real_server()
     {
         var dialogs = new RecordingDialogs(confirm: false); var (vm, data) = Make(dialogs);
