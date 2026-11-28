@@ -13,7 +13,7 @@ namespace Kvn.Services.Sharing;
 /// Checksums of files by path, size and modification time (port of `zapret_update/plan.HashCache`; the file format is the same: `{path: [size, mtime_ns, sha256]}`).
 public sealed class HashCache(string? path = null)
 {
-    readonly Dictionary<string, (long Size, long MTimeNs, string Sha)> _items = Load(path); readonly object _lock = new();
+    readonly Dictionary<string, (long Size, long MTimeNs, string Sha)> _items = Load(path); readonly object _lock = new(); bool _dirty;
     static Dictionary<string, (long, long, string)> Load(string? path)
     {
         var items = new Dictionary<string, (long, long, string)>();
@@ -34,9 +34,12 @@ public sealed class HashCache(string? path = null)
         FileInfo info; try { info = new FileInfo(file); if (!info.Exists) return null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         lock (_lock) { if (_items.TryGetValue(file, out var known) && known.Size == info.Length && known.MTimeNs == MTimeNs(info)) return known.Sha; }
         string value; try { using var stream = File.OpenRead(file); value = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-        lock (_lock) _items[file] = (info.Length, MTimeNs(info), value);
+        lock (_lock) { _items[file] = (info.Length, MTimeNs(info), value); _dirty = true; }
         return value;
     }
+
+    /// Writes the cache when a checksum was computed since the last write (a file of 100 MB is not hashed again at the next start).
+    public void SaveIfDirty() { lock (_lock) { if (!_dirty) return; _dirty = false; } try { Save(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
     public void Save()
     {
@@ -60,7 +63,7 @@ public sealed class InstalledFiles
     {
         if (!_bySha.TryGetValue(sha256, out var entry)) return null;
         var path = Path.Combine(new[] { _root }.Concat(ReleaseManifest.SafeRelativePath(entry.Path).Split('/')).ToArray());
-        try { var info = new FileInfo(path); if (!info.Exists || info.Length != entry.Size || _hashes.Sha256(path) != sha256) return null; return (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), entry.Size); }
+        try { var info = new FileInfo(path); if (!info.Exists || info.Length != entry.Size) return null; var actual = _hashes.Sha256(path); _hashes.SaveIfDirty(); if (actual != sha256) return null; return (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), entry.Size); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 }
@@ -197,7 +200,7 @@ public sealed class ShareServer : IDisposable
     async Task SendFile(Stream stream, FileStream handle, long size, string rangeHeader, Request r, CancellationToken ct)
     {
         long start = 0; var m = RangeRe.Match(rangeHeader);
-        if (m.Success) { if (!long.TryParse(m.Groups[1].Value, out start) || start > size) { await Refuse(stream, 416, r); return; } }
+        if (m.Success) { if (!long.TryParse(m.Groups[1].Value, out start) || start >= size) { await Refuse(stream, 416, r); return; } /* Python lets start == size through with a malformed 206 */ }
         var head = new StringBuilder(start > 0 ? "HTTP/1.0 206 Partial Content\r\n" : "HTTP/1.0 200 OK\r\n").Append("Content-Type: application/octet-stream\r\n").Append($"Content-Length: {size - start}\r\n");
         if (start > 0) head.Append($"Content-Range: bytes {start}-{size - 1}/{size}\r\n"); head.Append("\r\n");
         await Write(stream, head.ToString()); handle.Seek(start, SeekOrigin.Begin);

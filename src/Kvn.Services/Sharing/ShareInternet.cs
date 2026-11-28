@@ -92,7 +92,7 @@ public static class ShareInternet
         }
         var found = new List<Neighbour>(); if (candidates.Count == 0) return found;
         probe ??= async (h, p) => { var r = await ProbeAsync(h, p); return r is null ? null : (r.Value.Peers.Select(x => (x.Host, x.Port)).ToList(), r.Value.Product, r.Value.Version); };
-        using var gate = new SemaphoreSlim(4); var tasks = candidates.Select(c => Task.Run(async () => { await gate.WaitAsync(); try { return (c, Answer: await probe(c.Host, c.Port)); } finally { gate.Release(); } })).ToList(); var pending = tasks.ToList();
+        var gate = new SemaphoreSlim(4) /* not disposed: probes still running when the search ends must be able to release it */; var tasks = candidates.Select(c => Task.Run(async () => { await gate.WaitAsync(); try { return (c, Answer: await probe(c.Host, c.Port)); } finally { gate.Release(); } })).ToList(); var pending = tasks.ToList();
         while (pending.Count > 0 && found.Count < want && DateTime.UtcNow < deadline)
         {
             var left = deadline - DateTime.UtcNow; var any = Task.WhenAny(pending); if (await Task.WhenAny(any, Task.Delay(left)) != any) break;

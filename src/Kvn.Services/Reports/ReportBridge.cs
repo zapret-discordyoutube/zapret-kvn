@@ -33,7 +33,7 @@ public static class ReportBridge
     public static ProbeTarget? ProbeTargetFor(StoredServer node)
     {
         var host = (node.Server ?? "").Trim(); int port = node.Port; if (host.Length == 0 || port is <= 0 or >= 65536) return null;
-        var scheme = (node.Scheme ?? "").ToLowerInvariant(); bool udp = new[] { "hysteria2", "hy2", "wireguard", "awg", "amneziawg", "wg", "tuic" }.Contains(scheme);
+        var scheme = (node.Scheme ?? "").ToLowerInvariant(); bool udp = ReportChecks.IsUdpScheme(scheme);
         JsonObject outbound; try { outbound = JsonNode.Parse(node.OutboundJson) as JsonObject ?? new JsonObject(); } catch (System.Text.Json.JsonException) { outbound = new JsonObject(); }
         var stream = outbound["streamSettings"] as JsonObject ?? new JsonObject(); var security = (stream["security"]?.ToString() ?? "").ToLowerInvariant(); string? name = null;
         foreach (var key in new[] { "realitySettings", "tlsSettings" }) if (stream[key] is JsonObject s && (s["serverName"]?.ToString() ?? "").Trim().Length > 0) { name = s["serverName"]!.ToString().Trim(); break; }

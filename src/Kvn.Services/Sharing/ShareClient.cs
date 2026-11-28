@@ -55,7 +55,7 @@ public static class ShareClient
 
     sealed class Pool(IEnumerable<Neighbour> items)
     {
-        readonly List<Neighbour> _items = items.ToList(); readonly Dictionary<Neighbour, int> _strikes = items.ToDictionary(n => n, _ => 0); readonly object _lock = new();
+        readonly List<Neighbour> _items = items.Distinct().ToList(); readonly Dictionary<Neighbour, int> _strikes = items.Distinct().ToDictionary(n => n, _ => 0); readonly object _lock = new();
         public List<Neighbour> Alive() { lock (_lock) return _items.Where(n => _strikes[n] < StrikesToDrop).ToList(); }
         public void Strike(Neighbour n, bool heavy = false) { lock (_lock) _strikes[n] = heavy ? StrikesToDrop : _strikes[n] + 1; }
     }
@@ -99,11 +99,11 @@ public static class ShareClient
             void Note(Neighbour n, string result, long size = 0) => activity?.Add("out", n.Tls ? "internet" : "lan", n.Host, "file", want.Entry.Path, size, result);
             foreach (var neighbour in pool.Alive())
             {
-                if (cancelled()) return;
+                if (cancelled() || ct.IsCancellationRequested) return;   // a neighbour or a local disk that fails never breaks the update: the file then comes from the server
                 try { await DownloadAsync(neighbour, want, part, limit, cancelled, ct); File.Move(part, target, true); Note(neighbour, "ok", want.Entry.Size); Interlocked.Increment(ref files); Interlocked.Add(ref bytes, want.Entry.Size); return; }
                 catch (Absent) { Note(neighbour, "not_found"); why?.Invoke("absent"); }
                 catch (Mismatch m) { Note(neighbour, "failed"); pool.Strike(neighbour, true); why?.Invoke("mismatch: " + m.Message); }
-                catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or System.Security.Authentication.AuthenticationException) { if (ct.IsCancellationRequested) return; Note(neighbour, "failed"); pool.Strike(neighbour); why?.Invoke(e.GetType().Name + ": " + e.Message + (e.InnerException is null ? "" : " / " + e.InnerException.Message)); }
+                catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested)) { Note(neighbour, "failed"); pool.Strike(neighbour); why?.Invoke(e.GetType().Name + ": " + e.Message + (e.InnerException is null ? "" : " / " + e.InnerException.Message)); }
                 finally { try { File.Delete(part); } catch (IOException) { } }
             }
         }

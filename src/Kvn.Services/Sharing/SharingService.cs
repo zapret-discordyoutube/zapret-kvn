@@ -53,8 +53,7 @@ public static class ShareWindows
         run ??= (e, a, t) => Run(e, a, t); var netsh = Path.Combine(System32, "netsh.exe"); string[] baseArgs = { "advfirewall", "firewall" };
         try
         {
-            var (code, text) = run(netsh, baseArgs.Concat(new[] { "show", "rule", $"name={name}", "verbose" }).ToList(), 15); var lower = text.ToLowerInvariant();
-            if (code == 0 && lower.Contains(exe.ToLowerInvariant()) && lower.Contains(remote.ToLowerInvariant()) && (port is null || lower.Contains(port.ToString()!))) return true;
+            // always the same two steps: the rule is deleted and added anew. (Python looks for the program and the remote address in the localized text of `show rule`; a stale or a wider rule of the same name passes that check.)
             run(netsh, baseArgs.Concat(new[] { "delete", "rule", $"name={name}" }).ToList(), 15);
             var add = baseArgs.Concat(new[] { "add", "rule", $"name={name}", "dir=in", "action=allow", $"program={exe}", "enable=yes", "profile=private,domain", $"remoteip={remote}" }).ToList();
             if (port is not null) { add.Add("protocol=TCP"); add.Add($"localport={port}"); }

@@ -58,8 +58,8 @@ public sealed class ClientReporter
 {
     public const string AppName = "zapret-kvn-next", Platform = "windows", WaitingText = "Разбор сбоя появится, когда отчёт дойдёт до сервиса.";
     public const int AppErrorsPerBatch = 20;
+    public const long TokenRetryMs = 10L * 60 * 1000; long _tokenFailedAt = long.MinValue / 2;
     public const long PathCheckPerServerMs = 24L * 3600 * 1000, PathCheckPerInstallMs = 10L * 60 * 1000, FlowCheckPerServerMs = 6L * 3600 * 1000;
-    static readonly HashSet<string> UdpSchemes = new() { "hysteria2", "hy2", "wireguard", "awg", "amneziawg", "wg", "tuic" };
 
     readonly string _root; readonly AppIdentity _app; readonly bool _enabled; readonly ReportQueue _queue; readonly ReportContract.NetworkTokenCache _tokens; readonly IngestHostCache _ingest; readonly Random _random;
     readonly Func<int?> _tunnelProxyPort; readonly Func<bool> _directIsDirect; readonly Action<string> _log; readonly Func<long> _now; readonly IReportTransport _transport; readonly BlockProbe? _probe; readonly Func<int?, Task<Check?>> _flowProbe; readonly NoDataProbe? _noDataProbe;
@@ -124,7 +124,7 @@ public sealed class ClientReporter
 
     async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp)
     {
-        bool udp = UdpSchemes.Contains((scheme ?? "").ToLowerInvariant()); Relay? noData = null; Check? health = null;
+        bool udp = ReportChecks.IsUdpScheme(scheme); Relay? noData = null; Check? health = null;
         if (relay is not null)
         {
             var started = Environment.TickCount64; var result = await _relayCheck(relay); long waited = Environment.TickCount64 - started; elapsedMs += waited; bool passed = result == ReportChecks.Answered;
@@ -233,7 +233,7 @@ public sealed class ClientReporter
     AttemptRecord? Write(ServerRef? reference, Outcome outcome, long elapsedMs, long attemptedAtMs, AttemptDetails? details = null, ForeignServer? foreign = null, bool flush = true, string carrier = "tcp", string coreCode = "", Dictionary<string, Check>? found = null, bool? complete = null, string reportId = "")
     {
         if ((reference is null && foreign is null) || !_enabled) return null;
-        if (_tokens.NeedsRefresh(_now())) RefreshTokenAsync().GetAwaiter().GetResult();
+        if (_tokens.NeedsRefresh(_now()) && _now() - Interlocked.Read(ref _tokenFailedAt) >= TokenRetryMs) RefreshTokenAsync().GetAwaiter().GetResult();   // a refresh that failed is not repeated for every report: on a network where the ingest is silent each one would wait for all the names
         var record = new AttemptRecord(reference?.ServerId ?? "", reference?.Product ?? "", outcome, "", "", Math.Max(0, Math.Min(elapsedMs, ReportContract.MaxElapsedMs)), attemptedAtMs, _tokens.Current(_now()), foreign, ReportContract.Cleaned(details ?? new AttemptDetails()),
             reportId.Length > 0 ? reportId : ReportContract.NewReportId(), reference?.Via ?? "", ReportChecks.Carriers.Contains(carrier) ? carrier : "tcp", ReportChecks.CoreCodeOf(coreCode), ReportChecks.Ordered(found ?? new Dictionary<string, Check>()), complete);
         _queue.Add(record);
@@ -396,7 +396,7 @@ public sealed class ClientReporter
             try { data = JsonNode.Parse(Encoding.UTF8.GetString(text)); } catch (Exception e) when (e is JsonException or DecoderFallbackException) { data = null; }
             break;
         }
-        if (data is JsonObject o && o["network_token"] is JsonValue v && v.TryGetValue<string>(out var token) && ReportContract.IsNetworkToken(token)) { _tokens.Store(new ReportContract.NetworkToken(token, _now())); _log("[client-report] network token received"); }
+        if (data is JsonObject o && o["network_token"] is JsonValue v && v.TryGetValue<string>(out var token) && ReportContract.IsNetworkToken(token)) { _tokens.Store(new ReportContract.NetworkToken(token, _now())); _log("[client-report] network token received"); } else Interlocked.Exchange(ref _tokenFailedAt, _now());
     }
 
     string InstallId()

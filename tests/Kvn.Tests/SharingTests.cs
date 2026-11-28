@@ -75,7 +75,7 @@ public class SharingTests
             {
                 case "pcp": { var (m, why) = SharePortMap.PcpMap("192.168.1.1", "192.168.1.55", 41000, 3600, send, nonce: nonce); Assert.Equal(WantMap(want[0]), Map(m)); Assert.Equal(want[1]!.ToString(), why); break; }
                 case "natpmp": { var (m, why) = SharePortMap.NatPmpMap("192.168.1.1", "192.168.1.55", 41000, 3600, send); Assert.Equal(WantMap(want[0]), Map(m)); Assert.Equal(want[1]!.ToString(), why); break; }
-                default: { var (m, way, gw, why) = SharePortMap.TryOpen(new[] { "192.168.1.1" }, 41000, 3600, send, localAddress: _ => "192.168.1.55"); Assert.Equal(WantMap(want[0]), Map(m)); Assert.Equal(want[1]!.ToString(), way); Assert.Equal(want[2]!.ToString(), gw); Assert.Equal(want[3]!.ToString(), why); break; }
+                default: { var (m, way, gw, why, _) = SharePortMap.TryOpen(new[] { "192.168.1.1" }, 41000, 3600, send, localAddress: _ => "192.168.1.55"); Assert.Equal(WantMap(want[0]), Map(m)); Assert.Equal(want[1]!.ToString(), way); Assert.Equal(want[2]!.ToString(), gw); Assert.Equal(want[3]!.ToString(), why); break; }
             }
             // PCP nonces are random in try_open: compare the packets that do not carry one
             var wantSent = ((JsonArray)c["sent"]!).Select(x => x!.ToString()).ToList(); Assert.Equal(wantSent.Count, sent.Count);

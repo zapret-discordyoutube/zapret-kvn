@@ -9,6 +9,7 @@ namespace Kvn.Tests;
 
 /// The glue of the client reports on REAL data: the nodes of the real test subscription become catalogue references and probe targets, the header of the service is read by the real subscription path, the versions come from the real cores of the bundle, and
 /// a real connect through a real VLESS server gives the attempt (with the relay) and a real HTTPS request through that relay answers. The header's content is built here the way the service builds it (zlib of a JSON of the real node names).
+[Collection("RealCores")]
 public class ReportBridgeTests
 {
     static string Header(IEnumerable<string> names, string product)

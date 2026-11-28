@@ -17,7 +17,7 @@ from zapret_update.share_serve import InstalledFiles, ShareServer
 def pick(directory):
     out = []
     for item in sorted(Path(directory).iterdir()):
-        if item.is_file() and 16 * 1024 <= item.stat().st_size <= 4 * 1024 * 1024:
+        if item.is_file() and 16 * 1024 <= item.stat().st_size <= 20 * 1024 * 1024 and not item.name.lower().endswith('.db'):
             out.append(FileEntry(item.name, item.stat().st_size, hashlib.sha256(item.read_bytes()).hexdigest()))
         if len(out) >= 5:
             break

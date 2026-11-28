@@ -48,6 +48,7 @@ public static class ReportChecks
     /// The core's own code as the contract admits it, or "" (CORE_UNCLASSIFIED, TRANSITION_* ... are not codes of the server path: they are left out rather than refusing the report).
     public static string CoreCodeOf(string? value) { var text = (value ?? "").Trim(); return text == NetworkLost || CoreCode.IsMatch(text) ? text : ""; }
 
+    public static bool IsUdpScheme(string? scheme) => UdpSchemes.Contains((scheme ?? "").ToLowerInvariant());
     static readonly HashSet<string> UdpSchemes = new() { "hysteria2", "hy2", "hysteria", "tuic", "wireguard", "wg", "awg", "amneziawg" }, UdpTransports = new() { "quic", "kcp", "mkcp", "udp" };
 
     /// What the core's first hop to the server runs over: UDP for QUIC-based and WireGuard lines, mKCP and QUIC transports, XHTTP over HTTP/3; TCP for everything else.

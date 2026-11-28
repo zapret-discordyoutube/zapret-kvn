@@ -130,6 +130,7 @@ public static class ReportProbes
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp); using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeout);
         try { await socket.ConnectAsync(IPAddress.Loopback, relay.Port, cts.Token); }
         catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionRefused) { socket.Dispose(); throw new LocalRelayException(e.Message); }   // only the local connect to 127.0.0.1 can be refused here
+        catch { socket.Dispose(); throw; }
         try
         {
             var stream = new NetworkStream(socket, ownsSocket: false); byte method = (byte)(relay.Username.Length > 0 || relay.Password.Length > 0 ? 2 : 0);

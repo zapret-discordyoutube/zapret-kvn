@@ -26,7 +26,7 @@ public class SharingInteropTests
         var list = new List<FileEntry>();
         foreach (var path in Directory.GetFiles(RealCoreFactAttribute.CoreDir).OrderBy(p => p, StringComparer.Ordinal))
         {
-            var info = new FileInfo(path); if (info.Length < 16 * 1024 || info.Length > 4 * 1024 * 1024) continue;
+            var info = new FileInfo(path); if (info.Length < 16 * 1024 || info.Length > 20 * 1024 * 1024 || info.Name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)) continue;   // (cache.db is written by a running core: a file that changes under the server is rightly refused)
             list.Add(new FileEntry(info.Name, info.Length, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant())); if (list.Count >= 5) break;
         }
         return list;

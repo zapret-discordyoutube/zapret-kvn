@@ -235,41 +235,41 @@ public static class SharePortMap
     }
 
     /// Removes the forwarding: lease 0 (PCP the same request, NAT-PMP a request with external port 0).
-    public static bool Unmap(string host, Mapping m, string protocol, Send? send = null, int udpPort = PmpPort)
+    public static bool Unmap(string host, Mapping m, string protocol, Send? send = null, int udpPort = PmpPort, byte[]? nonce = null)
     {
         send ??= (h, p, b) => Exchange(h, p, b);
-        if (protocol == "pcp") { var r = send(host, udpPort, PcpRequest(m.InternalIp, m.InternalPort, m.ExternalPort, 0, System.Security.Cryptography.RandomNumberGenerator.GetBytes(12))); return r is not null && r.Length >= 4 && r[3] == 0; }
+        if (protocol == "pcp") { var r = send(host, udpPort, PcpRequest(m.InternalIp, m.InternalPort, m.ExternalPort, 0, nonce ?? System.Security.Cryptography.RandomNumberGenerator.GetBytes(12))); return r is not null && r.Length >= 4 && r[3] == 0; }
         var reply = send(host, udpPort, PmpMapRequest(m.InternalPort, 0, 0)); return reply is not null && reply.Length >= 4 && ReadBe16(reply, 2) == 0;
     }
 
     /// Tries PCP, then NAT-PMP on every gateway: (the mapping, the way, the gateway, the reason). The way is `pcp` or `natpmp`; the reason is empty on success, `silent` means nobody answered.
-    public static (Mapping?, string Way, string Gateway, string Reason) TryOpen(IEnumerable<string> hosts, int port, int lease = LeaseSeconds, Send? send = null, int udpPort = PmpPort, Func<Gateway, string?>? localAddress = null)
+    public static (Mapping?, string Way, string Gateway, string Reason, byte[]? Nonce) TryOpen(IEnumerable<string> hosts, int port, int lease = LeaseSeconds, Send? send = null, int udpPort = PmpPort, Func<Gateway, string?>? localAddress = null, byte[]? nonce = null)
     {
-        var reasons = new List<string>(); localAddress ??= LocalAddressTowards;
+        var reasons = new List<string>(); localAddress ??= LocalAddressTowards; nonce ??= System.Security.Cryptography.RandomNumberGenerator.GetBytes(12);   // one nonce for the mapping: a renewal and the removal must carry the nonce of the request that made it (RFC 6887)
         foreach (var host in hosts)
         {
             var internalAddress = localAddress(new Gateway(host, udpPort, "", "")); if (internalAddress is null) continue;
             foreach (var name in new[] { "pcp", "natpmp" })
             {
-                var (mapping, why) = name == "pcp" ? PcpMap(host, internalAddress, port, lease, send, udpPort) : NatPmpMap(host, internalAddress, port, lease, send, udpPort);
+                var (mapping, why) = name == "pcp" ? PcpMap(host, internalAddress, port, lease, send, udpPort, nonce) : NatPmpMap(host, internalAddress, port, lease, send, udpPort);
                 if (mapping is not null)
                 {
-                    if (!IsGlobalAddress(mapping.ExternalIp)) { Unmap(host, mapping, name, send, udpPort); return (null, name, host, $"внешний адрес роутера не белый: {AddressKind(mapping.ExternalIp)}"); }   // opened, but unreachable from outside: the provider's NAT or a second router
-                    return (mapping, name, host, "");
+                    if (!IsGlobalAddress(mapping.ExternalIp)) { Unmap(host, mapping, name, send, udpPort, nonce); return (null, name, host, $"внешний адрес роутера не белый: {AddressKind(mapping.ExternalIp)}", null); }   // opened, but unreachable from outside: the provider's NAT or a second router
+                    return (mapping, name, host, "", nonce);
                 }
                 reasons.Add(why);
             }
         }
         var meaningful = reasons.Where(r => r is not ("silent" or "unsupported")).ToList();
-        return (null, "", "", meaningful.Count > 0 ? meaningful[0] : reasons.Contains("unsupported") ? "unsupported" : "silent");
+        return (null, "", "", meaningful.Count > 0 ? meaningful[0] : reasons.Contains("unsupported") ? "unsupported" : "silent", null);
     }
 }
 
 /// Holds the port forwarding: renews the lease, removes it at stop. UPnP first, then NAT-PMP/PCP (many routers have only that on). `Reason` is why the port did not open (for the journal and the page), `Code` the same in one word
 /// without details, `Via` the way that worked (`upnp`/`pcp`/`natpmp`).
-public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseSeconds / 2.0, Func<Task<Gateway?>>? gatewayFinder = null, Func<IEnumerable<string>, int, (Mapping?, string, string, string)>? pmpOpen = null, Func<IEnumerable<string>>? pmpHosts = null)
+public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseSeconds / 2.0, Func<Task<Gateway?>>? gatewayFinder = null, Func<IEnumerable<string>, int, byte[]?, (Mapping?, string, string, string, byte[]?)>? pmpOpen = null, Func<IEnumerable<string>>? pmpHosts = null)
 {
-    Gateway? _gateway; string _pmpGateway = ""; readonly CancellationTokenSource _stop = new(); Task? _renewal;
+    Gateway? _gateway; string _pmpGateway = ""; byte[]? _pcpNonce; readonly CancellationTokenSource _stop = new(); Task? _renewal;
     public Mapping? Mapping { get; private set; }
     public string Reason { get; private set; } = ""; public string Code { get; private set; } = ""; public string Via { get; private set; } = "";
 
@@ -291,8 +291,8 @@ public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseS
             code = CodeOf(upnpReason);
         }
         // UPnP did not help: many routers have it off but NAT-PMP or PCP on
-        var (pm, via, host, pmpReason) = TryPmp(gateway?.Host ?? "");
-        if (pm is not null) { _pmpGateway = host; Mapping = pm; Via = via; Code = "via_" + via; StartRenewal(); return pm; }
+        var (pm, via, host, pmpReason, nonce) = TryPmp(gateway?.Host ?? "", null);
+        if (pm is not null) { _pmpGateway = host; _pcpNonce = nonce; Mapping = pm; Via = via; Code = "via_" + via; StartRenewal(); return pm; }
         bool meaningful = pmpReason is not ("silent" or "unsupported" or "");
         if (gateway is null && meaningful) { Reason = pmpReason; Code = CodeOf(pmpReason); }
         else if (gateway is null) { Reason = upnpReason + ", NAT-PMP и PCP тоже не ответили"; Code = "no_router"; }
@@ -300,14 +300,14 @@ public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseS
         return null;
     }
 
-    (Mapping?, string, string, string) TryPmp(string upnpHost)
+    (Mapping?, string, string, string, byte[]?) TryPmp(string upnpHost, byte[]? nonce)
     {
         try
         {
             var hosts = (pmpHosts?.Invoke() ?? SharePortMap.DefaultGateways()).ToList(); if (upnpHost.Length > 0 && !hosts.Contains(upnpHost)) hosts.Insert(0, upnpHost);
-            var list = hosts.Take(SharePortMap.MaxGateways + 1).ToList(); return pmpOpen is not null ? pmpOpen(list, port) : SharePortMap.TryOpen(list, port);
+            var list = hosts.Take(SharePortMap.MaxGateways + 1).ToList(); return pmpOpen is not null ? pmpOpen(list, port, nonce) : SharePortMap.TryOpen(list, port, nonce: nonce);
         }
-        catch (Exception) { return (null, "", "", "silent"); }   // the second way must not break the first
+        catch (Exception) { return (null, "", "", "silent", null); }   // the second way must not break the first
     }
 
     void StartRenewal() => _renewal = Task.Run(async () =>
@@ -317,7 +317,7 @@ public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseS
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(renewEvery), _stop.Token); if (Mapping is null) continue;
-                if (Via == "upnp" && _gateway is not null) await SharePortMap.TryAddMappingAsync(_gateway, Mapping.InternalIp, port); else if (_pmpGateway.Length > 0) TryPmp(_pmpGateway);
+                if (Via == "upnp" && _gateway is not null) await SharePortMap.TryAddMappingAsync(_gateway, Mapping.InternalIp, port); else if (_pmpGateway.Length > 0) TryPmp(_pmpGateway, _pcpNonce);
             }
         }
         catch (OperationCanceledException) { }
@@ -329,7 +329,7 @@ public sealed class PortMapper(int port, double renewEvery = SharePortMap.LeaseS
         if (Mapping is not null)
         {
             if (Via == "upnp" && _gateway is not null) await SharePortMap.DeleteMappingAsync(_gateway, Mapping);
-            else if (_pmpGateway.Length > 0) { try { SharePortMap.Unmap(_pmpGateway, Mapping, Via); } catch (Exception) { } }
+            else if (_pmpGateway.Length > 0) { try { SharePortMap.Unmap(_pmpGateway, Mapping, Via, nonce: _pcpNonce); } catch (Exception) { } }
         }
         _gateway = null; Mapping = null; _pmpGateway = "";
     }
