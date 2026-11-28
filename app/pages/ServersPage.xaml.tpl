@@ -5,7 +5,7 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBox Text="{Txt Search}" Hint="Поиск по серверам" MinWidth="180" ToolTipService.ToolTip="Ищет по имени, провайдеру, протоколу и адресу"/>
       <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Margin="8,0,0,0" Width="160"/>
-      <ComboBox Grid.Column="2" ItemsSource="{Binding GroupNames}" SelectedIndex="{Binding Cfg.GroupMode, Mode=TwoWay}" Margin="8,0,0,0" Width="150"/>
+      <Button x:Name="ViewBtn" Grid.Column="2" Margin="8,0,0,0" Padding="12,0" ToolTipService.ToolTip="Группировка, сортировка и фильтры"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E71D" Size="14"/><TextBlock Text="Вид"/></StackPanel></Button>
       <ToggleButton Grid.Column="3" Style="{StaticResource ChipToggle}" Content="★" IsChecked="{Binding FavOnly, Mode=TwoWay}" Margin="8,0,0,0" ToolTipService.ToolTip="Только избранные"/>
       <Button Grid.Column="4" Command="{Binding PingAllCmd}" Content="{Binding PingAllText}" Margin="8,0,0,0" Padding="14,0"/>
       <Button Grid.Column="5" Command="{Binding SpeedAllCmd}" Content="{Binding SpeedAllText}" Margin="8,0,0,0" Padding="14,0"/>
@@ -30,13 +30,13 @@
           <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="16,0,16,0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
           <ListView.ItemTemplate><DataTemplate>
             <Grid Height="32">
-              <Grid Visibility="{Vis IsHeader}">
+              <Grid Visibility="{Vis IsHeader}" Margin="{Brush IndentConv Depth}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Button Command="{Binding ToggleCmd}" Background="Transparent" BorderThickness="0" Padding="2,4"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Chevron}" FontSize="12"/></Button>
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
-              <Grid Visibility="{Vis NotHeader}" CornerRadius="6" ctl:RowFx.State="{Binding Server.RowState}">
+              <Grid Visibility="{Vis NotHeader}" CornerRadius="6" Margin="{Brush IndentConv Depth}" ctl:RowFx.State="{Binding Server.RowState}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                 <Border Tag="wash" Grid.ColumnSpan="8" CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
                 <Border Tag="underline" Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="6,0,6,0" CornerRadius="1" Opacity="0" IsHitTestVisible="False"/>

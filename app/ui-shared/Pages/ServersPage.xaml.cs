@@ -28,6 +28,7 @@ public partial class ServersPage : UserControl, IPage
             Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", vm.DeleteCmd);
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };
+        ViewFlyout.Attach(ViewBtn, vm);
         Overflow.Attach(MoreBtn, ("Импорт из ссылки…", "\uE896", vm.ImportCmd), ("Свернуть все группы", "\uE70D", vm.CollapseAllCmd), ("Развернуть все группы", "\uE70E", vm.ExpandAllCmd));
     }
 }

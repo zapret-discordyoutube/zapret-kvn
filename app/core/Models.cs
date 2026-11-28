@@ -90,6 +90,9 @@ public sealed class ServerRow : Obs
     bool _exp = true;
     public bool Expanded { get => _exp; set { if (Set(ref _exp, value)) Raise(nameof(Chevron)); } }
     public string Chevron => _exp ? "" : "";
+    int _depth;
+    /// How deep the row is in the group tree (a header of the first level is 0, its servers 1, …): the table indents by it.
+    public int Depth { get => _depth; set => Set(ref _depth, value); }
     public bool NotHeader => !IsHeader;
     public Cmd? ToggleCmd { get; set; }
 }
@@ -145,7 +148,7 @@ public sealed class SubVM : Obs
 
 public sealed class Settings : Obs
 {
-    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
+    int _theme, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
     // The accent colour of the app: the Windows one by default, or any colour the person picks.
     bool _accentSystem = true; string _accentHex = "#0078D4";
@@ -167,11 +170,20 @@ public sealed class Settings : Obs
     bool _sysProxy = true;
     /// Windows' own proxy setting is switched on by the app while connected in proxy mode (the proxy ports work either way).
     public bool SystemProxy { get => _sysProxy; set { if (Set(ref _sysProxy, value)) Raise(nameof(SystemProxyActive)); } }
-    public bool SystemProxyActive => !_tun && _sysProxy;
-    public bool IsProxyMode => !_tun;
+    [System.Text.Json.Serialization.JsonIgnore] public bool SystemProxyActive => !_tun && _sysProxy;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsProxyMode => !_tun;
     /// "on" for the tile of the chosen mode: the colour of the two mode tiles.
-    public string ProxyTileState => _tun ? "" : "on"; public string TunTileState => _tun ? "on" : "";
-    public int GroupMode { get => _group; set => Set(ref _group, value); }
+    [System.Text.Json.Serialization.JsonIgnore] public string ProxyTileState => _tun ? "" : "on"; [System.Text.Json.Serialization.JsonIgnore] public string TunTileState => _tun ? "on" : "";
+    string _groupBy = "source", _sortBy = "ping"; bool _groupSmart = true;
+    /// The levels of the server list, in the order the user chose (`country+type`; empty = no groups): subscription, country, server, protocol, core. See `Kvn.Services.Servers.GroupLevels`.
+    public string GroupBy { get => _groupBy; set => Set(ref _groupBy, value ?? ""); }
+    /// Smart grouping: a level with one value inside a group is skipped (no «VLESS · 72» under every country).
+    public bool GroupSmart { get => _groupSmart; set => Set(ref _groupSmart, value); }
+    /// The sort keys of the list, first decides (`ping,name-`; a trailing «-» is descending). See `Kvn.Services.Servers.SortKey`.
+    public string SortBy { get => _sortBy; set => Set(ref _sortBy, value ?? ""); }
+    /// The old single grouping mode of the first Dev builds (0 none, 1 subscription, 2 country, 3 protocol): read from an old settings file once and never written again.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int GroupMode { get => 0; set => GroupBy = Kvn.Services.Servers.GroupLevels.FromLegacy(value); }
     /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
     public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).

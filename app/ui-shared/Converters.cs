@@ -55,6 +55,15 @@ public sealed class RowBarBrushConverter : ConverterBase
     static readonly SolidColorBrush None = new(Microsoft.UI.Colors.Transparent);
     public override object Conv(object? v, object? p) => (v as string) switch { "current" => B.Green, "target" => B.Amber, _ => None };
 }
+/// The left margin of a row by its depth in the group tree.
+public sealed class IndentConverter : ConverterBase
+{
+#if !WPF
+    public override object Conv(object? v, object? p) => new Thickness(v is int d ? Math.Max(0, d) * 22 : 0, 0, 0, 0);
+#else
+    public override object Conv(object? v, object? p) => new System.Windows.Thickness(v is int d ? Math.Max(0, d) * 22 : 0, 0, 0, 0);
+#endif
+}
 /// The background of a mode tile: a tint of the app's accent colour when it is the chosen mode, a quiet grey otherwise.
 public sealed class ModeTileBrushConverter : ConverterBase
 {

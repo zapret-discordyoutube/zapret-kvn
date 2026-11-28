@@ -116,6 +116,37 @@ public class PasteFlowTests
         finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }
 
+    [Fact]
+    public void The_settings_file_a_real_Dev_8_wrote_keeps_its_grouping_and_is_never_written_in_the_old_form_again()
+    {
+        var real = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "settings.dev8.real.json")); Assert.Contains("\"GroupMode\"", real);
+        var cfg = System.Text.Json.JsonSerializer.Deserialize<Settings>(real)!; Assert.Equal("source", cfg.GroupBy); Assert.True(cfg.GroupSmart); Assert.Equal("ping", cfg.SortBy);   // the old «by subscription» became the level list
+        var written = System.Text.Json.JsonSerializer.Serialize(cfg); Assert.DoesNotContain("GroupMode", written); Assert.DoesNotContain("TileState", written); Assert.Contains("\"GroupBy\":\"source\"", written);
+        Assert.Equal("source", System.Text.Json.JsonSerializer.Deserialize<Settings>(written)!.GroupBy);
+    }
+
+    [RealDataFact]
+    public async Task The_levels_the_user_picks_make_nested_header_rows_and_the_filters_narrow_the_list()
+    {
+        var accept = new RecordingDialogs(confirm: true); var (vm, data) = Make(accept);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).Select(x => x.node.Link).Distinct().Take(12).ToList();
+            Assert.True(await vm.PasteAsync(string.Join("\n", links))); var total = vm.All.Count; Assert.True(total >= 3);
+            vm.Cfg.GroupBy = ""; Assert.DoesNotContain(vm.Rows, r => r.IsHeader); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
+            vm.Cfg.GroupSmart = false; vm.Cfg.GroupBy = "type+country";
+            var headers = vm.Rows.Where(r => r.IsHeader).ToList(); Assert.Contains(headers, h => h.Depth == 0); Assert.Contains(headers, h => h.Depth == 1);
+            Assert.Equal(vm.All.Select(x => x.Proto).Distinct().Count(), headers.Count(h => h.Depth == 0)); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
+            Assert.All(vm.Rows.Where(r => !r.IsHeader), r => Assert.Equal(2, r.Depth));
+            var countryHeader = headers.First(h => h.Depth == 1); countryHeader.ToggleCmd!.Execute(null); Assert.True(vm.Rows.Count(r => !r.IsHeader) < total);   // a collapsed group keeps only its header
+            vm.ExpandAllCmd.Execute(null); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
+            var country = vm.All.First().Country; vm.Cfg.GroupBy = ""; vm.CountryFilter = country; Assert.True(vm.HasFilter); Assert.All(vm.Rows.Where(r => !r.IsHeader), r => Assert.Equal(country, r.Server!.Country));
+            vm.ClearFiltersCmd.Execute(null); Assert.False(vm.HasFilter); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
+            vm.SortCmd.Execute("name"); vm.SortCmd.Execute("name"); Assert.Equal("name-", vm.Cfg.SortBy.Split(',')[0]); Assert.Equal("▼", vm.MarkName);
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+
     [RealDataFact]
     public async Task A_pasted_subscription_address_opens_the_subscription_window_and_the_details_window_opens_for_a_real_server()
     {

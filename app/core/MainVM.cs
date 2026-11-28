@@ -7,6 +7,7 @@ using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
 using Kvn.Services.Reports;
+using Kvn.Services.Servers;
 using Kvn.Services.Sharing;
 using Kvn.Services.Diagnostics;
 namespace Kvn.Core;
@@ -42,7 +43,7 @@ public sealed class MainVM : Obs
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
         Cfg.PropertyChanged += (_, e) =>
         {
-            SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild(); if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
+            SaveSettings(); if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy)) { Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
@@ -165,7 +166,7 @@ public sealed class MainVM : Obs
         EditCmd = new Cmd(() => ShowToast("Параметры сервера задаёт его ссылка: удалите сервер и добавьте новую ссылку"));
         AddServerCmd = ImportCmd = Cmd.Async(async () => await AddServersFlow(new AddServerVM(), "Добавить сервер"));
         CopyLinkCmd = new Cmd(() => { if (Selected != null) { CopyRequested?.Invoke(Selected.Link); ShowToast("Ссылка скопирована"); } });
-        ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { foreach (var g in All.Select(GroupKey).Distinct()) _collapsed.Add(g); Rebuild(); });
+        ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { void Walk(GroupNode<ServerItem> n) { foreach (var c in n.Children) { _collapsed.Add(c.Path); Walk(c); } } if (_lastRoot is not null) Walk(_lastRoot); Rebuild(); });
         // subscriptions
         AddSubCmd = Cmd.Async(async () => await AddSubscriptionFlow(new SubVM(), "Добавить подписку"));
         RemoveSubCmd = Cmd.Async(async () =>
@@ -708,7 +709,7 @@ public sealed class MainVM : Obs
     // ---------- servers ----------
     public List<ServerItem> All { get; }
     readonly HashSet<string> _collapsed = new();
-    string _search = ""; int _protoFilter; string _sortKey = "ping"; bool _sortDesc; bool _favOnly; ServerItem? _sel; ServerRow? _selRow;
+    string _search = ""; int _protoFilter; bool _favOnly; string _srcFilter = "", _countryFilter = "", _coreFilter = "", _statusFilter = ""; ServerItem? _sel; ServerRow? _selRow;
     string _count = "";
     /// One collection for the life of the page: a rebuild applies only the inserts, moves and removals (see `Rebuild`), so the table keeps its rows, selection and scroll position.
     public System.Collections.ObjectModel.ObservableCollection<ServerRow> Rows { get; } = new();
@@ -716,36 +717,53 @@ public sealed class MainVM : Obs
     public string CountText { get => _count; private set => Set(ref _count, value); }
     public string Search { get => _search; set { if (Set(ref _search, value)) Rebuild(); } }
     public int ProtoFilter { get => _protoFilter; set { if (Set(ref _protoFilter, value)) Rebuild(); } }
-    public Cmd SortCmd => new(p => { var k = p as string ?? "ping"; if (_sortKey == k) _sortDesc = !_sortDesc; else { _sortKey = k; _sortDesc = false; } Rebuild(); Raise(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing)); });
-    string Mark(string k) => _sortKey != k ? "" : _sortDesc ? "▼" : "▲";
-    public string MarkName => Mark("name"); public string MarkGroup => Mark("group"); public string MarkProto => Mark("proto"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
-    public bool FavOnly { get => _favOnly; set { if (Set(ref _favOnly, value)) Rebuild(); } }
+    /// A click on a column header: the column becomes the first sort key (a second click turns it around), the keys it pushed down stay as tie-breakers.
+    public Cmd SortCmd => new(p =>
+    {
+        var column = (p as string ?? "ping") switch { "group" => "source", "proto" => "protocol", var c => c }; var keys = SortKey.Parse(Cfg.SortBy).ToList();
+        var first = keys.FirstOrDefault(); var next = first is not null && first.Column == column ? new SortKey(column, !first.Descending) : new SortKey(column, false);
+        keys.RemoveAll(k => k.Column == column); keys.Insert(0, next); Cfg.SortBy = SortKey.Join(keys.Take(3));
+    });
+    string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : (i + 1).ToString()); }
+    public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
+    void RaiseMarks() => Raise(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
+    // ---- the other filters of the list (every one optional; "" = any) ----
+    public string SourceFilter { get => _srcFilter; set { if (Set(ref _srcFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
+    public string CountryFilter { get => _countryFilter; set { if (Set(ref _countryFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
+    public string CoreFilter { get => _coreFilter; set { if (Set(ref _coreFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
+    /// "" any, "alive" answered the last ping, "dead" timed out, "unknown" never measured.
+    public string StatusFilter { get => _statusFilter; set { if (Set(ref _statusFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
+    public bool HasFilter => _srcFilter.Length + _countryFilter.Length + _coreFilter.Length + _statusFilter.Length > 0 || _favOnly || _protoFilter != 0 || _search.Length > 0;
+    public Cmd ClearFiltersCmd => new(() => { _srcFilter = _countryFilter = _coreFilter = _statusFilter = ""; _search = ""; _protoFilter = 0; _favOnly = false; Raise(nameof(SourceFilter), nameof(CountryFilter), nameof(CoreFilter), nameof(StatusFilter), nameof(Search), nameof(ProtoFilter), nameof(FavOnly), nameof(HasFilter)); Rebuild(); });
+    /// The values the filters offer, read from the list as it is.
+    public IReadOnlyList<string> SourceOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CountryOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CoreOptions { get; private set; } = Array.Empty<string>();
+    void RefreshFilterOptions() { SourceOptions = All.Select(x => x.Group).Distinct().OrderBy(x => x).ToList(); CountryOptions = All.Select(x => x.Country).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); CoreOptions = All.Select(x => x.Core).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); Raise(nameof(SourceOptions), nameof(CountryOptions), nameof(CoreOptions)); }
+    public bool FavOnly { get => _favOnly; set { if (Set(ref _favOnly, value)) { Rebuild(); Raise(nameof(HasFilter)); } } }
     public string[] ProtoNames { get; } = { "Все протоколы", "VLESS", "Hysteria2", "VMess / Trojan", "WireGuard", "Прочие" };
     public string[] SortNames { get; } = { "По пингу", "По имени", "По провайдеру" };
-    public string[] GroupNames { get; } = { "Без групп", "По провайдеру", "По стране", "По протоколу" };
-    public ServerItem? Selected { get => _sel; private set { if (Set(ref _sel, value)) Raise(nameof(HasSelected), nameof(NoSelected), nameof(SelectedDetails)); } }
+        public ServerItem? Selected { get => _sel; private set { if (Set(ref _sel, value)) Raise(nameof(HasSelected), nameof(NoSelected), nameof(SelectedDetails)); } }
     public bool HasSelected => _sel != null; public bool NoSelected => _sel == null; public IReadOnlyList<KV> SelectedDetails => _sel?.Details ?? Array.Empty<KV>();
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
-    string GroupKey(ServerItem s) => Cfg.GroupMode switch { 1 => s.Group, 2 => s.Country, 3 => s.Proto, _ => "" };
+    ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, Kvn.Services.ServerNaming.Parse(s.Name).Server, s.Address, s.Favorite, s.Ping, s.Speed);
+    GroupNode<ServerItem>? _lastRoot;
     bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto == "Hysteria2", 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
     public void Rebuild()
     {
-        var q = All.Where(s => ProtoMatch(s) && (!_favOnly || s.Favorite) && (_search.Length == 0 || s.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Group.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Proto.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Address.Contains(_search)));
-        Func<ServerItem, object> sortBy = _sortKey switch { "name" => s => s.Name, "group" => s => s.Group, "proto" => s => s.Proto, "core" => s => s.Core, "country" => s => s.Country, _ => s => s.Ping <= 0 ? int.MaxValue : s.Ping };
-        q = _sortDesc ? q.OrderByDescending(sortBy).ThenBy(s => s.Name) : q.OrderBy(sortBy).ThenBy(s => s.Name);
-        var list = q.ToList(); var rows = new List<ServerRow>(list.Count + 16);
+        var facts = All.ToDictionary(x => x, FactsOf); var filter = new ServerFilter(Text: _search, Source: _srcFilter, Country: _countryFilter, Core: _coreFilter, FavoritesOnly: _favOnly, Status: _statusFilter);
+        var list = ServerSort.Sort(All.Where(s => ProtoMatch(s) && filter.Matches(facts[s])), s => facts[s], SortKey.Parse(Cfg.SortBy)).ToList(); var rows = new List<ServerRow>(list.Count + 16);
+        var usedServers = new Dictionary<ServerItem, ServerRow>(); var usedHeaders = new Dictionary<string, ServerRow>();
+        ServerRow RowOf(ServerItem x, int depth) { if (!_serverRows.TryGetValue(x, out var r)) r = new ServerRow { Server = x }; r.Depth = depth; usedServers[x] = r; return r; }
+        ServerRow HeaderOf(string path, string title, int count, bool expanded, int depth, Action toggle) { if (!_headerRows.TryGetValue(path, out var h)) h = new ServerRow { IsHeader = true }; h.Title = title.Length > 0 ? title : "Без значения"; h.Count = count; h.Expanded = expanded; h.Depth = depth; h.ToggleCmd = new Cmd(toggle); usedHeaders[path] = h; return h; }
         // the server the VPN is connected through goes first, under its own heading, and is not repeated in its group
         var connected = State == ConnState.Off ? null : list.FirstOrDefault(x => x.IsCurrent);
-        var usedServers = new Dictionary<ServerItem, ServerRow>(); var usedHeaders = new Dictionary<string, ServerRow>();
-        ServerRow RowOf(ServerItem x) { if (!_serverRows.TryGetValue(x, out var r)) r = new ServerRow { Server = x }; usedServers[x] = r; return r; }
-        ServerRow HeaderOf(string title, int count, bool expanded, Action toggle) { if (!_headerRows.TryGetValue(title, out var h)) h = new ServerRow { IsHeader = true, Title = title }; h.Count = count; h.Expanded = expanded; h.ToggleCmd = new Cmd(toggle); usedHeaders[title] = h; return h; }
-        if (connected is not null) { rows.Add(HeaderOf("Подключено", 1, true, () => { })); rows.Add(RowOf(connected)); list = list.Where(x => x != connected).ToList(); }
-        if (Cfg.GroupMode == 0) rows.AddRange(list.Select(RowOf));
-        else foreach (var g in list.GroupBy(GroupKey).OrderByDescending(g => g.Count()))
-            {
-                var key = g.Key; var hdr = HeaderOf(key, g.Count(), !_collapsed.Contains(key), () => { if (!_collapsed.Add(key)) _collapsed.Remove(key); Rebuild(); }); rows.Add(hdr);
-                if (hdr.Expanded) rows.AddRange(g.Select(RowOf));
-            }
+        if (connected is not null) { rows.Add(HeaderOf("pin", "Подключено", 1, true, 0, () => { })); rows.Add(RowOf(connected, 1)); list = list.Where(x => x != connected).ToList(); }
+        // the groups: the levels the user chose, in their order; a collapsed group keeps its header only
+        var root = ServerGrouping.Build(list, GroupLevels.Parse(Cfg.GroupBy), Cfg.GroupSmart, (s, l) => facts[s].Value(l)); _lastRoot = root;
+        foreach (var (header, item, depth) in ServerGrouping.Flatten(root, _collapsed))
+        {
+            if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
+            else rows.Add(RowOf(item!, depth + (connected is not null ? 0 : 0)));
+        }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
         SyncRows(rows); CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
     }
@@ -793,7 +811,7 @@ public sealed class MainVM : Obs
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
-        Selected = null; _selRow = null; Rebuild();
+        Selected = null; _selRow = null; RefreshFilterOptions(); Rebuild();
     }
 
     // ---------- subscriptions ----------
