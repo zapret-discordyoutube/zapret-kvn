@@ -778,7 +778,7 @@ public sealed class MainVM : Obs
         ServerRow RowOf(ServerItem x, int depth) { if (!_serverRows.TryGetValue(x, out var r)) r = new ServerRow { Server = x }; r.Depth = depth; usedServers[x] = r; return r; }
         ServerRow HeaderOf(string path, string title, int count, bool expanded, int depth, Action toggle) { if (!_headerRows.TryGetValue(path, out var h)) h = new ServerRow { IsHeader = true }; h.Title = title.Length > 0 ? title : "Без значения"; h.Count = count; h.Expanded = expanded; h.Depth = depth; h.ToggleCmd = new Cmd(toggle); usedHeaders[path] = h; return h; }
         // the server the VPN is connected through goes first, under its own heading, and is not repeated in its group
-        var connected = State == ConnState.Off ? null : list.FirstOrDefault(x => x.IsCurrent);
+        var connected = State == ConnState.Off || Cfg.IsPages ? null : list.FirstOrDefault(x => x.IsCurrent);   // folders: the connected server stays in its own folder (the card shows a green dot)
         if (connected is not null) { rows.Add(HeaderOf("pin", "Подключено", 1, true, 0, () => { })); rows.Add(RowOf(connected, 1)); list = list.Where(x => x != connected).ToList(); }
         // the groups: the levels the user chose, in their order; a collapsed group keeps its header only
         var root = ServerGrouping.Build(list, GroupLevels.Parse(Cfg.GroupBy), Cfg.GroupSmart, (s, l) => facts[s].Value(l)); _lastRoot = root;

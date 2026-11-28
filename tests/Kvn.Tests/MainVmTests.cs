@@ -159,6 +159,7 @@ public class PasteFlowTests
             vm.Cfg.GroupSmart = false; vm.Cfg.GroupBy = "country+type"; vm.Cfg.ListMode = "pages";
             Assert.True(vm.HasCards); Assert.Empty(vm.Rows); Assert.Single(vm.Crumbs); Assert.Equal(vm.All.Select(x => x.Country).Distinct().Count(), vm.Cards.Count); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
             Assert.All(vm.Cards, c => { Assert.True(c.HasFlag); Assert.NotEqual(c.FlagCode.ToLowerInvariant(), c.Title.ToLowerInvariant()); });   // a country card: the flag and the NAME
+            Assert.DoesNotContain(vm.Rows, r => r.IsHeader);   // no «Подключено» pin in folders
             var first = vm.Cards[0]; vm.OpenGroupCmd.Execute(first); Assert.Equal(2, vm.Crumbs.Count); Assert.Equal(first.Title, vm.Crumbs[1].Title); Assert.True(vm.Crumbs[1].IsLast);
             Assert.True(vm.HasCards); Assert.Equal(first.Count, vm.Cards.Sum(c => c.Count));   // the protocol folders of that country
             vm.OpenGroupCmd.Execute(vm.Cards[0]); Assert.False(vm.HasCards); Assert.NotEmpty(vm.Rows); Assert.All(vm.Rows, r => Assert.False(r.IsHeader)); Assert.Equal(3, vm.Crumbs.Count);   // the last folder holds the servers
