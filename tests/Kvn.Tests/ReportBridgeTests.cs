@@ -49,10 +49,10 @@ public class ReportBridgeTests
     }
 
     [RealCoreFact]
-    public void The_versions_come_from_the_real_cores_of_the_bundle_and_a_Dev_build_never_reports()
+    public void The_versions_come_from_the_real_cores_of_the_bundle_and_a_Dev_build_reports_but_a_test_or_tool_run_never_does()
     {
         var versions = ReportBridge.CoreVersions(RealCoreFactAttribute.CoreDir).ToDictionary(v => v.Item1, v => v.Item2); Assert.Contains("os", versions.Keys); Assert.Contains("xray", versions.Keys); Assert.Contains("singbox", versions.Keys);
-        Assert.All(versions.Values, v => Assert.Matches(@"^[0-9A-Za-z.+_-]{1,32}$", v)); Assert.False(ReportsPolicy.Enabled(true)); Assert.False(ReportsPolicy.Enabled(false));
+        Assert.All(versions.Values, v => Assert.Matches(@"^[0-9A-Za-z.+_-]{1,32}$", v)); Assert.True(ReportsPolicy.Enabled(true)); Assert.False(ReportsPolicy.Enabled(false));   // owner 2026-11-28: Dev builds report; a run without persistence (tests, tools) never does
     }
 
     [RealCoreFact]

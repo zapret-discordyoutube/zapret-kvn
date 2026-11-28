@@ -1,9 +1,41 @@
-// kvn-packtool: the release side of the file-level updater (a thin shell over Kvn.Services.Updates.PackBuilder).
-//   package-<version>.pack   the Brotli-compressed bytes of every file of app\, one after another
-//   update-manifest.json     the list to be SIGNED: files with size, SHA-256, offset and compressed size in the pack, the pack itself, the installer
-// Usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>]
-// The signature (`update-manifest.json.sig`) is made elsewhere with the owner's key; this tool never sees a key.
-if (args.Length < 6) { Console.Error.WriteLine("usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>]"); return 2; }
-var r = Kvn.Services.Updates.PackBuilder.Build(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), args[2], args[3], args[4], args[5], args.Length > 6 ? Path.GetFullPath(args[6]) : null);
+// kvn-packtool: the release side of the file-level updater (a thin shell over Kvn.Services.Updates.PackBuilder), plus a developer check.
+//
+//   kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>]
+//       writes package-<version>.pack (the Brotli-compressed bytes of every file of app\, one after another) and update-manifest.json (the list to be SIGNED:
+//       files with size, SHA-256, offset and compressed size in the pack, the pack itself, the installer). The signature (update-manifest.json.sig) is made
+//       elsewhere with the owner's key (tools/publish_dev_release.py); this tool never sees a key.
+//
+//   kvn-packtool stage <package-root> <release-folder>
+//       the real update path on a real installed copy without the network: plans from the folder's list against <root>\app, takes the changed files out of the
+//       pack file by the same range logic, builds and verifies <root>\update\stage and writes the journal. The launcher (ZapretKVN.exe --apply-update) then swaps.
+using System.Net;
+using Kvn.Services.Updates;
+using Kvn.Swap;
+
+if (args.Length >= 3 && args[0] == "stage")
+{
+    string root = Path.GetFullPath(args[1]), release = Path.GetFullPath(args[2]);
+    var manifest = ReleaseManifest.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(Path.Combine(release, ReleaseManifest.ManifestName))));
+    var app = AppSwap.AppPath(root); var plan = UpdatePlan.Make(manifest, PackageInventory.Scan(app));
+    Console.WriteLine($"plan: keep {plan.Keep.Count}, reuse {plan.Reuse.Count}, fetch {plan.Fetch.Count} ({plan.FetchBytes / 1048576.0:0.#} MB of {plan.PackBytes / 1048576.0:0.#} MB), installer: {plan.UseInstaller} ({plan.Reason})");
+    using var http = new HttpClient(new FilePackHandler(Path.Combine(release, manifest.Pack!.Name)));
+    await new PackFetcher(http).StageAsync(plan, manifest, "http://pack.local/pack", app, AppSwap.StagePath(root));
+    AppSwap.MarkStaged(root, manifest.Version); Console.WriteLine($"staged {manifest.Version}"); return 0;
+}
+
+if (args.Length < 6) { Console.Error.WriteLine("usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>] | stage <package-root> <release-folder>"); return 2; }
+var r = PackBuilder.Build(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), args[2], args[3], args[4], args[5], args.Length > 6 ? Path.GetFullPath(args[6]) : null);
 Console.WriteLine($"{r.Files} files, {r.Bytes / 1048576} MB -> pack {r.PackedBytes / 1048576} MB; manifest {new FileInfo(r.ManifestPath).Length} bytes");
 return 0;
+
+/// Answers the fetcher's range requests from the pack file on disk (206 with the exact bytes), so the real staging code runs without a network.
+sealed class FilePackHandler(string packPath) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var range = request.Headers.Range?.Ranges.First(); long total = new FileInfo(packPath).Length, from = range?.From ?? 0, to = Math.Min(total - 1, range?.To ?? total - 1);
+        var bytes = new byte[to - from + 1]; using (var f = File.OpenRead(packPath)) { f.Seek(from, SeekOrigin.Begin); f.ReadExactly(bytes); }
+        var reply = new HttpResponseMessage(range is null ? HttpStatusCode.OK : HttpStatusCode.PartialContent) { Content = new ByteArrayContent(bytes) };
+        return Task.FromResult(reply);
+    }
+}

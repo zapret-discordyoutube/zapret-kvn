@@ -40,6 +40,10 @@ try {
   L 'pack files (the list to sign)'; & dotnet run --project "$Root\packtool" -c Release -- "$out\stage\app" "$out\release" $asmVer zapret-kvn-next dev kvn-2026a "$out\ZapretKVN-Setup-$ver.exe" 2>&1 | ForEach-Object { L ([string]$_) }
   if (-not (Test-Path "$out\release\update-manifest.json")) { throw 'the file list was not made' }
   Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup|portable' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"
+  # keep this build's release files in one folder (the next pack wipes dist\): the publish tool and the update check read them from here
+  $keep = "C:\Users\privacy\kvn-releases\$ver"; Remove-Item -Recurse -Force $keep -ErrorAction SilentlyContinue; New-Item -ItemType Directory $keep -Force | Out-Null
+  Copy-Item "$out\*.zip", "$out\*.exe", "$out\SHA256SUMS.txt" $keep; Copy-Item "$out\release\*" $keep
+  L "release files kept in $keep"
   L 'OK'
 } catch { L ("FAILED: " + $_.Exception.Message) }
 "PACKDONE" | Add-Content $log
