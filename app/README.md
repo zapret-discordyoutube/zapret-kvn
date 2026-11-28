@@ -1,37 +1,27 @@
-# Zapret KVN: Windows UI prototype (WPF vs WinUI 3)
+# Zapret KVN for Windows (the new app, C#): the application
 
-A design and framework comparison for a possible rewrite of the Windows app UI.
-Windows 11 style, light and dark themes, 13 pages, 5 dialogs, tray icon, toasts, live animations.
-
-**This is a UI prototype on invented sample data.** It does not start Xray, sing-box, Hysteria or any
-other core, does not touch the network and does not read the real subscription. Connecting only runs a
-state machine with delays. Server names, addresses and keys are made up.
+WinUI 3 (Windows App SDK 2.7, unpackaged, self-contained) front end over the services in `../src`. Everything on screen comes from real data: the
+saved library of subscriptions and servers, the supervised native cores and the core's own traffic stream. Nothing here is sample data.
 
 ## Layout
 
-- `core/` shared view-models, sample data, commands, settings (JSON in `%APPDATA%\KvnSpike`). No UI types.
-- `ui-shared/` animation helper, converters, navigation, page code-behind. Compiled into both apps (`#if WPF` / `#if WINUI`).
-- `pages/`, `dialogs/` one XAML template per page; `tools/gen.py` turns each into WPF and WinUI 3 XAML
-  (`wpf/Gen`, `winui/Gen`, committed). Re-run `python3 tools/gen.py` after editing a template.
-- `wpf/`, `winui/` the two shells (navigation, theme, toast, dialogs, tray wiring, `--shot` renderer), styles in `App.xaml`.
-- `tray/` notification-area icon (WinForms `NotifyIcon`), used by both.
+- `core/` view-models and models (no UI types); `ServerMapper` turns stored servers into what the screens show, the native core of a server comes from
+  `Kvn.Domain.ProtocolOwner`, never from its label.
+- `ui-shared/` animation helper, converters, navigation (`Nav.cs`: only pages that act on real data), page code-behind, controls.
+- `pages/`, `dialogs/` one XAML template per page; `tools/gen.py` turns each into `winui/Gen` (committed). Run `python3 tools/gen.py` after editing a template.
+- `winui/` the shell (navigation, theme, toast, dialogs, tray wiring, `--shot` renderer), styles in `App.xaml`; the manifest asks for administrator rights.
+- `tray/` notification-area icon. `launcher/` the one `ZapretKVN.exe` in the package root (starts `app\ZapretKVN.exe`, also the uninstaller). `setup/` the installer.
+  `zipdir/` forward-slash zip writer. `assets/` icon, flags, the shipped sing-box template.
 
-## Build (Windows, .NET 10 SDK)
+## Build and check (Windows 10/11 VM `win10`, .NET 10 SDK)
 
-    dotnet build wpf\Spike.csproj -c Release
-    dotnet build winui\Spike.csproj -c Release -p:Platform=x64
-
-Self-contained: `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true`
-(WPF also `-p:PublishSingleFile=true`; WinUI 3 is an unpackaged app, `-p:Platform=x64`).
+The scripts in `../tools` are the harness: `sync_win10.sh` (copy, from the Linux side), `win10_build_app.ps1`, `win10_pack.ps1` (portable zip + installer),
+`win10_pkg_check.ps1` (unpack, run, install, uninstall), `win10_app_lifecycle.ps1` (launch with real data, connect, system proxy, close, crash recovery),
+`win10_app_tun.ps1` (default TUN mode under a watchdog), `win10_app_shots.ps1` (real-data screenshots). Real data comes from `PrepareRealAppData`
+(see `../docs/ARCHITECTURE.md`, "Dev 1 status").
 
 ## Switches
 
-`--shot <dir> --theme light|dark` renders every page and two dialogs to PNG, then exits
-(screen capture shows blank windows on the test VM, so the app renders its own visual tree).
-
-## Known limits
-
-- Mica backdrop: WinUI 3 enables it on Windows 11 only; not verified on a real Windows 11 machine. WPF uses the solid Mica-like colour (no supported backdrop property found in this .NET build).
-- WPF has no ToggleSwitch, placeholder text or NavigationView: the switch and the navigation item style are hand-made.
-- Language is Russian only; no localisation layer yet.
-- WinUI 3 `Environment.Exit` right after rendering ended with a fail-fast exit code; a normal window close was not stress-tested.
+`--shot <dir> --theme light|dark` renders every page and the two dialogs to PNG, then ends (a screen capture shows blank windows on the VM, so the app
+renders its own visual tree). `KVN_SHOT_DATA` names a prepared copy of real data to photograph (only read); a shot run never raises a TUN.
+`KVN_DATA` and `KVN_CORE_DIR` point the data folder and the core bundle somewhere else.
