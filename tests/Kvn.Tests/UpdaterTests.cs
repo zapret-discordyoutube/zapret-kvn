@@ -243,7 +243,7 @@ public class PackCacheTests : IDisposable
         var cache = Path.Combine(_work, "cache"); var clock = System.Diagnostics.Stopwatch.StartNew();
         var first = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "a"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var firstMs = clock.ElapsedMilliseconds; clock.Restart();
         var second = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "b"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var secondMs = clock.ElapsedMilliseconds;
-        Assert.True(first.Compressed > 0); Assert.Equal(0, second.Compressed); Assert.Equal(first.Files, second.FromCache + (first.Files - second.FromCache)); Assert.True(second.FromCache > 0);
+        Assert.True(first.Compressed > 0); Assert.Equal(0, second.Compressed); Assert.Equal(first.Files, second.FromCache);   // every file of the second build comes from the cache
         Assert.Equal(File.ReadAllBytes(first.PackPath), File.ReadAllBytes(second.PackPath));     // the same bytes, whether compressed now or taken from the cache
         Assert.True(secondMs < firstMs, $"the cached build should be faster: {secondMs} ms against {firstMs} ms");
         // the cached pack is a real pack: the first file of the list decodes to its recorded hash
