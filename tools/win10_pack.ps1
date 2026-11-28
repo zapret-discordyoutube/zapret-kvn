@@ -20,6 +20,8 @@ try {
   New-Item -ItemType Directory "$out\stage\app\core" | Out-Null
   Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db
   Copy-Item "$Next\core-licenses\*" "$out\stage\app\core"
+  # every core the app can ask for must be in the package: a package without naive.exe could never connect to a Naive server (Dev 1-5 shipped without it)
+  foreach ($need in 'sing-box.exe', 'xray.exe', 'hysteria.exe', 'zapret-amnezia.exe', 'naive.exe', 'libcronet.dll', 'wintun.dll') { if (-not (Test-Path "$out\stage\app\core\$need")) { throw "the core bundle $Core lacks $need" } }
   # the Zapret bundle (winws2, WinDivert, strategies, presets, lists): without it the Zapret page says "not installed" and the strategy dialogs list nothing (Dev 1 and Dev 2 shipped without it)
   if (-not (Test-Path "$Zapret\exe\winws2.exe")) { throw "the Zapret bundle is missing: $Zapret" }
   Copy-Item $Zapret "$out\stage\app\zapret" -Recurse

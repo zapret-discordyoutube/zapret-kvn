@@ -248,6 +248,29 @@ public class PackagedZapretTests
     }
 }
 
+/// The cores of the real packaged folder: Dev 1-5 shipped without naive.exe, so the app said «Не найден naive.exe» on the first Naive server. Every core the app can ask for must be there and equal the hash its own manifest pins.
+public class PackagedCoresTests
+{
+    [RealPackagesFact]
+    public void The_packaged_core_folder_has_every_core_the_app_can_require_and_each_equals_its_pinned_hash()
+    {
+        var core = Path.Combine(RealPackagesFactAttribute.New, "core");
+        var bundle = new Kvn.Cores.CoreBundle(core);
+        Assert.True(File.Exists(bundle.SingBox) && File.Exists(bundle.Xray) && File.Exists(bundle.Hysteria) && File.Exists(bundle.Amnezia) && File.Exists(bundle.Naive));   // these throw CoreMissingException when absent
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(core, "core-manifest.windows-x64.json")))!;
+        int checkedFiles = 0;
+        foreach (var f in manifest["files"]!.AsArray())
+        {
+            var name = f!["name"]!.GetValue<string>(); var path = Path.Combine(core, name);
+            if (!File.Exists(path)) continue;   // data files and licenses the package does not carry
+            using var stream = File.OpenRead(path); Assert.Equal(f["sha256"]!.GetValue<string>(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant());
+            checkedFiles++;
+        }
+        Assert.True(checkedFiles >= 7, $"only {checkedFiles} core files were checked against the manifest");
+        Assert.True(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll (the Naive network stack named by the manifest) is not in the package");
+    }
+}
+
 /// The pack builder's cache: compressing is the slow part of a release (minutes for the whole app); a file whose content was compressed before is taken from the cache, so a new build only compresses what changed. REAL folder (the Dev 1 app).
 public class PackCacheTests : IDisposable
 {
