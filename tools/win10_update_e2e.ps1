@@ -18,8 +18,7 @@ try {
   $p = Get-Process ZapretKVN -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$root\app\ZapretKVN.exe" }
   L "old app running: $([bool]$p)"
   # 2. stage the new version with the real fetch code (the pack file answers range requests from disk)
-  $tool = Get-ChildItem C:\Users\privacy\kvn-next\app\packtool\bin -Recurse -Filter kvn-packtool.exe | Select-Object -First 1
-  & $tool.FullName stage $root "$rel\$New" 2>&1 | ForEach-Object { L "stage: $_" }
+  & dotnet run --project C:\Users\privacy\kvn-next\app\packtool -c Release -- stage $root "$rel\$New" 2>&1 | ForEach-Object { L "stage: $_" }
   L ("journal after staging: " + ((Get-Content "$root\update\journal.json" -Raw) -replace '\s+', ' '))
   L ("stage folder files: " + (Get-ChildItem "$root\update\stage" -Recurse -File | Measure-Object).Count)
   # 3. the app asks the launcher for the swap and exits (what FileUpdater.RequestRestart + the exit do)
