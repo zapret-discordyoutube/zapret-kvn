@@ -12,7 +12,7 @@ public partial class DashboardPage : UserControl, IPage
     public DashboardPage()
     {
         InitializeComponent();
-        var cards = new FrameworkElement[] { CardScene, CardOrb, CardSpeed, CardPing, CardUp, CardTraf, CardQuick, CardTop, CardLog };
+        var cards = new FrameworkElement[] { CardScene, CardQuick, CardSpeed, CardPing, CardUp, CardTraf, CardQuick, CardTop, CardLog };
         for (int i = 0; i < cards.Length; i++) Anim.SlideIn(cards[i], 70 * i, 22, 420);
     }
     public void Attach(MainVM vm)

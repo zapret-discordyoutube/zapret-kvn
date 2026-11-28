@@ -42,7 +42,7 @@ public sealed class MainVM : Obs
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
         Cfg.PropertyChanged += (_, e) =>
         {
-            SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild();
+            SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild(); if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
@@ -494,9 +494,13 @@ public sealed class MainVM : Obs
     public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", _ => "Подождите…" };
-    public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(StateHint)); } }
+    public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }
     public string CurrentCountry => _cur?.Country ?? "";
     public string CurrentName => _cur?.Name ?? "Сервер не выбран"; public string CurrentProto => _cur?.Proto ?? "—"; public string CurrentCore => _cur?.Core ?? "—";
+    /// The facts the hero card of the dashboard shows beside the scene: how the traffic goes (TUN or the system proxy) and the server with its protocol and core.
+    public string ModeText => Cfg.Tun ? "Режим TUN" : "Системный прокси";
+    public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : "Через туннель идут программы, которые используют прокси Windows";
+    public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 ? " · " + CurrentCore : "");
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);

@@ -2,17 +2,41 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="36,16,36,24">
       <PageHeader Title="Панель" Sub="Состояние подключения и трафик в реальном времени"/>
-      <Border x:Name="CardScene" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,16"><ctl:ConnectionScene x:Name="Scene"/></Border>
+      <Border x:Name="CardScene" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,16">
+        <StackPanel>
+          <ctl:ConnectionScene x:Name="Scene"/>
+          <Grid Margin="36,0,36,22" ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel HorizontalAlignment="Left" Spacing="2"><TextBlock Text="Режим" Style="{StaticResource Muted}"/><TextBlock Text="{Binding ModeText}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{Binding ModeHint}" Style="{StaticResource Muted}" FontSize="12"/></StackPanel>
+            <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="2"><TextBlock Text="{Binding StateText}" Style="{StaticResource Muted}" HorizontalAlignment="Center"/><TextBlock Text="{Binding Uptime}" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" Visibility="{Vis IsOn}"/></StackPanel>
+            <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Сервер" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding ServerLine}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding PingNowText}" Style="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Right"/></StackPanel>
+          </Grid>
+          <StackPanel Margin="36,0,36,22" Visibility="{Vis HasDiagnosis}" Spacing="8">
+            <TextBlock Text="{Binding DiagnosisText}" TextWrapping="Wrap"/>
+            <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Left" Padding="18,7"/>
+            <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border x:Name="CardOrb" Style="{StaticResource Card}" Padding="24">
+        <StackPanel>
+        <Border x:Name="CardQuick" Style="{StaticResource Card}" Padding="18,16">
           <StackPanel>
-            <TextBlock Text="{Binding DiagnosisText}" Visibility="{Vis HasDiagnosis}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-            <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
-            <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-            <Border Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,0,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="12" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding CurrentName}" Style="{StaticResource Muted}"/></StackPanel></Border>
+            <TextBlock Text="Режим" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+            <Grid Margin="0,6"><TextBlock Text="Весь трафик через туннель (TUN)" VerticalAlignment="Center"/><Toggle Bind="Cfg.Tun" HorizontalAlignment="Right"/></Grid>
+            <TextBlock Text="Выключено: приложения используют системный прокси. Режим применяется при следующем подключении." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
           </StackPanel>
         </Border>
+          <Border x:Name="CardLog" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">
+            <StackPanel>
+              <TextBlock Text="Последние события" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+              <ItemsControl ItemsSource="{Binding RecentLog}"><ItemsControl.ItemTemplate><DataTemplate>
+                <StackPanel Orientation="Horizontal" Margin="0,3"><TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Opacity="0.6" Margin="0,0,10,0"/><TextBlock Text="{Binding Text}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis"/></StackPanel>
+              </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
         <StackPanel Grid.Column="2">
           <Border x:Name="CardSpeed" Style="{StaticResource Card}" ToolTipService.ToolTip="Нажмите, чтобы открыть график на весь экран">
             <StackPanel>
@@ -35,17 +59,7 @@
           </Grid>
         </StackPanel>
       </Grid>
-      <Grid Margin="0,16,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border x:Name="CardQuick" Style="{StaticResource Card}" Padding="18,14">
-          <StackPanel>
-            <TextBlock Text="Режим" Style="{StaticResource Section}" Margin="0,0,0,6"/>
-            <Grid Margin="0,6"><TextBlock Text="Весь трафик через туннель (TUN)" VerticalAlignment="Center"/><Toggle Bind="Cfg.Tun" HorizontalAlignment="Right"/></Grid>
-            <TextBlock Text="Выключено: приложения используют системный прокси. Режим применяется при следующем подключении." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-          </StackPanel>
-        </Border>
-        <StackPanel Grid.Column="2">
-          <Border x:Name="CardTop" Style="{StaticResource Card}" Padding="18,14">
+      <Border x:Name="CardTop" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">
             <StackPanel>
               <TextBlock Text="Избранное и текущий сервер" Style="{StaticResource Section}" Margin="0,0,0,6"/>
               <ItemsControl ItemsSource="{Binding Top}"><ItemsControl.ItemTemplate><DataTemplate>
@@ -56,16 +70,6 @@
                 </Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
             </StackPanel>
           </Border>
-          <Border x:Name="CardLog" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">
-            <StackPanel>
-              <TextBlock Text="Последние события" Style="{StaticResource Section}" Margin="0,0,0,6"/>
-              <ItemsControl ItemsSource="{Binding RecentLog}"><ItemsControl.ItemTemplate><DataTemplate>
-                <StackPanel Orientation="Horizontal" Margin="0,3"><TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Opacity="0.6" Margin="0,0,10,0"/><TextBlock Text="{Binding Text}" Style="{StaticResource Mono}" TextTrimming="CharacterEllipsis"/></StackPanel>
-              </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </Grid>
     </StackPanel>
   </ScrollViewer>
 </UserControl>
