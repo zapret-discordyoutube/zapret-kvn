@@ -176,19 +176,18 @@ public sealed partial class MainWindow : Window
         AppWindow.SetPresenter(presenter);
     }
     // status chip in the title bar (like the "Работает" chip in Zapret GUI)
-    SolidColorBrush? _dotBrush, _chipBrush, _edgeBrush; string _chipState = "";
-    /// The status line of the title bar: the colour of the state (grey off, amber connecting, green on), a ring that glows while the VPN is live, a dot that pulses while it works, a short pop when the state changes. A click on it starts or stops the VPN.
+    SolidColorBrush? _dotBrush, _chipBrush; string _chipState = "";
+    /// The status line of the title bar: the colour of the state (grey off, amber connecting, green on), a dot that pulses while it works, a short pop when the state changes. A click on it starts or stops the VPN.
     void UpdateStatus()
     {
         var on = _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
         StatusText.Text = _vm.StateText; ToolTipService.SetToolTip(StatusBtn, on || busy ? "Нажмите, чтобы отключиться" : "Нажмите, чтобы подключиться");
         if (_dotBrush == null)
         {
-            _dotBrush = new SolidColorBrush(c); _chipBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B)); _edgeBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, c.R, c.G, c.B));
-            StatusDot.Fill = _dotBrush; StatusChip.Background = _chipBrush; StatusChip.BorderBrush = _edgeBrush; StatusChip.RenderTransform = new ScaleTransform();
+            _dotBrush = new SolidColorBrush(c); _chipBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B));
+            StatusDot.Fill = _dotBrush; StatusChip.Background = _chipBrush; StatusChip.RenderTransform = new ScaleTransform();
         }
         else { Anim.ColorToArgb(_dotBrush, 255, c.R, c.G, c.B); Anim.ColorToArgb(_chipBrush, 40, c.R, c.G, c.B); }
-        Anim.ColorToArgb(_edgeBrush!, (byte)(on || busy ? 160 : 0), c.R, c.G, c.B, 420);
         var key = on ? "on" : busy ? "busy" : "off";
         if (key == _chipState) return;
         bool first = _chipState.Length == 0; _chipState = key;
