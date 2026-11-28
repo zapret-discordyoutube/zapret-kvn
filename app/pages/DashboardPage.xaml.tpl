@@ -10,7 +10,7 @@
             <TextBlock Text="{Binding DiagnosisText}" Visibility="{Vis HasDiagnosis}" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Stretch" Margin="0,0,0,6"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,10"/>
-            <Border Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,30,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="12" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding CurrentName}" Style="{StaticResource Muted}"/></StackPanel></Border>
+            <Border Style="{StaticResource Pill}" HorizontalAlignment="Left" Margin="0,0,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E774" Size="12" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding CurrentName}" Style="{StaticResource Muted}"/></StackPanel></Border>
             <Expander x:Name="DiagExpander" Header="Диагностика соединения" Margin="0,18,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
               <StackPanel>
                 <Button Content="Запустить проверку" Command="{Binding RunDiagCmd}" IsEnabled="{Binding NotDiagBusy}" Margin="0,0,0,10"/>
