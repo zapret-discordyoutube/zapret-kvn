@@ -39,7 +39,7 @@ public static class MarkdownLite
         while (i < s.Length)
         {
             if (s[i] == '`') { int e = s.IndexOf('`', i + 1); if (e > i + 1) { Flush(); spans.Add(new MdSpan(s[(i + 1)..e], MdStyle.Code)); i = e + 1; continue; } }
-            else if (s[i] == '*' && i + 1 < s.Length && s[i + 1] == '*') { int e = s.IndexOf("**", i + 2, StringComparison.Ordinal); if (e > i + 2) { Flush(); foreach (var inner in Spans(s[(i + 2)..e])) spans.Add(inner.Style == MdStyle.Plain ? inner with { Style = MdStyle.Bold } : inner); i = e + 2; continue; }   // `code` inside bold stays code }
+            else if (s[i] == '*' && i + 1 < s.Length && s[i + 1] == '*') { int e = s.IndexOf("**", i + 2, StringComparison.Ordinal); if (e > i + 2) { Flush(); foreach (var inner in Spans(s[(i + 2)..e])) spans.Add(inner.Style == MdStyle.Plain ? inner with { Style = MdStyle.Bold } : inner); i = e + 2; continue; } }
             else if (s[i] == '*' && i + 1 < s.Length && s[i + 1] != ' ') { int e = s.IndexOf('*', i + 1); if (e > i + 1 && s[e - 1] != ' ') { Flush(); foreach (var inner in Spans(s[(i + 1)..e])) spans.Add(inner.Style == MdStyle.Plain ? inner with { Style = MdStyle.Italic } : inner); i = e + 1; continue; } }
             plain.Append(s[i]); i++;
         }
