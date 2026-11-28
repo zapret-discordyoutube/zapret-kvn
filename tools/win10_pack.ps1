@@ -40,6 +40,7 @@ try {
   Copy-Item "$out\setup\ZapretKVN-Setup.exe" "$out\ZapretKVN-Setup-$ver.exe"
   L ("setup exe: {0:N1} MB" -f ((Get-Item "$out\ZapretKVN-Setup-$ver.exe").Length / 1MB))
   # the file-level update: the pack of every file of app\ and the list to be signed (the signature is made on CT 201 with the owner's key, tools/publish_dev_release.py)
+  $env:KVN_PACK_CACHE = 'C:\Users\privacy\kvn-pack-cache'   # compressed files are kept by content hash: only what changed is compressed again
   L 'pack files (the list to sign)'; & dotnet run --project "$Root\packtool" -c Release -- "$out\stage\app" "$out\release" $asmVer zapret-kvn-next dev kvn-2026a "$out\ZapretKVN-Setup-$ver.exe" 2>&1 | ForEach-Object { L ([string]$_) }
   if (-not (Test-Path "$out\release\update-manifest.json")) { throw 'the file list was not made' }
   Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup|portable' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"

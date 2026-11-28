@@ -25,7 +25,7 @@ if (args.Length >= 3 && args[0] == "stage")
 
 if (args.Length < 6) { Console.Error.WriteLine("usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>] | stage <package-root> <release-folder>"); return 2; }
 var r = PackBuilder.Build(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), args[2], args[3], args[4], args[5], args.Length > 6 ? Path.GetFullPath(args[6]) : null);
-Console.WriteLine($"{r.Files} files, {r.Bytes / 1048576} MB -> pack {r.PackedBytes / 1048576} MB; manifest {new FileInfo(r.ManifestPath).Length} bytes");
+Console.WriteLine($"{r.Files} files, {r.Bytes / 1048576} MB -> pack {r.PackedBytes / 1048576} MB; manifest {new FileInfo(r.ManifestPath).Length} bytes; compressed {r.Compressed}, from the cache {r.FromCache}");
 return 0;
 
 /// Answers the fetcher's range requests from the pack file on disk (206 with the exact bytes), so the real staging code runs without a network.

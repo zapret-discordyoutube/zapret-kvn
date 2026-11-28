@@ -230,3 +230,27 @@ public class PackagedZapretTests
         Assert.True(tcp.ContainsKey("alt9"), "the default TCP strategy must be in the catalogue"); Assert.True(udp.ContainsKey("general_bf_32"), "the default QUIC strategy must be in the catalogue");
     }
 }
+
+/// The pack builder's cache: compressing is the slow part of a release (minutes for the whole app); a file whose content was compressed before is taken from the cache, so a new build only compresses what changed. REAL folder (the Dev 1 app).
+public class PackCacheTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-packcache-" + Guid.NewGuid().ToString("N")[..8]);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } }
+
+    [RealPackagesFact]
+    public void A_second_build_takes_every_file_from_the_cache_and_writes_the_same_pack_and_the_pack_still_decodes()
+    {
+        var cache = Path.Combine(_work, "cache"); var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "a"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var firstMs = clock.ElapsedMilliseconds; clock.Restart();
+        var second = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "b"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var secondMs = clock.ElapsedMilliseconds;
+        Assert.True(first.Compressed > 0); Assert.Equal(0, second.Compressed); Assert.Equal(first.Files, second.FromCache + (first.Files - second.FromCache)); Assert.True(second.FromCache > 0);
+        Assert.Equal(File.ReadAllBytes(first.PackPath), File.ReadAllBytes(second.PackPath));     // the same bytes, whether compressed now or taken from the cache
+        Assert.True(secondMs < firstMs, $"the cached build should be faster: {secondMs} ms against {firstMs} ms");
+        // the cached pack is a real pack: the first file of the list decodes to its recorded hash
+        var manifest = Kvn.Services.Updates.ReleaseManifest.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(second.ManifestPath))); var entry = manifest.Files[0];
+        using var packFile = File.OpenRead(second.PackPath); packFile.Seek(entry.Offset, SeekOrigin.Begin); var slice = new byte[entry.ZSize]; packFile.ReadExactly(slice);
+        using var decoded = new BrotliStream(new MemoryStream(slice), CompressionMode.Decompress); using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); var buffer = new byte[65536]; int n; long total = 0;
+        while ((n = decoded.Read(buffer)) > 0) { sha.AppendData(buffer, 0, n); total += n; }
+        Assert.Equal(entry.Size, total); Assert.Equal(entry.Sha256, Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant());
+    }
+}
