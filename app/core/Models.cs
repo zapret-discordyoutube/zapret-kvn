@@ -27,6 +27,12 @@ public sealed class ServerItem : Obs
     public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText)); } }
     public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "—" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
     public string SpeedKind => _speed == 0 ? "none" : _speed < 0 ? "bad" : _speed >= 5 ? "good" : _speed >= 1 ? "mid" : "bad";
+    string _services = ""; IReadOnlyList<KV> _serviceDetails = Array.Empty<KV>();
+    /// What opens through this server (the last manual speed test): a mark and the name of every service.
+    public string ServicesText { get => _services; private set => Set(ref _services, value); }
+    public IReadOnlyList<KV> ServiceDetails { get => _serviceDetails; private set { _serviceDetails = value; Raise(); } }
+    public void SetServices(string summary, IReadOnlyList<KV> details) { ServicesText = summary; ServiceDetails = details; Raise(nameof(HasServices)); }
+    public bool HasServices => _services.Length > 0;
     public string Star => _fav ? "" : "";
     public string CurrentMark => _cur ? "●" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).

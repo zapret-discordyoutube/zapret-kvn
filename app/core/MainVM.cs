@@ -14,7 +14,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; string _maskingApplied = "";
+    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -45,6 +45,10 @@ public sealed class MainVM : Obs
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
+        // The history of traffic: sessions with the traffic of every program, and totals per day.
+        _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
+        _conn.ProcessStats += snaps => _post(() => History.SetLive(snaps));
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
@@ -197,7 +201,7 @@ public sealed class MainVM : Obs
     }
 
     /// The server the connection runs on changed (or vanished) in a refreshed subscription: restart the connection on the server that is selected now.
-    public MaskingVM Masking { get; private set; } = null!;
+    public MaskingVM Masking { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
     public MaskingTuneVM? Tune { get; private set; }
 
     /// Masking edits the runtime copy of the server, so a change rebuilds a running session. While it is switched off the settings do not matter and nothing restarts (an on/off flip does).
@@ -332,7 +336,15 @@ public sealed class MainVM : Obs
     void OnSpeedMeasured(SpeedOutcome o)
     {
         var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return;
-        if (o.Result.State == ProbeResult.Ok && o.Result.Mbps is { } mbps) { row.Speed = mbps; Log("INFO", "speed", $"«{row.Name}»: {mbps:0.0} МБ/с"); }
+        if (o.Result.State == ProbeResult.Ok && o.Result.Mbps is { } mbps)
+        {
+            row.Speed = mbps; Log("INFO", "speed", $"«{row.Name}»: {mbps:0.0} МБ/с");
+            if (o.Result.Services is { Count: > 0 } services)
+            {
+                row.SetServices(ServiceCheck.SummaryText(services.Select(kv => (kv.Key, kv.Value.Code))), ServiceCheck.Services.Where(s => services.ContainsKey(s.Key)).Select(s => new KV(s.Title, services[s.Key].Text)).ToList());
+                Log("INFO", "speed", $"«{row.Name}» открывает: {row.ServicesText}");
+            }
+        }
         else { row.Speed = -1; Log("WARN", "speed", $"«{row.Name}»: {(o.Result.Reason.Length > 0 ? o.Result.Reason : "нет ответа")}"); }
     }
     void OnSpeedProgress(int done, int total, bool finished)

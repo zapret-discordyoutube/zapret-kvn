@@ -133,6 +133,33 @@ public class RealCoreTests
         }
     }
 
+    /// RECORDER, not a check: with KVN_CAPTURE_CLASH=1 it runs a real session, makes real requests through it from two programs (this test host and curl.exe) and saves what the clash API answers every 400 ms
+    /// (`kvn-clash-capture.json` in the temp folder) so the per-program traffic code can be proven on real answers, in both implementations. The requests go to neutral hosts only.
+    [RealCoreFact]
+    public async Task Recorder_of_real_clash_connections_for_the_per_program_traffic_proof()
+    {
+        if (Environment.GetEnvironmentVariable("KVN_CAPTURE_CLASH") != "1") return;
+        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == "vless"); var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-clash-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, PlanNode.From(imported[index].node, $"real-{index}"), new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await session.StartAsync(plan, cts.Token); int clash = plan["clash_api_port"]!.GetValue<int>(); var snapshots = new List<(double At, string Text)>(); var clock = Stopwatch.StartNew(); using var stop = new CancellationTokenSource();
+        var poller = Task.Run(async () => { while (!stop.IsCancellationRequested) { var t = await ClashApi.ConnectionsTextAsync(clash); if (t is not null) lock (snapshots) snapshots.Add((clock.Elapsed.TotalSeconds, t)); try { await Task.Delay(400, stop.Token); } catch (OperationCanceledException) { } } });
+        try
+        {
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{session.HttpPort}"), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(30) };
+            await Task.Delay(800);
+            foreach (var url in new[] { "http://example.com/", "https://www.gstatic.com/generate_204", "https://example.com/", "https://yandex.ru/robots.txt" }) { try { await http.GetStringAsync(url); } catch (HttpRequestException) { } await Task.Delay(500); }
+            using var curl = Process.Start(new ProcessStartInfo("curl.exe", $"-s -o NUL -x http://127.0.0.1:{session.HttpPort} --max-time 20 https://www.gstatic.com/generate_204 http://example.com/") { UseShellExecute = false, CreateNoWindow = true })!;
+            using var held = new System.Net.Sockets.TcpClient(); await held.ConnectAsync("127.0.0.1", session.HttpPort); var stream = held.GetStream(); await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: keep-alive\r\n\r\n")); await Task.Delay(2500);
+            await curl.WaitForExitAsync(cts.Token); await Task.Delay(1500);
+        }
+        finally { stop.Cancel(); await poller; await session.StopAsync(); }
+        Assert.True(snapshots.Count > 8, $"too few snapshots: {snapshots.Count}");
+        var json = new System.Text.Json.Nodes.JsonArray(snapshots.Select(s => (System.Text.Json.Nodes.JsonNode?)new System.Text.Json.Nodes.JsonObject { ["at"] = s.At, ["payload"] = System.Text.Json.Nodes.JsonNode.Parse(s.Text) }).ToArray());
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), "kvn-clash-capture.json"), json.ToJsonString());
+        Assert.Contains(snapshots, s => s.Text.Contains("processPath", StringComparison.Ordinal));
+    }
+
     /// The public address as the machine sees it, with no proxy setting. (The template blocks api.ipify.org, ifconfig.me and similar on purpose.)
     static async Task<string> PublicAddress()
     {

@@ -7,7 +7,7 @@ public sealed record SpeedOutcome(string ServerId, ProbeResult Result);
 /// The speed test of the servers (port of the manual run of `SpeedTestWorker`): one server at a time through ITS OWN temporary core, in random order, with the gate's pause (10-20 s) between servers: a series of bulk
 /// downloads, one per address of the list and without a break, is the most visible trace a test can leave. A server that cannot be measured through a core (Naive, AmneziaWG, WireGuard endpoints) is skipped with the reason.
 /// In TUN mode the temporary core is a copy of the binary under its own name, which the plan of the tunnel routes directly, so the test measures the server and not the tunnel's own loop.
-public sealed class SpeedService(LatencyProbe probe, ProbeGate? gate = null, Func<TimeSpan>? pause = null) : IDisposable
+public sealed class SpeedService(LatencyProbe probe, ProbeGate? gate = null, Func<TimeSpan>? pause = null, bool checkServices = true) : IDisposable
 {
     readonly ProbeGate _gate = gate ?? new(); readonly Func<TimeSpan> _pause = pause ?? (() => ProbeGate.SweepPause());
     CancellationTokenSource? _cts; readonly object _lock = new();
@@ -44,7 +44,7 @@ public sealed class SpeedService(LatencyProbe probe, ProbeGate? gate = null, Fun
                 measuredAny = true; _gate.Record_(ProbeGate.Kind.Sweep, node.Server); Percent?.Invoke(id, 0);
                 ProbeResult result;
                 await _gate.Turn.WaitAsync(ct);
-                try { result = await probe.SpeedNodeAsync(node, country, p => Percent?.Invoke(id, p), ct); }
+                try { result = await probe.SpeedNodeAsync(node, country, p => Percent?.Invoke(id, p), checkServices, ct); }
                 catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
                 finally { _gate.Turn.Release(); }
                 if (ct.IsCancellationRequested) break;

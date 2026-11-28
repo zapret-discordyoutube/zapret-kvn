@@ -9,7 +9,7 @@ namespace Kvn.Import;
 public static partial class LinkParser
 {
     // ---- Python value semantics for JSON payloads (a vmess:// body is user data: numbers and strings are used interchangeably) ----
-    internal static bool Truthy(JsonNode? n) => n switch
+    public static bool Truthy(JsonNode? n) => n switch
     {
         null => false,
         JsonObject o => o.Count > 0,

@@ -11,7 +11,7 @@ namespace Kvn.Cores;
 
 /// `State`: ok (the server answered, `PingMs` is the RTT) | no_answer (the core did not reach the target through the server) | unmeasured (nothing to measure it
 /// with, or the address cannot be learned: never taken for "dead").
-public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null)
+public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null, IReadOnlyDictionary<string, ServiceVerdict>? Services = null)
 {
     public const string Ok = "ok", NoAnswer = "no_answer", Unmeasured = "unmeasured";
     public bool Measured => State != Unmeasured;
@@ -148,15 +148,15 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     public static string SpeedUrl(string? countryCode) => SpeedUrlsByCountry.TryGetValue((countryCode ?? "").ToLowerInvariant(), out var u) ? u : DefaultSpeedUrl;
 
     /// The speed of one server in MB/s (the manual test: windowed adaptive measure, one retry), or a "no answer" when nothing came. Same two-step name handling as the latency check.
-    public async Task<ProbeResult> SpeedNodeAsync(PlanNode node, string? countryCode, Action<int>? percent = null, CancellationToken ct = default)
+    public async Task<ProbeResult> SpeedNodeAsync(PlanNode node, string? countryCode, Action<int>? percent = null, bool checkServices = false, CancellationToken ct = default)
     {
-        var first = await SpeedOnceAsync(node, countryCode, true, percent, ct);
+        var first = await SpeedOnceAsync(node, countryCode, true, percent, checkServices, ct);
         if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
-        var second = await SpeedOnceAsync(node, countryCode, false, percent, ct);
+        var second = await SpeedOnceAsync(node, countryCode, false, percent, checkServices, ct);
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
-    Task<ProbeResult> SpeedOnceAsync(PlanNode node, string? countryCode, bool trusted, Action<int>? percent, CancellationToken ct) => WithCoreAsync(node, trusted, async port =>
+    Task<ProbeResult> SpeedOnceAsync(PlanNode node, string? countryCode, bool trusted, Action<int>? percent, bool checkServices, CancellationToken ct) => WithCoreAsync(node, trusted, async port =>
     {
         var url = SpeedUrl(countryCode); var results = new List<double>(); int attempts = SpeedRounds + SpeedRetries;
         for (int attempt = 0; attempt < attempts && !ct.IsCancellationRequested; attempt++)
@@ -167,7 +167,10 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         }
         if (results.Count == 0) return new ProbeResult(ProbeResult.NoAnswer, Reason: "загрузка тестового файла не удалась");
         if (results.Count > 1) { results.Sort(); results.RemoveAt(0); }   // several rounds: the worst is dropped, the rest averaged
-        return new ProbeResult(ProbeResult.Ok, Mbps: Math.Round(results.Average(), 2));
+        // What opens through this server, over the same temporary proxy; a failure of the check never spoils the speed.
+        IReadOnlyDictionary<string, ServiceVerdict>? services = null;
+        if (checkServices && !ct.IsCancellationRequested) { try { services = await ServiceCheck.CheckAllAsync(port, ct); } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { } }
+        return new ProbeResult(ProbeResult.Ok, Mbps: Math.Round(results.Average(), 2), Services: services);
     }, ct);
 
     /// One download through the HTTP proxy on `port`, in bytes per second (null: nothing came). The read of every chunk has its own time limit, like a socket timeout.

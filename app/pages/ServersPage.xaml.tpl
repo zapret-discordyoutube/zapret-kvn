@@ -62,6 +62,7 @@
           <StackPanel VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Selected.Name}" FontSize="16" FontWeight="SemiBold"/><Border Style="{StaticResource Pill}" Margin="10,0,0,0"><TextBlock Text="{Binding Selected.Proto}" Style="{StaticResource Muted}"/></Border><Border Style="{StaticResource Pill}" Margin="6,0,0,0"><TextBlock Text="{Binding Selected.Core}" Style="{StaticResource Muted}"/></Border></StackPanel>
             <TextBlock Style="{StaticResource Mono}" Opacity="0.65" Margin="0,4,0,0"><Run Text="{Binding Selected.Address}"/><Run Text=" · SNI "/><Run Text="{Binding Selected.Sni}"/><Run Text=" · "/><Run Text="{Binding Selected.Transport}"/></TextBlock>
+            <TextBlock Text="{Binding Selected.ServicesText}" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="{Vis Selected.HasServices}" ToolTipService.ToolTip="Что открывается через этот сервер: результат последнего теста скорости"/>
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Content="Подключиться" Command="{Binding ConnectSelectedCmd}" Style="{StaticResource ConnectButton}" Background="{StaticResource BrandGradient}" FontSize="14" Padding="22,8" Margin="0,0,8,0"/>

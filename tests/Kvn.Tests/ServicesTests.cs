@@ -361,6 +361,21 @@ public class PingTests
     }
 
     [RealCoreFact]
+    public async Task Real_server_opens_the_known_services_and_the_check_says_so_in_words_that_match_the_numbers()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var node = PlanNode.From(lib.State.Servers.First(s => s.Scheme == "vless").ToImported(), "x");
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-svc-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(150));
+        await session.StartAsync(plan, cts.Token); Dictionary<string, ServiceVerdict> verdicts;
+        try { verdicts = await ServiceCheck.CheckAllAsync(session.HttpPort, cts.Token); } finally { await session.StopAsync(); }
+        Assert.Equal(ServiceCheck.Services.Length, verdicts.Count);
+        foreach (var v in verdicts.Values) { Assert.False(string.IsNullOrEmpty(v.Text)); if (v.Code is "ok" or "slow" or "pause") Assert.True(v.TtfbMedianMs > 0, $"{v.Key}: {v.Code} with a median of {v.TtfbMedianMs}"); }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "services: " + ServiceCheck.SummaryText(verdicts.Values.Select(v => (v.Key, v.Code))) + Environment.NewLine);
+        Assert.True(verdicts.Values.Count(v => v.Code == "ok") >= 3, "a working server must open at least a few known services: " + string.Join(", ", verdicts.Values.Select(v => $"{v.Key}={v.Code}")));
+    }
+
+    [RealCoreFact]
     public async Task One_connection_serves_all_copies_of_a_server_and_a_cancelled_pass_leaves_the_queue_untouched()
     {
         var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);

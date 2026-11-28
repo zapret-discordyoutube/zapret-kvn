@@ -83,4 +83,31 @@ public static class HysteriaConfig
         if (bw.Count > 0) config["bandwidth"] = bw;
         return config;
     }
+
+    /// The server's name or address and its FIRST port (a port-hopping list keeps only its first port); null when the config has no usable server (port of `server_endpoint`).
+    public static (string Host, int Port)? ServerEndpoint(JsonObject config)
+    {
+        var raw = config["server"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+        var parts = Kvn.Import.UrlSplit.Parse(raw); var host = parts.Hostname ?? ""; if (host.Length == 0) return null;
+        var netloc = parts.Netloc; var hostport = netloc[(netloc.LastIndexOf('@') + 1)..];
+        string ports;
+        if (hostport.StartsWith('[')) { int close = hostport.IndexOf(']'); ports = close < 0 ? "" : hostport[(close + 1)..]; }
+        else { int colon = hostport.IndexOf(':'); ports = colon < 0 ? "" : hostport[colon..]; }   // partition(":") keeps the colon and what follows
+        string first = ports.Length > 0 ? ports.TrimStart(':').Replace('-', ',').Split(',')[0].Trim() : "";
+        if (first.Length == 0) return (host, 443);
+        return first.All(c => char.IsAsciiDigit(c)) && int.TryParse(first, out var port) ? (host, port) : null;
+    }
+
+    /// A copy of the config whose server is a local UDP relay; the server's name stays in the TLS SNI (port of `relay_server_config`). Used when the connection enters through the WARP hop in the proxy mode: nothing captures the
+    /// client's own UDP socket there, so it talks to a loopback `direct` inbound of sing-box, which carries the datagrams to the real server through the hop. Certificate checks and pinning are unchanged (the SNI is the real name).
+    public static JsonObject RelayServerConfig(JsonObject config, string relayHost, int relayPort)
+    {
+        var raw = config["server"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : ""; var parts = Kvn.Import.UrlSplit.Parse(raw); var host = parts.Hostname ?? "";
+        var relayed = (JsonObject)config.DeepClone(); if (host.Length == 0) return relayed;
+        var tls = relayed["tls"] as JsonObject ?? new JsonObject(); relayed["tls"] = tls; if (!tls.ContainsKey("sni")) tls["sni"] = host;
+        var netloc = parts.Netloc; int at = netloc.LastIndexOf('@'); var userinfo = at < 0 ? "" : netloc[..(at + 1)];
+        relayed["server"] = (parts.Scheme.Length > 0 ? parts.Scheme + "://" : "") + userinfo + relayHost + ":" + relayPort + parts.Path + (parts.Query.Length > 0 ? "?" + parts.Query : "") + (parts.Fragment.Length > 0 ? "#" + parts.Fragment : "");
+        return relayed;
+    }
 }
+

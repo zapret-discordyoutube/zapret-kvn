@@ -17,13 +17,14 @@ public static class Nav
         new("routing", "Маршрутизация", "\uE8AB", false, new Tab[] { new("rules", "Правила"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }),
         new("zapret", "Zapret", "\uE72E"),
         new("masking", "Маскировка", "\uE928"),
+        new("history", "История", "\uE81C"),
         new("logs", "Журнал", "\uE9D9"),
-        new("settings", "Настройки", "\uE713", true, new Tab[] { new("general", "Параметры"), new("about", "О программе") }),
+        new("settings", "Настройки", "\uE713", true, new Tab[] { new("general", "Параметры"), new("about", "О программе"), new("aboutus", "О нас") }),
     };
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
-        "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "logs" => new LogsPage(), "zapret" => new ZapretPage(), "masking" => new MaskingPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
-        "general" => new SettingsPage(), "about" => new AboutPage(),
+        "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "logs" => new LogsPage(), "zapret" => new ZapretPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
+        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(),
         _ => throw new ArgumentException(key),
     };
 }

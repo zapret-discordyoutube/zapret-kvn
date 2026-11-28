@@ -15,7 +15,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
     public BootstrapDns Dns { get; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
     readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
-    ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic;
+    ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
     public LinkState State { get; private set; } = LinkState.Off;
     public StoredServer? Current { get; private set; }
     public TunnelMode Mode { get; private set; }
@@ -43,6 +43,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action? ZapretConflict;
     /// Masking ("Маскировка"): a connect runs a masked COPY of the server, built from the current settings (and the trial of "Подбор"). Null: no masking.
     public MaskingRuntime? Masking { get; set; }
+    /// The history of traffic: a session is opened when the tunnel comes up and closed when it ends; the traffic of each program is written into it every two seconds.
+    public TrafficHistory? History { get; set; }
+    /// The programs' traffic of the running session, every two seconds (the list is the whole session so far).
+    public event Action<IReadOnlyList<ProcessTrafficSnapshot>>? ProcessStats;
     public void AttachZapret(ZapretService zapret)
     {
         Zapret = zapret;
@@ -98,7 +102,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
-                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
+                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
+                    History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
+                    var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
@@ -133,7 +139,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             if (_session is null) { if (State != LinkState.Off) Set(LinkState.Off); return; }
             Set(LinkState.Stopping);
-            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; } catch { } _trafficCts = null; _traffic = null; T("счётчик трафика остановлен");
+            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; if (_processes is not null) await _processes; } catch { } _trafficCts = null; _traffic = null; _processes = null; History?.EndSession(); T("счётчик трафика остановлен");
             if (ApplySystemProxy) _proxy.Restore();
             var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync(); T("ядра остановлены");
             Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
