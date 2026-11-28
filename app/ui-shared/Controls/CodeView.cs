@@ -27,8 +27,8 @@ public sealed class CodeView : Grid
 
     const double GutterWidth = 58, LineHeight = 20, FontSize_ = 13.5;
     readonly FontFamily _font = new("Cascadia Mono, Consolas");
-    readonly Canvas _canvas = new() { ClipToBounds = true, Background = new SolidColorBrush(Colors.Transparent) }, _gutter = new() { ClipToBounds = true };
-    readonly Canvas _overlay = new() { IsHitTestVisible = false, ClipToBounds = true };
+    readonly Canvas _canvas = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) }, _gutter = new();
+    readonly Canvas _overlay = new() { IsHitTestVisible = false };
     readonly ScrollBar _vbar = new() { Orientation = Orientation.Vertical, IndicatorMode = ScrollingIndicatorMode.MouseIndicator }, _hbar = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock _status = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(12, 4, 12, 4) }, _langLabel = new() { FontSize = 12, Opacity = 0.7, Margin = new Thickness(12, 4, 12, 4) };
     readonly List<TextBlock> _rows = new(), _numbers = new(); readonly List<Rectangle> _selRects = new(), _squiggles = new();
@@ -57,6 +57,7 @@ public sealed class CodeView : Grid
         SetRow(_hbar, 1); SetColumn(_hbar, 1); Children.Add(_hbar);
         var bar = new Grid { Margin = new Thickness(0, 0, 0, 0) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); bar.Children.Add(_status); SetColumn(_langLabel, 1); bar.Children.Add(_langLabel);
         SetRow(bar, 2); SetColumnSpan(bar, 3); Children.Add(bar);
+        foreach (var surface in new[] { _canvas, _gutter, _overlay }) { var canvas = surface; canvas.SizeChanged += (_, e) => canvas.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) }; }   // a Canvas does not clip by itself in WinUI
         BuildFindBar(); SetColumn(_findBar, 1); Children.Add(_findBar); SetColumn(_popup, 1); Children.Add(_popup);
         _popup.Child = _list; _list.ItemTemplate = null; _list.DoubleTapped += (_, _) => AcceptCompletion();
         foreach (var r in new[] { _lineHighlight, _bracketA, _bracketB, _caret }) { r.IsHitTestVisible = false; _overlay.Children.Add(r); }
@@ -98,7 +99,7 @@ public sealed class CodeView : Grid
         _p = ActualTheme == ElementTheme.Light ? Light : Dark; _caret.Fill = new SolidColorBrush(_p.Caret); _lineHighlight.Fill = new SolidColorBrush(_p.Line); _bracketA.Fill = _bracketB.Fill = new SolidColorBrush(_p.Bracket);
         _findBar.Background = new SolidColorBrush(ActualTheme == ElementTheme.Light ? Color.FromArgb(255, 245, 245, 245) : Color.FromArgb(255, 48, 48, 48)); _popup.Background = new SolidColorBrush(ActualTheme == ElementTheme.Light ? Color.FromArgb(255, 250, 250, 250) : Color.FromArgb(255, 44, 44, 44));
     }
-    static void SetResourceBrush(Control c, string key) { if (Application.Current.Resources.TryGetValue(key, out var b) && b is Brush br) c.Background = br; }
+    static void SetResourceBrush(Panel c, string key) { if (Application.Current.Resources.TryGetValue(key, out var b) && b is Brush br) c.Background = br; }
     Brush Brush_(TokenKind k) => new SolidColorBrush(k switch { TokenKind.Comment => _p.Comment, TokenKind.Option => _p.Option, TokenKind.Value => _p.Value, TokenKind.String => _p.Value, TokenKind.Number => _p.Number, TokenKind.Path => _p.Path, TokenKind.Key => _p.Key, TokenKind.Keyword => _p.Keyword, TokenKind.Punctuation or TokenKind.Operator => _p.Punct, TokenKind.Error => _p.Error, _ => _p.Text });
 
     // ---------------- layout and drawing
