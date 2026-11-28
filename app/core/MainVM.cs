@@ -133,7 +133,7 @@ public sealed class MainVM : Obs
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
-        if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => AppendToFile(new LogLine { Level = "INFO", Source = "app", Text = s }); }
+        if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => _fileQueue.Enqueue((DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s })); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
         ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; _smart?.NoteManualSelection(); if (State == ConnState.On && _lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } target && Selected != CurrentServer) { try { await _sup.SwitchAsync(target, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); CurrentServer = Selected; _lib.Select(target.Id); return; } catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException) { Log("WARN", "core", "Переключение: " + e.Message); } } if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
         PingSelectedCmd = Cmd.Async(async () =>
