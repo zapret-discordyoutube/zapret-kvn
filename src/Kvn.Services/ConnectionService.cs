@@ -263,6 +263,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
+                session.FlushNoticeSummaries();
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);

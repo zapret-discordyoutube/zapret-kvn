@@ -39,6 +39,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     { ManagedProcess[] cs; lock (_cores) cs = _cores.ToArray(); return cs.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
     }
 
+    readonly RuntimeErrors.RepeatedNoticeFilter _notices = new(); readonly HashSet<string> _noticeEngines = new();
+    /// A core's output line. Xray prints «The feature ... is deprecated» for every outbound of a pool: the first of a text goes to the log, the repeats are only counted (`FlushNoticeSummaries` says how many were hidden).
+    void CoreLine(string engine, string line)
+    {
+        if (RuntimeErrors.IsDeprecationNotice(line)) { lock (_noticeEngines) _noticeEngines.Add(engine); if (!_notices.FirstTime(engine, line)) return; }
+        Emit("log", $"[{engine}] {line}");
+    }
+    /// The «N repeats hidden» lines, after a start.
+    public void FlushNoticeSummaries() { string[] engines; lock (_noticeEngines) engines = _noticeEngines.ToArray(); foreach (var engine in engines) foreach (var text in _notices.DrainSummary(engine)) Emit("log", text); }
+
     void Emit(string kind, string text) => Event?.Invoke(new SessionEvent(DateTime.Now, kind, _redactor.Redact(text)));
 
     static void CollectSecrets(JsonNode? node, SecretRedactor r)
@@ -92,7 +102,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? await PinHysteriaServerAsync(config, ct) : config);
         var args = hysteria ? new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" } : new[] { "run", "-c", cfg };
         var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
-        process.Line += (n, l) => Emit("log", $"[{n}] {l}"); lock (_helpers) _helpers.Add(process);
+        process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
         try { await Readiness.WaitTcpAsync("127.0.0.1", relayPort, process.Exited, TimeSpan.FromSeconds(15), coreName, ct); }
         catch { await StopSlotHelperAsync(process); throw; }
         return process;
@@ -108,7 +118,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     ManagedProcess Launch(string name, string exe, bool redirectStdin, params string[] args)
     {
         var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor, redirectStdin);
-        p.Line += (n, l) => Emit("log", $"[{n}] {l}"); lock (_cores) _cores.Add(p); Emit("start", $"{name} запущен"); return p;
+        p.Line += CoreLine; lock (_cores) _cores.Add(p); Emit("start", $"{name} запущен"); return p;
     }
 
     public async Task StartAsync(JsonObject plan, CancellationToken ct = default)
