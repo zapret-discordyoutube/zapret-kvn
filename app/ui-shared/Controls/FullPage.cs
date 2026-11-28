@@ -38,8 +38,16 @@ public sealed class FullPage : Grid
         var closeItem = new MenuFlyoutItem { Text = closeText, Icon = new FontIcon { Glyph = "" } }; closeItem.Click += (_, _) => Close(false); menu.Items.Add(closeItem);
         more.Flyout = menu; header.Children.Add(more); Children.Add(header);
 
-        var wrap = new Grid { MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(40, 8, 40, 16) }; wrap.Children.Add(body);
-        var scroll = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(scroll, 1); Children.Add(scroll);
+        if (body.Tag as string == "wide")
+        {
+            // a table or an editor: the whole width and height of the window; the body scrolls itself (a list virtualizes, an editor has its own scroll bars)
+            body.Margin = new Thickness(40, 8, 40, 14); Grid.SetRow(body, 1); Children.Add(body);
+        }
+        else
+        {
+            var wrap = new Grid { MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(40, 8, 40, 16) }; wrap.Children.Add(body);
+            var scroll = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(scroll, 1); Children.Add(scroll);
+        }
 
         var footer = new Grid { Margin = new Thickness(24, 6, 24, 18), ColumnSpacing = 10, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 1000 }; Grid.SetRow(footer, 2);
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = primary is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) }); footer.ColumnDefinitions.Add(new ColumnDefinition { Width = primary is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });

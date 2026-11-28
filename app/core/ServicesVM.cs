@@ -37,6 +37,8 @@ public sealed class ServicePickVM : Obs
     PickItem? _sel;
     public string Hint { get; init; } = "";
     public ObservableCollection<PickItem> Items { get; } = new();
+    /// No server fits (no subscription loaded yet, or none with a core that can carry the service): the page says so instead of showing a blank list.
+    public bool IsEmpty => Items.Count == 0;
     public PickItem? Selected { get => _sel; set => Set(ref _sel, value); }
 }
 
