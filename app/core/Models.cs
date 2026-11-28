@@ -146,6 +146,12 @@ public sealed class Settings : Obs
 {
     int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun = true, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
+    // The accent colour of the app: the Windows one by default, or any colour the person picks.
+    bool _accentSystem = true; string _accentHex = "#0078D4";
+    public bool AccentFollowsSystem { get => _accentSystem; set { if (Set(ref _accentSystem, value)) Raise(nameof(AccentCustom)); } }
+    public bool AccentCustom => !_accentSystem;
+    /// `#RRGGBB`; used when `AccentFollowsSystem` is off.
+    public string AccentHex { get => _accentHex; set => Set(ref _accentHex, value); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
     public bool Notifications { get => _notif; set => Set(ref _notif, value); }

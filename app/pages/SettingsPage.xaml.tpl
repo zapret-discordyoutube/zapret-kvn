@@ -3,6 +3,7 @@
     <PageHeader Title="Настройки" Sub="Внешний вид, запуск и режим"/>
     <TextBlock Text="Внешний вид" Style="{StaticResource Section}" Margin="2,0,0,8"/>
     <Row Icon="E790" Title="Тема" Desc="Светлая, тёмная или как в системе"><ComboBox SelectedIndex="{Binding Cfg.ThemeIndex, Mode=TwoWay}" Width="190"><ComboBoxItem Content="Как в системе"/><ComboBoxItem Content="Светлая"/><ComboBoxItem Content="Тёмная"/></ComboBox></Row>
+    <Row Icon="E790" Title="Цвет акцента" Desc="Как в Windows, или любой цвет на выбор: кнопки, переключатели, выделения"><StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"><Button x:Name="AccentBtn" Visibility="{Vis Cfg.AccentCustom}" Padding="12,6"><StackPanel Orientation="Horizontal" Spacing="8"><Border x:Name="AccentSwatch" Width="18" Height="18" CornerRadius="9"/><TextBlock Text="Выбрать цвет"/></StackPanel></Button><TextBlock Text="Как в системе" Style="{StaticResource Muted}" VerticalAlignment="Center"/><Toggle Bind="Cfg.AccentFollowsSystem"/></StackPanel></Row>
     <TextBlock Text="Запуск и поведение" Style="{StaticResource Section}"/>
     <Row Icon="E73F" Title="Запускать свёрнутым" Desc="Окно не показывается при старте"><Toggle Bind="Cfg.StartMinimized"/></Row>
     <Row Icon="E8BB" Title="Закрытие окна сворачивает в трей" Desc="Приложение продолжит работать в фоне"><Toggle Bind="Cfg.CloseToTray"/></Row>

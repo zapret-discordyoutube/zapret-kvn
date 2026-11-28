@@ -39,7 +39,8 @@ public sealed partial class MainWindow : Window
         bool win11 = Environment.OSVersion.Version.Build >= 22000;
         if (win11) { try { SystemBackdrop = new MicaBackdrop(); Root.Background = null; } catch { } }
         ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
-        _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); };
+        _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); if (e.PropertyName is nameof(Settings.AccentFollowsSystem) or nameof(Settings.AccentHex)) ApplyAccent(); };
+        if (!_vm.Cfg.AccentFollowsSystem) Root.Loaded += (_, _) => ApplyAccent();
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
@@ -188,6 +189,13 @@ public sealed partial class MainWindow : Window
     {
         var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
         AppWindow.SetPresenter(presenter);
+    }
+    /// The accent colour: the Windows one (the overrides are removed) or the chosen one (the seven accent resources are replaced). The Fluent brushes are resolved when a theme is applied, so the window's theme is switched there and back to make every control take the new colour.
+    void ApplyAccent()
+    {
+        var r = Application.Current.Resources; var shades = Kvn.Ui.AccentColors.Shades(Kvn.Ui.AccentColors.Parse(_vm.Cfg.AccentHex));
+        foreach (var kv in shades) { if (_vm.Cfg.AccentFollowsSystem) r.Remove(kv.Key); else r[kv.Key] = kv.Value; }
+        var theme = Root.RequestedTheme; Root.RequestedTheme = theme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark; Root.RequestedTheme = theme;
     }
     // status chip in the title bar (like the "Работает" chip in Zapret GUI)
     SolidColorBrush? _dotBrush, _chipBrush; string _chipState = "";
