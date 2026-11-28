@@ -98,20 +98,31 @@ public class StructureNestedTests
         var (vm, dir, paths) = Make();
         try
         {
-            var before = File.ReadAllText(paths.TemplateFile); int found = 0, edited = 0;
-            foreach (var (s, row, group, entry) in Candidates(vm).Where(c => c.Entry.Field.Shape.Kind == "object" && c.Entry.Field.Shape.Node is { Count: > 0 }).Take(12))
+            var before = File.ReadAllText(paths.TemplateFile); int found = 0, edited = 0, noOffer = 0, noInner = 0, refused = 0; var names = new List<string>();
+            foreach (var (s, row, group, entry) in Candidates(vm).Where(c => c.Entry.Field.Shape.Kind == "object" && c.Entry.Field.Shape.Node is { Count: > 0 }).Take(12).ToList())
             {
                 vm.SectionIndex = s; var item = vm.Items.First(r => ReferenceEquals(r.Item, row.Item) || r.Index == row.Index); vm.Selected = item; var g = vm.Form!.Groups.First(x => x.Entries.Any(e => e.Field.Name == entry.Field.Name));
                 g.Add(entry); found++;
                 var field = vm.Form!.Groups.SelectMany(x => x.Rows).First(r => r.Name == entry.Field.Name); Assert.Equal(EditorKind.Object, field.Kind); Assert.NotNull(field.Nested);
-                var written = item.Item[entry.Field.Name]; var inner = field.Nested!.Groups.SelectMany(x => x.Rows).FirstOrDefault(r => r.Kind == EditorKind.Text && !r.HasError);
-                if (inner is null) continue;
+                Assert.False(item.Item.ContainsKey(entry.Field.Name) && item.Item[entry.Field.Name] is JsonObject { Count: > 0 }, "an untouched nested object stays empty");
+                names.Add($"{entry.Field.Name}:{field.Nested!.Groups.Count}g/{field.Nested.Groups.Sum(x => x.Entries.Count)}e");
+                // go down through the nested add-menus (an object may offer only another object) until a plain text field can be added and edited
+                var form = field.Nested!; FieldRow? inner = null; int depth = 0;
+                while (inner is null && depth++ < 4)
+                {
+                    var text = form.Groups.SelectMany(x => x.Entries.Select(e => (Group: x, Entry: e))).FirstOrDefault(c => c.Entry.Field.Shape.Kind == "string" && c.Entry.Field.Shape.TagRef is null && !c.Entry.Field.Shape.Listable);
+                    if (text.Group is not null) { text.Group.Add(text.Entry); inner = form.Groups.SelectMany(x => x.Rows).FirstOrDefault(r => r.Name == text.Entry.Field.Name && r.Kind == EditorKind.Text); break; }
+                    var deeper = form.Groups.SelectMany(x => x.Entries.Select(e => (Group: x, Entry: e))).FirstOrDefault(c => c.Entry.Field.Shape.Kind == "object" && c.Entry.Field.Shape.Node is { Count: > 0 });
+                    if (deeper.Group is null) break; deeper.Group.Add(deeper.Entry);
+                    var next = form.Groups.SelectMany(x => x.Rows).First(r => r.Name == deeper.Entry.Field.Name); Assert.Equal(EditorKind.Object, next.Kind); form = next.Nested!;
+                }
+                if (inner is null) { noInner++; continue; }
                 inner.Text = "value-" + found; inner.Commit();
-                if (inner.Error.Length > 0) continue;                                    // a field that wants a number or a pattern: this probe writes plain text, the reason shown is the right answer
-                var obj = Assert.IsType<JsonObject>(item.Item[entry.Field.Name]); Assert.True(obj.ContainsKey(inner.Name)); Assert.True(vm.Dirty); edited++;
+                if (inner.Error.Length > 0) { refused++; continue; }
+                var obj = Assert.IsType<JsonObject>(item.Item[entry.Field.Name]); Assert.True(obj.ToJsonString().Contains(inner.Text), "the typed value is in the user's JSON, inside the object"); Assert.True(vm.Dirty); edited++;
             }
             Assert.True(found >= 1, "the real template and schema should offer at least one object field to add");
-            Assert.True(edited >= 1, "at least one nested text field should accept a plain value");
+            Assert.True(edited >= 1, $"at least one nested text field should accept a plain value (found {found}, noOffer {noOffer}, noInner {noInner}, refused {refused}: {string.Join(' ', names)})");
             vm.RevertCmd.Execute(null); Assert.False(vm.Dirty); Assert.Equal(before, File.ReadAllText(paths.TemplateFile));
         }
         finally { Directory.Delete(dir, true); }
@@ -123,7 +134,7 @@ public class StructureNestedTests
         var (vm, dir, _) = Make();
         try
         {
-            var hit = Candidates(vm).FirstOrDefault(c => c.Entry.Field.Shape.Kind == "union" && c.Entry.Field.Shape.Alts.Any(a => a.Kind == "object") && c.Entry.Field.Shape.Alts.Any(a => a.Kind != "object")); Assert.NotNull(hit.Group);
+            var hit = Candidates(vm).ToList().FirstOrDefault(c => c.Entry.Field.Shape.Kind == "union" && c.Entry.Field.Shape.Alts.Any(a => a.Kind == "object") && c.Entry.Field.Shape.Alts.Any(a => a.Kind != "object")); Assert.NotNull(hit.Group);
             vm.SectionIndex = hit.Section; var item = vm.Items[hit.Row.Index]; vm.Selected = item; vm.Form!.Groups.First(x => x.Entries.Any(e => e.Field.Name == hit.Entry.Field.Name)).Add(hit.Entry);
             var field = vm.Form!.Groups.SelectMany(x => x.Rows).First(r => r.Name == hit.Entry.Field.Name); Assert.Equal(EditorKind.Union, field.Kind); Assert.True(field.CanSwitchUnion);
             Assert.True(field.UnionShort); Assert.Null(field.Nested);
