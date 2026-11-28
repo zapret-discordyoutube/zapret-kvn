@@ -9,9 +9,16 @@ public sealed class UpdateVM : Obs
     readonly string _installDir; readonly FileUpdater _files; readonly Func<string, IReadOnlyList<Neighbour>> _neighbours; UpdatePlan? _plan; string _planLine = ""; readonly Action<string> _toast, _log; readonly Action<Action> _post; readonly Action _exit; UpdateOffer? _offer; string _status = "Проверка ещё не запускалась"; string _notes = ""; double _progress; bool _busy;
     public UpdateVM(string installDir, string dataDir, Func<string, IReadOnlyList<Neighbour>> neighbours, Action<string> toast, Action<string> log, Action<Action> post, Action exit) { _installDir = installDir; _files = new FileUpdater(installDir, dataDir); _neighbours = neighbours; _toast = toast; _log = log; _post = post; _exit = exit; CheckCmd = Cmd.Async(CheckAsync, e => Fail(e)); InstallCmd = Cmd.Async(InstallAsync, e => Fail(e)); }
     public string CurrentVersion => UpdateSettings.InstalledVersion();
-    public string Status { get => _status; private set => Set(ref _status, value); } public string Notes { get => _notes; private set => Set(ref _notes, value); }
-    public double Progress { get => _progress; private set => Set(ref _progress, value); } public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) Raise(nameof(Idle)); } } public bool Idle => !_busy;
+    public string Status { get => _status; private set { if (Set(ref _status, value)) RaiseState(); } } public string Notes { get => _notes; private set { if (Set(ref _notes, value)) Raise(nameof(HasNotes)); } } public bool HasNotes => _notes.Length > 0;
+    public double Progress { get => _progress; private set { if (Set(ref _progress, value)) Raise(nameof(ProgressPercent), nameof(ProgressText)); } } public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { Raise(nameof(Idle)); RaiseState(); } } } public bool Idle => !_busy;
     public bool HasOffer => _offer is not null;
+    /// The state of the page for the big icon and its colour: "busy" (checking or downloading: the arrows turn), "offer" (a new version waits), "ok" (up to date), "idle" (not checked yet or failed).
+    public string StateKey => _busy ? "busy" : _offer is not null ? "offer" : _status.Contains("последняя", StringComparison.Ordinal) ? "ok" : "idle";
+    public string StateGlyph => StateKey switch { "busy" => "\uE895", "offer" => "\uE896", "ok" => "\uE73E", _ => "\uE777" };
+    /// A colour name the shared status brush converter knows: blue while working, amber when something waits for the person, green when up to date.
+    public string StateColor => StateKey switch { "busy" => "running", "offer" => "warn", "ok" => "ok", _ => "idle" };
+    public double ProgressPercent => _progress * 100; public string ProgressText => _busy && _progress > 0 ? $"{_progress * 100:0}%" : "";
+    void RaiseState() => Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText));
     /// How the update will travel: by files (how much instead of how much) or by the installer.
     public string PlanLine { get => _planLine; private set => Set(ref _planLine, value); }
     public FileUpdater Files => _files;
@@ -25,14 +32,14 @@ public sealed class UpdateVM : Obs
 
     async Task CheckAsync()
     {
-        Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer)); Notes = "";
+        Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor)); Notes = "";
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(40) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion);
         var offer = await new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, UpdateSettings.InstalledVersion());
         bool bad = offer is not null && _files.IsBad(offer.Version); if (bad) offer = null;
         UpdatePlan? plan = null; if (offer is not null && _files.Available) plan = await Task.Run(() => _files.Plan(offer.Manifest));
         _post(() =>
         {
-            _offer = offer; _plan = plan; Raise(nameof(HasOffer)); Notes = offer?.Notes ?? ""; Busy = false;
+            _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor)); Notes = offer?.Notes ?? ""; Busy = false;
             Status = bad ? "Эта версия не запустилась на этом компьютере и откатилась: повторно не предлагается" : offer is null ? "Установлена последняя версия" : $"Доступна версия {offer.Version}";
             PlanLine = plan is null ? (offer is null ? "" : "Обновление установщиком целиком") : plan.UseInstaller ? $"Обновление установщиком целиком ({plan.Reason})" : plan.Fetch.Count == 0 ? "Скачивать нечего: нужные файлы уже есть" : $"По файлам: {FormatMb(plan.FetchBytes)} вместо {FormatMb(offer!.Manifest.Installer?.Size ?? plan.PackBytes)}";
         });

@@ -34,7 +34,7 @@ public sealed class MarkdownView : StackPanel
         }
     }
 
-    static TextBlock Text(MdBlock b, double size, FontWeight weight, double opacity = 1)
+    static TextBlock Text(MdBlock b, double size, Windows.UI.Text.FontWeight weight, double opacity = 1)
     {
         var tb = new TextBlock { FontSize = size, FontWeight = weight, Opacity = opacity, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, LineHeight = size + 8 };
         foreach (var sp in b.Spans)
