@@ -21,7 +21,7 @@
     </Border>
     <Border Style="{StaticResource Card}" Padding="24,18" Margin="0,0,0,14" Visibility="{Binding Updates.HasNotes, Converter={StaticResource Vis}}">
       <StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,4"><FontIcon Glyph="&#xE8F1;" FontSize="16" VerticalAlignment="Center"/><TextBlock Text="Что нового" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,4"><FontIcon Glyph="&#xE946;" FontSize="16" VerticalAlignment="Center"/><TextBlock Text="О выпуске" FontSize="16" FontWeight="SemiBold"/></StackPanel>
         <ctl:MarkdownView x:Name="NotesView" Markdown="{Binding Updates.Notes}" Margin="0,8,0,0"/>
       </StackPanel>
     </Border>
