@@ -160,6 +160,44 @@ public class RealCoreTests
         Assert.Contains(snapshots, s => s.Text.Contains("processPath", StringComparison.Ordinal));
     }
 
+    /// The native pool (provider file + selector): two REAL sing-box Shadowsocks servers on loopback (the same real core, started as servers), the client plan with both in the pool, a page through the first, then the first
+    /// server is stopped and the second is selected through the Clash API without restarting the front: the page loads again. No real sing-box-owned server exists in the test subscription, so loopback servers are the honest stand-in.
+    [RealCoreFact]
+    public async Task Real_sing_box_pool_switches_to_another_server_through_the_clash_api_without_restarting_the_front()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-pool-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(work);
+        int[] ports = { 18381, 18382 }; var servers = new List<Process>(); var key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        try
+        {
+            foreach (var port in ports)
+            {
+                var cfg = Path.Combine(work, $"server{port}.json");
+                File.WriteAllText(cfg, new System.Text.Json.Nodes.JsonObject { ["log"] = new System.Text.Json.Nodes.JsonObject { ["level"] = "error" }, ["inbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["type"] = "shadowsocks", ["listen"] = "127.0.0.1", ["listen_port"] = port, ["method"] = "2022-blake3-aes-128-gcm", ["password"] = key }), ["outbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["type"] = "direct" }) }.ToJsonString());
+                var psi = new ProcessStartInfo(bundle.SingBox) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = bundle.Directory }; foreach (var a in new[] { "run", "-c", cfg }) psi.ArgumentList.Add(a); servers.Add(Process.Start(psi)!);
+            }
+            await Task.Delay(1500);
+            PlanNode Node(int i) => PlanNode.From(LinkParser.ParseSingle($"ss://{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("2022-blake3-aes-128-gcm:" + key)).TrimEnd('=')}@127.0.0.1:{ports[i]}#pool{i}"), $"pool-{i}");
+            var pool = new List<PlanNode> { Node(0), Node(1) }; var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
+            var plan = RuntimePlanner.PlanProxy(doc, pool[0], new SystemPlanEnvironment(bundle, work), "default.json", pool);
+            Assert.NotNull(plan["provider_payload"]); Assert.Equal(2, plan["selector_tags"]!.AsObject().Count);
+            await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+            await session.StartAsync(plan, cts.Token); int clash = plan["clash_api_port"]!.GetValue<int>();
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{session.HttpPort}"), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(25) };
+            Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+            using var api = new HttpClient(new HttpClientHandler { UseProxy = false });
+            async Task<string> Now() => System.Text.Json.JsonDocument.Parse(await api.GetStringAsync($"http://127.0.0.1:{clash}/proxies/proxy", cts.Token)).RootElement.GetProperty("now").GetString()!;
+            Assert.Equal(plan["selected_outbound_tag"]!.ToString().Split('/')[1], (await Now()).Split('/').Last());
+            var frontBefore = Process.GetProcessesByName("sing-box").Select(p => p.Id).ToHashSet();
+            servers[0].Kill(true); await Task.Delay(500);
+            var second = plan["selector_tags"]!["pool-1"]!.ToString(); await ConnectionSession.SelectOutboundAsync(clash, "proxy", second, cts.Token);
+            Assert.Equal(second.Split('/').Last(), (await Now()).Split('/').Last());
+            Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/?second", cts.Token));
+            Assert.Subset(Process.GetProcessesByName("sing-box").Select(p => p.Id).ToHashSet(), frontBefore.Where(id => id != servers[0].Id).ToHashSet());   // the front was not restarted
+            await session.StopAsync(); Assert.False(File.Exists(Path.Combine(work, "runtime", "singbox_nodes.json")), "the provider file holds the servers' keys: it must be gone");
+        }
+        finally { foreach (var s in servers) { try { if (!s.HasExited) s.Kill(true); } catch (InvalidOperationException) { } } try { Directory.Delete(work, true); } catch (IOException) { } }
+    }
+
     /// The public address as the machine sees it, with no proxy setting. (The template blocks api.ipify.org, ifconfig.me and similar on purpose.)
     static async Task<string> PublicAddress()
     {

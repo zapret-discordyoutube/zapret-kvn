@@ -83,6 +83,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar" or "naive_sidecar" or "native_singbox"))
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             var front = Write("sing-box.json", plan["singbox_config"]!);
+            // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
+            if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
             SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
             TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
             // The front does not need the relay to be listening (its outbound connects lazily), so both come up at the same time: the start takes
@@ -92,6 +94,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var frontTask = StartFrontAsync(front, clash, both.Token);
             try { await Task.WhenAll(sidecarTask, frontTask); }
             catch { both.Cancel(); try { await Task.WhenAll(sidecarTask, frontTask); } catch { } throw (sidecarTask.IsFaulted ? sidecarTask : frontTask.IsFaulted ? frontTask : sidecarTask.IsCanceled ? sidecarTask : frontTask).Exception?.InnerException ?? new OperationCanceledException(ct); }
+            // The front starts on an inert target; the selected member of the provider is pinned through the Clash API before the connection is declared up.
+            if (outcome == "native_singbox" && plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } selected && clash > 0) await SelectOutboundAsync(clash, "proxy", selected, ct);
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
         }
@@ -101,6 +105,32 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var tail = Tail(); await TearDownAsync(); State = SessionState.Failed;
             if (e is SessionException) throw;
             throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
+        }
+    }
+
+    void WriteProviderFile(JsonNode config, JsonObject payload)
+    {
+        var provider = (config["providers"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(p => p["tag"]?.ToString() == "__app_nodes");
+        if (provider?["path"]?.ToString() is not { Length: > 0 } path) throw new SessionException("StartFailed", "в плане есть серверы пула, но нет файла провайдера", Array.Empty<string>());
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, payload.ToJsonString(), new System.Text.UTF8Encoding(false));
+    }
+
+    /// Port of `selector_api.select_outbound_when_ready`: PUT /proxies/<selector> {"name": tag}; a refused connection or a timeout means the control plane is not ready yet and is retried until the window ends;
+    /// an HTTP answer is authoritative and is never retried (the core is ready and refused the target: a restart cannot repair an invalid member).
+    public static async Task SelectOutboundAsync(int clashApiPort, string selector, string tag, CancellationToken ct, double windowSeconds = 12.0)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1) }; var deadline = DateTime.UtcNow.AddSeconds(windowSeconds); string last = "";
+        while (true)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{clashApiPort}/proxies/{Uri.EscapeDataString(selector)}") { Content = new StringContent(new JsonObject { ["name"] = tag }.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+                using var reply = await http.SendAsync(request, ct); if ((int)reply.StatusCode is >= 200 and < 300) return;
+                throw new SessionException("StartFailed", $"sing-box не принял выбранный сервер пула: HTTP {(int)reply.StatusCode}", Array.Empty<string>());
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { last = e.Message; }
+            if (DateTime.UtcNow >= deadline) throw new SessionException("NotReady", "sing-box не отвечает на выбор сервера пула: " + last, Array.Empty<string>());
+            await Task.Delay(250, ct);
         }
     }
 

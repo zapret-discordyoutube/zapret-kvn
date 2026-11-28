@@ -54,7 +54,7 @@ public static class WarpEdges
         try { document = JsonNode.Parse(new System.Text.UTF8Encoding(false, true).GetString(Convert.FromBase64String(text))); } catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or System.Text.DecoderFallbackException) { return "invalid"; }
         if (document is not JsonObject d || !(d["v"] is JsonValue v && IsInt(v, out var version) && version == 1) || d["edges"] is not JsonArray) return "invalid";
         var edges = Valid(d["edges"]); var target = EdgesPath(Path.Combine(directory, "warp-entry-profile.json"));
-        if (edges.Count == 0) { try { File.Delete(target); return File.Exists(target) ? "same" : "written"; } catch (IOException) { return "same"; } }
+        if (edges.Count == 0) { if (!File.Exists(target)) return "same"; try { File.Delete(target); return "written"; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "same"; } }   // nothing to remove: "same", like the OSError of unlink
         var json = new JsonObject { ["v"] = 1, ["edges"] = edges }.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         try { if (File.Exists(target) && File.ReadAllText(target) == json) return "same"; } catch (IOException) { }
         Directory.CreateDirectory(Path.GetDirectoryName(target)!); var tmp = Path.Combine(Path.GetDirectoryName(target)!, ".warp-edges-" + Guid.NewGuid().ToString("N")[..8]);

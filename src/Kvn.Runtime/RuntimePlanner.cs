@@ -64,7 +64,7 @@ public static class RuntimePlanner
             ProtocolCore.Amnezia => PlanAmneziaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool, ipv6First),
             ProtocolCore.Naive => PlanNaiveSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, ipv6First),
+            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, ipv6First, pool),
         };
     }
 
@@ -86,9 +86,32 @@ public static class RuntimePlanner
     }
 
     /// The protocols sing-box itself owns: the selected node becomes the `proxy` outbound; a domain server resolves through the bootstrap resolver and leaves directly.
-    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, bool ipv6First = false)
+    public const string ProviderTag = "__app_nodes", OutboundPrefix = "node_";
+    static string SingboxOutboundTag(string nodeId) => OutboundPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nodeId))).ToLowerInvariant()[..20];
+
+    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, bool ipv6First = false, IReadOnlyList<PlanNode>? pool = null)
     {
         var native = SingboxOutbound.Build(node, "proxy");
+        // The servers of the pool that sing-box itself owns go to a provider file (`__app_nodes`): `proxy` becomes a selector over it, and another server of the pool is one Clash API `select`, no restart.
+        var selectorTags = new JsonObject(); var providerOutbounds = new JsonArray();
+        foreach (var pooled in pool ?? Array.Empty<PlanNode>())
+        {
+            if (SingboxOutbound.IsEndpoint(pooled.Outbound) || pooled.Core != ProtocolCore.SingBox) continue;
+            var tag = SingboxOutboundTag(pooled.Id); JsonObject pooledOutbound;
+            try { pooledOutbound = SingboxOutbound.Build(pooled, tag); } catch (ArgumentException) { continue; }
+            selectorTags[pooled.Id] = $"{ProviderTag}/{tag}"; providerOutbounds.Add(pooledOutbound);
+            EnsureProxyServerBootstrapContract(runtime, pooledOutbound, pooled.Server, ipv6First, env);
+        }
+        if (selectorTags.ContainsKey(node.Id) && providerOutbounds.Count > 0)
+        {
+            // Provider members are registered after selector construction, so startup uses an inert local target and the session pins the selected provider member through the Clash API before exposing TUN or the system proxy.
+            ((JsonArray)runtime["outbounds"]!)[proxyIndex] = new JsonObject { ["type"] = "selector", ["tag"] = "proxy", ["outbounds"] = new JsonArray((JsonNode?)"direct"), ["providers"] = new JsonArray((JsonNode?)ProviderTag), ["default"] = "direct", ["interrupt_exist_connections"] = true };
+            ReplaceOrAppendTagged(SingboxContracts.EnsureArray(runtime, "providers"), ProviderTag, new JsonObject { ["type"] = "local", ["tag"] = ProviderTag, ["path"] = env.Path("SINGBOX_PROVIDER_FILE") });
+            DnsContract.Validate(runtime);
+            var pooledPlan = NewPlan("native_singbox", doc, sourcePath, runtime, true, true, sel, clash);
+            pooledPlan["selector_tags"] = selectorTags; pooledPlan["provider_payload"] = new JsonObject { ["outbounds"] = providerOutbounds }; pooledPlan["selected_outbound_tag"] = selectorTags[node.Id]!.ToString();
+            return pooledPlan;
+        }
         ((JsonArray)runtime["outbounds"]!)[proxyIndex] = native;
         EnsureProxyServerBootstrapContract(runtime, native, node.Server, ipv6First, env);
         DnsContract.Validate(runtime);
