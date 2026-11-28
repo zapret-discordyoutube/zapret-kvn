@@ -1,6 +1,6 @@
 # The file-level update through the REAL launcher and the REAL app, on a real package root (elevated: tools/win10_admin_ps1.sh).
 # OLD = the portable zip of one real build, NEW = the release folder (pack + list) of the next real build, both kept by win10_pack.ps1 in C:\Users\privacy\kvn-releases\<version>.
-param([string]$Old = '0.9.0-dev2', [string]$New = '0.9.0-dev3')
+param([string]$Old = '0.9.0-dev7', [string]$New = '0.9.0-dev8')
 $out = "C:\Users\privacy\kvn-update-e2e-log.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
 $base = "C:\Users\privacy\kvn-upd-e2e"; Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
