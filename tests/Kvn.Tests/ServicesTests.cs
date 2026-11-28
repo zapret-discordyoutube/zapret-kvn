@@ -341,6 +341,26 @@ public class PingTests
     }
 
     [RealCoreFact]
+    public async Task Real_servers_speed_is_measured_by_a_real_download_through_their_own_core_and_a_pass_skips_what_needs_a_connection()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var servers = new[] { "vless", "hysteria2", "awg" }.Select(scheme => lib.State.Servers.First(s => s.Scheme == scheme || (scheme == "awg" && s.Scheme == "wireguard"))).ToList();
+        var measured = new List<SpeedOutcome>(); var skipped = new List<(string Id, string Why)>(); var percents = new List<int>(); int progressFinished = 0;
+        using var svc = new SpeedService(probe, pause: () => TimeSpan.FromMilliseconds(100));
+        svc.Measured += o => { lock (measured) measured.Add(o); }; svc.Skipped += (id, why) => { lock (skipped) skipped.Add((id, why)); }; svc.Percent += (_, p) => { lock (percents) percents.Add(p); }; svc.Progress += (_, _, finished) => { if (finished) Interlocked.Increment(ref progressFinished); };
+        Assert.True(svc.Start(servers.Select(s => (s.Id, PlanNode.From(s.ToImported(), s.Id), ""))));
+        Assert.False(svc.Start(servers.Select(s => (s.Id, PlanNode.From(s.ToImported(), s.Id), ""))), "a second pass must not start while one runs");
+        var deadline = DateTime.UtcNow.AddSeconds(150); while (DateTime.UtcNow < deadline && svc.Busy) await Task.Delay(300);
+        Assert.False(svc.Busy, "the pass must finish"); Assert.Equal(1, progressFinished);
+        Assert.Equal(2, measured.Count); Assert.Single(skipped); Assert.Contains("только подключением", skipped[0].Why);
+        var report = new List<string>();
+        foreach (var o in measured) { var scheme = servers.First(s => s.Id == o.ServerId).Scheme; Assert.True(o.Result.State == ProbeResult.Ok && o.Result.Mbps > 0, $"{scheme}: {o.Result.State} {o.Result.Reason}"); report.Add($"{scheme} {o.Result.Mbps:0.0} MB/s"); }
+        Assert.Contains(100, percents); Assert.Contains(percents, p => p is > 0 and < 100);   // the row shows progress while the download runs
+        await Task.Delay(500); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "speed: " + string.Join(", ", report) + Environment.NewLine);
+    }
+
+    [RealCoreFact]
     public async Task One_connection_serves_all_copies_of_a_server_and_a_cancelled_pass_leaves_the_queue_untouched()
     {
         var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);

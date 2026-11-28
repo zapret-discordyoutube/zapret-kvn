@@ -20,6 +20,13 @@ public sealed class ServerItem : Obs
     public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark)); } }
     public string PingText => _ping <= 0 ? "—" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
     public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
+    double _speed; int _speedPct = -1;
+    /// Last measured speed, MB/s (0 = never measured, -1 = the test could not get a download through this server).
+    public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind)); } }
+    /// Progress of a running test of this server, 0..100; -1 = none.
+    public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText)); } }
+    public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "—" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
+    public string SpeedKind => _speed == 0 ? "none" : _speed < 0 ? "bad" : _speed >= 5 ? "good" : _speed >= 1 ? "mid" : "bad";
     public string Star => _fav ? "" : "";
     public string CurrentMark => _cur ? "●" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).

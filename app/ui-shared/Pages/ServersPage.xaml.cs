@@ -15,7 +15,7 @@ public partial class ServersPage : UserControl, IPage
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not ServerRow { IsHeader: false } row) return; vm.SelectedRow = row;
             var f = new MenuFlyout();
             void Add(string t, string g, System.Windows.Input.ICommand c) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
-            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
+            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("Проверить скорость", "\uEC4A", vm.SpeedSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
             var (maskNow, maskChoices) = vm.MaskingMenuFor(row.Server);
             if (maskChoices.Count > 0)
             {

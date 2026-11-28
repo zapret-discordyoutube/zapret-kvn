@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Kvn.Cores;
 using Kvn.Import;
+using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
 namespace Kvn.Core;
@@ -13,7 +14,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ZapretService _zapret; readonly MaskingRuntime _masking; string _maskingApplied = "";
+    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; string _maskingApplied = "";
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -72,7 +73,13 @@ public sealed class MainVM : Obs
         Routing = new RoutingVM(new RoutingConfig(_paths), _paths, () => Dialogs, t => ShowToast(t), Log, _post);
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
-        _pinger = new PingService(new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns), () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null);
+        var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns); var gate = new ProbeGate();
+        _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate);
+        _speed = new SpeedService(probe, gate);
+        _speed.Measured += o => _post(() => OnSpeedMeasured(o));
+        _speed.Skipped += (id, why) => _post(() => _speedSkipped.Add(why));
+        _speed.Percent += (id, p) => _post(() => { if (All.FirstOrDefault(x => x.StoredId == id) is { } row) row.SpeedPercent = p >= 100 ? -1 : p; });
+        _speed.Progress += (done, total, finished) => _post(() => OnSpeedProgress(done, total, finished));
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
         _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); });
         All = new(); Subs = new(); Cores = new(LoadCores());
@@ -96,6 +103,8 @@ public sealed class MainVM : Obs
             if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по одному, с паузой 10–20 секунд между серверами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
             _pinger.Request(targets);
         });
+        SpeedAllCmd = Cmd.Async(() => SpeedAsync(null), e => ShowToast("Ошибка: " + e.Message));
+        SpeedSelectedCmd = Cmd.Async(() => SpeedAsync(Selected is null ? null : new[] { Selected }), e => ShowToast("Ошибка: " + e.Message));
         FavoriteCmd = new Cmd(() => { if (Selected != null) { Selected.Favorite = !Selected.Favorite; _lib.SetFavorite(Selected.StoredId, Selected.Favorite); Rebuild(); } });
         DeleteCmd = new Cmd(() =>
         {
@@ -254,7 +263,7 @@ public sealed class MainVM : Obs
     public void Shutdown()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); Stats.Save(true);
+        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _speed.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
@@ -315,6 +324,33 @@ public sealed class MainVM : Obs
         else if (o.Result.State == ProbeResult.NoAnswer) { row.Ping = 9999; Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); }
         else { Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_pingTotal <= 1) ShowToast(o.Result.Reason); }
         RefreshTop();
+    }
+    // ---- speed test: one server at a time through its own temporary core, random order, a pause between servers ----
+    int _speedDone, _speedTotal; bool _speeding; readonly List<string> _speedSkipped = new();
+    public string SpeedAllText => _speeding ? $"Остановить ({_speedDone} из {_speedTotal})" : "Тест скорости";
+    public Cmd SpeedAllCmd { get; private set; } = null!; public Cmd SpeedSelectedCmd { get; private set; } = null!;
+    void OnSpeedMeasured(SpeedOutcome o)
+    {
+        var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return;
+        if (o.Result.State == ProbeResult.Ok && o.Result.Mbps is { } mbps) { row.Speed = mbps; Log("INFO", "speed", $"«{row.Name}»: {mbps:0.0} МБ/с"); }
+        else { row.Speed = -1; Log("WARN", "speed", $"«{row.Name}»: {(o.Result.Reason.Length > 0 ? o.Result.Reason : "нет ответа")}"); }
+    }
+    void OnSpeedProgress(int done, int total, bool finished)
+    {
+        _speedDone = done; _speedTotal = total; _speeding = !finished; Raise(nameof(SpeedAllText));
+        if (!finished) return;
+        foreach (var row in All) row.SpeedPercent = -1;
+        // skipped servers are told once, in one line: one popup per server gave dozens on a list of native servers
+        if (_speedSkipped.Count > 0) { var distinct = _speedSkipped.Distinct().ToList(); Log("INFO", "speed", $"Пропущено серверов: {_speedSkipped.Count}. " + string.Join("; ", distinct.Take(3))); ShowToast($"Не измерено через ядро: {_speedSkipped.Count} (причины в журнале)"); _speedSkipped.Clear(); }
+    }
+    /// Starts a pass over the given servers (all when null); a second press stops it.
+    async Task SpeedAsync(IReadOnlyList<ServerItem>? rows)
+    {
+        if (_speed.Busy) { _speed.Cancel(); ShowToast("Тест скорости остановлен"); return; }
+        var targets = (rows ?? All.ToList()).Select(r => (Row: r, Stored: _lib.State.Servers.FirstOrDefault(x => x.Id == r.StoredId))).Where(t => t.Stored is not null).ToList(); if (targets.Count == 0) return;
+        if (targets.Count > 1 && !await Dialogs!.Confirm("Проверить скорость всех серверов?", $"Серверов: {targets.Count}. Каждый скачивает тестовый файл несколько секунд, по одному, с паузой 10–20 секунд между серверами, чтобы оператор связи не увидел список серверов разом. Это тратит трафик и время, тест можно остановить.", "Начать")) return;
+        _speedSkipped.Clear(); foreach (var t in targets) t.Row.SpeedPercent = -1;
+        _speed.Start(targets.Select(t => (t.Stored!.Id, PlanNode.From(t.Stored.ToImported(), t.Stored.Id), t.Row.Country)));
     }
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";

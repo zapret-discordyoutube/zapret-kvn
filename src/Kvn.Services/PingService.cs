@@ -15,6 +15,8 @@ public sealed class ProbeGate
     /// The pause between servers of one "ping all" pass: separate connections on the wire, not a fan.
     public static readonly (double Low, double High) SweepPauseSeconds = (10.0, 20.0);
     readonly object _gate = new(); readonly Queue<Record> _journal = new(); const int JournalLimit = 512;
+    /// One probe core at a time across the whole app (latency and speed): two measurements side by side are a volley on the wire and spoil each other's numbers.
+    public SemaphoreSlim Turn { get; } = new(1, 1);
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
@@ -92,6 +94,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                 _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
                 await Task.Delay(Random.Shared.Next(0, 120), ct);   // a random start blurs an even volley
                 ProbeResult result;
+                await _gate.Turn.WaitAsync(ct);
                 try
                 {
                     result = target.SessionPort > 0
@@ -99,6 +102,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                         : await probe.ProbeNodeAsync(target.Node, ct: ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
+                finally { _gate.Turn.Release(); }
                 List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
                 foreach (var id in ids)
                 {
