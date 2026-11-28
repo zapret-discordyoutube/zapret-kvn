@@ -6,19 +6,12 @@
     <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,14">
       <StackPanel><TextBlock Text="{Binding Zapret.StatusTitle}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{Binding Zapret.StatusSub}" Style="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
     </Border>
-    <TextBlock Text="Пресет для сайтов" Style="{StaticResource Section}" Margin="2,0,0,8"/>
-    <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,8">
-      <ListView ItemsSource="{Binding Zapret.Presets}" SelectedItem="{Binding Zapret.Selected, Mode=TwoWay}" SelectionMode="Single" MaxHeight="300">
-        <ListView.ItemTemplate><DataTemplate>
-          <StackPanel Padding="4,8"><TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding Sub}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
-        </DataTemplate></ListView.ItemTemplate>
-      </ListView>
+    <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,18">
+      <Grid ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel><TextBlock Text="Пресет для сайтов" FontWeight="SemiBold"/><TextBlock Text="{Binding Zapret.PresetName}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
+        <Button Grid.Column="1" Command="{Binding GoCmd}" CommandParameter="zapret/presets" Padding="16,7" VerticalAlignment="Center"><StackPanel Orientation="Horizontal"><Icon Glyph="E8FD" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Выбрать пресет"/></StackPanel></Button>
+      </Grid>
     </Border>
-    <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-      <Button Content="Новый" Command="{Binding Zapret.NewCmd}" Padding="16,6" Margin="0,0,8,0"/>
-      <Button Content="Править" Command="{Binding Zapret.EditCmd}" IsEnabled="{Binding Zapret.HasSelected}" Padding="16,6" Margin="0,0,8,0"/>
-      <Button Content="Удалить" Command="{Binding Zapret.DeleteCmd}" IsEnabled="{Binding Zapret.HasSelected}" Padding="16,6"/>
-    </StackPanel>
     <TextBlock Text="Обход для самого VPN-сервера" Style="{StaticResource Section}" Margin="2,0,0,8"/>
     <Row Icon="E968" Title="TCP-серверы" Desc="{Binding Zapret.TcpHint}"><Button Content="{Binding Zapret.TcpStrategyName}" Command="{Binding Zapret.PickTcpCmd}" Padding="14,6" Margin="0,0,14,0" MinWidth="170"/><Toggle Bind="Zapret.TcpEnabled"/></Row>
     <Row Icon="E968" Title="QUIC-серверы" Desc="{Binding Zapret.QuicHint}"><Button Content="{Binding Zapret.QuicStrategyName}" Command="{Binding Zapret.PickQuicCmd}" Padding="14,6" Margin="0,0,14,0" MinWidth="170"/><Toggle Bind="Zapret.QuicEnabled"/></Row>

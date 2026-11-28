@@ -1,5 +1,5 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <StackPanel Width="560">
+  <StackPanel MaxWidth="900">
     <TextBlock Text="Куда отправить" Style="{StaticResource Muted}"/>
     <ComboBox ItemsSource="{Binding Targets}" SelectedIndex="{Binding Target, Mode=TwoWay}" HorizontalAlignment="Stretch" Margin="0,4,0,10"/>
     <TextBlock Text="Сайты (по одному в строке: 2ip.ru, *.site.com, full:, keyword:, regexp:, geosite:)" Style="{StaticResource Muted}"/>

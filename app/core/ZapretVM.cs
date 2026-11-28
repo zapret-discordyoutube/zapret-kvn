@@ -87,8 +87,9 @@ public sealed class ZapretVM : Obs
     void Failed(Exception e) { _log("ERROR", "zapret", e.Message); _toast(e.Message); _busy = false; Raise(nameof(Idle)); RaiseStatus(); }
 
     // ---- presets ----
-    public PresetItem? Selected { get => _selected; set { if (Set(ref _selected, value)) { if (value is not null && value.Name != _cfg.ZapretPreset) _cfg.ZapretPreset = value.Name; Raise(nameof(HasSelected)); } } }
+    public PresetItem? Selected { get => _selected; set { if (Set(ref _selected, value)) { if (value is not null && value.Name != _cfg.ZapretPreset) _cfg.ZapretPreset = value.Name; Raise(nameof(HasSelected), nameof(PresetName)); } } }
     public bool HasSelected => _selected is not null;
+    public string PresetName => _selected?.Name ?? "не выбран";
     public bool Available => _svc.Available;
     public bool Missing => !_svc.Available;
     public bool Idle => !_busy;

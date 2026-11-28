@@ -1,6 +1,6 @@
 <UserControl x:Class="Kvn.Ui.Dialogs.AddServerDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <StackPanel Width="480">
+  <StackPanel MaxWidth="900">
     <TextBlock Text="Ссылка сервера (vless://, hysteria2://) или конфиг WireGuard / AmneziaWG" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-    <TextBox Text="{Binding Link, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Вставьте ссылку или текст конфига" AcceptsReturn="True" TextWrapping="Wrap" Height="150" Margin="0,6,0,0"/>
+    <TextBox Text="{Binding Link, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Вставьте ссылку или текст конфига" AcceptsReturn="True" TextWrapping="Wrap" Height="200" Margin="0,6,0,0"/>
   </StackPanel>
 </UserControl>

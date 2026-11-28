@@ -1,5 +1,5 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <StackPanel Width="620">
+  <StackPanel MaxWidth="900">
     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,12"/>
     <ProgressBar IsIndeterminate="True" Visibility="{Vis Running}" Margin="0,0,0,10"/>
     <ItemsControl ItemsSource="{Binding Rows}">
