@@ -43,7 +43,8 @@ public sealed class MainVM : Obs
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
         Cfg.PropertyChanged += (_, e) =>
         {
-            SaveSettings(); if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy)) { Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
+            SaveSettings(); if (e.PropertyName == nameof(Settings.ListMode)) _trail.Clear();
+            if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy) or nameof(Settings.ListMode)) { if (e.PropertyName == nameof(Settings.GroupBy)) _trail.Clear(); Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
@@ -714,6 +715,28 @@ public sealed class MainVM : Obs
     /// One collection for the life of the page: a rebuild applies only the inserts, moves and removals (see `Rebuild`), so the table keeps its rows, selection and scroll position.
     public BulkRows Rows { get; } = new();
     readonly Dictionary<ServerItem, ServerRow> _serverRows = new(); readonly Dictionary<string, ServerRow> _headerRows = new();
+    // ---- folders view ----
+    readonly List<string> _trail = new();   // the paths of the folders that are open, outermost first
+    public ObservableCollection<GroupCard> Cards { get; } = new(); public ObservableCollection<Crumb> Crumbs { get; } = new(); public bool HasCards => Cards.Count > 0;
+    public Cmd OpenGroupCmd => new(p => { if (p is GroupCard c) { _trail.Add(c.Path); Rebuild(); } });
+    /// A click on a crumb goes back to that folder («Все серверы» = the top).
+    public Cmd GoCrumbCmd => new(p => { if (p is Crumb c) { int at = c.Path.Length == 0 ? -1 : _trail.IndexOf(c.Path); _trail.RemoveRange(at + 1, _trail.Count - at - 1); Rebuild(); } });
+    public Cmd UpCmd => new(() => { if (_trail.Count > 0) { _trail.RemoveAt(_trail.Count - 1); Rebuild(); } });
+    // ---- the filters that are on, as chips above the list ----
+    public ObservableCollection<FilterChip> Chips { get; } = new(); public bool HasChips => Chips.Count > 0;
+    void RefreshChips()
+    {
+        var now = new List<(string Text, Action Clear)>();
+        if (_countryFilter.Length > 0) now.Add(("Страна: " + CountryNames.Title(_countryFilter), () => CountryFilter = ""));
+        if (_srcFilter.Length > 0) now.Add(("Подписка: " + _srcFilter, () => SourceFilter = ""));
+        if (_coreFilter.Length > 0) now.Add(("Ядро: " + _coreFilter, () => CoreFilter = ""));
+        if (_statusFilter.Length > 0) now.Add(("Состояние: " + _statusFilter switch { "alive" => "отвечают", "dead" => "не отвечают", _ => "не проверялись" }, () => StatusFilter = ""));
+        if (_protoFilter != 0) now.Add(("Протокол: " + ProtoNames[_protoFilter], () => ProtoFilter = 0));
+        if (_favOnly) now.Add(("Только избранные", () => FavOnly = false));
+        if (_search.Length > 0) now.Add(("Поиск: " + _search, () => Search = ""));
+        if (Chips.Select(c => c.Text).SequenceEqual(now.Select(n => n.Text))) return;
+        Chips.Clear(); foreach (var (text, clear) in now) Chips.Add(new FilterChip(text, new Cmd(clear))); Raise(nameof(HasChips));
+    }
     public string CountText { get => _count; private set => Set(ref _count, value); }
     public string Search { get => _search; set { if (Set(ref _search, value)) Rebuild(); } }
     public int ProtoFilter { get => _protoFilter; set { if (Set(ref _protoFilter, value)) Rebuild(); } }
@@ -759,13 +782,34 @@ public sealed class MainVM : Obs
         if (connected is not null) { rows.Add(HeaderOf("pin", "Подключено", 1, true, 0, () => { })); rows.Add(RowOf(connected, 1)); list = list.Where(x => x != connected).ToList(); }
         // the groups: the levels the user chose, in their order; a collapsed group keeps its header only
         var root = ServerGrouping.Build(list, GroupLevels.Parse(Cfg.GroupBy), Cfg.GroupSmart, (s, l) => facts[s].Value(l)); _lastRoot = root;
+        if (Cfg.IsPages)
+        {
+            // folders: the rows are the servers of the folder that is open, the cards are its sub-folders; a folder that no longer exists (a filter removed it) closes
+            var node = root; var crumbs = new List<Crumb> { new("Все серверы", "", false) };
+            for (int t = 0; t < _trail.Count; t++) { var next = node.Children.FirstOrDefault(c => c.Path == _trail[t]); if (next is null) { _trail.RemoveRange(t, _trail.Count - t); break; } node = next; crumbs.Add(new(next.Level == GroupLevel.Country ? CountryNames.Title(next.Value == "—" ? "" : next.Value) : next.Value.Length > 0 ? next.Value : "Без значения", next.Path, false)); }
+            crumbs[^1] = crumbs[^1] with { IsLast = true };
+            string Title(GroupNode<ServerItem> n) => n.Level == GroupLevel.Country ? CountryNames.Title(n.Value == "—" ? "" : n.Value) : n.Value.Length > 0 ? n.Value : "Без значения";
+            IEnumerable<ServerItem> Leaves(GroupNode<ServerItem> n) => n.Items.Concat(n.Children.SelectMany(Leaves));
+            var cards = node.Children.Select(c =>
+            {
+                var all = Leaves(c).ToList(); var alive = all.Where(x => x.Ping is > 0 and < 9999).ToList();
+                var summary = alive.Count == 0 ? "ещё не проверялись" : $"отвечают {alive.Count} из {all.Count} · лучший {alive.Min(x => x.Ping)} мс";
+                return new GroupCard { Path = c.Path, Title = Title(c), Count = c.Count, LevelTitle = GroupLevels.Title(c.Level), FlagCode = c.Level == GroupLevel.Country && c.Value != "—" ? c.Value : "", Summary = summary, HasConnected = all.Any(x => x.IsCurrent) };
+            }).ToList();
+            Cards.Clear(); foreach (var c in cards) Cards.Add(c); Crumbs.Clear(); foreach (var c in crumbs) Crumbs.Add(c);
+            foreach (var item in node.Items) rows.Add(RowOf(item, 0));
+            _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear();
+            SyncRows(rows); CountText = $"{node.Count} из {All.Count}" + (node.Children.Count > 0 ? $" · папок: {node.Children.Count}" : ""); if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow), nameof(HasCards)); RefreshTop(); RefreshChips();
+            return;
+        }
+        if (Cards.Count > 0) { Cards.Clear(); Crumbs.Clear(); Raise(nameof(HasCards)); }
         foreach (var (header, item, depth) in ServerGrouping.Flatten(root, _collapsed))
         {
             if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Level == GroupLevel.Country ? CountryNames.Title(header.Value == "—" ? "" : header.Value) : header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
             else rows.Add(RowOf(item!, depth + (connected is not null ? 0 : 0)));
         }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
-        SyncRows(rows); CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
+        SyncRows(rows); CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop(); RefreshChips();
     }
     /// Make `Rows` equal `target` with the fewest changes: rows that stay are left alone (no reload, no flicker), a server that moves is moved, only new rows are inserted.
     void SyncRows(List<ServerRow> target)

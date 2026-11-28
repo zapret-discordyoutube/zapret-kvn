@@ -108,6 +108,19 @@ public sealed class ServerRow : Obs
     public Cmd? ToggleCmd { get; set; }
 }
 
+/// A group shown as a card on the folder page: its name, how many servers it holds and how they are doing.
+public sealed class GroupCard
+{
+    public string Path { get; init; } = ""; public string Title { get; init; } = ""; public int Count { get; init; } public string LevelTitle { get; init; } = "";
+    /// The country code when the group is a country (the card shows its flag), otherwise "".
+    public string FlagCode { get; init; } = ""; public bool HasFlag => FlagCode.Length > 0; public bool NoFlag => FlagCode.Length == 0;
+    public string Summary { get; init; } = ""; public bool HasConnected { get; init; } public string CountText => Count.ToString();
+}
+/// One step of the path above the folder page (the first is «Все серверы»).
+public sealed record Crumb(string Title, string Path, bool IsLast) { public bool NotLast => !IsLast; }
+/// A filter that is on, shown as a chip above the list with a cross that turns it off.
+public sealed record FilterChip(string Text, Cmd Clear);
+
 public sealed class SubscriptionItem : Obs
 {
     string _status = "Обновлено"; bool _auto = true; string _updated = "";
@@ -185,7 +198,10 @@ public sealed class Settings : Obs
     [System.Text.Json.Serialization.JsonIgnore] public bool IsProxyMode => !_tun;
     /// "on" for the tile of the chosen mode: the colour of the two mode tiles.
     [System.Text.Json.Serialization.JsonIgnore] public string ProxyTileState => _tun ? "" : "on"; [System.Text.Json.Serialization.JsonIgnore] public string TunTileState => _tun ? "on" : "";
-    string _groupBy = "source", _sortBy = "ping"; bool _groupSmart = true;
+    string _groupBy = "source", _sortBy = "ping", _listMode = "tree"; bool _groupSmart = true;
+    /// How the server list is shown: "tree" (one table with nested groups) or "pages" (folders: cards of the groups, a click opens the group, a path of crumbs leads back).
+    public string ListMode { get => _listMode; set { if (Set(ref _listMode, value == "pages" ? "pages" : "tree")) Raise(nameof(IsPages), nameof(IsTree)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsPages => _listMode == "pages"; [System.Text.Json.Serialization.JsonIgnore] public bool IsTree => _listMode != "pages";
     /// The levels of the server list, in the order the user chose (`country+type`; empty = no groups): subscription, country, server, protocol, core. See `Kvn.Services.Servers.GroupLevels`.
     public string GroupBy { get => _groupBy; set => Set(ref _groupBy, value ?? ""); }
     /// Smart grouping: a level with one value inside a group is skipped (no «VLESS · 72» under every country).

@@ -21,6 +21,11 @@ public static class ViewFlyout
     static FrameworkElement Build(MainVM vm, Action again)
     {
         var cfg = vm.Cfg; var panel = new StackPanel { Width = 380, Spacing = 8, Padding = new Thickness(4) };
+        // ---- how the list is shown ----
+        panel.Children.Add(Head("Показывать")); var modes = new Grid { ColumnSpacing = 6 }; modes.ColumnDefinitions.Add(new ColumnDefinition()); modes.ColumnDefinitions.Add(new ColumnDefinition());
+        var tree = Chip("Список с группами", cfg.ListMode == "tree"); tree.HorizontalAlignment = HorizontalAlignment.Stretch; tree.Margin = new Thickness(0); tree.Click += (_, _) => { cfg.ListMode = "tree"; again(); };
+        var pages = Chip("Папки (по страницам)", cfg.ListMode == "pages"); pages.HorizontalAlignment = HorizontalAlignment.Stretch; pages.Margin = new Thickness(0); Grid.SetColumn(pages, 1); pages.Click += (_, _) => { cfg.ListMode = "pages"; again(); };
+        modes.Children.Add(tree); modes.Children.Add(pages); panel.Children.Add(modes);
         // ---- grouping ----
         panel.Children.Add(Head("Группировка")); var chips = new Grid { ColumnSpacing = 6, RowSpacing = 6 }; chips.ColumnDefinitions.Add(new ColumnDefinition()); chips.ColumnDefinitions.Add(new ColumnDefinition()); int n = 0;
         foreach (var (title, mode) in Presets) { var chosen = cfg.GroupBy == mode; var b = Chip(title, chosen); b.Click += (_, _) => { cfg.GroupBy = mode; again(); }; b.HorizontalAlignment = HorizontalAlignment.Stretch; b.Margin = new Thickness(0); if (n % 2 == 0) chips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Grid.SetRow(b, n / 2); Grid.SetColumn(b, n % 2); chips.Children.Add(b); n++; }

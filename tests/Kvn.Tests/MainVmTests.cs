@@ -149,6 +149,27 @@ public class PasteFlowTests
     }
 
     [RealDataFact]
+    public async Task The_folder_view_opens_group_after_group_and_the_crumbs_lead_back()
+    {
+        var accept = new RecordingDialogs(confirm: true); var (vm, data) = Make(accept);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).Select(x => x.node.Link).Distinct().Take(12).ToList();
+            Assert.True(await vm.PasteAsync(string.Join("\n", links))); var total = vm.All.Count; Assert.True(total >= 3);
+            vm.Cfg.GroupSmart = false; vm.Cfg.GroupBy = "country+type"; vm.Cfg.ListMode = "pages";
+            Assert.True(vm.HasCards); Assert.Empty(vm.Rows); Assert.Single(vm.Crumbs); Assert.Equal(vm.All.Select(x => x.Country).Distinct().Count(), vm.Cards.Count); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
+            Assert.All(vm.Cards, c => { Assert.True(c.HasFlag); Assert.NotEqual(c.FlagCode.ToLowerInvariant(), c.Title.ToLowerInvariant()); });   // a country card: the flag and the NAME
+            var first = vm.Cards[0]; vm.OpenGroupCmd.Execute(first); Assert.Equal(2, vm.Crumbs.Count); Assert.Equal(first.Title, vm.Crumbs[1].Title); Assert.True(vm.Crumbs[1].IsLast);
+            Assert.True(vm.HasCards); Assert.Equal(first.Count, vm.Cards.Sum(c => c.Count));   // the protocol folders of that country
+            vm.OpenGroupCmd.Execute(vm.Cards[0]); Assert.False(vm.HasCards); Assert.NotEmpty(vm.Rows); Assert.All(vm.Rows, r => Assert.False(r.IsHeader)); Assert.Equal(3, vm.Crumbs.Count);   // the last folder holds the servers
+            vm.GoCrumbCmd.Execute(vm.Crumbs[1]); Assert.Equal(2, vm.Crumbs.Count); Assert.True(vm.HasCards); vm.UpCmd.Execute(null); Assert.Single(vm.Crumbs); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
+            vm.CountryFilter = vm.All[0].Country; Assert.True(vm.HasChips); Assert.Single(vm.Chips); Assert.Single(vm.Cards); vm.Chips[0].Clear.Execute(null); Assert.False(vm.HasChips); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
+            vm.Cfg.ListMode = "tree"; Assert.False(vm.HasCards); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+
+    [RealDataFact]
     public async Task A_pasted_subscription_address_opens_the_subscription_window_and_the_details_window_opens_for_a_real_server()
     {
         var dialogs = new RecordingDialogs(confirm: false); var (vm, data) = Make(dialogs);
