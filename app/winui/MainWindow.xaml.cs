@@ -317,7 +317,7 @@ public sealed partial class MainWindow : Window
             }
             Action? copy = null;
             if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0) copy = () => { var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
-            await _w.ShowPage(vm.Title, panel, copy is null ? null : vm.CopyLabel, "Закрыть", copy is null ? null : () => { copy(); return false; });   // the copy button keeps the page open
+            await _w.ShowPage(vm.Title, new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Tag = "wide" }, copy is null ? null : vm.CopyLabel, "Закрыть", copy is null ? null : () => { copy(); return false; });   // the copy button keeps the page open
         }
         async Task<bool> Show(string title, object content, string ok)
         {
