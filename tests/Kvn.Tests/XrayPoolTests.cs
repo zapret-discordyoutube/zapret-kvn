@@ -13,12 +13,12 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class XrayPoolTests
 {
-    internal static Process StartServer(CoreBundle bundle, string work, int port, string uuid)
+    internal static Process StartServer(CoreBundle bundle, string work, int port, string uuid, string? accessLog = null)
     {
         var cfg = Path.Combine(work, $"xray-server{port}.json");
         File.WriteAllText(cfg, new JsonObject
         {
-            ["log"] = new JsonObject { ["loglevel"] = "error" },
+            ["log"] = accessLog is null ? new JsonObject { ["loglevel"] = "error" } : new JsonObject { ["loglevel"] = "info", ["access"] = accessLog },
             ["inbounds"] = new JsonArray(new JsonObject { ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "vless", ["settings"] = new JsonObject { ["clients"] = new JsonArray(new JsonObject { ["id"] = uuid }), ["decryption"] = "none" }, ["streamSettings"] = new JsonObject { ["network"] = "tcp" } }),
             ["outbounds"] = new JsonArray(new JsonObject { ["protocol"] = "freedom" }),
         }.ToJsonString());

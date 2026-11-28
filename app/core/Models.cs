@@ -37,6 +37,8 @@ public sealed class ServerItem : Obs
     public string CurrentMark => _cur ? "●" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";
+    /// A server a service may use: AmneziaWG and NaiveProxy have no helper for services yet.
+    public bool SlotCapable => Core is not ("amnezia" or "naive" or "Amnezia" or "Naive");
     public string StoredId { get; set; } = "";
     public bool Manual { get; set; }
     public string LinkText { get; set; } = "";
@@ -149,6 +151,12 @@ public sealed class Settings : Obs
     bool _warp;
     /// WARP as the entry to our server (default off): the connection enters through Cloudflare WARP and the provider never sees the server address.
     public bool WarpEntry { get => _warp; set => Set(ref _warp, value); }
+    bool _tourDone;
+    /// The tour was walked or closed: it does not start by itself again.
+    public bool TourDone { get => _tourDone; set => Set(ref _tourDone, value); }
+    Dictionary<string, string> _slotPins = new();
+    /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
+    public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
     // ---- Masking ("Маскировка"): the document in the format shared with Android (schema, enabled, global, overrides); decisions live in Kvn.Masking ----
     string _mask = "";
     public string MaskingDocument { get => _mask; set => Set(ref _mask, value ?? ""); }

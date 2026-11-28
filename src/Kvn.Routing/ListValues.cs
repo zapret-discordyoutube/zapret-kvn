@@ -10,6 +10,8 @@ namespace Kvn.Routing;
 public static class ListValues
 {
     public static readonly HashSet<string> DomainFields = new() { "domain", "domain_suffix" }, KeywordFields = new() { "domain_keyword" }, IpFields = new() { "ip_cidr", "source_ip_cidr" }, PortFields = new() { "port", "source_port", "port_range", "source_port_range" };
+    /// Every field whose values are split on commas and spaces (`TOKEN_FIELDS`).
+    public static IEnumerable<string> TokenFields => DomainFields.Concat(KeywordFields).Concat(IpFields).Concat(PortFields).Distinct();
     public static bool IsTokenField(string field) => DomainFields.Contains(field) || KeywordFields.Contains(field) || IpFields.Contains(field) || PortFields.Contains(field);
     static readonly Regex TokenSplit = new(@"[\s,;]+", RegexOptions.Compiled);
     const string Label = "[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?";

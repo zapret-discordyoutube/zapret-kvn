@@ -134,6 +134,22 @@ public sealed class ConnectionSupervisor : IDisposable
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
 
+    /// The smart check (a confirmed slow server, a dead YouTube cluster on the main server) moves the connection to a better one: through the running pool when the target is in it (no restart), otherwise a reconnect.
+    /// Not a manual choice: nothing is pinned, the anti-flutter is shared with the dead-link detector.
+    public async Task SwitchSmartAsync(StoredServer target, string reason)
+    {
+        try { await _busy.WaitAsync(_cts.Token); } catch (OperationCanceledException) { return; }
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On) return;
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); _lastTarget = target;
+            if (await _conn.TrySwitchAsync(target, _cts.Token)) { BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}"); return; }
+            await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token); BeginWarmup(target);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
+        finally { _busy.Release(); }
+    }
+
     // ---- the link is alive but dead: probes through the tunnel fail and no payload flows ----
     async Task ProbeLoopAsync(CancellationToken ct)
     {

@@ -149,4 +149,31 @@ public static partial class Catalog
     public static readonly string[] CommonMatchFields = { "domain_suffix", "domain", "domain_keyword", "domain_regex", "rule_set", "ip_cidr", "ip_is_private", "process_name", "process_path", "process_path_regex", "port", "port_range", "network", "protocol" };
     public static readonly IReadOnlyDictionary<string, string> SummaryShort = new Dictionary<string, string> { ["domain_suffix"] = "домены", ["domain"] = "домены", ["domain_keyword"] = "слова", ["domain_regex"] = "regex", ["rule_set"] = "наборы", ["ip_cidr"] = "IP", ["process_name"] = "процессы", ["process_path"] = "пути", ["process_path_regex"] = "пути", ["port"] = "порт", ["port_range"] = "порты", ["protocol"] = "протокол", ["network"] = "сеть", ["inbound"] = "вход", ["query_type"] = "запрос", ["source_ip_cidr"] = "источник" };
     public static readonly IReadOnlySet<string> ActionKeys = new HashSet<string> { "action", "answer", "client_subnet", "disable_cache", "disable_optimistic_cache", "extra", "fallback_delay", "method", "network_strategy", "no_drop", "ns", "outbound", "override_address", "override_gateway", "override_port", "race", "rcode", "remove_client_subnet", "rewrite_ttl", "server", "sniffer", "speculative", "strategy", "timeout", "tls_fragment", "tls_fragment_fallback_delay", "tls_record_fragment", "tls_spoof", "tls_spoof_method", "udp_connect", "udp_disable_domain_unmapping", "udp_timeout" };
+    public static readonly IReadOnlyDictionary<string, string[]> PinnedFieldTable = new Dictionary<string, string[]>
+    {
+        ["rule.action:route"] = new[] { "outbound" },
+        ["rule.action:reject"] = new[] { "method" },
+        ["rule.action:resolve"] = new[] { "server", "strategy" },
+        ["rule.action:sniff"] = new[] { "sniffer" },
+        ["rule.type:logical"] = new[] { "mode", "rules" },
+        ["dns_rule.action:route"] = new[] { "server" },
+        ["dns_rule.type:logical"] = new[] { "mode", "rules" },
+        ["rule_set.type:local"] = new[] { "tag", "format", "path" },
+        ["rule_set.type:remote"] = new[] { "tag", "format", "url", "update_interval" },
+        ["rule_set.type:inline"] = new[] { "tag", "rules" },
+        ["outbound"] = new[] { "tag" },
+        ["outbound.type:selector"] = new[] { "tag", "outbounds", "default" },
+        ["outbound.type:urltest"] = new[] { "tag", "outbounds", "url", "interval" },
+        ["outbound.type:direct"] = new[] { "tag", "domain_resolver" },
+        ["dns_server"] = new[] { "tag", "server", "detour" },
+        ["inbound"] = new[] { "tag" },
+        ["inbound.type:tun"] = new[] { "tag", "address", "auto_route", "strict_route", "stack" },
+        ["inbound.type:mixed"] = new[] { "tag", "listen", "listen_port" },
+        ["route"] = new[] { "final", "auto_detect_interface", "default_domain_resolver" },
+        ["dns"] = new[] { "final", "strategy" },
+        ["log"] = new[] { "level", "timestamp" },
+        ["experimental"] = new[] { "cache_file" },
+        ["cache_file"] = new[] { "enabled" },
+    };
+    public static readonly IReadOnlySet<string> ForeignPlatformFields = new HashSet<string> { "dhcp_lease_files", "find_neighbor", "network_is_constrained", "network_is_expensive", "network_type", "override_android_vpn", "package_name", "package_name_regex", "source_hostname", "source_mac_address", "user", "user_id", "wifi_bssid", "wifi_ssid" };
 }

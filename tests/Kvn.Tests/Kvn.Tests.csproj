@@ -23,5 +23,6 @@
     <ProjectReference Include="..\..\src\Kvn.Routing\Kvn.Routing.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Masking\Kvn.Masking.csproj" />
     <ProjectReference Include="..\..\src\Kvn.Slots\Kvn.Slots.csproj" />
+    <ProjectReference Include="..\..\app\core\Kvn.Core.csproj" />
   </ItemGroup>
 </Project>

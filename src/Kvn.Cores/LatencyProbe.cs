@@ -180,7 +180,8 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     /// One download through the HTTP proxy on `port`, in bytes per second (null: nothing came). The read of every chunk has its own time limit, like a socket timeout.
     public static async Task<double?> DownloadSpeedAsync(int port, string url, SpeedOptions options, Action<double>? onFraction = null, CancellationToken ct = default)
     {
-        using var handler = new SocketsHttpHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}"), UseProxy = true, ConnectTimeout = TimeSpan.FromSeconds(options.Timeout), PooledConnectionLifetime = TimeSpan.Zero };
+        // `port` <= 0: no proxy, an ordinary connection (in TUN the tunnel itself carries it).
+        using var handler = new SocketsHttpHandler { Proxy = port > 0 ? new WebProxy($"http://127.0.0.1:{port}") : null, UseProxy = port > 0, ConnectTimeout = TimeSpan.FromSeconds(options.Timeout), PooledConnectionLifetime = TimeSpan.Zero };
         using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan }; var clock = Stopwatch.StartNew(); var buffer = new byte[SpeedMeter.Chunk];
         return await SpeedMeter.MeasureAsync(async token =>
         {
@@ -190,6 +191,20 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             var stream = await response.Content.ReadAsStreamAsync(token);
             return new SpeedSource(response.Content.Headers.ContentLength ?? 0, async t => { using var read = CancellationTokenSource.CreateLinkedTokenSource(t); read.CancelAfter(TimeSpan.FromSeconds(options.Timeout)); return await stream.ReadAsync(buffer.AsMemory(), read.Token); });
         }, options, () => clock.Elapsed.TotalSeconds, onFraction, ct);
+    }
+
+    /// The control measurement of the smart check: a short bounded download (3 MiB, 6 s) of the common test file, through the running tunnel (`port` > 0: its HTTP proxy; <= 0: an ordinary connection that the TUN carries).
+    /// Bytes per second, null when nothing came (the first answer of a hanging server counts as what came before it broke).
+    public static Task<double?> ControlSpeedAsync(int port, CancellationToken ct = default) => DownloadSpeedAsync(port, DefaultSpeedUrl, new SpeedOptions(SmartProbeTimeoutSec, SmartProbeMaxBytes, true), null, ct);
+    public const double SmartProbeTimeoutSec = 6.0; public const long SmartProbeMaxBytes = 3L * 1024 * 1024;
+
+    /// A candidate of the smart check: the same short measurement through a temporary core that carries ONLY this server (the active connection is not touched), bytes per second or null.
+    public async Task<double?> CandidateSpeedAsync(PlanNode node, CancellationToken ct = default)
+    {
+        if (WarpEntryActive) return null;
+        async Task<double?> Once(bool trusted) { var r = await WithCoreAsync(node, trusted, async port => { var bps = await ControlSpeedAsync(port, ct); return bps is > 0 ? new ProbeResult(ProbeResult.Ok, Mbps: bps.Value / (1024.0 * 1024)) : new ProbeResult(ProbeResult.NoAnswer, Reason: "загрузка не удалась"); }, ct); return r.State == ProbeResult.Ok ? r.Mbps * 1024 * 1024 : null; }
+        var first = await Once(true); if (first is > 0 || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
+        return await Once(false);
     }
 
     public const string NameMissing = "имя сервера не существует";

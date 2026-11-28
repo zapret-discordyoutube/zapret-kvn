@@ -118,7 +118,7 @@ public static class RuntimePlanner
         return NewPlan("native_singbox", doc, sourcePath, runtime, true, true, sel, clash);
     }
 
-    static void EnsureProxyServerBootstrapContract(JsonObject payload, JsonObject proxyOutbound, string preferredServer, bool ipv6First, IPlanEnvironment env)
+    public static void EnsureProxyServerBootstrapContract(JsonObject payload, JsonObject proxyOutbound, string preferredServer, bool ipv6First, IPlanEnvironment env)
     {
         var server = (string.IsNullOrEmpty(preferredServer) ? proxyOutbound["server"]?.ToString() ?? "" : preferredServer).Trim(); bool endpoint = false;
         if (server.Length == 0 && proxyOutbound["peers"] is JsonArray peers && peers.Count > 0 && peers[0] is JsonObject p0) { server = (p0["address"]?.ToString() ?? "").Trim(); endpoint = true; }

@@ -2,8 +2,12 @@ using System.Text.Json.Nodes;
 using Kvn.Cores;
 using Kvn.Masking;
 using Kvn.Runtime;
+using Kvn.Slots;
 using Kvn.Zapret;
 namespace Kvn.Services;
+
+/// A server of the library with what the checks said about it (the slot choice reads it).
+public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null);
 
 public enum TunnelMode { Tun, Proxy }
 public enum LinkState { Off, Connecting, On, Stopping }
@@ -48,6 +52,45 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public string? WarpDirectory { get; set; }
     public const string WarpNoAccount = "Вход через WARP включён, но аккаунта WARP нет: он приходит вместе с подпиской сервиса. Обновите подписку или выключите вход через WARP.";
     WarpHopHealth? _hop; readonly System.Diagnostics.Stopwatch _hopClock = new();
+
+    // ---- service slots (docs/SERVICE_SLOTS.md): a server per service next to the main one ----
+    /// Every server a slot may use, with what the last checks said about it. Null: no slots (their selectors in the JSON then follow the main server).
+    public Func<IReadOnlyList<SlotCandidate>>? SlotCandidates { get; set; }
+    /// The user's pins: slot id -> server id.
+    public Func<IReadOnlyDictionary<string, string>>? SlotPins { get; set; }
+    /// Servers that failed for a slot (a helper that did not start, a dead YouTube cluster): the next choice skips them until the app restarts or the user pins one again.
+    public Dictionary<string, HashSet<string>> SlotFailed { get; } = new();
+    /// The slots of the running connection; null while nothing runs.
+    public SlotRuntimeService? Slots { get; private set; }
+    public event Action? SlotsChanged;
+    /// Dead YouTube cache clusters the player still repeats requests to (the tracker reads the same list of connections as the per-program traffic): true when the YouTube slot took the event, so the main server is left alone. Null: no slot logic.
+    public Func<IReadOnlyList<string>, bool>? SlotTakesDeadClusters { get; set; }
+    /// Every reading of the connections of the running tunnel (the raw Clash API answer, seconds since the connect) with the dead clusters that the slot did NOT take (null = none): the smart check feeds on it.
+    public event Action<string, double, IReadOnlyList<string>?>? ConnectionsRead;
+    DeadVideoClusterTracker? _clusters;
+
+    static string ClusterEventLine(ClusterEvent e) => e.Kind switch
+    {
+        "dead" => $"[youtube] МЁРТВЫЙ КЛАСТЕР {e.Cluster}: {e.Flows} соединений без единого байта ответа за {e.SpanSec:0} с; сброс не поможет, плеер получает тот же кластер (другой сервер получает другой)",
+        "recovered" => $"[youtube] кластер {e.Cluster} снова отвечает (был мёртв {e.SpanSec:0} с)",
+        _ => $"[youtube] кластер {e.Cluster}: тихое соединение через {e.SpanSec:0} с после здорового не засчитано ({DeadVideoClusterTracker.ExcuseReason(e.SpanSec)})",
+    };
+
+    /// One reading of the Clash API connections: the tracker of dead YouTube clusters, then everyone who reads the connections.
+    void ObserveClusters(string text, double seconds, CancellationToken ct)
+    {
+        var tracker = _clusters; if (tracker is null) return;
+        var connections = text.Contains("googlevideo", StringComparison.Ordinal) && JsonNode.Parse(text) is JsonObject root && root["connections"] is JsonArray list ? list.ToList() : new List<JsonNode?>();
+        foreach (var e in tracker.Observe(seconds, connections)) Log?.Invoke(new SessionEvent(DateTime.Now, "youtube", ClusterEventLine(e)));
+        var active = tracker.ActiveDead(seconds); IReadOnlyList<string>? open = active.Count == 0 ? null : active;
+        if (open is not null && SlotTakesDeadClusters is { } takes && takes(open)) open = null;   // with the YouTube slot ticked the slot moves, not the main server
+        ConnectionsRead?.Invoke(text, seconds, open);
+    }
+    public IReadOnlyList<SlotRuntimePlan> SlotPlans { get; private set; } = Array.Empty<SlotRuntimePlan>();
+    /// The nodes the running slots may be moved to (by server id).
+    public IReadOnlyDictionary<string, PlanNode>? SlotNodes { get; private set; }
+    string HelperExecutable(Kvn.Domain.ProtocolCore core, string slotId) => Path.GetFullPath(Path.Combine(paths.SlotHelperDirectory, $"{(core == Kvn.Domain.ProtocolCore.Hysteria ? "hysteria" : "xray")}-slot-{slotId}.exe"));
+    public static SlotNode ToSlotNode(SlotCandidate c) => new(c.Server.Id, c.Server.Server, PlanNode.From(c.Server.ToImported(), c.Server.Id).Core, c.IsAlive, c.SpeedMbps, c.PingMs);
     /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
     public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
     JsonObject? _plan;
@@ -103,11 +146,27 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);
+                var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
+                if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
+                {
+                    var all = candidates(); var nodes = all.Select(ToSlotNode).ToList(); var byId = all.ToDictionary(c => c.Server.Id);
+                    var slotIds = SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!);
+                    IReadOnlySet<string> Keys(SlotNode n) { var keys = new HashSet<string>(SlotAssigner.DefaultHostKeys(n)); if (!string.IsNullOrEmpty(n.Server)) foreach (var a in env.CachedAddresses(n.Server)) keys.Add(a); return keys; }
+                    var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys);
+                    var assigned = new Dictionary<string, SlotAssigned?>();
+                    foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
+                    bool helpersAllowed = mode == TunnelMode.Tun || WarpDirectory is not { Length: > 0 };
+                    slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable);
+                    var reasons = assignments.Where(a => a.Reason.Length > 0).ToDictionary(a => a.SlotId, a => a.Reason);
+                    slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
+                    foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
+                }
+                SlotPlans = slotPlans;
                 if (WarpDirectory is { Length: > 0 } warpDir)
                 {
                     var profile = Path.Combine(warpDir, WarpDelivery.AccountFile);
                     if (!WarpDelivery.AccountFileReady(profile) || !WarpDelivery.MasqueFileReady(WarpDelivery.MasqueAccountPath(profile))) throw new ArgumentException(WarpNoAccount);
-                    WarpPlan.Apply(plan, profile, mode == TunnelMode.Tun, env); _hop = new WarpHopHealth(); _hopClock.Restart();
+                    WarpPlan.Apply(plan, profile, mode == TunnelMode.Tun, env, slotPlans.Where(p => p.Helper is not null).Select(p => HelperExecutable(p.Helper!.Core, p.SlotId))); _hop = new WarpHopHealth(); _hopClock.Restart();
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
@@ -115,14 +174,16 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
-                _session = session; _plan = plan;
+                _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
+                if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
                 if (mode == TunnelMode.Proxy && ApplySystemProxy) _proxy.Enable("127.0.0.1", session.HttpPort);
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
+                    _clusters = new DeadVideoClusterTracker();
                     _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
                     History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
-                    var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
+                    var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
@@ -130,7 +191,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             catch
             {
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
-                _session = null; Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
+                _session = null; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
             }
         }
         finally { _gate.Release(); }
@@ -164,10 +225,22 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             Set(LinkState.Stopping);
             _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; if (_processes is not null) await _processes; } catch { } _trafficCts = null; _traffic = null; _processes = null; History?.EndSession(); T("счётчик трафика остановлен");
             if (ApplySystemProxy) _proxy.Restore();
-            var s = _session; _session = null; s.Event -= OnSessionEvent; await s.DisposeAsync(); T("ядра остановлены");
+            var s = _session; _session = null; s.Event -= OnSessionEvent; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); await s.DisposeAsync(); T("ядра остановлены");
             Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
         }
         finally { _gate.Release(); }
+    }
+
+    /// Starts the helpers of the slots and pins their selectors. A slot never fails the main connection: whatever goes wrong here is a line in the log and the slot follows the main server.
+    async Task StartSlotsAsync(ConnectionSession session, JsonObject plan, IReadOnlyList<SlotRuntimePlan> plans, int clash, string mainId, Dictionary<string, PlanNode> nodes, TunnelMode mode, CancellationToken ct)
+    {
+        var providerTags = new Dictionary<string, string>(); if (plan["provider_payload"] is not null && plan["selector_tags"] is JsonObject tags) foreach (var kv in tags) providerTags[kv.Key] = kv.Value!.ToString();
+        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || WarpDirectory is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n);
+        slots.Log += text => Log?.Invoke(new SessionEvent(DateTime.Now, "slots", text)); slots.Changed += () => SlotsChanged?.Invoke();
+        slots.HelperFailed += (slot, node) => { lock (SlotFailed) { if (!SlotFailed.TryGetValue(slot, out var set)) SlotFailed[slot] = set = new(); set.Add(node); } };
+        Slots = slots; SlotNodes = nodes;
+        try { using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(TimeSpan.FromSeconds(60)); await slots.StartAsync(id => nodes.GetValueOrDefault(id), limit.Token); }
+        catch (Exception e) when (e is OperationCanceledException or SessionException or IOException or InvalidOperationException) { if (ct.IsCancellationRequested) throw; Log?.Invoke(new SessionEvent(DateTime.Now, "slots", $"[slots] запуск сервисов прерван: {e.Message}")); }
     }
 
     // ---- the Xray pool: servers the core refused stay out of the pool until their settings change (port of `_xray_pool_quarantine`) ----

@@ -54,12 +54,12 @@ public sealed class MainVM : Obs
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
         _conn.ProcessStats += snaps => _post(() => History.SetLive(snaps));
         // WARP entry: the account comes with the subscription headers; probes refuse to knock on a server directly while the hop is on.
-        _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
-        _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) == Kvn.Domain.ProtocolCore.SingBox).ToList();
+        _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
+        _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
         _sup.Log += l => _post(() => Log("INFO", "auto", l));
@@ -83,8 +83,14 @@ public sealed class MainVM : Obs
         Updates = new UpdateVM(_paths.AppDirectory, t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
-        Routing = new RoutingVM(new RoutingConfig(_paths), _paths, () => Dialogs, t => ShowToast(t), Log, _post);
+        var routingConfig = new RoutingConfig(_paths); Routing = new RoutingVM(routingConfig, _paths, () => Dialogs, t => ShowToast(t), Log, _post);
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
+        Tour = new TourVM(() => Cfg.TourDone = true); StartTourCmd = new Cmd(() => Tour.Start());
+        // Services (YouTube, AI, Telegram) on a server of their own next to the main one; ticking writes the blocks into the same JSON the routing pages edit.
+        _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins;
+        _slots = new SlotController(_conn, routingConfig, SlotCandidates, t => _post(() => Log("INFO", "slots", t)));
+        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected());
+        _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns); var gate = new ProbeGate();
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate);
@@ -95,6 +101,10 @@ public sealed class MainVM : Obs
         _speed.Progress += (done, total, finished) => _post(() => OnSpeedProgress(done, total, finished));
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
         _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); });
+        // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
+        _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
+        _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
+        _conn.ConnectionsRead += (text, seconds, dead) => _smart.OnConnections(text, seconds, dead);
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.Log += e => _post(() => OnSessionLog(e));
@@ -102,7 +112,7 @@ public sealed class MainVM : Obs
         _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => AppendToFile(new LogLine { Level = "INFO", Source = "app", Text = s }); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
-        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State == ConnState.On && _lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } target && Selected != CurrentServer) { try { await _sup.SwitchAsync(target, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); CurrentServer = Selected; _lib.Select(target.Id); return; } catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException) { Log("WARN", "core", "Переключение: " + e.Message); } } if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
+        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; _smart?.NoteManualSelection(); if (State == ConnState.On && _lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } target && Selected != CurrentServer) { try { await _sup.SwitchAsync(target, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); CurrentServer = Selected; _lib.Select(target.Id); return; } catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException) { Log("WARN", "core", "Переключение: " + e.Message); } } if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
         PingSelectedCmd = Cmd.Async(async () =>
         {
             if (Selected == null) return;
@@ -180,6 +190,30 @@ public sealed class MainVM : Obs
         }   // the path of the cores may have changed (a moved folder): the rule is by program
     }
 
+    SmartSwitchService _smart = null!;
+    /// The servers as the smart check sees them: what the last pings and speed tests said, who is under maintenance and who the ordinary speed test cannot measure.
+    IReadOnlyList<SmartNode> SmartNodes()
+    {
+        var rows = All.Where(x => x.StoredId.Length > 0).ToDictionary(x => x.StoredId, x => x); int order = 0;
+        return _lib.State.Servers.Select(s =>
+        {
+            rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0; var plan = PlanNode.From(s.ToImported(), s.Id);
+            bool maintenance = new[] { s.Name, s.Group }.Any(v => (v ?? "").Trim().ToLowerInvariant() is "maintenance" or "техработы" or "обслуживание");
+            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0);
+        }).ToList();
+    }
+
+    /// Every server with what the last checks said about it (the choice of a server for a service reads it).
+    IReadOnlyList<SlotCandidate> SlotCandidates()
+    {
+        var rows = All.Where(x => x.StoredId.Length > 0).ToDictionary(x => x.StoredId, x => x);
+        return _lib.State.Servers.Select(s =>
+        {
+            rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
+            return new SlotCandidate(s, ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null);
+        }).ToList();
+    }
+
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
     void ApplyLanFirewall()
     {
@@ -220,6 +254,8 @@ public sealed class MainVM : Obs
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
     }
+    public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
+    public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
     public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
     public MaskingTuneVM? Tune { get; private set; }
 
@@ -311,15 +347,21 @@ public sealed class MainVM : Obs
 
     // ---------- toast ----------
     string _toast = "", _toastAct = ""; bool _toastOn; int _toastGen; Action? _toastAction;
-    public string ToastText { get => _toast; private set => Set(ref _toast, value); }
-    public string ToastActionText { get => _toastAct; private set { Set(ref _toastAct, value); Raise(nameof(HasToastAction)); } } public bool HasToastAction => _toastAct.Length > 0;
-    public bool ToastVisible { get => _toastOn; private set => Set(ref _toastOn, value); }
-    public Cmd ToastActionCmd => new(() => { var a = _toastAction; _toastAction = null; ToastVisible = false; a?.Invoke(); });
-    public void ShowToast(string t, string? actionText = null, Action? action = null)
+    /// The notifications on screen (the window draws them): the time by level and length of the text, a pause under the mouse and while the window is not active, no stacking of the same one, four at most.
+    public ToastQueue Toasts { get; } = new();
+    /// Set by the window: a notification does not run out in a window nobody looks at.
+    public bool WindowActive { get; set; } = true;
+    Timer? _toastTimer;
+    public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
     {
-        _toastAction = action; ToastActionText = actionText ?? ""; ToastText = t; ToastVisible = true; var g = ++_toastGen; Notify?.Invoke(t);
-        _ = Task.Delay(actionText == null ? 3200 : 7000).ContinueWith(_ => _post(() => { if (g == _toastGen) { ToastVisible = false; _toastAction = null; } }));
+        Notify?.Invoke(t); _toastTimer ??= new Timer(_ => _post(() => Toasts.Tick(ToastPolicy.TickMs, WindowActive)), null, ToastPolicy.TickMs, ToastPolicy.TickMs);
+        Toasts.Show(level ?? ToastLevelOf(t), t, title: "", minMs: actionText is null ? 0 : 7000, actionText: actionText ?? "", action: action);
     }
+    /// The level of a message by how the app words it: failures begin with «Не удалось», a done thing ends in a past participle.
+    static string ToastLevelOf(string t) =>
+        t.StartsWith("Не удалось", StringComparison.Ordinal) || t.StartsWith("Ошибка", StringComparison.Ordinal) || t.StartsWith("Соединение оборвалось", StringComparison.Ordinal) ? "error"
+        : t.StartsWith("Сначала", StringComparison.Ordinal) || t.StartsWith("Внимание", StringComparison.Ordinal) || t.StartsWith("Видео YouTube", StringComparison.Ordinal) || t.StartsWith("Сервер ", StringComparison.Ordinal) && t.Contains("медленный") ? "warning"
+        : t.Contains("сохранён") || t.Contains("скопирован") || t.Contains("удалён") || t.Contains("удалена") || t.Contains("добавлен") || t.Contains("обновлен") || t.Contains("закреплён") ? "success" : "info";
 
     // ---------- connection ----------
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;

@@ -6,6 +6,15 @@ public static partial class Catalog
 {
     public static string FieldLabel(string name) => FieldLabels.TryGetValue(name, out var l) ? l : name;
     public static string EnumLabel(string field, string value) => field == "type" && TypeLabels.TryGetValue(value, out var t) ? t : EnumLabels.TryGetValue(field, out var table) && table.TryGetValue(value, out var l) ? l : value;
+    /// Fields shown up front (in this order) even while empty; the rest is added through «Добавить параметр». `context` names the editor (`rule`, `outbound`...), the discriminators extend it (`rule.action:route`).
+    public static List<string> PinnedFields(string context, IReadOnlyDictionary<string, string>? discriminators = null)
+    {
+        var result = new List<string>(PinnedFieldTable.TryGetValue(context, out var basic) ? basic : Array.Empty<string>());
+        foreach (var (key, value) in discriminators ?? new Dictionary<string, string>())
+            if (PinnedFieldTable.TryGetValue($"{context}.{key}:{value}", out var more)) foreach (var name in more) if (!result.Contains(name)) result.Add(name);
+        return result;
+    }
+
     public static string OutboundLabel(string tag) => OutboundTagLabels.TryGetValue(tag, out var l) ? $"{l} · {tag}" : tag;
 
     /// A native Listable value as a list.

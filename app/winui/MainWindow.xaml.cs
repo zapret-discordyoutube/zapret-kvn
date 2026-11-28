@@ -1,6 +1,6 @@
 using Kvn.Core; using Kvn.Ui; using Kvn.Tray;
 using Microsoft.UI.Xaml; using Microsoft.UI.Xaml.Controls; using Microsoft.UI.Xaml.Input; using Microsoft.UI.Xaml.Media;
-using Windows.Graphics; using Windows.Graphics.Imaging; using Windows.Storage.Streams;
+using Windows.Foundation; using Windows.Graphics; using Windows.Graphics.Imaging; using Windows.Storage.Streams;
 using System.Runtime.InteropServices.WindowsRuntime;
 namespace Spike;
 
@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
         if (win11) { try { SystemBackdrop = new MicaBackdrop(); Root.Background = null; } catch { } }
         ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
         _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); };
-        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ToastVisible)) ShowToast(); if (e.PropertyName == nameof(MainVM.ChartOpen)) ShowChart(); if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
+        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) ShowChart(); if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
@@ -36,15 +36,42 @@ public sealed partial class MainWindow : Window
         _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
+        SetupToasts();
+        _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
         NavView.SelectedItem = NavView.MenuItems[0];
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
-        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
     }
 
     /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in
     /// CoreMessagingXP.dll (stowed exception 0xC000027B, seen on Windows 10 with Windows App SDK 2.7), which can raise the "stopped working" dialog on exit. Ending the
     /// process ourselves, after the cleanup, avoids that.
     static void EndProcess() { try { System.Diagnostics.Process.GetCurrentProcess().Kill(); } catch (InvalidOperationException) { } }
+
+    TourLayer? _tour;
+
+    /// Where on the window the target of a tour step is: an item of the side menu (`nav:key`), a named element of the open page (`el:Name`) or the whole page (null). Null = not found (the tour then lights nothing).
+    Rect? LocateTarget(string? spec)
+    {
+        FrameworkElement? element = spec switch
+        {
+            null => Host,
+            _ when spec.StartsWith("nav:") => NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == spec[4..]),
+            _ when spec.StartsWith("el:") => FindByName(Host.Content as DependencyObject, spec[3..]),
+            _ => null,
+        };
+        if (element is null || element.ActualWidth < 2) return null;
+        try { var box = element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight)); return box; } catch (ArgumentException) { return null; }
+    }
+
+    static FrameworkElement? FindByName(DependencyObject? parent, string name)
+    {
+        if (parent is null) return null;
+        if (parent is FrameworkElement fe && fe.Name == name) return fe;
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++) { var found = FindByName(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i), name); if (found is not null) return found; }
+        return null;
+    }
 
     void Go(string key, string? tab = null)
     {
@@ -120,11 +147,14 @@ public sealed partial class MainWindow : Window
         }
         else { Overlay.Visibility = Visibility.Collapsed; }
     }
-    int _toastGen;
-    async void ShowToast()
+    /// The notifications are drawn by the list in the XAML; the mouse over one stops its count, and a window nobody looks at keeps them.
+    void SetupToasts()
     {
-        if (_vm.ToastVisible) { ToastText.Text = _vm.ToastText; ToastAction.Visibility = _vm.HasToastAction ? Visibility.Visible : Visibility.Collapsed; ToastAction.Content = _vm.ToastActionText; ToastAction.Command = _vm.ToastActionCmd; Toast.Visibility = Visibility.Visible; Anim.SlideIn(Toast, 0, 24, 300); }
-        else { Anim.Run(Toast, "Opacity", 1, 0, 220); var g = ++_toastGen; await Task.Delay(240); if (g == _toastGen && !_vm.ToastVisible) Toast.Visibility = Visibility.Collapsed; }
+        ToastStack.DataContext = _vm;
+        ToastItem? OwnerOf(object? source) { for (var d = source as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d is FrameworkElement { DataContext: ToastItem item }) return item; return null; }
+        ToastStack.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerEntered()), true);
+        ToastStack.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerLeft()), true);
+        Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
     }
 
     async Task ShootAll(string dir)
@@ -149,6 +179,9 @@ public sealed partial class MainWindow : Window
             var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
             Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
         }
+        _vm.Tour.Start(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-tour-intro.png"));
+        for (int i = 0; i < 5; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-servers.png"));
+        for (int i = 0; i < 2; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-connect.png")); _vm.Tour.Close(); await Task.Delay(300);
         foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM()), ("dlg-sub", new SubVM()), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking))) })
         {
             var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };

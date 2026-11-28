@@ -9,7 +9,7 @@
     <Style x:Key="Section" TargetType="TextBlock"><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="2,14,0,8"/></Style>
     <Style x:Key="Mono" TargetType="TextBlock"><Setter Property="FontFamily" Value="Consolas"/><Setter Property="FontSize" Value="12"/></Style>
     <Style x:Key="Pill" TargetType="Border"><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="9,2"/><Setter Property="Background" Value="#22808080"/></Style>
-    <ui:VisConverter x:Key="Vis"/><ui:StateBrushConverter x:Key="StateBrush"/><ui:PingBrushConverter x:Key="PingBrush"/><ui:LevelBrushConverter x:Key="LevelBrush"/><ui:RouteBrushConverter x:Key="RouteBrush"/><ui:VerdictBrushConverter x:Key="VerdictBrush"/><ui:DiagBrushConverter x:Key="DiagBrush"/><ui:FlagImageConverter x:Key="FlagImage"/>
+    <ui:VisConverter x:Key="Vis"/><ui:StateBrushConverter x:Key="StateBrush"/><ui:PingBrushConverter x:Key="PingBrush"/><ui:LevelBrushConverter x:Key="LevelBrush"/><ui:ToastBrushConverter x:Key="ToastBrush"/><ui:RouteBrushConverter x:Key="RouteBrush"/><ui:VerdictBrushConverter x:Key="VerdictBrush"/><ui:DiagBrushConverter x:Key="DiagBrush"/><ui:FlagImageConverter x:Key="FlagImage"/>
     
 
     <!-- one control height, one corner radius -->

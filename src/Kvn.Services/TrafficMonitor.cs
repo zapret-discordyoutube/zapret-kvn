@@ -48,14 +48,15 @@ public static class ProcessTrafficMonitor
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
     public const int SaveEvery = 15;   // iterations: every 30 seconds
-    public static async Task RunAsync(int clashApiPort, ProcessTrafficCollector collector, Action<List<ProcessTrafficSnapshot>> onStats, Action onSave, CancellationToken ct)
+    /// `onConnections`: the list of connections of the same reading, for the other readers of it (the dead-cluster tracker of the YouTube slot): one request serves all of them.
+    public static async Task RunAsync(int clashApiPort, ProcessTrafficCollector collector, Action<List<ProcessTrafficSnapshot>> onStats, Action onSave, CancellationToken ct, Action<string, double>? onConnections = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); int n = 0; collector.Reset();
         while (!ct.IsCancellationRequested)
         {
             try { await Task.Delay(Interval, ct); } catch (OperationCanceledException) { return; }
             var text = await ClashApi.ConnectionsTextAsync(clashApiPort, ct); if (text is null) continue;
-            try { using var doc = JsonDocument.Parse(text); onStats(collector.Collect(doc.RootElement, clock.Elapsed.TotalSeconds)); } catch (JsonException) { continue; }
+            try { using var doc = JsonDocument.Parse(text); onStats(collector.Collect(doc.RootElement, clock.Elapsed.TotalSeconds)); onConnections?.Invoke(text, clock.Elapsed.TotalSeconds); } catch (JsonException) { continue; }
             if (++n % SaveEvery == 0) onSave();
         }
     }

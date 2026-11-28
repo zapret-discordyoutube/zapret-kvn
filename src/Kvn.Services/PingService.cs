@@ -20,6 +20,20 @@ public sealed class ProbeGate
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
+
+    /// Automatic checks of OTHER servers (the smart replacement) are budgeted: no more than this many per sliding hour, on top of the cooldowns of the replacement itself.
+    public const int CandidateProbesPerHour = 3;
+    readonly Queue<double> _candidates = new();
+    /// May another server be checked automatically now? Yes: recorded. `nowSeconds` is a monotonic clock.
+    public bool TryCandidate(string target, double nowSeconds)
+    {
+        lock (_gate)
+        {
+            while (_candidates.Count > 0 && nowSeconds - _candidates.Peek() >= 3600.0) _candidates.Dequeue();
+            if (_candidates.Count >= CandidateProbesPerHour) return false;
+            _candidates.Enqueue(nowSeconds); _journal.Enqueue(new Record(Kind.Candidate, target ?? "", DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); return true;
+        }
+    }
 }
 
 public sealed record PingOutcome(string ServerId, ProbeResult Result);

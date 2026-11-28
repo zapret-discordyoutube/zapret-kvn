@@ -17,7 +17,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 {
     static readonly HashSet<string> SecretKeys = new() { "password", "pass", "private_key", "pre_shared_key", "header_protection_key", "publicKey", "shortId", "id", "obfs_password", "secret" };
     readonly List<ManagedProcess> _cores = new(); readonly SecretRedactor _redactor = new(); JobObject? _job; CancellationTokenSource? _watchCts;
-    ManagedProcess? _xray; readonly List<string> _pruned = new();
+    ManagedProcess? _xray; readonly List<string> _pruned = new(); readonly List<ManagedProcess> _helpers = new();
+    /// Where the per-slot copies of the native cores live (`<core>-slot-<id>.exe`); null = the helpers run the bundle's executables themselves.
+    public string? SlotHelperDirectory { get; set; }
     /// Pool servers the Xray core refused at the start (their outbound tags); they are not in the running pool.
     public IReadOnlyList<string> PrunedOutboundTags => _pruned;
     /// The control port of the core did not answer, so the core was restarted with the selected server alone: a switch needs a restart for the rest of the session.
@@ -69,6 +71,34 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         Directory.CreateDirectory(runtimeDirectory); var path = Path.Combine(runtimeDirectory, name);
         File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false)); return path;
     }
+
+    /// The core's own copy for one slot: its path is the identity of the slot's process in the routing rules (`process_path -> direct`) and in the per-program traffic, and nothing that works by the main helper's path touches it.
+    string PrepareHelperExe(string source, string coreName, string slotId)
+    {
+        if (string.IsNullOrEmpty(SlotHelperDirectory)) return source;
+        var target = Path.GetFullPath(Path.Combine(SlotHelperDirectory, $"{coreName}-slot-{slotId}.exe")); Directory.CreateDirectory(SlotHelperDirectory);
+        var from = new FileInfo(source); var to = new FileInfo(target);
+        if (!to.Exists || to.Length != from.Length || to.LastWriteTimeUtc != from.LastWriteTimeUtc) { File.Copy(source, target, overwrite: true); File.SetLastWriteTimeUtc(target, from.LastWriteTimeUtc); }
+        return target;
+    }
+
+    /// The native core of a service slot behind its loopback relay (Hysteria2 or Xray). A helper is NOT watched like the main cores: a slot never fails the main connection. It lives in the session's job object and ends with it.
+    public async Task<ManagedProcess> StartSlotHelperAsync(Kvn.Domain.ProtocolCore core, string slotId, JsonObject config, int relayPort, CancellationToken ct)
+    {
+        if (State != SessionState.Connected || _job is null) throw new InvalidOperationException("Сессия не запущена");
+        bool hysteria = core == Kvn.Domain.ProtocolCore.Hysteria; var coreName = hysteria ? "hysteria" : "xray";
+        CollectSecrets(config, _redactor);
+        var exe = PrepareHelperExe(hysteria ? bundle.Hysteria : bundle.Xray, coreName, slotId);
+        var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? await PinHysteriaServerAsync(config, ct) : config);
+        var args = hysteria ? new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" } : new[] { "run", "-c", cfg };
+        var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
+        process.Line += (n, l) => Emit("log", $"[{n}] {l}"); lock (_helpers) _helpers.Add(process);
+        try { await Readiness.WaitTcpAsync("127.0.0.1", relayPort, process.Exited, TimeSpan.FromSeconds(15), coreName, ct); }
+        catch { await StopSlotHelperAsync(process); throw; }
+        return process;
+    }
+
+    public async Task StopSlotHelperAsync(ManagedProcess process) { lock (_helpers) _helpers.Remove(process); await process.DisposeAsync(); }
 
     /// A core that failed to start leaves the session's list (the watcher must not take it for a core that died later).
     async Task Discard(ManagedProcess process) { lock (_cores) _cores.Remove(process); await process.DisposeAsync(); }
@@ -396,6 +426,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     async Task TearDownAsync()
     {
         _watchCts?.Cancel();
+        ManagedProcess[] helpers; lock (_helpers) { helpers = _helpers.ToArray(); _helpers.Clear(); }
+        foreach (var h in helpers) await h.DisposeAsync();   // the slots' helpers first: they have nothing to serve once the front is going
         ManagedProcess[] cores; lock (_cores) cores = _cores.OrderBy(c => c.Name == "sing-box" ? 0 : 1).ToArray();   // the front first, then the sidecars (both start at once, so list order says nothing)
         foreach (var c in cores) { c.CloseInput(); await c.DisposeAsync(); }   // closing stdin is the Amnezia helper's graceful stop
         lock (_cores) _cores.Clear(); _job?.Dispose(); _job = null;

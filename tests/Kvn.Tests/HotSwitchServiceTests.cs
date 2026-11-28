@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Kvn.Cores;
+using Kvn.Runtime;
 using Kvn.Services;
 using Xunit;
 namespace Kvn.Tests;
@@ -73,5 +74,28 @@ public class HotSwitchServiceTests
             await svc.DisconnectAsync();
         }
         finally { try { Directory.Delete(paths.AppDirectory, true); } catch (IOException) { } }
+    }
+
+    /// The two measurements of the smart check on REAL cores: the control download through the running tunnel (a real file, at most 3 MiB, 6 s) and the speed of a candidate through a temporary core of its own; a dead
+    /// candidate gives nothing. The decision logic itself is proven against Python; a really throttled server is not simulated here (unproven).
+    [RealCoreFact]
+    public async Task Real_control_measurement_and_candidate_measurement_give_real_speeds_and_a_dead_server_gives_nothing()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var paths = TempPaths(RealCoreFactAttribute.CoreDir); Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var uuid0 = Guid.NewGuid().ToString(); var uuid1 = Guid.NewGuid().ToString(); var servers = new[] { XrayPoolTests.StartServer(bundle, paths.DataDirectory, 18421, uuid0), XrayPoolTests.StartServer(bundle, paths.DataDirectory, 18422, uuid1) };
+        try
+        {
+            await Task.Delay(1500);
+            var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+            var s0 = lib.AddLink($"vless://{uuid0}@127.0.0.1:18421?type=tcp&security=none&encryption=none#smart-0"); var s1 = lib.AddLink($"vless://{uuid1}@127.0.0.1:18422?type=tcp&security=none&encryption=none#smart-1"); var dead = lib.AddLink($"vless://{Guid.NewGuid()}@127.0.0.1:18429?type=tcp&security=none&encryption=none#smart-dead");
+            await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, PoolProvider = () => lib.State.Servers }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            await svc.ConnectAsync(s0, TunnelMode.Proxy, cts.Token);
+            var control = await LatencyProbe.ControlSpeedAsync(svc.HttpPort, cts.Token); Assert.True(control is > 10_000, $"the control measurement through the tunnel: {control} B/s");
+            var probe = new LatencyProbe(bundle, Path.Combine(paths.DataDirectory, "speedtest"), svc.Dns);
+            var candidate = await probe.CandidateSpeedAsync(PlanNode.From(s1.ToImported(), s1.Id), cts.Token); Assert.True(candidate is > 10_000, $"the candidate through its own core: {candidate} B/s");
+            var nothing = await probe.CandidateSpeedAsync(PlanNode.From(dead.ToImported(), dead.Id), cts.Token); Assert.Null(nothing);
+            await svc.DisconnectAsync();
+        }
+        finally { foreach (var s in servers) { try { if (!s.HasExited) s.Kill(true); } catch (InvalidOperationException) { } } try { Directory.Delete(paths.AppDirectory, true); } catch (IOException) { } }
     }
 }

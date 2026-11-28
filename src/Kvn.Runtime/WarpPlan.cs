@@ -61,9 +61,11 @@ public static class WarpPlan
     }
 
     /// WARP as the entry hop to our server (owner decision 2026-11-25). `plan` is the planner's output; it is edited in place.
-    public static void Apply(JsonObject plan, string profilePath, bool tun, IPlanEnvironment env)
+    /// `slotHelperPaths`: the executables of the service-slot helpers (each dials its own server with its own sockets, like the Hysteria helper; the slots refuse to start helpers in the proxy mode with the hop on).
+    public static void Apply(JsonObject plan, string profilePath, bool tun, IPlanEnvironment env, IEnumerable<string>? slotHelperPaths = null)
     {
         var paths = new List<string>(); if (plan["hysteria_sidecar"] is JsonObject && tun) paths.Add(env.Path("HYSTERIA_PATH_DEFAULT"));
+        if (slotHelperPaths is not null) paths.AddRange(slotHelperPaths);
         // naive dials its server with its own TCP sockets: under the TUN its `process_path` rule leads into the hop; in the proxy mode nothing captures it and it cannot be relayed.
         if (plan["naive_sidecar"] is JsonObject) paths.Add(env.Path("NAIVE_PATH_DEFAULT"));
         if (paths.Count > 0 && !tun) throw new ArgumentException(NeedsTun);

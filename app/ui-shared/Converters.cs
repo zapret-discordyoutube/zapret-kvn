@@ -46,6 +46,10 @@ public sealed class LevelBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "ERROR" => B.Red, "WARN" => B.Amber, "INFO" => B.Blue, _ => B.Grey };
 }
+public sealed class ToastBrushConverter : ConverterBase
+{
+    public override object Conv(object? v, object? p) => (v as string) switch { "success" => B.Green, "warning" => B.Amber, "error" => B.Red, _ => B.Blue };
+}
 public sealed class VerdictBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "pass" => B.Green, "frozen" => B.Red, "inconclusive" => B.Amber, _ => B.Grey };

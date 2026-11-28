@@ -9,6 +9,7 @@
     <Border Style="{StaticResource Card}" Padding="8"><ItemsControl ItemsSource="{Binding Cores}"><ItemsControl.ItemTemplate><DataTemplate>
       <Grid Height="52" Margin="8,0"><Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Role}" Style="{StaticResource Muted}" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding Version}" Style="{StaticResource Mono}" VerticalAlignment="Center"/></Grid>
     </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></Border>
+    <Row Icon="E897" Title="Экскурсия по приложению" Desc="Короткий показ: где что находится и с чего начать"><Button Content="Показать экскурсию" Command="{Binding StartTourCmd}" Padding="14,6"/></Row>
     <Row Icon="E946" Title="Dev-сборка" Desc="Первая сборка нового приложения: без автообновления, несколько протоколов и страниц ещё впереди"/>
   </StackPanel></ScrollViewer>
 </UserControl>

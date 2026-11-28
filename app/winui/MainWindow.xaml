@@ -27,10 +27,18 @@
       <Grid>
         <ContentControl x:Name="Host" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         <ContentControl x:Name="Overlay" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-        <Border x:Name="Toast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,28" Padding="18,12" CornerRadius="8" Visibility="Collapsed" Opacity="0"
-                Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-          <StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE73E;" Foreground="#2EC27E" FontSize="16" Margin="0,0,10,0"/><TextBlock x:Name="ToastText" FontSize="14" VerticalAlignment="Center"/><Button x:Name="ToastAction" Visibility="Collapsed" Margin="16,-4,-8,-4" Padding="12,4" Style="{StaticResource AccentButtonStyle}"/></StackPanel>
-        </Border>
+        <ItemsControl x:Name="ToastStack" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Width="420">
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="1" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+              <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <FontIcon Glyph="{Binding Glyph}" FontSize="16" Foreground="{Binding Kind, Converter={StaticResource ToastBrush}}" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding FullText}" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"/>
+                <Button Grid.Column="2" Content="{Binding ActionText}" Command="{Binding ActionCmd}" Visibility="{Binding HasAction, Converter={StaticResource Vis}}" Padding="12,4" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
       </Grid>
     </NavigationView>
   </Grid>

@@ -53,6 +53,14 @@ public static class RouteDocument
         return result;
     }
 
+    /// Why the application needs a tag at launch ("" = it does not): the item may not be deleted or renamed.
+    public static string LaunchRequired(string section, string tag) => (section, tag) switch
+    {
+        ("outbounds", DirectTag) => "Нужен приложению: при запуске сюда направляются служебные маршруты (адрес выбранного сервера, Hysteria, тест скорости, пул серверов).",
+        ("dns.servers", BootstrapDnsTag) => "Нужен приложению: этим DNS при запуске разрешается доменное имя выбранного сервера.",
+        _ => "",
+    };
+
     /// What the application does with an item at launch, if anything (said to the person next to the item).
     public static string AppOwnedNote(string section, JsonObject item)
     {

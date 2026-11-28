@@ -13,6 +13,8 @@ public sealed class AppPaths(string appDirectory, string dataDirectory)
     /// The editable sing-box template (the original core JSON is the routing and DNS source of truth). Shipped copy: `<app>/templates/sing-box/default.json`.
     public string TemplateFile => Path.Combine(DataDirectory, "templates", "sing-box", "default.json");
     public string ShippedTemplate => Path.Combine(AppDirectory, "templates", "sing-box", "default.json");
+    /// Own copies of the native cores that carry the service slots (`<core>-slot-<id>.exe`): a copy per slot keeps the path-based rules and the orphan cleanup of the main helpers apart from the slots'. Persistent: not part of the session's runtime folder.
+    public string SlotHelperDirectory => Path.Combine(DataDirectory, "slot-helpers");
     public string StateFile => Path.Combine(DataDirectory, "state.dat");
     public string SettingsFile => Path.Combine(DataDirectory, "settings.json");
     public string RuntimeDirectory => Path.Combine(DataDirectory, "runtime");
