@@ -1,0 +1,61 @@
+using System.Text.RegularExpressions;
+namespace Kvn.Services.Reports;
+
+/// One probe's raw result (port of `client_reports/checks.py`, schema 3, vpnbot «schema 3 live» 2026-11-19): what came back (`R`), how long it took (`Ms`), for a flow probe how many bytes it read (`B`), for the system DNS whether its
+/// answer overlaps our DoH (`Same`). The app keeps no rule and no text (owner 2026-11-19: analytics live in vpnbot, the apps are open source): it names each probe by its wire name and vpnbot judges.
+public sealed record Check(string R, long Ms, long? B = null, bool? Same = null);
+
+public static class ReportChecks
+{
+    /// The app's own health check through the tunnel (vpnbot 2026-11-20): sent on a failure with no core code where the check got no data (on since vpnbot «health live» 2026-11-20).
+    public const string Health = "health"; public const bool HealthLive = true;
+    /// The WARP entry hop's start (owner 2026-11-25): the app's own account registration and whether the hop's tunnel came up. Off until vpnbot admits the two names: a report with an unknown probe is refused whole.
+    public const string WarpRegister = "warp_register", WarpTunnel = "warp_tunnel"; public const bool WarpLive = false;
+    public static readonly string[] Probes = new[] { "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443", "tls_real", "tls_neutral", "tls_front", "quic_neutral", "quic_target", "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" }
+        .Concat(HealthLive ? new[] { Health } : Array.Empty<string>()).Concat(WarpLive ? new[] { WarpRegister, WarpTunnel } : Array.Empty<string>()).ToArray();
+    /// Probes that move data: only they may carry `b`.
+    public static readonly HashSet<string> FlowProbes = new() { "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" };
+    public static readonly HashSet<string> DnsProbes = new() { "dns_system", "dns_doh" };
+    public const string Answered = "answered", Timeout = "timeout", Reset = "reset", Refused = "refused", Unknown = "unknown", NxDomain = "nxdomain";   // reset: RST or EOF after the connection was up; refused: RST to SYN
+    public static readonly string[] Results = { Answered, Timeout, Reset, Refused, Unknown };
+    public const long MaxCheckMs = 60_000, MaxCheckBytes = 1_000_000_000;
+    public static readonly string[] Carriers = { "tcp", "udp" };
+    public const string NetworkLost = "NETWORK_LOST";
+    static readonly Regex CoreCode = new("^(TARGET|LOCAL)_[A-Z0-9_]{1,48}$", RegexOptions.Compiled);
+
+    static bool Whole(long? value, long high) => value is >= 0 && value <= high;
+
+    public static bool IsValidCheck(string probe, Check check)
+    {
+        if (!Probes.Contains(probe)) return false;
+        var allowed = Results.Concat(DnsProbes.Contains(probe) ? new[] { NxDomain } : Array.Empty<string>());
+        if (!allowed.Contains(check.R) || !Whole(check.Ms, MaxCheckMs)) return false;
+        if (check.B is not null && (!FlowProbes.Contains(probe) || !Whole(check.B, MaxCheckBytes))) return false;
+        if (check.Same is not null && (probe != "dns_system" || check.R != Answered)) return false;
+        return true;
+    }
+
+    public static bool AreValidChecks(IEnumerable<(string Probe, Check Check)> checks)
+    {
+        var items = checks.ToList(); return items.Select(i => i.Probe).Distinct().Count() == items.Count && items.All(i => IsValidCheck(i.Probe, i.Check));
+    }
+
+    /// The checks in the contract's order, invalid ones left out (a bad probe never loses the report).
+    public static List<(string, Check)> Ordered(IReadOnlyDictionary<string, Check> checks) => Probes.Where(p => checks.ContainsKey(p) && IsValidCheck(p, checks[p])).Select(p => (p, checks[p])).ToList();
+
+    public static long ClampMs(double value) => Math.Max(0, Math.Min((long)value, MaxCheckMs));
+
+    /// The core's own code as the contract admits it, or "" (CORE_UNCLASSIFIED, TRANSITION_* ... are not codes of the server path: they are left out rather than refusing the report).
+    public static string CoreCodeOf(string? value) { var text = (value ?? "").Trim(); return text == NetworkLost || CoreCode.IsMatch(text) ? text : ""; }
+
+    static readonly HashSet<string> UdpSchemes = new() { "hysteria2", "hy2", "hysteria", "tuic", "wireguard", "wg", "awg", "amneziawg" }, UdpTransports = new() { "quic", "kcp", "mkcp", "udp" };
+
+    /// What the core's first hop to the server runs over: UDP for QUIC-based and WireGuard lines, mKCP and QUIC transports, XHTTP over HTTP/3; TCP for everything else.
+    public static string CarrierOf(string? scheme, string? transport = null, IEnumerable<string>? alpn = null)
+    {
+        if (UdpSchemes.Contains((scheme ?? "").ToLowerInvariant())) return "udp"; var kind = (transport ?? "").ToLowerInvariant();
+        if (UdpTransports.Contains(kind)) return "udp";
+        if (kind == "xhttp" && (alpn ?? Array.Empty<string>()).Select(a => a.ToLowerInvariant()).SequenceEqual(new[] { "h3" })) return "udp";
+        return "tcp";
+    }
+}
