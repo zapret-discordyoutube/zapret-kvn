@@ -1,5 +1,6 @@
 $exe = Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Select-Object -First 1
 $out = "C:\Users\privacy\kvn-shots-real"; Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue; New-Item -ItemType Directory $out | Out-Null
+$env:KVN_SHOT_NOTES = "C:\Users\privacy\kvn-next\docs\release\dev5-notes.md"   # a REAL release note, drawn on the Updates page
 $env:KVN_SHOT_DATA = "C:\Users\privacy\kvn-run-data"; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
 foreach ($theme in "light","dark") {
   $p = Start-Process $exe.FullName -ArgumentList "--shot","$out\$theme","--theme",$theme -PassThru

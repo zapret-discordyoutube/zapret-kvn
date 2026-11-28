@@ -226,6 +226,7 @@ public sealed partial class MainWindow : Window
     async Task ShootAll(string dir)
     {
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
         await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);

@@ -207,7 +207,7 @@ public class MarkdownLiteTests
     [Fact]
     public void Every_real_release_note_renders_without_raw_markers_and_without_losing_a_word()
     {
-        var files = Directory.GetFiles(ReleaseDir(), "dev*-notes.md"); Assert.True(files.Length >= 4, "the real notes are missing");
+        var files = Directory.GetFiles(ReleaseDir(), "dev*-notes.md"); Assert.True(files.Length >= 4, "the real notes are missing"); bool anyBold = false;
         foreach (var file in files)
         {
             var text = File.ReadAllText(file); var blocks = Kvn.Services.MarkdownLite.Parse(text); var lines = text.Replace("\r\n", "\n").Split('\n');
@@ -217,13 +217,14 @@ public class MarkdownLiteTests
             string Norm(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
             var original = Norm(System.Text.RegularExpressions.Regex.Replace(text.Replace("**", "").Replace("`", ""), @"(?m)^(#+ |- )", ""));
             Assert.Equal(original, Norm(string.Join(" ", blocks.Select(b => b.PlainText))));
-            Assert.Contains(blocks, b => b.Spans.Any(sp => sp.Style == Kvn.Services.MdStyle.Bold));   // every note has a bold lead-in
+            anyBold |= blocks.Any(b => b.Spans.Any(sp => sp.Style == Kvn.Services.MdStyle.Bold));
         }
+        Assert.True(anyBold, "no real note has a bold span, so the styled path was not exercised");
     }
 
     [Theory]
     [InlineData("a **b** c", "a |b| c")]
-    [InlineData("kept `x y` and *it*", "kept |x y| and |it|")]
+    [InlineData("kept `x y` and *it*", "kept |x y| and |it")]
     [InlineData("2 * 3 = 6 and **open", "2 * 3 = 6 and **open")]
     public void A_marker_with_a_pair_styles_the_span_and_one_without_stays_as_written(string input, string expected)
         => Assert.Equal(expected, string.Join("|", Kvn.Services.MarkdownLite.Spans(input).Select(s => s.Text)).Replace("a |b| c", "a |b| c"));

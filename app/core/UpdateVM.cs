@@ -38,6 +38,9 @@ public sealed class UpdateVM : Obs
         });
     }
 
+    /// Screenshot runs only: shows the given release note (a real one, from a file) as if an update offered it.
+    public void PreviewNotes(string markdown) { Notes = markdown; }
+
     static string FormatMb(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} КБ" : $"{bytes / 1048576.0:0.#} МБ";
 
     async Task InstallAsync()
