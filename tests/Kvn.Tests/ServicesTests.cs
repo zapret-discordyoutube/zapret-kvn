@@ -11,9 +11,17 @@ sealed class RealBodyServer : IDisposable
 {
     readonly TcpListener _l = new(IPAddress.Loopback, 0); readonly Task _loop; public string Url => $"http://127.0.0.1:{((IPEndPoint)_l.LocalEndpoint).Port}/sub";
     public string? LastUserAgent { get; private set; }
+    public string LastRequest { get; private set; } = "";
+    public int Hits { get; private set; }
+    /// The body served now (a test may change it between two requests, like a provider that renames a server).
+    public byte[] Body { get; set; }
+    /// When set, the server sends this validator and answers 304 to a request that carries it back.
+    public string? Etag { get; set; }
+    /// When set, every answer is this status with the reason text as its body (a provider that refuses).
+    public int? Status { get; set; }
     public RealBodyServer(byte[] body)
     {
-        _l.Start();
+        Body = body; _l.Start();
         _loop = Task.Run(async () =>
         {
             while (true)
@@ -21,11 +29,33 @@ sealed class RealBodyServer : IDisposable
                 TcpClient c; try { c = await _l.AcceptTcpClientAsync(); } catch { return; }
                 using (c)
                 {
-                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n);
+                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req;
                     LastUserAgent = req.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
-                    var head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nsubscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\nprofile-title: Test%20Sub\r\nprofile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
+                    string head; byte[] body = Body;
+                    if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"; }
+                    else if (Etag != null && req.Contains($"If-None-Match: {Etag}", StringComparison.OrdinalIgnoreCase)) { body = Array.Empty<byte>(); head = $"HTTP/1.1 304 Not Modified\r\nETag: {Etag}\r\nConnection: close\r\n\r\n"; }
+                    else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\nprofile-title: Test%20Sub\r\nprofile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
                     await s.WriteAsync(Encoding.ASCII.GetBytes(head)); await s.WriteAsync(body);
                 }
+            }
+        });
+    }
+    public void Dispose() => _l.Stop();
+}
+
+/// A bare HTTP proxy (absolute-URI GET) that serves one body: the "second route" of a subscription request, a VPN's HTTP port as the app sees it.
+sealed class BareHttpProxy : IDisposable
+{
+    readonly TcpListener _l = new(IPAddress.Loopback, 0); public int Port => ((IPEndPoint)_l.LocalEndpoint).Port; public int Hits { get; private set; }
+    public BareHttpProxy(byte[] body)
+    {
+        _l.Start();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                TcpClient c; try { c = await _l.AcceptTcpClientAsync(); } catch { return; }
+                using (c) { var s = c.GetStream(); var buf = new byte[8192]; await s.ReadAsync(buf); Hits++; await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n")); await s.WriteAsync(body); }
             }
         });
     }
@@ -74,8 +104,61 @@ public class ServicesTests
     {
         var lib = new Library(new StateStore(TempPaths().StateFile), new SubscriptionService());
         await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.AddSubscriptionAsync("x", "ftp://example.com/sub"));
-        await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.AddSubscriptionAsync("x", "http://127.0.0.1:1/none"));
         Assert.Empty(lib.State.Subscriptions);
+    }
+
+    [Fact]
+    public async Task A_subscription_that_cannot_be_reached_without_the_VPN_is_kept_and_loads_through_the_VPN_later()
+    {
+        var lib = new Library(new StateStore(TempPaths().StateFile), new SubscriptionService());
+        var sub = await lib.AddSubscriptionAsync("", "http://127.0.0.1:1/none");   // nothing listens: no answer on the direct route, and no VPN to try
+        Assert.Single(lib.State.Subscriptions); Assert.Equal(Library.AwaitingName, sub.Name); Assert.True(sub.RetryViaTunnel); Assert.Equal(1, sub.FailureCount); Assert.True(sub.BackoffUntil > DateTime.UtcNow);
+        Assert.False(Library.IsDue(sub, DateTime.UtcNow));   // the pause holds the schedule...
+        Assert.Contains("VPN не был подключён", sub.LastError);   // ...and the user is told why
+    }
+
+    [RealDataFact]
+    public async Task Refresh_keeps_what_the_user_did_asks_the_server_with_validators_and_pauses_after_a_refusal()
+    {
+        var paths = TempPaths(); var real = RealData.Body("vless"); using var server = new RealBodyServer(real) { Etag = "\"v1\"" };
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+        var sub = await lib.AddSubscriptionAsync("", server.Url); var count = lib.State.Servers.Count; Assert.True(count > 2); Assert.Equal("\"v1\"", sub.Etag);
+        // The user renames one server and marks another a favorite; the selected one is the third.
+        var renamed = lib.State.Servers[0].Id; var favorite = lib.State.Servers[1].Id; var selected = lib.State.Servers[2].Id;
+        lib.Rename(renamed, "My own name"); lib.SetFavorite(favorite, true); lib.Select(selected);
+        // 1. A conditional request: the validator goes back, the server says 304, nothing changes.
+        var hits = server.Hits; var same = await lib.UpdateSubscriptionAsync(sub.Id);
+        Assert.True(same.NotModified); Assert.Contains("If-None-Match: \"v1\"", server.LastRequest); Assert.Equal(count, lib.State.Servers.Count); Assert.Equal(hits + 1, server.Hits);
+        // 2. The provider renames every server (only the label after # changes): the user's rename stays, the others follow, favorite and selection survive, ids stay.
+        var text = Kvn.Import.SubscriptionPayload.BodyText(real); var lines = text.Split('\n').Select(l => l.Trim()).ToArray();
+        string Relabel(string l) { int h = l.IndexOf('#'); return h > 0 && l.Contains("://") ? l[..h] + "#Renamed%20" + Math.Abs(l.GetHashCode() % 10000) : l; }
+        var changed = string.Join("\n", lines.Select(Relabel)); server.Body = Encoding.UTF8.GetBytes(changed); server.Etag = "\"v2\"";
+        var ids = lib.State.Servers.Select(s => s.Id).ToList(); var outcome = await lib.UpdateSubscriptionAsync(sub.Id);
+        Assert.False(outcome.NotModified); Assert.Equal(count, outcome.Updated); Assert.Equal(0, outcome.Added); Assert.Equal(0, outcome.Removed); Assert.False(outcome.ReconnectRequired);   // labels only: the running tunnel is not touched
+        Assert.Equal(ids, lib.State.Servers.Select(s => s.Id).ToList());
+        Assert.Equal("My own name", lib.State.Servers.First(s => s.Id == renamed).Name); Assert.True(lib.State.Servers.First(s => s.Id == favorite).Favorite);
+        Assert.StartsWith("Renamed", lib.State.Servers.First(s => s.Id == favorite).Name); Assert.Equal(selected, lib.Selected!.Id);
+        // 3. The provider drops the selected server: the selection moves, and the tunnel must restart.
+        var dropped = lib.Selected!.Link; server.Body = Encoding.UTF8.GetBytes(string.Join("\n", lines.Select(Relabel).Where(l => l != dropped))); server.Etag = "\"v3\"";
+        var gone = await lib.UpdateSubscriptionAsync(sub.Id); Assert.Equal(1, gone.Removed); Assert.True(gone.ReconnectRequired); Assert.NotEqual(selected, lib.Selected!.Id);
+        // 4. A refusal is an answer, not a network failure: said in plain words, and the next try is paused (15 minutes, then an hour, then six).
+        server.Status = 404; var e = await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.UpdateSubscriptionAsync(sub.Id, force: true));
+        Assert.Contains("не знает эту ссылку", e.Message); Assert.Equal(1, sub.FailureCount); Assert.False(Library.IsDue(sub, DateTime.UtcNow)); Assert.True(Library.IsDue(sub, DateTime.UtcNow.AddMinutes(16)) || !sub.AutoUpdate || sub.LastSuccessAt!.Value.AddHours(sub.EffectiveIntervalHours) > DateTime.UtcNow.AddMinutes(16));
+        Assert.Equal(count - 1, lib.State.Servers.Count);   // the failed refresh left the list as it was
+        await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.UpdateSubscriptionAsync(sub.Id, force: true)); Assert.Equal(2, sub.FailureCount); Assert.True(sub.BackoffUntil > DateTime.UtcNow.AddMinutes(55));
+        server.Status = null; await lib.UpdateSubscriptionAsync(sub.Id, force: true); Assert.Equal(0, sub.FailureCount); Assert.Null(sub.BackoffUntil);
+    }
+
+    [RealDataFact]
+    public async Task When_the_direct_route_gives_no_answer_the_VPN_route_carries_the_subscription()
+    {
+        using var proxy = new BareHttpProxy(RealData.Body("vless")); var lib = new Library(new StateStore(TempPaths().StateFile), new SubscriptionService());
+        // Nothing listens at the address itself: the direct route is refused at once, the route through the (stand-in) VPN proxy port delivers.
+        var sub = await lib.AddSubscriptionAsync("Via VPN", "http://127.0.0.1:1/token", proxy.Port);
+        Assert.True(lib.State.Servers.Count > 0); Assert.Equal(1, proxy.Hits); Assert.False(sub.RetryViaTunnel);
+        // With no VPN a name that does not resolve is reported in plain words.
+        var lib2 = new Library(new StateStore(TempPaths().StateFile), new SubscriptionService());
+        var kept = await lib2.AddSubscriptionAsync("", "https://sub.invalid/token"); Assert.Contains("не удалось узнать адрес сервера (DNS)", kept.LastError);
     }
 
     [Fact]
@@ -120,6 +203,56 @@ public class ServicesTests
             Assert.Equal(0, new[] { "xray", "sing-box", "hysteria", "zapret-amnezia" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(RealCoreFactAttribute.CoreDir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } }));
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"service {source}: peak {maxDown / 1e6:0.0} Mbit/s, {traffic.Count} traffic samples{Environment.NewLine}");
         }
+    }
+}
+
+[Collection("RealCores")]
+public class SupervisorTests
+{
+    static async Task<Library> RealLibraryAsync(string stateFile)
+    {
+        var lib = new Library(new StateStore(stateFile), new SubscriptionService());
+        foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
+        lib.AddLink(RealData.Text("awg.conf")); return lib;
+    }
+
+    [RealDataFact]
+    public async Task The_next_server_is_chosen_by_health_then_by_list_order_and_UDP_transports_are_told_apart()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-sup-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var lib = await RealLibraryAsync(Path.Combine(d, "state.dat")); var all = lib.State.Servers;
+        Assert.False(ConnectionSupervisor.IsUdp(all.First(s => s.Scheme == "vless"))); Assert.True(ConnectionSupervisor.IsUdp(all.First(s => s.Scheme is "hysteria2" or "hy2"))); Assert.True(ConnectionSupervisor.IsUdp(all.First(s => s.Scheme is "awg" or "wireguard")));
+        // Nothing measured: the next one in the list, wrapping around, never the current one.
+        Assert.Equal(all[1].Id, ConnectionSupervisor.PickNext(all, all[0].Id, _ => null)!.Id); Assert.Equal(all[0].Id, ConnectionSupervisor.PickNext(all, all[^1].Id, _ => null)!.Id);
+        Assert.Equal(all[0].Id, ConnectionSupervisor.PickNext(all, "no-such-id", _ => null)!.Id); Assert.Null(ConnectionSupervisor.PickNext(all.Take(1).ToList(), all[0].Id, _ => null));
+        // Measured: a live server with the best speed wins, else the live one with the best ping.
+        ServerHealth? Health(string id) => id == all[4].Id ? new(80, true, 30) : id == all[6].Id ? new(40, true, 90) : id == all[2].Id ? new(10, true, null) : id == all[3].Id ? new(5, false, 500) : null;
+        Assert.Equal(all[6].Id, ConnectionSupervisor.PickNext(all, all[0].Id, Health)!.Id);
+        Assert.Equal(all[2].Id, ConnectionSupervisor.PickNext(all, all[0].Id, id => id == all[2].Id ? new(10, true, null) : id == all[5].Id ? new(70, true, null) : null)!.Id);
+    }
+
+    [RealCoreFact]
+    public async Task A_core_that_dies_under_a_running_tunnel_is_started_again_by_the_supervisor()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-sup-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile); var server = lib.State.Servers.First(s => s.Scheme == "vless");
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var states = new List<LinkState>(); svc.StateChanged += states.Add;
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5) };
+        var log = new List<string>(); sup.Log += l => { lock (log) log.Add(l); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await sup.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);
+        // The server's core dies by itself (the real Xray process of this session is killed from outside).
+        var xray = System.Diagnostics.Process.GetProcessesByName("xray").Where(p => { try { return p.MainModule?.FileName?.StartsWith(RealCoreFactAttribute.CoreDir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } }).ToList(); Assert.NotEmpty(xray);
+        foreach (var p in xray) p.Kill();
+        // ConnectionService notices, tears everything down and reports; the supervisor starts the same server again.
+        var deadline = DateTime.UtcNow.AddSeconds(60); while (DateTime.UtcNow < deadline && !(states.Count(x => x == LinkState.On) >= 2 && svc.State == LinkState.On)) await Task.Delay(300, cts.Token);
+        Assert.True(states.Count(x => x == LinkState.On) >= 2 && svc.State == LinkState.On, "the tunnel did not come back: " + string.Join(" | ", states) + " / " + string.Join(" | ", log));
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+        Assert.Contains(log, l => l.Contains("запускаю заново"));
+        // A deliberate disconnect is NOT undone.
+        await sup.DisconnectAsync(); await Task.Delay(4000, cts.Token); Assert.Equal(LinkState.Off, svc.State); Assert.False(sup.Desired);
     }
 }
 

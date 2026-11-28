@@ -72,7 +72,11 @@ public sealed class MainVM : Obs
         {
             var vm = new SubVM(); if (!await Dialogs!.Edit("Добавить подписку", vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Url)) return;
             SubBusy = true;
-            try { var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url); SyncFromLibrary(); ShowToast($"Подписка «{s.Name}»: серверов {_lib.State.Servers.Count(x => x.SubscriptionId == s.Id)}"); }
+            try
+            {
+                var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort); SyncFromLibrary(); int n = _lib.State.Servers.Count(x => x.SubscriptionId == s.Id);
+                ShowToast(n > 0 ? $"Подписка «{s.Name}»: серверов {n}" : $"Подписка «{s.Name}» сохранена: загрузится через VPN, когда он появится");
+            }
             catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
         });
         RemoveSubCmd = Cmd.Async(async () =>
@@ -315,10 +319,17 @@ public sealed class MainVM : Obs
     public ObservableCollection<SubscriptionItem> Subs { get; } public SubscriptionItem? SelectedSub { get => _selSub; set { if (Set(ref _selSub, value)) Raise(nameof(HasSub)); } } SubscriptionItem? _selSub; public bool HasSub => _selSub != null;
     public Cmd AddSubCmd { get; } public Cmd RemoveSubCmd { get; } public Cmd UpdateAllCmd { get; } public Cmd UpdateSubCmd { get; }
     bool _subBusy; public bool SubBusy { get => _subBusy; private set { Set(ref _subBusy, value); Raise(nameof(SubIdle)); } } public bool SubIdle => !_subBusy;
+    /// The HTTP port of the connected tunnel (the second route of a subscription request), 0 when there is none.
+    int TunnelProxyPort => _conn.State == LinkState.On ? _conn.HttpPort : 0;
     async Task UpdateSub(SubscriptionItem s)
     {
         s.Status = "Обновляется…";
-        try { var r = await _lib.UpdateSubscriptionAsync(s.Id); s.Status = "Обновлено"; Log("INFO", "subs", $"Подписка «{s.Name}»: серверов {r.Nodes.Count}, пропущено {r.Skipped}"); foreach (var w in r.Warnings.Take(5)) Log("WARN", "subs", w); }
+        try
+        {
+            var r = await _lib.UpdateSubscriptionAsync(s.Id, TunnelProxyPort); s.Status = r.NotModified ? "Не изменилась" : "Обновлено";
+            Log("INFO", "subs", r.NotModified ? $"Подписка «{s.Name}»: не изменилась" : $"Подписка «{s.Name}»: {r.Message}, добавлено {r.Added}, обновлено {r.Updated}, убрано {r.Removed}, пропущено {r.Skipped}");
+            foreach (var w in (r.Warnings ?? Array.Empty<string>()).Take(5)) Log("WARN", "subs", w);
+        }
         catch (SubscriptionFetchException e) { s.Status = "Ошибка"; Log("ERROR", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }
     }
     async Task UpdateAllSubs() { SubBusy = true; try { foreach (var s in Subs.ToList()) await UpdateSub(s); SyncFromLibrary(); ShowToast("Подписки обновлены"); } finally { SubBusy = false; } }

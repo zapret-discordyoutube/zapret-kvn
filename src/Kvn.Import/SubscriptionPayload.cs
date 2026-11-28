@@ -43,6 +43,25 @@ public static partial class SubscriptionPayload
 
     const string UnroutableServer = "0.0.0.0";
 
+    /// The text of a body the way the parser reads it (UTF-8, BOM dropped, a whole-body base64 decoded): the `# key: value` header lines live there.
+    public static string BodyText(byte[] body)
+    {
+        var text = DecodeUtf8(body).TrimStart('\uFEFF'); var decoded = DecodeWholeBodyBase64(text); return decoded != null ? decoded.TrimStart('\uFEFF') : text;
+    }
+
+    /// Identity of a server's outbound without display fields (tag, name, remarks, pinned hash): equal when the provider changed only labels.
+    public static string SourceKeyOf(System.Text.Json.Nodes.JsonObject outbound) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes((WithoutDisplayFields(outbound) ?? new System.Text.Json.Nodes.JsonObject()).ToJsonString()))).ToLowerInvariant();
+    /// Hash of what the outbound JSON omits (the original Hysteria2 / Naive line), so two keys of one server do not collapse into one.
+    public static string FingerprintOf(string link) => Fingerprint(new ImportedNode("", "", "", 0, link, new System.Text.Json.Nodes.JsonObject()));
+    /// The outbound as sorted compact JSON: equal text = equal outbound.
+    public static string CanonicalOutbound(System.Text.Json.Nodes.JsonObject outbound) => Sorted(outbound)!.ToJsonString();
+    static System.Text.Json.Nodes.JsonNode? Sorted(System.Text.Json.Nodes.JsonNode? n) => n switch
+    {
+        System.Text.Json.Nodes.JsonObject o => new System.Text.Json.Nodes.JsonObject(o.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => KeyValuePair.Create(kv.Key, Sorted(kv.Value)))),
+        System.Text.Json.Nodes.JsonArray a => new System.Text.Json.Nodes.JsonArray(a.Select(Sorted).ToArray()),
+        _ => n?.DeepClone(),
+    };
+
     /// `parse_subscription_payload` (without the include/exclude filters and hidden keys, which the app has no screen for yet).
     public static (List<ImportedNode> nodes, List<string> warnings, int skipped) Parse(byte[] body)
     {
