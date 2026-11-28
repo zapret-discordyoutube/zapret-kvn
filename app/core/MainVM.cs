@@ -579,6 +579,7 @@ public sealed class MainVM : Obs
     void OnLinkState(LinkState s)
     {
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
+        foreach (var o in All.Where(o => o.IsTarget)) o.IsTarget = false; if (s == LinkState.Connecting && CurrentServer != null) { CurrentServer.IsTarget = true; Rebuild(); }
         if (s == LinkState.On)
         {
             _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true; Rebuild();

@@ -38,6 +38,23 @@ public sealed class PingBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "good" => B.Green, "mid" => B.Amber, "bad" => B.Red, _ => B.Grey };
 }
+/// The background of a server row by its state: a soft green tint for the server the VPN runs through, a soft amber one for the server being connected to (the moment of switching), nothing for the others.
+public sealed class RowBrushConverter : ConverterBase
+{
+#if WPF
+    static SolidColorBrush Tint(byte r, byte g, byte b) => new(System.Windows.Media.Color.FromArgb(46, r, g, b));
+#else
+    static SolidColorBrush Tint(byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(46, r, g, b));
+#endif
+    static readonly SolidColorBrush Green = Tint(46, 194, 126), Amber = Tint(245, 166, 35), None = new(Microsoft.UI.Colors.Transparent);
+    public override object Conv(object? v, object? p) => (v as string) switch { "current" => Green, "target" => Amber, _ => None };
+}
+/// The bar at the left edge of a server row (full colour, same states as the tint).
+public sealed class RowBarBrushConverter : ConverterBase
+{
+    static readonly SolidColorBrush None = new(Microsoft.UI.Colors.Transparent);
+    public override object Conv(object? v, object? p) => (v as string) switch { "current" => B.Green, "target" => B.Amber, _ => None };
+}
 public sealed class DiagBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "ok" => B.Green, "warn" => B.Amber, "running" => B.Blue, _ => B.Grey };

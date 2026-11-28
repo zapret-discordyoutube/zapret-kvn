@@ -40,7 +40,12 @@ public sealed class ServerItem : Obs
     int _ping; bool _fav, _cur;
     public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind)); } }
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
-    public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark)); } }
+    bool _target;
+    public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark), nameof(RowState)); } }
+    /// The server the VPN is being connected to right now (the moment of a switch).
+    public bool IsTarget { get => _target; set { if (Set(ref _target, value)) Raise(nameof(RowState)); } }
+    /// "current" (connected), "target" (connecting) or "": what the colour of the row says.
+    public string RowState => _cur ? "current" : _target ? "target" : "";
     public string PingText => _ping <= 0 ? "—" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
     public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
     double _speed; int _speedPct = -1;

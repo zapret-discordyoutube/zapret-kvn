@@ -37,7 +37,8 @@
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
-              <Grid Visibility="{Vis NotHeader}">
+              <Grid Visibility="{Vis NotHeader}" Background="{Brush RowBrush Server.RowState}" CornerRadius="6">
+                <Border Width="4" HorizontalAlignment="Left" CornerRadius="2" Margin="-16,6,0,6" Background="{Brush RowBarBrush Server.RowState}"/>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="56"/><ColumnDefinition Width="*" MinWidth="170"/><ColumnDefinition Width="130"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="140"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                 <Button Command="{Binding DataContext.ToggleFavoriteCmd, ElementName=Table}" CommandParameter="{Binding Server}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="26" MinHeight="26" Width="26" Height="26" ToolTipService.ToolTip="В избранное / убрать из избранного"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Server.Star}" Foreground="#F5A623" FontSize="13"/></Button>
                 <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTipService.ToolTip="{Binding Server.Country}"><Border Width="28" Height="20" CornerRadius="3" Background="#22808080"><TextBlock Text="{Binding Server.Country}" Style="{StaticResource Muted}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border Width="28" Height="20" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080"><Image Source="{Brush FlagImage Server.Country}" Stretch="UniformToFill"/></Border></Grid>
