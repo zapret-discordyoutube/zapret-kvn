@@ -18,6 +18,8 @@ public sealed record RouteFailure(bool ViaProxy, string Reason, string Kind = "u
 /// refusal is not final: the subscription is retried through the tunnel as soon as there is one.
 public sealed class SubscriptionUnreachableException(IReadOnlyList<RouteFailure> failures, bool tunnelUntried, string host = "", int port = 443) : SubscriptionFetchException(Describe(failures, tunnelUntried))
 {
+    /// Why the bypass route (DoH + split TLS) did not work either; empty when it was not tried. The text of the exception itself is unchanged (parity with the Python app).
+    public string BypassFailure { get; set; } = "";
     public IReadOnlyList<RouteFailure> Failures { get; } = failures; public bool TunnelUntried { get; } = tunnelUntried; public string Host { get; } = host; public int Port { get; } = port;
     static string Route(bool viaProxy) => viaProxy ? "через VPN" : "напрямую";
     static string Describe(IReadOnlyList<RouteFailure> failures, bool tunnelUntried)

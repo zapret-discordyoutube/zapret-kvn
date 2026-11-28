@@ -2,6 +2,15 @@ namespace Kvn.Core;
 
 public sealed record KV(string Key, string Value);
 
+/// One section of a details window and the rows in it.
+public sealed record DetailsGroup(string Title, IReadOnlyList<KV> Rows);
+
+/// What the big details window of a server or a subscription shows. Nothing here is edited; `CopyText` (the link or the address, which hold personal keys) is only copied on request, never shown.
+public sealed class DetailsVM(string title, IReadOnlyList<DetailsGroup> groups, string copyLabel = "", string copyText = "")
+{
+    public string Title { get; } = title; public IReadOnlyList<DetailsGroup> Groups { get; } = groups; public string CopyLabel { get; } = copyLabel; public string CopyText { get; } = copyText;
+}
+
 public sealed class ServerItem : Obs
 {
     public int Id { get; init; }

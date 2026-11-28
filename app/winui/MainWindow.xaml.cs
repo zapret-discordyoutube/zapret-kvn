@@ -122,6 +122,15 @@ public sealed partial class MainWindow : Window
         SearchBox.TextChanged += (s, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) ShowHits(s.Text.Trim()); };
         SearchBox.SuggestionChosen += (s, e) => { if (e.SelectedItem is SearchHit h && h.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
         SearchBox.QuerySubmitted += (s, e) => { var h = e.ChosenSuggestion as SearchHit ?? (s.ItemsSource as List<SearchHit>)?.FirstOrDefault(x => x.Run != null); if (h?.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
+        // Ctrl+V anywhere outside a text box: a pasted subscription, key or link of any protocol opens the add window at once (in a text box the paste is the text box's own: it handles the key before this handler sees it)
+        Root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(async (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.V || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            if (_vm.Tour.Active || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot); if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox or ComboBox or NumberBox) return;
+            try { var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent(); if (!content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return; await _vm.PasteAsync(await content.GetTextAsync()); }
+            catch (Exception) { /* the clipboard is busy or holds something else: nothing to add */ }
+        }), false);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
     }
     // status chip in the title bar (like the "Работает" chip in Zapret GUI)
@@ -154,6 +163,8 @@ public sealed partial class MainWindow : Window
         ToastItem? OwnerOf(object? source) { for (var d = source as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d is FrameworkElement { DataContext: ToastItem item }) return item; return null; }
         ToastStack.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerEntered()), true);
         ToastStack.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerLeft()), true);
+        // a click on a notification closes it (they used to pile up over the buttons under them); a click on its own button does the button's job and is not a dismissal
+        ToastStack.Tapped += (s, e) => { var item = OwnerOf(e.OriginalSource); if (item is not null && e.OriginalSource is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) item.Dismiss(); };
         Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
     }
 
@@ -207,6 +218,27 @@ public sealed partial class MainWindow : Window
         readonly MainWindow _w; public Dlg(MainWindow w) { _w = w; }
         public Task<bool> Confirm(string title, string text, string ok) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok);
         public Task<bool> Edit(string title, object vm, string ok) => Show(title, DialogContent.For(vm), ok);
+        /// The big read-only window: fills most of the app window, sections with rows (selectable text), the primary button copies `CopyText` and keeps the window open.
+        public async Task Details(DetailsVM vm)
+        {
+            var panel = new StackPanel { Spacing = 20 };
+            foreach (var g in vm.Groups)
+            {
+                var section = new StackPanel { Spacing = 8 }; section.Children.Add(new TextBlock { Text = g.Title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var grid = new Grid { ColumnSpacing = 24, RowSpacing = 8 }; grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                int row = 0; foreach (var kv in g.Rows) { grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var k = new TextBlock { Text = kv.Key, Opacity = 0.65, TextWrapping = TextWrapping.Wrap }; var v = new TextBlock { Text = kv.Value.Length == 0 ? "—" : kv.Value, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap }; Grid.SetRow(k, row); Grid.SetRow(v, row); Grid.SetColumn(v, 1); grid.Children.Add(k); grid.Children.Add(v); row++; }
+                section.Children.Add(new Border { Padding = new Thickness(16, 12, 16, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"], Child = grid }); panel.Children.Add(section);
+            }
+            double width = Math.Max(640, _w.Root.ActualWidth - 120), height = Math.Max(360, _w.Root.ActualHeight - 60);
+            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = vm.Title, Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Width = width - 80, MaxHeight = height - 180 }, CloseButtonText = "Закрыть", DefaultButton = ContentDialogButton.Close, RequestedTheme = _w.Root.ActualTheme };
+            d.Resources["ContentDialogMaxWidth"] = width; d.Resources["ContentDialogMinWidth"] = width; d.Resources["ContentDialogMaxHeight"] = height;
+            if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0)
+            {
+                d.PrimaryButtonText = vm.CopyLabel; d.DefaultButton = ContentDialogButton.Primary;
+                d.PrimaryButtonClick += (_, e) => { e.Cancel = true; var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
+            }
+            await d.ShowAsync();
+        }
         async Task<bool> Show(string title, object content, string ok)
         {
             var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Primary, RequestedTheme = _w.Root.ActualTheme };

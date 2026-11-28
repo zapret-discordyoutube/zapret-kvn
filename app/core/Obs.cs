@@ -33,4 +33,6 @@ public interface IDialogs
 {
     Task<bool> Confirm(string title, string text, string ok);
     Task<bool> Edit(string title, object vm, string ok);
+    /// The big read-only window of a server or a subscription (fills most of the app window; the primary button copies `CopyText`).
+    Task Details(DetailsVM vm);
 }

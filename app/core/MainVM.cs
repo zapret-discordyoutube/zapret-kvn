@@ -61,7 +61,8 @@ public sealed class MainVM : Obs
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
         _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
-        _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
+        var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
+        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService);
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -158,27 +159,11 @@ public sealed class MainVM : Obs
             _lib.RemoveServer(s.StoredId); All.Remove(s); Selected = null; SelectedRow = null; Rebuild(); ShowToast($"Сервер «{s.Name}» удалён");
         });
         EditCmd = new Cmd(() => ShowToast("Параметры сервера задаёт его ссылка: удалите сервер и добавьте новую ссылку"));
-        AddServerCmd = ImportCmd = Cmd.Async(async () =>
-        {
-            var vm = new AddServerVM(); if (!await Dialogs!.Edit("Добавить сервер", vm, "Добавить") || !vm.Valid) return;
-            try { var s = _lib.AddLink(vm.Link); SyncFromLibrary(); SelectedRow = Rows.FirstOrDefault(r => r.Server?.StoredId == s.Id); ShowToast($"Добавлен сервер «{s.Name}»"); }
-            catch (NotPortedException e) { ShowToast("Этот протокол в Dev-сборке ещё не поддержан: " + e.Message.Replace("not ported yet: ", "")); }
-            catch (Exception e) when (e is LinkParseException or ArgumentException or FormatException) { ShowToast("Не удалось разобрать ссылку: " + e.Message); }
-        });
+        AddServerCmd = ImportCmd = Cmd.Async(async () => await AddServersFlow(new AddServerVM(), "Добавить сервер"));
         CopyLinkCmd = new Cmd(() => { if (Selected != null) { CopyRequested?.Invoke(Selected.Link); ShowToast("Ссылка скопирована"); } });
         ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { foreach (var g in All.Select(GroupKey).Distinct()) _collapsed.Add(g); Rebuild(); });
         // subscriptions
-        AddSubCmd = Cmd.Async(async () =>
-        {
-            var vm = new SubVM(); if (!await Dialogs!.Edit("Добавить подписку", vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Url)) return;
-            SubBusy = true;
-            try
-            {
-                var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort); SyncFromLibrary(); int n = _lib.State.Servers.Count(x => x.SubscriptionId == s.Id);
-                ShowToast(n > 0 ? $"Подписка «{s.Name}»: серверов {n}" : $"Подписка «{s.Name}» сохранена: загрузится через VPN, когда он появится");
-            }
-            catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
-        });
+        AddSubCmd = Cmd.Async(async () => await AddSubscriptionFlow(new SubVM(), "Добавить подписку"));
         RemoveSubCmd = Cmd.Async(async () =>
         {
             if (SelectedSub == null) return; var s = SelectedSub;
@@ -397,6 +382,79 @@ public sealed class MainVM : Obs
         : t.Contains("сохранён") || t.Contains("скопирован") || t.Contains("удалён") || t.Contains("удалена") || t.Contains("добавлен") || t.Contains("обновлен") || t.Contains("закреплён") ? "success" : "info";
 
     // ---------- connection ----------
+    // ---------- the big details window (right-click menu, «⋯» button) ----------
+    public Cmd DetailsCmd => Cmd.Async(async () => { if (Selected is { } s) await ShowServerDetails(s); });
+    public Cmd CopySubscriptionAddressCmd => new(() => { if (SelectedSub is { } s && _lib.State.Subscriptions.FirstOrDefault(x => x.Id == s.Id) is { } sub) { CopyRequested?.Invoke(sub.Url); ShowToast("Адрес подписки скопирован"); } });
+    public Cmd SubDetailsCmd => Cmd.Async(async () => { if (SelectedSub is { } s) await ShowSubscriptionDetails(s); });
+    public async Task ShowServerDetails(ServerItem s)
+    {
+        if (Dialogs is null) return; var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); var sub = stored is null || stored.SubscriptionId.Length == 0 ? null : _lib.State.Subscriptions.FirstOrDefault(x => x.Id == stored.SubscriptionId);
+        var (mask, _) = MaskingMenuFor(s);
+        var groups = new List<DetailsGroup>
+        {
+            new("Основное", new KV[] { new("Название", s.Name), new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»"), new("В избранном", s.Favorite ? "да" : "нет") }),
+            new("Протокол и ядро", new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт этот протокол", s.Core), new("Транспорт", s.Transport), new("Имя сервера в TLS (SNI)", s.Sni) }),
+            new("Адрес", new KV[] { new("Адрес", s.Address), new("Порт", s.Port.ToString()) }),
+            new("Измерения", new KV[] { new("Задержка", s.PingText), new("Скорость", s.SpeedText), new("Маскировка для этого сервера", mask) }),
+        };
+        await Dialogs.Details(new DetailsVM(s.Name, groups, "Копировать ссылку", s.LinkText));
+    }
+    public async Task ShowSubscriptionDetails(SubscriptionItem item)
+    {
+        if (Dialogs is null) return; var sub = _lib.State.Subscriptions.FirstOrDefault(x => x.Id == item.Id); if (sub is null) return;
+        string Date(DateTime? t) => t is { } v ? v.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "не было";
+        var hours = sub.UserIntervalHours > 0 ? sub.UserIntervalHours : sub.UpdateHours;
+        var groups = new List<DetailsGroup>
+        {
+            new("Подписка", new KV[] { new("Название", sub.Name), new("Сайт", item.Url), new("Серверов", item.Nodes.ToString()), new("Состояние", sub.LastError.Length > 0 ? "ошибка" : "обновлена") }),
+            new("Обновление", new KV[] { new("Последнее обновление", Date(sub.UpdatedAt)), new("Последняя проверка", Date(sub.LastCheckedAt)), new("Автообновление", sub.AutoUpdate ? "включено" : "выключено"), new("Интервал, часов", hours > 0 ? hours.ToString() : "по умолчанию"), new("Профиль клиента", sub.ClientProfile) }),
+            new("Тариф", new KV[] { new("Трафик", item.Traffic), new("Срок", item.Expires) }),
+        };
+        if (sub.LastError.Length > 0) groups.Add(new("Последняя ошибка", new KV[] { new("Что произошло", sub.LastError), new("Что делать", "Включите Zapret (вкладка «Zapret») или VPN и нажмите «Обновить»") }));
+        if (sub.Warnings.Count > 0 || sub.SkippedCount > 0) groups.Add(new("Разбор подписки", new KV[] { new("Пропущено записей", sub.SkippedCount.ToString()), new("Замечаний", sub.Warnings.Count.ToString()) }.Concat(sub.Warnings.Take(5).Select((w, i) => new KV("Замечание " + (i + 1), w))).ToArray()));
+        await Dialogs.Details(new DetailsVM(sub.Name, groups, "Копировать адрес подписки", sub.Url));
+    }
+
+    // ---------- Ctrl+V anywhere: a pasted key, link or subscription of any protocol opens the add window at once ----------
+    /// Returns true when the text was something to add (the caller then marks the key press handled).
+    public async Task<bool> PasteAsync(string? clipboard)
+    {
+        var offer = ClipboardImport.Classify(clipboard); if (offer.Kind == ClipboardKind.None || Dialogs is null) return false;
+        if (offer.Kind == ClipboardKind.Subscription)
+        {
+            if (_lib.State.Subscriptions.Any(x => string.Equals(x.Url.Trim(), offer.Text, StringComparison.Ordinal))) { ShowToast("Эта подписка уже добавлена"); return true; }
+            await AddSubscriptionFlow(new SubVM { Url = offer.Text }, "Добавить подписку из буфера обмена"); return true;
+        }
+        await AddServersFlow(new AddServerVM { Link = offer.Text }, offer.Count == 1 ? "Добавить сервер из буфера обмена" : $"Добавить серверы из буфера обмена ({offer.Count})"); return true;
+    }
+
+    async Task AddServersFlow(AddServerVM vm, string title)
+    {
+        if (!await Dialogs!.Edit(title, vm, "Добавить") || !vm.Valid) return;
+        var lines = Kvn.Import.LinkParser.LooksLikeWireGuardConf(vm.Link) ? new[] { vm.Link } : Kvn.Import.LinkParser.SplitLines(vm.Link).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        int added = 0; string? lastName = null, problem = null; StoredServer? last = null;
+        foreach (var line in lines)
+        {
+            try { last = _lib.AddLink(line); lastName = last.Name; added++; }
+            catch (NotPortedException e) { problem = "Этот протокол в Dev-сборке ещё не поддержан: " + e.Message.Replace("not ported yet: ", ""); }
+            catch (Exception e) when (e is LinkParseException or ArgumentException or FormatException) { problem = "Не удалось разобрать ссылку: " + e.Message; }
+        }
+        SyncFromLibrary(); if (last is not null) SelectedRow = Rows.FirstOrDefault(r => r.Server?.StoredId == last.Id);
+        ShowToast(added == 1 && problem is null ? $"Добавлен сервер «{lastName}»" : added > 0 ? $"Добавлено серверов: {added}" + (problem is null ? "" : ". " + problem) : problem ?? "Нечего добавлять");
+    }
+
+    async Task AddSubscriptionFlow(SubVM vm, string title)
+    {
+        if (!await Dialogs!.Edit(title, vm, "Добавить") || string.IsNullOrWhiteSpace(vm.Url)) return;
+        SubBusy = true; ShowToast("Загружаю подписку…");
+        try
+        {
+            var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort); SyncFromLibrary(); int n = _lib.State.Servers.Count(x => x.SubscriptionId == s.Id);
+            ShowToast(n > 0 ? $"Подписка «{s.Name}»: серверов {n}" : $"Подписка сохранена, но не загружена. {(s.LastError.Length > 0 ? s.LastError + ". " : "")}Включите Zapret (вкладка «Zapret») или VPN и нажмите «Обновить»: она загрузится сама, когда появится путь");
+        }
+        catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
+    }
+
     // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
     FailureReport? _failure;
     void SetFailure(FailureReport? f) { _failure = f; Raise(nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }

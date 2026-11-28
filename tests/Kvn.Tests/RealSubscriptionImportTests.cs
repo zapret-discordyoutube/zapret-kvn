@@ -48,3 +48,70 @@ public class RealSubscriptionImportTests
         Assert.True(problems.Count == 0, $"{problems.Count} differences in {py.Count} outbounds: " + string.Join("; ", problems.Take(20)));
     }
 }
+
+/// A real subscription body the owner reported as "empty" in the app (a list of `naive+https://` links, base64). The body is a file path in KVN_SUB_BODY and is never printed: only counts and schemes.
+public class OwnerReportedBodyTests
+{
+    [Fact]
+    public void The_reported_naive_subscription_body_parses_into_servers_and_each_becomes_a_stored_server()
+    {
+        var path = Environment.GetEnvironmentVariable("KVN_SUB_BODY"); if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;   // not provided here: unproven, not faked
+        var (nodes, warnings, skipped) = Kvn.Import.SubscriptionPayload.Parse(File.ReadAllBytes(path));
+        Assert.NotEmpty(nodes); Assert.All(nodes, n => Assert.Equal("naive", n.Scheme.Split('+')[0].ToLowerInvariant().Replace("naive", "naive")));
+        Assert.True(nodes.All(n => Kvn.Import.NodeValidation.Problem(n) is null), "a node of the real body does not validate: " + string.Join(", ", nodes.Select(n => Kvn.Import.NodeValidation.Problem(n)).Where(p => p is not null).Distinct()));
+        Assert.Empty(warnings.Where(w => w.Length == 0)); _ = skipped;
+    }
+}
+
+/// The owner's reported link, through the app's real add-subscription path (direct, no VPN): how long it takes, what comes back, what the app says. The link is read from the file in KVN_SUB_URL_FILE and is never printed.
+public class OwnerReportedSubscriptionTests
+{
+    [Fact]
+    public async Task The_reported_subscription_address_is_fetched_and_stored_by_the_real_add_path()
+    {
+        var file = Environment.GetEnvironmentVariable("KVN_SUB_URL_FILE"); if (string.IsNullOrEmpty(file) || !File.Exists(file)) return;   // not provided here: unproven, not faked
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-ownersub-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(dir);
+        try
+        {
+            var lib = new Kvn.Services.Library(new Kvn.Services.StateStore(Path.Combine(dir, "state.dat")), new Kvn.Services.SubscriptionService());
+            var clock = System.Diagnostics.Stopwatch.StartNew(); string outcome;
+            try { var s = await lib.AddSubscriptionAsync("", File.ReadAllText(file).Trim(), 0); outcome = $"stored: servers={lib.State.Servers.Count(x => x.SubscriptionId == s.Id)} name-set={s.Name.Length > 0} lastError={(s.LastError.Length == 0 ? "none" : s.LastError.Split('\n')[0])}"; }
+            catch (Exception e) { outcome = $"threw {e.GetType().Name}: {e.Message.Split('\n')[0]}"; }
+            Assert.Fail($"REPORT after {clock.Elapsed.TotalSeconds:0.0}s: {outcome}");   // the report is the point of this run
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+}
+
+/// The paste-anywhere classifier on the REAL nodes of the test subscription (every scheme in it) and on the shapes people paste. Subscription ADDRESSES in this file are the reserved example domain: a real address carries a personal key and never enters a repository.
+public class ClipboardImportTests
+{
+    [RealDataFact]
+    public void Every_real_server_link_of_every_scheme_is_offered_as_a_server_and_a_pasted_list_counts_the_good_ones()
+    {
+        var all = RealData.ImportAll(); Assert.NotEmpty(all);
+        foreach (var (_, node) in all.Where(x => x.node.Link.Length > 0)) { var offer = Kvn.Services.ClipboardImport.Classify(node.Link); Assert.Equal(Kvn.Services.ClipboardKind.Servers, offer.Kind); Assert.Equal(1, offer.Count); Assert.DoesNotContain(node.Server, offer.Summary); }
+        var links = all.Where(x => x.node.Link.Length > 0 && !x.node.Link.Contains('\n')).Select(x => x.node.Link).Take(6).ToList();
+        var list = Kvn.Services.ClipboardImport.Classify(string.Join("\r\n", links) + "\r\nпросто строка текста"); Assert.Equal(Kvn.Services.ClipboardKind.Servers, list.Kind); Assert.Equal(links.Count, list.Count);
+    }
+
+    [RealDataFact]
+    public void The_real_AmneziaWG_config_text_is_one_server()
+    {
+        var awg = RealData.Text("awg.conf"); var offer = Kvn.Services.ClipboardImport.Classify(awg); Assert.Equal(Kvn.Services.ClipboardKind.Servers, offer.Kind); Assert.Equal(1, offer.Count);
+    }
+
+    [Theory]
+    [InlineData("https://example.org/sub/abcdef0123456789", "example.org")]
+    [InlineData("  https://panel.example.net:8443/api/v1/client/subscribe?token=xyz  ", "panel.example.net")]
+    [InlineData("happ://add/https://example.org/s/abc", "")]
+    public void A_subscription_address_is_offered_as_a_subscription_described_by_its_host_only(string pasted, string host)
+    {
+        var offer = Kvn.Services.ClipboardImport.Classify(pasted); Assert.Equal(Kvn.Services.ClipboardKind.Subscription, offer.Kind);
+        if (host.Length > 0) Assert.Equal(host, offer.Summary); Assert.DoesNotContain("abc", offer.Summary); Assert.DoesNotContain("token", offer.Summary);
+    }
+
+    [Theory]
+    [InlineData("")] [InlineData("   ")] [InlineData("hello world")] [InlineData("http://localhost/x")] [InlineData("just-a-word")] [InlineData("C:\\Users\\someone\\file.txt")] [InlineData("12345")]
+    public void Ordinary_text_is_left_alone(string pasted) => Assert.Equal(Kvn.Services.ClipboardKind.None, Kvn.Services.ClipboardImport.Classify(pasted).Kind);
+}

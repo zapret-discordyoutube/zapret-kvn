@@ -6,7 +6,7 @@
       <Button Style="{StaticResource PrimaryButton}" Command="{Binding AddSubCmd}" Padding="16,6" Margin="0,0,8,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E710" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Добавить"/></StackPanel></Button>
       <Button x:Name="MoreBtn" Style="{StaticResource GhostButton}"><Icon Glyph="E712" Size="16"/></Button>
     </PageHeader>
-    <ListView Grid.Row="1" ItemsSource="{Binding Subs}" SelectedItem="{Binding SelectedSub, Mode=TwoWay}" SelectionMode="Single">
+    <ListView x:Name="List" Grid.Row="1" ItemsSource="{Binding Subs}" SelectedItem="{Binding SelectedSub, Mode=TwoWay}" SelectionMode="Single">
       <ListView.ItemTemplate><DataTemplate>
         <Grid Height="84" MinWidth="700"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="150"/></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{Binding Url}" Style="{StaticResource Mono}" Opacity="0.6" Margin="0,2,0,0"/>

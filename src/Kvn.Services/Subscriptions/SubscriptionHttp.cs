@@ -12,7 +12,7 @@ public enum FetchMode { Auto, Direct, Proxy }
 /// What a subscription request needs from the stored subscription (a client profile decides the headers, the cache validators make it conditional).
 public sealed record SubscriptionRequest(string Url, string ClientProfile = "zapret", string UserAgent = "", bool SendHwid = false, string Hwid = "", string Etag = "", string LastModified = "", bool Force = false);
 
-public sealed record RawFetch(byte[] Data, IReadOnlyDictionary<string, string> Headers, int Status, bool NotModified, bool ViaProxy, TimeSpan Elapsed);
+public sealed record RawFetch(byte[] Data, IReadOnlyDictionary<string, string> Headers, int Status, bool NotModified, bool ViaProxy, TimeSpan Elapsed, string Route = "");
 
 /// Port of `importer/subscription_http.py` without the Chromium stack: the routes (direct and through the connected VPN's HTTP port) start one
 /// after the other and race, the first usable answer wins, the whole load fits the deadline whatever the network does.
@@ -125,7 +125,72 @@ public sealed class SubscriptionHttp(string appVersion)
     static string RuntimeInformationArch() => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch { System.Runtime.InteropServices.Architecture.X64 => "AMD64", System.Runtime.InteropServices.Architecture.Arm64 => "ARM64", var a => a.ToString() };
 
     /// The first answering route wins. `proxyPort` > 0 means a VPN is connected and its HTTP port can carry the request.
+    /// The bypass route (owner request 2026-11-28: a subscription must open even where its site does not): the name is resolved over trusted DoH and the TLS ClientHello is split inside the server name. It starts only when neither the direct request
+    /// nor the VPN has answered after `BypassHeadStart`, so a network without blocks never makes a second request. A server answer on any route ends the fetch at once.
+    public static readonly TimeSpan BypassHeadStart = TimeSpan.FromSeconds(2);
+    public Kvn.Cores.BootstrapDns Dns { get; set; } = new();
+    /// TESTS ONLY: a test server presents its own certificate. Never set by the app.
+    public System.Net.Security.RemoteCertificateValidationCallback? TestCertificateValidation { get; set; }
+    /// Said when the bypass route is the one that worked (the log and the notice tell the person why the subscription opened).
+    public event Action<string>? Note;
+
     public async Task<RawFetch> FetchAsync(SubscriptionRequest request, FetchMode mode = FetchMode.Auto, int proxyPort = 0, TimeSpan? deadline = null, Action<bool>? onRoute = null, CancellationToken ct = default)
+    {
+        var (url, _) = ResolveSource(request.Url); var target = Kvn.Import.UrlSplit.Parse(url);
+        bool canBypass = mode is FetchMode.Auto or FetchMode.Direct && target.Scheme == "https" && !CleartextOverInternet(url) && !string.IsNullOrEmpty(target.Hostname);
+        if (!canBypass) return await FetchRaceAsync(request, mode, proxyPort, deadline, onRoute, ct);
+        using var all = CancellationTokenSource.CreateLinkedTokenSource(ct); var limit = deadline ?? Deadline;
+        var race = FetchRaceAsync(request, mode, proxyPort, deadline, onRoute, all.Token); var bypass = BypassAsync(request, url, limit, all.Token);
+        var pending = new List<Task<RawFetch>> { race, bypass }; Exception? raceError = null, bypassError = null; var clock = Stopwatch.StartNew();
+        while (pending.Count > 0)
+        {
+            var done = await Task.WhenAny(pending); pending.Remove(done);
+            if (done.IsCompletedSuccessfully)
+            {
+                var result = done.Result; all.Cancel(); foreach (var other in pending) _ = other.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                if (ReferenceEquals(done, bypass)) { Note?.Invoke("подписка открыта в обход блокировки (адрес через DoH, TLS по частям)"); return result with { Route = "bypass" }; }
+                return result;
+            }
+            var error = done.Exception!.GetBaseException();
+            if (ct.IsCancellationRequested) { all.Cancel(); throw error; }
+            if (ReferenceEquals(done, race))
+            {
+                raceError = error;
+                if (error is not SubscriptionUnreachableException) { all.Cancel(); foreach (var other in pending) _ = other.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); throw error; }   // the server answered (or refused): that is the answer
+            }
+            else bypassError = error;
+        }
+        if (raceError is SubscriptionUnreachableException unreachable)
+        {
+            unreachable.BypassFailure = bypassError is null ? "" : bypassError is SubscriptionFetchException sf ? sf.Message : FetchFailure.DescribeTransport(bypassError, clock.Elapsed.TotalSeconds);
+            throw unreachable;
+        }
+        throw raceError ?? bypassError ?? new SubscriptionFetchException("подписка не загружена");
+    }
+
+    async Task<RawFetch> BypassAsync(SubscriptionRequest request, string url, TimeSpan limit, CancellationToken ct)
+    {
+        await Task.Delay(BypassHeadStart, ct);
+        return await FetchOnceAsync(request, url, false, 0, AttemptTimeout, MaxBytes, request.Force, limit - BypassHeadStart, ct, bypass: true);
+    }
+
+    /// The connection of the bypass route: addresses from trusted DoH (system DNS first, then DoH at the resolvers' literal IPs), each tried in turn with the ClientHello split.
+    async ValueTask<Stream> BypassConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var host = context.DnsEndPoint.Host; int port = context.DnsEndPoint.Port;
+        var addresses = System.Net.IPAddress.TryParse(host, out var literal) ? new[] { literal } : (await Dns.ResolveAsync(host, TimeSpan.FromSeconds(6), ct)).Addresses.Select(System.Net.IPAddress.Parse).OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).Take(4).ToArray();
+        Exception? last = null;
+        foreach (var address in addresses)
+        {
+            using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct); connect.CancelAfter(TimeSpan.FromSeconds(6));
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try { await socket.ConnectAsync(new System.Net.IPEndPoint(address, port), connect.Token); return new Kvn.Cores.ClientHelloSplit(new NetworkStream(socket, ownsSocket: true), host); }
+            catch (Exception e) when (e is SocketException or OperationCanceledException && !ct.IsCancellationRequested) { socket.Dispose(); last = e; }
+        }
+        throw last ?? new IOException("для имени не нашлось адреса");
+    }
+
+    async Task<RawFetch> FetchRaceAsync(SubscriptionRequest request, FetchMode mode = FetchMode.Auto, int proxyPort = 0, TimeSpan? deadline = null, Action<bool>? onRoute = null, CancellationToken ct = default)
     {
         var (url, hint) = ResolveSource(request.Url); if (hint is not null && NormalizeProfile(request.ClientProfile) == "zapret") request = request with { ClientProfile = hint };
         var target = Kvn.Import.UrlSplit.Parse(url); string host = target.Hostname ?? ""; int port = target.Port ?? (target.Scheme == "https" ? 443 : 80);
@@ -178,10 +243,12 @@ public sealed class SubscriptionHttp(string appVersion)
         throw new SubscriptionUnreachableException(failures, tunnelUntried, host, port);
     }
 
-    async Task<RawFetch> FetchOnceAsync(SubscriptionRequest request, string url, bool viaProxy, int proxyPort, TimeSpan timeout, int maxBytes, bool force, TimeSpan budget, CancellationToken ct)
+    async Task<RawFetch> FetchOnceAsync(SubscriptionRequest request, string url, bool viaProxy, int proxyPort, TimeSpan timeout, int maxBytes, bool force, TimeSpan budget, CancellationToken ct, bool bypass = false)
     {
         var clock = Stopwatch.StartNew();
         using var handler = new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = viaProxy, Proxy = viaProxy ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
+        if (bypass) handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
+        if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
         using var http = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan };
         var headers = RequestHeaders(request);
         if (!force && request.Etag.Length > 0) headers["If-None-Match"] = request.Etag;

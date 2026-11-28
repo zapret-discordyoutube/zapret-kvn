@@ -108,7 +108,7 @@ public sealed class Library
             lock (_gate)
             {
                 if (sub.Name.Length == 0) sub.Name = UniqueName(AwaitingName);
-                MarkFailure(sub, e.Message, retryViaTunnel: true); State.Subscriptions.Add(sub);
+                MarkFailure(sub, e.Message + (e.BypassFailure.Length > 0 ? ". Обход блокировки (адрес через DoH, TLS по частям) тоже не помог: " + e.BypassFailure : ""), retryViaTunnel: true); State.Subscriptions.Add(sub);
             }
             Save(); return sub;
         }

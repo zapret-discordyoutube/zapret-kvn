@@ -15,7 +15,7 @@ public partial class ServersPage : UserControl, IPage
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not ServerRow { IsHeader: false } row) return; vm.SelectedRow = row;
             var f = new MenuFlyout();
             void Add(string t, string g, System.Windows.Input.ICommand c) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
-            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("Проверить скорость", "\uEC4A", vm.SpeedSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
+            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Подробности", "\uE946", vm.DetailsCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("Проверить скорость", "\uEC4A", vm.SpeedSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
             var (maskNow, maskChoices) = vm.MaskingMenuFor(row.Server);
             if (maskChoices.Count > 0)
             {
@@ -27,7 +27,7 @@ public partial class ServersPage : UserControl, IPage
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };
         Overflow.Attach(MoreBtn, ("Импорт из ссылки…", "\uE896", vm.ImportCmd), ("Свернуть все группы", "\uE70D", vm.CollapseAllCmd), ("Развернуть все группы", "\uE70E", vm.ExpandAllCmd));
-        Overflow.Attach(RowMore, ("В избранное", "\uE734", vm.FavoriteCmd), ("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd), ("Удалить", "\uE74D", vm.DeleteCmd));
+        Overflow.Attach(RowMore, ("Подробности", "\uE946", vm.DetailsCmd), ("В избранное", "\uE734", vm.FavoriteCmd), ("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd), ("Удалить", "\uE74D", vm.DeleteCmd));
     }
 }
 #endif
