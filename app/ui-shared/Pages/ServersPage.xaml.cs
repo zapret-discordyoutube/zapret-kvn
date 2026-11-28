@@ -27,7 +27,6 @@ public partial class ServersPage : UserControl, IPage
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };
         Overflow.Attach(MoreBtn, ("Импорт из ссылки…", "\uE896", vm.ImportCmd), ("Свернуть все группы", "\uE70D", vm.CollapseAllCmd), ("Развернуть все группы", "\uE70E", vm.ExpandAllCmd));
-        Overflow.Attach(RowMore, ("Подробности", "\uE946", vm.DetailsCmd), ("В избранное", "\uE734", vm.FavoriteCmd), ("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd), ("Удалить", "\uE74D", vm.DeleteCmd));
     }
 }
 #endif

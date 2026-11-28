@@ -575,13 +575,13 @@ public sealed class MainVM : Obs
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         if (s == LinkState.On)
         {
-            _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true;
+            _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true; Rebuild();
             Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); _ = MeasurePing();
             _ = _sched.RetryViaTunnelAsync();   // subscriptions that could not load while the VPN was off load now, through it
         }
         else if (s == LinkState.Off)
         {
-            foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
+            foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
             Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); ShowToast("Отключено");
         }
     }
@@ -705,6 +705,9 @@ public sealed class MainVM : Obs
         Func<ServerItem, object> sortBy = _sortKey switch { "name" => s => s.Name, "group" => s => s.Group, "proto" => s => s.Proto, "core" => s => s.Core, "country" => s => s.Country, _ => s => s.Ping <= 0 ? int.MaxValue : s.Ping };
         q = _sortDesc ? q.OrderByDescending(sortBy).ThenBy(s => s.Name) : q.OrderBy(sortBy).ThenBy(s => s.Name);
         var list = q.ToList(); var rows = new List<ServerRow>(list.Count + 16);
+        // the server the VPN is connected through goes first, under its own heading, and is not repeated in its group
+        var connected = State == ConnState.Off ? null : list.FirstOrDefault(x => x.IsCurrent);
+        if (connected is not null) { rows.Add(new ServerRow { IsHeader = true, Title = "Подключено", Count = 1, Expanded = true, ToggleCmd = new Cmd(() => { }) }); rows.Add(new ServerRow { Server = connected }); list = list.Where(x => x != connected).ToList(); }
         if (Cfg.GroupMode == 0) rows.AddRange(list.Select(s => new ServerRow { Server = s }));
         else foreach (var g in list.GroupBy(GroupKey).OrderByDescending(g => g.Count()))
             {
@@ -712,7 +715,7 @@ public sealed class MainVM : Obs
                 hdr.ToggleCmd = new Cmd(() => { if (!_collapsed.Add(key)) _collapsed.Remove(key); Rebuild(); }); rows.Add(hdr);
                 if (hdr.Expanded) rows.AddRange(g.Select(s => new ServerRow { Server = s }));
             }
-        Rows = rows; CountText = $"{list.Count} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
+        Rows = rows; CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
     public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
