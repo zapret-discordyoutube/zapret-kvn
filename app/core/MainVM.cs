@@ -712,7 +712,7 @@ public sealed class MainVM : Obs
     string _search = ""; int _protoFilter; bool _favOnly; string _srcFilter = "", _countryFilter = "", _coreFilter = "", _statusFilter = ""; ServerItem? _sel; ServerRow? _selRow;
     string _count = "";
     /// One collection for the life of the page: a rebuild applies only the inserts, moves and removals (see `Rebuild`), so the table keeps its rows, selection and scroll position.
-    public System.Collections.ObjectModel.ObservableCollection<ServerRow> Rows { get; } = new();
+    public BulkRows Rows { get; } = new();
     readonly Dictionary<ServerItem, ServerRow> _serverRows = new(); readonly Dictionary<string, ServerRow> _headerRows = new();
     public string CountText { get => _count; private set => Set(ref _count, value); }
     public string Search { get => _search; set { if (Set(ref _search, value)) Rebuild(); } }
@@ -744,7 +744,7 @@ public sealed class MainVM : Obs
         public ServerItem? Selected { get => _sel; private set { if (Set(ref _sel, value)) Raise(nameof(HasSelected), nameof(NoSelected), nameof(SelectedDetails)); } }
     public bool HasSelected => _sel != null; public bool NoSelected => _sel == null; public IReadOnlyList<KV> SelectedDetails => _sel?.Details ?? Array.Empty<KV>();
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
-    ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, Kvn.Services.ServerNaming.Parse(s.Name).Server, s.Address, s.Favorite, s.Ping, s.Speed);
+    ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, s.ProviderServer, s.Address, s.Favorite, s.Ping, s.Speed);
     GroupNode<ServerItem>? _lastRoot;
     bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto == "Hysteria2", 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
     public void Rebuild()
@@ -770,14 +770,19 @@ public sealed class MainVM : Obs
     /// Make `Rows` equal `target` with the fewest changes: rows that stay are left alone (no reload, no flicker), a server that moves is moved, only new rows are inserted.
     void SyncRows(List<ServerRow> target)
     {
-        var keep = new HashSet<ServerRow>(target);
-        for (int i = Rows.Count - 1; i >= 0; i--) if (!keep.Contains(Rows[i])) Rows.RemoveAt(i);
-        for (int i = 0; i < target.Count; i++)
+        // The few changes of a click (a server moves to the top, a header appears) are applied one by one, so the table keeps its rows, selection and scroll position.
+        // A big change (a new sort, other groups, a filter) would send thousands of single notifications to the list control: it gets ONE.
+        var ops = new List<(char Kind, int At, int To)>(); var work = new List<ServerRow>(Rows); var keep = new HashSet<ServerRow>(target);
+        for (int i = work.Count - 1; i >= 0; i--) if (!keep.Contains(work[i])) { work.RemoveAt(i); ops.Add(('r', i, 0)); if (ops.Count > BulkRows.OneByOneLimit) break; }
+        for (int i = 0; i < target.Count && ops.Count <= BulkRows.OneByOneLimit; i++)
         {
-            if (i < Rows.Count && ReferenceEquals(Rows[i], target[i])) continue;
-            int at = -1; for (int j = i + 1; j < Rows.Count; j++) if (ReferenceEquals(Rows[j], target[i])) { at = j; break; }
-            if (at >= 0) Rows.Move(at, i); else Rows.Insert(i, target[i]);
+            if (i < work.Count && ReferenceEquals(work[i], target[i])) continue;
+            int at = -1; for (int j = i + 1; j < work.Count; j++) if (ReferenceEquals(work[j], target[i])) { at = j; break; }
+            if (at >= 0) { var row = work[at]; work.RemoveAt(at); work.Insert(i, row); ops.Add(('m', at, i)); } else { work.Insert(i, target[i]); ops.Add(('i', i, 0)); }
         }
+        if (ops.Count > BulkRows.OneByOneLimit) { Rows.ReplaceAll(target); return; }
+        // `ops` were found on a copy that started like `Rows`: replay them in the same order
+        foreach (var (kind, at, to) in ops) { if (kind == 'r') Rows.RemoveAt(at); else if (kind == 'm') Rows.Move(at, to); else Rows.Insert(at, target[at]); }
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
     /// Switch to this server (the tray menu): select its row and connect.

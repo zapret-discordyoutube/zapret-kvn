@@ -28,7 +28,10 @@ public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyLi
 public sealed class ServerItem : Obs
 {
     public int Id { get; init; }
-    public string Name { get; set; } = "";
+    string _name = "", _providerServer = "";
+    public string Name { get => _name; set { _name = value; _providerServer = ""; } }
+    /// The provider's own name of the server, read from `Name` once (the grouping and the sort ask for it on every rebuild).
+    public string ProviderServer => _providerServer.Length > 0 ? _providerServer : _providerServer = Kvn.Services.ServerNaming.Parse(_name).Server;
     public string Country { get; set; } = "";
     public string City { get; set; } = "";
     public string Group { get; set; } = "";
@@ -78,6 +81,14 @@ public sealed class ServerItem : Obs
         new("SNI", string.IsNullOrEmpty(Sni) ? "—" : Sni), new("Транспорт", Transport),
     };
     public void Touch() => Raise(nameof(Name), nameof(Proto), nameof(Details), nameof(Core), nameof(Link));
+}
+
+/// The rows of the server table: an ordinary observable list that can also be replaced in ONE change notification (a re-sort of thousands of servers must not send thousands of them).
+public sealed class BulkRows : System.Collections.ObjectModel.ObservableCollection<ServerRow>
+{
+    /// More single changes than this and the list is replaced at once.
+    public const int OneByOneLimit = 40;
+    public void ReplaceAll(IReadOnlyList<ServerRow> rows) { CheckReentrancy(); Items.Clear(); foreach (var r in rows) Items.Add(r); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Count")); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]")); OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset)); }
 }
 
 public sealed class ServerRow : Obs
