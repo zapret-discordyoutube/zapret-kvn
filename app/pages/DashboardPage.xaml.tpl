@@ -22,16 +22,28 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel>
         <Border x:Name="CardQuick" Style="{StaticResource Card}" Padding="18,16">
-          <StackPanel>
-            <TextBlock Text="Режим" Style="{StaticResource Section}" Margin="0,0,0,6"/>
-            <Grid Margin="0,6"><TextBlock Text="Весь трафик через туннель (TUN)" VerticalAlignment="Center"/><Toggle Bind="Cfg.Tun" HorizontalAlignment="Right"/></Grid>
-            <TextBlock Text="Выключено: приложения используют системный прокси. Режим применяется при следующем подключении." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-            <TextBlock Text="Локальный прокси" Style="{StaticResource Section}" Margin="0,16,0,6"/>
+          <StackPanel Spacing="12">
+            <TextBlock Text="Режим работы" Style="{StaticResource Section}"/>
+            <Grid ColumnSpacing="10">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Button Command="{Binding SetProxyModeCmd}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,12" CornerRadius="10" Background="{Brush ModeTileBrush Cfg.ProxyTileState}">
+                <Grid><StackPanel Spacing="4"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E839" Size="16"/><TextBlock Text="Системный прокси" FontWeight="SemiBold"/></StackPanel><TextBlock Text="Через туннель идут программы, которые используют прокси Windows" FontSize="11" TextWrapping="Wrap" Opacity="0.75"/></StackPanel><FontIcon Glyph="&#xE73E;" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{Vis Cfg.IsProxyMode}"/></Grid>
+              </Button>
+              <Button Grid.Column="1" Command="{Binding SetTunModeCmd}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,12" CornerRadius="10" Background="{Brush ModeTileBrush Cfg.TunTileState}">
+                <Grid><StackPanel Spacing="4"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E968" Size="16"/><TextBlock Text="TUN" FontWeight="SemiBold"/></StackPanel><TextBlock Text="Весь трафик компьютера идёт через туннель" FontSize="11" TextWrapping="Wrap" Opacity="0.75"/></StackPanel><FontIcon Glyph="&#xE73E;" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="{Vis Cfg.Tun}"/></Grid>
+              </Button>
+            </Grid>
+            <Grid Visibility="{Vis Cfg.IsProxyMode}" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel><TextBlock Text="Системный прокси Windows"/><TextBlock Text="Выключен: порты ниже работают, но Windows их сама не использует" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/></StackPanel>
+              <Toggle Grid.Column="1" Bind="Cfg.SystemProxy" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock Text="Режим применяется при следующем подключении." Style="{StaticResource Muted}" FontSize="11"/>
+            <TextBlock Text="Локальный прокси" Style="{StaticResource Section}" Margin="0,6,0,0"/>
             <Grid ColumnSpacing="10" RowSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="SOCKS5" Style="{StaticResource Muted}" VerticalAlignment="Center" MinWidth="52"/><TextBlock Grid.Column="1" Text="{Binding ProxySocksText}" Style="{StaticResource Mono}" VerticalAlignment="Center"/><Button Grid.Column="2" Command="{Binding CopySocksCmd}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="30" MinHeight="30" ToolTipService.ToolTip="Копировать"><Icon Glyph="E8C8" Size="13"/></Button>
               <TextBlock Grid.Row="1" Text="HTTP" Style="{StaticResource Muted}" VerticalAlignment="Center"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ProxyHttpText}" Style="{StaticResource Mono}" VerticalAlignment="Center"/><Button Grid.Row="1" Grid.Column="2" Command="{Binding CopyHttpCmd}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="30" MinHeight="30" ToolTipService.ToolTip="Копировать"><Icon Glyph="E8C8" Size="13"/></Button>
             </Grid>
-            <TextBlock Text="{Binding ProxyNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            <TextBlock Text="{Binding ProxyNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
           <Border x:Name="CardLog" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">

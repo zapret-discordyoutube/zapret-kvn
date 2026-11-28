@@ -55,6 +55,19 @@ public sealed class RowBarBrushConverter : ConverterBase
     static readonly SolidColorBrush None = new(Microsoft.UI.Colors.Transparent);
     public override object Conv(object? v, object? p) => (v as string) switch { "current" => B.Green, "target" => B.Amber, _ => None };
 }
+/// The background of a mode tile: a tint of the app's accent colour when it is the chosen mode, a quiet grey otherwise.
+public sealed class ModeTileBrushConverter : ConverterBase
+{
+#if !WPF
+    public override object Conv(object? v, object? p)
+    {
+        if ((v as string) == "on" && Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("SystemAccentColor", out var c) && c is Windows.UI.Color accent) return new SolidColorBrush(Windows.UI.Color.FromArgb(70, accent.R, accent.G, accent.B));
+        return new SolidColorBrush(Windows.UI.Color.FromArgb((v as string) == "on" ? (byte)70 : (byte)28, 128, 128, 128));
+    }
+#else
+    public override object Conv(object? v, object? p) => B.Grey;
+#endif
+}
 public sealed class DiagBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "ok" => B.Green, "warn" => B.Amber, "running" => B.Blue, _ => B.Grey };

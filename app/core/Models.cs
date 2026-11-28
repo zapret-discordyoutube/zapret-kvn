@@ -144,7 +144,7 @@ public sealed class SubVM : Obs
 
 public sealed class Settings : Obs
 {
-    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun = true, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
+    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
     // The accent colour of the app: the Windows one by default, or any colour the person picks.
     bool _accentSystem = true; string _accentHex = "#0078D4";
@@ -161,7 +161,15 @@ public sealed class Settings : Obs
     public bool Notifications { get => _notif; set => Set(ref _notif, value); }
     public bool AutoConnect { get => _autoConn; set => Set(ref _autoConn, value); }
     /// true: TUN (the whole system goes through the tunnel); false: system proxy.
-    public bool Tun { get => _tun; set => Set(ref _tun, value); }
+    /// TUN or the system proxy (new installs start with the system proxy, owner 2026-11-28).
+    public bool Tun { get => _tun; set { if (Set(ref _tun, value)) Raise(nameof(ProxyTileState), nameof(TunTileState), nameof(SystemProxyActive), nameof(IsProxyMode)); } }
+    bool _sysProxy = true;
+    /// Windows' own proxy setting is switched on by the app while connected in proxy mode (the proxy ports work either way).
+    public bool SystemProxy { get => _sysProxy; set { if (Set(ref _sysProxy, value)) Raise(nameof(SystemProxyActive)); } }
+    public bool SystemProxyActive => !_tun && _sysProxy;
+    public bool IsProxyMode => !_tun;
+    /// "on" for the tile of the chosen mode: the colour of the two mode tiles.
+    public string ProxyTileState => _tun ? "" : "on"; public string TunTileState => _tun ? "on" : "";
     public int GroupMode { get => _group; set => Set(ref _group, value); }
     /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
     public bool LanProxy { get => _lan; set => Set(ref _lan, value); }

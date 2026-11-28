@@ -37,6 +37,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public int SocksPort => _session?.SocksPort ?? 0;
     /// Set false for tests and machines where the system proxy must stay untouched.
     public bool ApplySystemProxy { get; set; } = true;
+    /// The person's switch «Системный прокси Windows»: off = the proxy ports still listen for programs that are set up by hand, but Windows' own proxy setting is not touched.
+    public bool SystemProxyEnabled { get; set; } = true;
     public event Action<LinkState>? StateChanged;
     public event Action<SessionEvent>? Log;
     public event Action<TrafficSample>? Traffic;
@@ -278,7 +280,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
-                if (mode == TunnelMode.Proxy && ApplySystemProxy) _proxy.Enable("127.0.0.1", session.HttpPort);
+                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) _proxy.Enable("127.0.0.1", session.HttpPort);
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {

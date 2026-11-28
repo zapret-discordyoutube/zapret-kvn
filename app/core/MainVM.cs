@@ -47,13 +47,14 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
+            if (e.PropertyName == nameof(Settings.SystemProxy) && _conn is not null) _conn.SystemProxyEnabled = Cfg.SystemProxy;
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
             if (e.PropertyName == nameof(Settings.WarpEntry)) OnWarpChanged();
             if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First, ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First, ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
@@ -510,6 +511,7 @@ public sealed class MainVM : Obs
     public string ProxySocksText => $"127.0.0.1:{(State != ConnState.Off && _conn.SocksPort > 0 ? _conn.SocksPort : Cfg.ProxySocksPort)}";
     public string ProxyHttpText => $"127.0.0.1:{(State != ConnState.Off && _conn.HttpPort > 0 ? _conn.HttpPort : Cfg.ProxyHttpPort)}";
     public string ProxyNote => State == ConnState.On ? "Работает, пока есть соединение. Порты меняются в настройках." : "Откроется при подключении. Порты меняются в настройках.";
+    public Cmd SetProxyModeCmd => new(() => Cfg.Tun = false); public Cmd SetTunModeCmd => new(() => Cfg.Tun = true);
     public Cmd CopySocksCmd => new(() => { CopyRequested?.Invoke(ProxySocksText); ShowToast("Скопировано: SOCKS5 " + ProxySocksText); });
     public Cmd CopyHttpCmd => new(() => { CopyRequested?.Invoke(ProxyHttpText); ShowToast("Скопировано: HTTP " + ProxyHttpText); });
     public string ModeText => Cfg.Tun ? "Режим TUN" : "Системный прокси";
