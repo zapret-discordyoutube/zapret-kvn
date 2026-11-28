@@ -10,6 +10,8 @@ public partial class ServersPage : UserControl, IPage
     public void Attach(MainVM vm)
     {
         Table.DoubleTapped += (_, _) => { if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };
+        // Enter on the selected server switches to it, like a double click (arrows move the selection, as in any list)
+        Table.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter && vm.Selected != null) { e.Handled = true; vm.ConnectSelectedCmd.Execute(null); } };
         Table.RightTapped += (_, e) =>
         {
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not ServerRow { IsHeader: false } row) return; vm.SelectedRow = row;

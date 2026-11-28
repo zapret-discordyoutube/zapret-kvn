@@ -24,7 +24,6 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public StoredServer? Current { get; private set; }
     public TunnelMode Mode { get; private set; }
     public int HttpPort => _session?.HttpPort ?? 0;
-    public int SocksPort => _session?.SocksPort ?? 0;
     /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
     public string? TunInterface => _session?.TunInterface;
     public DateTime? ConnectedAt { get; private set; }
