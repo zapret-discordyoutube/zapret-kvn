@@ -9,14 +9,15 @@ public class LinkParseException(string message) : Exception(message);
 /// A scheme that exists in the Python importer but is not ported to C# yet. Never swallowed: an unported scheme must fail loudly.
 public sealed class NotPortedException(string what) : Exception($"not ported yet: {what}");
 
-public sealed record ImportedNode(string Name, string Scheme, string Server, int Port, string Link, JsonObject Outbound)
+/// `Group` is a server-list folder set by the parser itself (NaiveProxy keys have their own folder, owner request 2026-11-27); empty means "by subscription".
+public sealed record ImportedNode(string Name, string Scheme, string Server, int Port, string Link, JsonObject Outbound, string Group = "")
 {
     public NodeInfo Info => new(Scheme, Outbound["protocol"]?.GetValue<string>(), Outbound["type"]?.GetValue<string>());
 }
 
 /// Port of `importer/link_parser.py`, slice 1: VLESS, Hysteria2 and WireGuard/AWG configs (the schemes of the real test subscription).
 /// The outbound dictionaries carry only what the ownership table needs for now; the full conversion arrives with the planner milestone.
-public static class LinkParser
+public static partial class LinkParser
 {
     static readonly HashSet<string> Hysteria2Obfs = new() { "plain", "salamander", "gecko" };
 
@@ -24,14 +25,21 @@ public static class LinkParser
     {
         var text = raw.Trim();
         if (text.Length == 0) throw new LinkParseException("empty input");
-        if (text.StartsWith('{')) throw new NotPortedException("raw JSON outbound");
+        if (text.StartsWith('{')) return ParseJsonOutbound(text);
         if (LooksLikeWireGuardConf(text)) return ParseWireGuardConf(text);
         var scheme = UrlSplit.Parse(text).Scheme;
         return scheme switch
         {
             "vless" => ParseVless(text),
+            "vmess" => ParseVmess(text),
+            "trojan" => ParseTrojan(text),
+            "ss" => ParseShadowsocks(text),
+            "hysteria" => ParseHysteria(text),
             "hy2" or "hysteria2" => ParseHysteria2(text),
-            "vmess" or "trojan" or "ss" or "hysteria" or "tuic" or "naive+https" or "socks" or "socks5" or "http" or "https" => throw new NotPortedException(scheme),
+            "tuic" => ParseTuic(text),
+            "naive+https" => ParseNaive(text),
+            "socks" or "socks5" => ParseSocks(text),
+            "http" or "https" => ParseHttpProxy(text),
             _ => throw new LinkParseException($"unsupported scheme: {(scheme.Length == 0 ? "unknown" : scheme)}"),
         };
     }
@@ -206,6 +214,7 @@ public static class LinkParser
 
     static ImportedNode ParseHysteria2(string link)
     {
+        if (HysteriaUri.Invalid(link) is { } why) throw new LinkParseException(why.Length > 0 ? why : "invalid hysteria2 link");
         var u = UrlSplit.Parse(link); var p = UrlSplit.ParseQueryFirst(u.Query);
         string server = u.Hostname ?? ""; if (server.Length == 0) throw new LinkParseException("missing server address");
         var (port, ports) = NormalizeServerPorts(UrlPortSpec(u), 443, allowHopping: true);
@@ -231,7 +240,6 @@ public static class LinkParser
         outbound["tls"] = tls;
         var pin = UrlSplit.GetParam(p, new[] { "pinSHA256", "pin_sha256", "pinsha256" }); if (pin.Length > 0) outbound["certificate_sha256"] = pin.Trim().ToLowerInvariant().Replace(":", "").Replace("-", "");
         var hop = UrlSplit.GetParam(p, new[] { "hop_interval", "hopInterval" }); if (hop.Length > 0 && ports.Count > 0) outbound["hop_interval"] = hop;
-        // NOTE: Python also runs `classify_hysteria_uri` (capability check, engines/hysteria/runtime_contract.py); its port comes with the planner.
         return new ImportedNode(CleanName(u.Fragment, $"hysteria2-{server}:{port}"), "hysteria2", server, port, link, outbound);
     }
 
@@ -259,7 +267,7 @@ public static class LinkParser
     }
     static int WgInt(string v, string field) => int.TryParse(v.Trim(), out int r) ? r : throw new LinkParseException($"некорректное число в поле {field}: {v}");
     /// Canonical base64 for a 32-byte key; errors never echo key material.
-    static string WgKey(string value, string field)
+    internal static string WgKey(string value, string field)
     {
         var text = (value ?? "").Trim(); byte[] raw;
         try { raw = Convert.FromBase64String(text + new string('=', ((4 - text.Length % 4) % 4))); } catch (FormatException) { throw new LinkParseException($"некорректный {field}: не base64"); }
@@ -269,7 +277,7 @@ public static class LinkParser
     const long Uint32Max = 0xFFFFFFFFL;
     static readonly Regex AllDigits = new("^[0-9]+$", RegexOptions.Compiled), RangeRe = new("^([0-9]+)-([0-9]+)$", RegexOptions.Compiled);
     /// AWG 3.0 range: one number or "A-B" within uint32, A <= B (returns a JSON number or the normalized "A-B" string).
-    static JsonNode WgUint32Range(string value, string field)
+    internal static JsonNode WgUint32Range(string value, string field)
     {
         var text = (value ?? "").Trim();
         if (AllDigits.IsMatch(text)) { if (!long.TryParse(text, out var n) || n > Uint32Max) throw new LinkParseException($"слишком большое значение в поле {field}: {value}"); return JsonValue.Create(n)!; }

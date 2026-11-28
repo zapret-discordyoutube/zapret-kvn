@@ -1,0 +1,4057 @@
+[
+ {
+  "input": "hy2://AUTH-SENTINEL@example.com:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "AUTH-SENTINEL",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://a@203.0.113.7:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-203.0.113.7:443",
+  "server": "203.0.113.7",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "203.0.113.7",
+   "password": "a",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "203.0.113.7"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://a@[2001:db8::1]:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-2001:db8::1:443",
+  "server": "2001:db8::1",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "2001:db8::1",
+   "password": "a",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "2001:db8::1"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://a@[2001:db8::2]:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-2001:db8::2:443",
+  "server": "2001:db8::2",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "2001:db8::2",
+   "password": "a",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "2001:db8::2"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://a@hy.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-hy.example:443",
+  "server": "hy.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example",
+   "password": "a",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth-g{index}@g{index}.example:443/?obfs=gecko&",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: gecko obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://auth-secret@example/?obfs-password=cover-secret",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example:443",
+  "server": "example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example",
+   "password": "auth-secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth-{index}@s{index}.example:443/?obfs=salamander&",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: salamander obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://auth@cooldown.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-cooldown.example:443",
+  "server": "cooldown.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "cooldown.example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "cooldown.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth@current.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-current.example:443",
+  "server": "current.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "current.example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "current.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth@example.com:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth@hy.example:443/?obfs-password=cover-secret",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-hy.example:443",
+  "server": "hy.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth@maintenance.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-maintenance.example:443",
+  "server": "maintenance.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "maintenance.example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "maintenance.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://auth@selected.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-selected.example:443",
+  "server": "selected.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "selected.example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "selected.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://current@one.example:443/#current",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "current",
+  "server": "one.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "one.example",
+   "password": "current",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "one.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://e2e-only@127.0.0.1:{port}/?obfs=salamander&obfs-password=e2e-obfs",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 URI has invalid port union"
+ },
+ {
+  "input": "hy2://first@two.example:443/#first",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "first",
+  "server": "two.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "two.example",
+   "password": "first",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "two.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://new@4stok.example:443/#4stok",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "4stok",
+  "server": "4stok.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "4stok.example",
+   "password": "new",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "4stok.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://old@hipse.example:443/#Hipse",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Hipse",
+  "server": "hipse.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hipse.example",
+   "password": "old",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hipse.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://p@node.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-node.example:443",
+  "server": "node.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "node.example",
+   "password": "p",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "node.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://replacement@replacement.example:443/#replacement",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "replacement",
+  "server": "replacement.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "replacement.example",
+   "password": "replacement",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "replacement.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://replacement@two.example:443/#replacement",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "replacement",
+  "server": "two.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "two.example",
+   "password": "replacement",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "two.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://second@three.example:443/#second",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "second",
+  "server": "three.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "three.example",
+   "password": "second",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "three.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@198.51.100.20:443/?insecure=1&pinSHA256=",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 insecure requires certificate pin"
+ },
+ {
+  "input": "hy2://secret@198.51.100.2:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-198.51.100.2:443",
+  "server": "198.51.100.2",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "198.51.100.2",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "198.51.100.2"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@203.0.113.7:443,5000-6000/?obfs=salamander",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: salamander obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://secret@203.0.113.7:443/?insecure=1&pinSHA256=",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 insecure requires certificate pin"
+ },
+ {
+  "input": "hy2://secret@4stok.example:443/#4stok",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "4stok",
+  "server": "4stok.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "4stok.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "4stok.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?insecure=1&pinSHA256=",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 insecure requires certificate pin"
+ },
+ {
+  "input": "hy2://secret@example.com:443/?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#one",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "one",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?insecure=1&pinSHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com",
+    "insecure": true
+   },
+   "certificate_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?obfs=gecko",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: gecko obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://secret@example.com:443/?obfs=gecko&obfs-password=cover",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "obfs": {
+    "type": "gecko",
+    "password": "cover"
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?obfs=salamander",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: salamander obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://secret@example.com:443/?pinSHA256=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#One",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "One",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   },
+   "certificate_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?pinSHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   },
+   "certificate_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?pinSHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#One",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "One",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   },
+   "certificate_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?sni=&peer=cover.example",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 URI repeats a known query parameter"
+ },
+ {
+  "input": "hy2://secret@example.com:443/?sni=canonical.example&peer=alias.example",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 URI repeats a known query parameter"
+ },
+ {
+  "input": "hy2://secret@example.com:443/?sni=cdn.example.com&insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "cdn.example.com",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@example.com:443/?sni=cdn.example.com&insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#H",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "H",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "cdn.example.com",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@gecko.example:443/?obfs=gecko&obfs-password=cover#gecko",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "gecko",
+  "server": "gecko.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "gecko.example",
+   "password": "secret",
+   "server_port": 443,
+   "obfs": {
+    "type": "gecko",
+    "password": "cover"
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "gecko.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@h.example:443/?pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#Old",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Old",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example"
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@h.example:443/?pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#Same",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Same",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example"
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@h.example:443/?pinSHA256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#New",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "New",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example"
+   },
+   "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@h.example:443/?pinSHA256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#Same",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Same",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example"
+   },
+   "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@hy.example.com:443?sni=hy.example.com#h",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "h",
+  "server": "hy.example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@hy.example:443,5000-6000/?obfs=salamander",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: salamander obfs requires obfs-password"
+ },
+ {
+  "input": "hy2://secret@hy.example:443/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-hy.example:443",
+  "server": "hy.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@hy.example:443/?sni=hy.example#hy",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hy",
+  "server": "hy.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@hy.example:443?sni=hy.example",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-hy.example:443",
+  "server": "hy.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@hy2.example:443/?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#HY2",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "HY2",
+  "server": "hy2.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "hy2.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy2.example",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@one.example:443,5000-5010/?insecure=1&pinSHA256=",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 insecure requires certificate pin"
+ },
+ {
+  "input": "hy2://secret@one.example:443/?obfs=salamander&obfs-password=cover#one",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "one",
+  "server": "one.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "one.example",
+   "password": "secret",
+   "server_port": 443,
+   "obfs": {
+    "type": "salamander",
+    "password": "cover"
+   },
+   "tls": {
+    "enabled": true,
+    "server_name": "one.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@udp-one.example:443/?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#udp-one",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "udp-one",
+  "server": "udp-one.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "udp-one.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "udp-one.example",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@udp-two.example:443/?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#udp-two",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "udp-two",
+  "server": "udp-two.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "udp-two.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "udp-two.example",
+    "insecure": true
+   },
+   "certificate_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://secret@vpn.example.com:443/?insecure=1&pinSHA256=",
+  "ok": false,
+  "error": "link",
+  "message": "Hysteria2 insecure requires certificate pin"
+ },
+ {
+  "input": "hy2://user%3Apass@[2001:db8::1]:443/?peer=cover.example",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-2001:db8::1:443",
+  "server": "2001:db8::1",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "2001:db8::1",
+   "password": "user:pass",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "cover.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hy2://x@h:443",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-h:443",
+  "server": "h",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h",
+   "password": "x",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://auth@example/?obfs-password=secret",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example:443",
+  "server": "example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example",
+   "password": "auth",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://secret@a.example:8443",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-a.example:8443",
+  "server": "a.example",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "a.example",
+   "password": "secret",
+   "server_port": 8443,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://secret@a.example:8443?pinSHA256=0ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6#Pin",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Pin",
+  "server": "a.example",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "a.example",
+   "password": "secret",
+   "server_port": 8443,
+   "tls": {
+    "enabled": true,
+    "server_name": "a.example"
+   },
+   "certificate_sha256": "0ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6040ed6"
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://secret@example.com:443/?pinSHA256=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#Two",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Two",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   },
+   "certificate_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://secret@h.example:443/?pinSHA256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#Same",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "Same",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "h.example",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example"
+   },
+   "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria2://secret@udp.example:443/?obfs=salamander",
+  "ok": false,
+  "error": "link",
+  "message": "invalid hysteria2 link: salamander obfs requires obfs-password"
+ },
+ {
+  "input": "hysteria2://user%3Apass@example.com:443,5000-5002/",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "hysteria2-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "hysteria2",
+   "server": "example.com",
+   "password": "user:pass",
+   "server_ports": [
+    "443",
+    "5000:5002"
+   ],
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://example.com:8443/?auth=secret&upmbps=50&down_mbps=100",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "hysteria-example.com:8443",
+  "server": "example.com",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria",
+   "server": "example.com",
+   "server_port": 8443,
+   "auth_str": "secret",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://example.com:8443/?auth=secret&upmbps=50&downmbps=100",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "hysteria-example.com:8443",
+  "server": "example.com",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria",
+   "server": "example.com",
+   "server_port": 8443,
+   "auth_str": "secret",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://example.com:8443/?auth=secret&upmbps=50&downmbps=100&insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "hysteria-example.com:8443",
+  "server": "example.com",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria",
+   "server": "example.com",
+   "server_port": 8443,
+   "auth_str": "secret",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com",
+    "insecure": true
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://hy.example:8443/?auth=secret&upmbps=50&downmbps=100#HY",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "HY",
+  "server": "hy.example",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria",
+   "server": "hy.example",
+   "server_port": 8443,
+   "auth_str": "secret",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "naive+https://:{SECRET}@h.example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный client_id."
+ },
+ {
+  "input": "naive+https://``",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy нет client_id и secret."
+ },
+ {
+  "input": "naive+https://a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@192.0.2.7:443#ip-host",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy адрес сервера должен быть доменным именем в нижнем регистре."
+ },
+ {
+  "input": "naive+https://a:short@h.example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@192.0.2.7:443#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@Q417.example.com:443#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@[2001:db8::1]:443#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com#",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com/path#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy не должно быть пути."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com:443?insecure-concurrency=1#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com:99999#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный порт."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?insecure-concurrency=0#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?insecure-concurrency=100#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?insecure-concurrency=2&insecure-concurrency=3#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?insecure-concurrency=9#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?insecure-concurrency={CONCURRENCY_WARN_ABOVE}#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@h.example.com?padding=true#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://a:{SECRET}@localhost:443#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://k%207f3a:{SECRET}@h.example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный client_id."
+ },
+ {
+  "input": "naive+https://k-7f3a:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4OQ@q417.ru1.example.com:443?insecure-concurrency=2",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy нет имени после #."
+ },
+ {
+  "input": "naive+https://k-7f3a:{SECRET}@q417.ru1.example.com:443?insecure-concurrency=2",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://k-7f3b:Q2xpZW50U2VjcmV0MDEyMzQ1Njc4QQ@q418.de1.example.com:443#%F0%9F%87%A9%F0%9F%87%AA%20Beta",
+  "ok": true,
+  "scheme": "naive",
+  "name": "🇩🇪 Beta",
+  "server": "q418.de1.example.com",
+  "port": 443,
+  "outbound": {
+   "type": "naive",
+   "server": "q418.de1.example.com",
+   "server_port": 443
+  },
+  "group": "NaiveProxy"
+ },
+ {
+  "input": "socks5://127.0.0.1:10808",
+  "ok": true,
+  "scheme": "socks",
+  "name": "socks-127.0.0.1:10808",
+  "server": "127.0.0.1",
+  "port": 10808,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "127.0.0.1",
+      "port": 10808
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks://u:p@127.0.0.1:11810",
+  "ok": true,
+  "scheme": "socks",
+  "name": "socks-127.0.0.1:11810",
+  "server": "127.0.0.1",
+  "port": 11810,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "127.0.0.1",
+      "port": 11810,
+      "users": [
+       {
+        "user": "u",
+        "pass": "p"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks://user:pass@socks.example:1080#SOCKS",
+  "ok": true,
+  "scheme": "socks",
+  "name": "SOCKS",
+  "server": "socks.example",
+  "port": 1080,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "socks.example",
+      "port": 1080,
+      "users": [
+       {
+        "user": "user",
+        "pass": "pass"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks://{sidecar.relay_username}:{sidecar.relay_password}@127.0.0.1:{sidecar.relay_port}",
+  "ok": false,
+  "error": "other",
+  "message": "ValueError"
+ },
+ {
+  "input": "ss://00000000-0000-0000-0000-000000000000@0.0.0.0:1?encryption=none&type=tcp&security=none#",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://00000000-0000-4000-8000-000000000001@203.0.113.10:443?encryption=none&security=tls&type=tcp#Node",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://00000000-0000-4000-8000-000000000001@203.0.113.10:443?security=tls#Node",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://00000000-0000-4000-8000-000000000001@example.com:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://00000000-0000-4000-8000-000000000001@example.com:443?type={network}",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@203.0.113.5:443?security=tls#Velnor",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@a.example:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@a.example:443?security=tls#Same",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@a.example:443?security=xtls#Bad",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@example.com:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@example.com:443?security=tls&type=tcp&sni=example.com#v",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@one.example:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@reality.example:8443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@three.example:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@two.example:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@vl.example:443?type=tcp&security=tls&sni=vl.example#vl",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@vless.example.com:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@vless.example.com:443?security=tls&sni=vless.example.com&type=tcp#vl",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@vpn.example:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-1111-1111-1111-111111111111@{host}:443?{query}#{name}",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://11111111-2222-3333-4444-555555555555@v.example.com:443?security=tls&type=tcp#vless-one",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://22222222-2222-2222-2222-222222222222@b.example:443?security=tls#Same",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://22222222-2222-2222-2222-222222222222@two.example:443?security=tls&sni=two.example#two",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365@example.com:443",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365@example.com:443?type=tcp&security=tls",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365@example.com:443?type=tcp&security=tls#V",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365@example.com:443?type=tcp&security=tls#v",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://33333333-3333-3333-3333-333333333333@three.example:443?security=tls&sni=three.example#three",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://44444444-4444-4444-4444-444444444444@four.example:443?security=tls&sni=four.example#four",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://URI-SENTINEL@example.com",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://YWVzLTEyOC1nY206cGFzcw@ss.example.com:8388#ss",
+  "ok": true,
+  "scheme": "ss",
+  "name": "ss",
+  "server": "ss.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example.com",
+      "port": 8388,
+      "method": "aes-128-gcm",
+      "password": "pass"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206c2VjcmV0@example.com:8388#S",
+  "ok": true,
+  "scheme": "ss",
+  "name": "S",
+  "server": "example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "example.com",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "secret"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206c2VjcmV0@ss.example:8388#SS",
+  "ok": true,
+  "scheme": "ss",
+  "name": "SS",
+  "server": "ss.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "secret"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206c2VjcmV0@vpn.example.com:8388#s",
+  "ok": true,
+  "scheme": "ss",
+  "name": "s",
+  "server": "vpn.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "vpn.example.com",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "secret"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@a.example:8388#S",
+  "ok": true,
+  "scheme": "ss",
+  "name": "S",
+  "server": "a.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "a.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@h.example:8388#s",
+  "ok": true,
+  "scheme": "ss",
+  "name": "s",
+  "server": "h.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@main.example:8388#main",
+  "ok": true,
+  "scheme": "ss",
+  "name": "main",
+  "server": "main.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "main.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@native.example:8388#native",
+  "ok": true,
+  "scheme": "ss",
+  "name": "native",
+  "server": "native.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "native.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@one.example:8388#one",
+  "ok": true,
+  "scheme": "ss",
+  "name": "one",
+  "server": "one.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "one.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@other.example:8388#other",
+  "ok": true,
+  "scheme": "ss",
+  "name": "other",
+  "server": "other.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "other.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@three.example:8388#three",
+  "ok": true,
+  "scheme": "ss",
+  "name": "three",
+  "server": "three.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "three.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@two.example:8388#two",
+  "ok": true,
+  "scheme": "ss",
+  "name": "two",
+  "server": "two.example",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "two.example",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@vpn.example.com:8388#n",
+  "ok": true,
+  "scheme": "ss",
+  "name": "n",
+  "server": "vpn.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "vpn.example.com",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "password"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://node-{index}",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://private-link",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://r{i}",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://secret",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://test0",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://test1",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://test3",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://test{i}",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://x",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&allowInsecure=0#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&allowInsecure=1#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&allowInsecure=1&pcs={bad}#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&pcs={PIN_COLONS},{PIN2.upper(",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&pcs={PIN}&vcn=one.example,%20two.example#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&pinnedPeerCertSha256={PIN}#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&sni=a.example#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@a.example:443?security=tls&sni=a.example&allowInsecure=1&pcs={PIN}#V",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@h.example:443#v",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@h.example:443?{query}{scheme_tail}",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "ss://{UUID}@vpn.example.com:443?security=reality&sni=www.example.com",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks credentials"
+ },
+ {
+  "input": "trojan://pw@a.example:443?insecure=1&pcs={PIN}#T",
+  "ok": false,
+  "error": "link",
+  "message": "Параметр pcs (pinnedPeerCertSha256) должен содержать SHA-256 отпечаток сертификата: 64 шестнадцатеричных символа (двоеточия допустимы), несколько значений через запятую."
+ },
+ {
+  "input": "trojan://pw@a.example:443?security=tls&allowInsecure=1#T",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "T",
+  "server": "a.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "a.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@a.example:443?security=tls&allow_insecure=1&pcs={PIN}#T",
+  "ok": false,
+  "error": "link",
+  "message": "Параметр pcs (pinnedPeerCertSha256) должен содержать SHA-256 отпечаток сертификата: 64 шестнадцатеричных символа (двоеточия допустимы), несколько значений через запятую."
+ },
+ {
+  "input": "trojan://pw@a.example:443?security=tls&sni=a.example&allowInsecure=1&pcs={PIN}#T",
+  "ok": false,
+  "error": "link",
+  "message": "Параметр pcs (pinnedPeerCertSha256) должен содержать SHA-256 отпечаток сертификата: 64 шестнадцатеричных символа (двоеточия допустимы), несколько значений через запятую."
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&allowInsecure=1#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&type=grpc&serviceName=g&sni=h.example&alpn=h2#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "grpc",
+    "security": "tls",
+    "grpcSettings": {
+     "serviceName": "g"
+    },
+    "tlsSettings": {
+     "serverName": "h.example",
+     "alpn": [
+      "h2"
+     ]
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&type=httpupgrade&path=%2Fup&host=cdn.example&sni=h.example&alpn=h2#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "httpupgrade",
+    "security": "tls",
+    "httpupgradeSettings": {
+     "path": "/up",
+     "host": "cdn.example"
+    },
+    "tlsSettings": {
+     "serverName": "h.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&type=ws&path=%2Fws%3Fed%3D2048%26x%3D1&sni=h.example#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {
+     "path": "/ws?ed=2048&x=1"
+    },
+    "tlsSettings": {
+     "serverName": "h.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&type=ws&path=%2Fws&sni=h.example&alpn=h2#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {
+     "path": "/ws"
+    },
+    "tlsSettings": {
+     "serverName": "h.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?security=tls&type=ws&path=%2Fws&sni=h.example&alpn=h2%2Chttp%2F1.1#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {
+     "path": "/ws"
+    },
+    "tlsSettings": {
+     "serverName": "h.example",
+     "alpn": [
+      "http/1.1"
+     ]
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@h.example:443?type=xhttp&security=tls&path=%2Ft&mode=packet-up&extra={extra}#t",
+  "ok": false,
+  "error": "link",
+  "message": "Не удалось разобрать XHTTP extra: ожидается URL-кодированный JSON-объект."
+ },
+ {
+  "input": "trojan://pw@h.example:443?type=xhttp&security=tls&sni=h.example&path=%2Ft&mode=packet-up#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "h.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "xhttpSettings": {
+     "path": "/t",
+     "mode": "packet-up"
+    },
+    "tlsSettings": {
+     "serverName": "h.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@trojan.example:443?security=tls&sni=trojan.example#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "trojan.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "trojan.example",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "trojan.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@example.com:443?security=tls#T",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "T",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "example.com",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@trojan.example:443#Trojan",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "Trojan",
+  "server": "trojan.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "trojan.example",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@two.example:443?security=tls&sni=two.example#trojan",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "trojan",
+  "server": "two.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "two.example",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "two.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@two.example:443?security=tls&sni=two.example#two",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "two",
+  "server": "two.example",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "two.example",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "two.example"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@vpn.example.com:443?sni=vpn.example.com#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "vpn.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "vpn.example.com",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "vpn.example.com"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://secret@vpn.example.com:443?sni=vpn.example.com&fp=firefox#t",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "t",
+  "server": "vpn.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "vpn.example.com",
+      "port": 443,
+      "password": "secret"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "vpn.example.com",
+     "fingerprint": "firefox"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "tuic://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365:hello@example.com:443",
+  "ok": true,
+  "scheme": "tuic",
+  "name": "tuic-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "tuic",
+   "server": "example.com",
+   "server_port": 443,
+   "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+   "password": "hello",
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "tuic://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365:hello@example.com:443?insecure=1&pinSHA256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ok": true,
+  "scheme": "tuic",
+  "name": "tuic-example.com:443",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "tuic",
+   "server": "example.com",
+   "server_port": 443,
+   "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+   "password": "hello",
+   "tls": {
+    "enabled": true,
+    "server_name": "example.com",
+    "insecure": true
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "tuic://44444444-4444-4444-4444-444444444444:secret@tuic.example:443#TUIC",
+  "ok": true,
+  "scheme": "tuic",
+  "name": "TUIC",
+  "server": "tuic.example",
+  "port": 443,
+  "outbound": {
+   "type": "tuic",
+   "server": "tuic.example",
+   "server_port": 443,
+   "uuid": "44444444-4444-4444-4444-444444444444",
+   "password": "secret",
+   "tls": {
+    "enabled": true,
+    "server_name": "tuic.example"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAiIn0",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiA4NDQzLCAiaWQiOiAiMkRENjFEOTMtNzVEOC00REE0LUFDMEUtNkFFQ0U3RUFDMzY1IiwgImFpZCI6IDAsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAidGxzIiwgInNuaSI6ICJjZG4uZXhhbXBsZS5jb20iLCAiYWxwbiI6ICJoMixodHRwLzEuMSIsICJmcCI6ICJjaHJvbWUifQ==",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 8443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 8443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "cdn.example.com",
+     "alpn": [
+      "h2",
+      "http/1.1"
+     ],
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAid3MiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAid3MuZXhhbXBsZS5jb20iLCAicGF0aCI6ICIvcD9lZD0yMDQ4IiwgInRscyI6ICJ0bHMiLCAiYWxsb3dJbnNlY3VyZSI6IDF9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {
+     "path": "/p?ed=2048",
+     "headers": {
+      "Host": "ws.example.com"
+     }
+    },
+    "tlsSettings": {
+     "serverName": "ws.example.com"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAid3MiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICJ0bHMiLCAiYWxwbiI6ICJoMixodHRwLzEuMSIsICJpbnNlY3VyZSI6ICIxIn0",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {},
+    "tlsSettings": {
+     "alpn": [
+      "http/1.1"
+     ]
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAiZ3JwYyIsICJ0eXBlIjogIm11bHRpIiwgImhvc3QiOiAiIiwgInBhdGgiOiAic3ZjIiwgInRscyI6ICJ0bHMiLCAic2VydmljZU5hbWUiOiAiZ3N2YyJ9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "grpc",
+    "security": "tls",
+    "grpcSettings": {
+     "serviceName": "gsvc"
+    },
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAieGh0dHAiLCAidHlwZSI6ICJzdHJlYW0tdXAiLCAiaG9zdCI6ICJ4LmV4YW1wbGUuY29tIiwgInBhdGgiOiAiL3giLCAidGxzIjogInRscyIsICJleHRyYSI6IHsieFBhZGRpbmdCeXRlcyI6ICIxMDAtMTAwMCJ9fQ==",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "xhttpSettings": {
+     "path": "/x",
+     "host": "x.example.com",
+     "mode": "stream-up",
+     "extra": {
+      "xPaddingBytes": "100-1000"
+     }
+    },
+    "tlsSettings": {
+     "serverName": "x.example.com"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAic3BsaXRodHRwIiwgInR5cGUiOiAiYm9ndXMiLCAiaG9zdCI6ICIiLCAicGF0aCI6ICIiLCAidGxzIjogInRscyIsICJleHRyYSI6ICJ7XCJub0dSUENIZWFkZXJcIjp0cnVlfSJ9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "xhttpSettings": {
+     "extra": {
+      "noGRPCHeader": true
+     }
+    },
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAiaDIiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiYS5leGFtcGxlLmNvbSwgYi5leGFtcGxlLmNvbSIsICJwYXRoIjogIi9oIiwgInRscyI6ICJ0bHMifQ==",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "h2",
+    "security": "tls",
+    "httpSettings": {
+     "host": [
+      "a.example.com",
+      "b.example.com"
+     ],
+     "path": "/h"
+    },
+    "tlsSettings": {
+     "serverName": "a.example.com, b.example.com"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAia2NwIiwgInR5cGUiOiAid2VjaGF0LXZpZGVvIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICIifQ==",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "security": "none",
+    "kcpSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAicXVpYyIsICJ0eXBlIjogIm5vbmUiLCAiaG9zdCI6ICIiLCAicGF0aCI6ICJrIiwgInRscyI6ICIifQ",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "quic",
+    "security": "none",
+    "quicSettings": {
+     "security": "none",
+     "key": "",
+     "header": {
+      "type": "none"
+     }
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAidGxzIiwgInBjcyI6ICJBQTpCQmNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwgInZjbiI6ICJhLmV4YW1wbGUuY29tLCBiLmV4YW1wbGUuY29tIn0=",
+  "ok": false,
+  "error": "link",
+  "message": "Параметр pcs (pinnedPeerCertSha256) должен содержать SHA-256 отпечаток сертификата: 64 шестнадцатеричных символа (двоеточия допустимы), несколько значений через запятую."
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiA2NCwgInNjeSI6ICJhdXRvIiwgIm5ldCI6ICJ0Y3AiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICIifQ==",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 64,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAieCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAiIn0",
+  "ok": false,
+  "error": "other",
+  "message": "ValueError"
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIiIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAiIn0=",
+  "ok": false,
+  "error": "link",
+  "message": "invalid vmess link"
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogIiIsICJwb3J0IjogIjQ0MyIsICJpZCI6ICIyREQ2MUQ5My03NUQ4LTREQTQtQUMwRS02QUVDRTdFQUMzNjUiLCAiYWlkIjogIjAiLCAic2N5IjogImF1dG8iLCAibmV0IjogInRjcCIsICJ0eXBlIjogIm5vbmUiLCAiaG9zdCI6ICIiLCAicGF0aCI6ICIiLCAidGxzIjogIiJ9",
+  "ok": false,
+  "error": "link",
+  "message": "invalid vmess link"
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAwLCAiaWQiOiAiMkRENjFEOTMtNzVEOC00REE0LUFDMEUtNkFFQ0U3RUFDMzY1IiwgImFpZCI6ICIwIiwgInNjeSI6ICJhdXRvIiwgIm5ldCI6ICJ0Y3AiLCAidHlwZSI6ICJub25lIiwgImhvc3QiOiAiIiwgInBhdGgiOiAiIiwgInRscyI6ICIifQ",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiYWJjIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAiIn0=",
+  "ok": false,
+  "error": "other",
+  "message": "ValueError"
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiYXV0byIsICJuZXQiOiAidGNwIiwgInR5cGUiOiAibm9uZSIsICJob3N0IjogIiIsICJwYXRoIjogIiIsICJ0bHMiOiAicmVhbGl0eSJ9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiIiwgImFkZCI6ICJ2bS5leGFtcGxlLmNvbSIsICJwb3J0IjogIjQ0MyIsICJpZCI6ICIyREQ2MUQ5My03NUQ4LTREQTQtQUMwRS02QUVDRTdFQUMzNjUiLCAiYWlkIjogIjAiLCAic2N5IjogImF1dG8iLCAibmV0IjogInRjcCIsICJ0eXBlIjogIm5vbmUiLCAiaG9zdCI6ICIiLCAicGF0aCI6ICIiLCAidGxzIjogIiJ9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "vmess-vm.example.com:443",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "auto"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://eyJ2IjogIjIiLCAicHMiOiAiVGVzdCAlMjAgdm1lc3MiLCAiYWRkIjogInZtLmV4YW1wbGUuY29tIiwgInBvcnQiOiAiNDQzIiwgImlkIjogIjJERDYxRDkzLTc1RDgtNERBNC1BQzBFLTZBRUNFN0VBQzM2NSIsICJhaWQiOiAiMCIsICJzY3kiOiAiY2hhY2hhMjAtcG9seTEzMDUiLCAibmV0IjogInRjcCIsICJ0eXBlIjogIm5vbmUiLCAiaG9zdCI6ICIiLCAicGF0aCI6ICIiLCAidGxzIjogIiJ9",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "Test   vmess",
+  "server": "vm.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "vm.example.com",
+      "port": 443,
+      "users": [
+       {
+        "id": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+        "alterId": 0,
+        "security": "chacha20-poly1305"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "vmess://!!!not-base64!!!",
+  "ok": false,
+  "error": "other",
+  "message": "Error"
+ },
+ {
+  "input": "vmess://WzEsMl0=",
+  "ok": false,
+  "error": "other",
+  "message": "AttributeError"
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGE6c3M@ss.example.com:8388#SS%20one",
+  "ok": true,
+  "scheme": "ss",
+  "name": "SS one",
+  "server": "ss.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example.com",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "pa:ss"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://YWVzLTI1Ni1nY206cGE6c3M@ss.example.com:8388/?plugin=v2ray-plugin%3Bhost%3Dx#p",
+  "ok": true,
+  "scheme": "ss",
+  "name": "p",
+  "server": "ss.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example.com",
+      "port": 8388,
+      "method": "aes-256-gcm",
+      "password": "pa:ss",
+      "plugin": "v2ray-plugin;host=x"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpzZWNyZXRAc3MuZXhhbXBsZS5jb206ODM4OA==#legacy",
+  "ok": true,
+  "scheme": "ss",
+  "name": "legacy",
+  "server": "ss.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example.com",
+      "port": 8388,
+      "method": "chacha20-ietf-poly1305",
+      "password": "secret"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpzZWNyZXRAc3MuZXhhbXBsZS5jb206ODM4OA==",
+  "ok": true,
+  "scheme": "ss",
+  "name": "ss-ss.example.com:8388",
+  "server": "ss.example.com",
+  "port": 8388,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "ss.example.com",
+      "port": 8388,
+      "method": "chacha20-ietf-poly1305",
+      "password": "secret"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://method:pass@h.example.com:1234#plain",
+  "ok": true,
+  "scheme": "ss",
+  "name": "plain",
+  "server": "h.example.com",
+  "port": 1234,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example.com",
+      "port": 1234,
+      "method": "method",
+      "password": "pass"
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "ss://:pass@h.example.com:1",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://abc@h.example.com",
+  "ok": false,
+  "error": "other",
+  "message": "UnicodeDecodeError"
+ },
+ {
+  "input": "ss://@",
+  "ok": false,
+  "error": "link",
+  "message": "invalid shadowsocks link"
+ },
+ {
+  "input": "trojan://pw@t.example.com:443?sni=t.example.com&type=ws&path=%2Fws&host=h.example.com#Tr",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "Tr",
+  "server": "t.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "t.example.com",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {
+     "path": "/ws",
+     "headers": {
+      "Host": "h.example.com"
+     }
+    },
+    "tlsSettings": {
+     "serverName": "t.example.com"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@t.example.com?security=reality&pbk=abc&sid=01&fp=chrome",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "trojan-t.example.com:443",
+  "server": "t.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "t.example.com",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "fingerprint": "chrome",
+     "publicKey": "abc",
+     "shortId": "01"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@t.example.com:99999",
+  "ok": false,
+  "error": "other",
+  "message": "ValueError"
+ },
+ {
+  "input": "trojan://@t.example.com",
+  "ok": false,
+  "error": "link",
+  "message": "invalid trojan link"
+ },
+ {
+  "input": "trojan://pw@[2001:db8::1]:8443?allowInsecure=1#v6",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "v6",
+  "server": "2001:db8::1",
+  "port": 8443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "2001:db8::1",
+      "port": 8443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@t.example.com?security=weird",
+  "ok": false,
+  "error": "link",
+  "message": "unsupported security mode: weird"
+ },
+ {
+  "input": "trojan://pw@t.example.com?alpn=h2,http/1.1&type=ws",
+  "ok": true,
+  "scheme": "trojan",
+  "name": "trojan-t.example.com:443",
+  "server": "t.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "t.example.com",
+      "port": 443,
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "wsSettings": {},
+    "tlsSettings": {
+     "alpn": [
+      "http/1.1"
+     ]
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "trojan://pw@t.example.com?pcs=zz",
+  "ok": false,
+  "error": "link",
+  "message": "Параметр pcs (pinnedPeerCertSha256) должен содержать SHA-256 отпечаток сертификата: 64 шестнадцатеричных символа (двоеточия допустимы), несколько значений через запятую."
+ },
+ {
+  "input": "socks://u:p%40x@s.example.com:1081#S",
+  "ok": true,
+  "scheme": "socks",
+  "name": "S",
+  "server": "s.example.com",
+  "port": 1081,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "s.example.com",
+      "port": 1081,
+      "users": [
+       {
+        "user": "u",
+        "pass": "p@x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks5://s.example.com",
+  "ok": true,
+  "scheme": "socks",
+  "name": "socks-s.example.com:1080",
+  "server": "s.example.com",
+  "port": 1080,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "s.example.com",
+      "port": 1080
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks://:@s.example.com:9",
+  "ok": true,
+  "scheme": "socks",
+  "name": "socks-s.example.com:9",
+  "server": "s.example.com",
+  "port": 9,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "s.example.com",
+      "port": 9
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "socks://",
+  "ok": false,
+  "error": "link",
+  "message": "invalid socks link"
+ },
+ {
+  "input": "http://u:p@h.example.com:3128#H",
+  "ok": true,
+  "scheme": "http",
+  "name": "H",
+  "server": "h.example.com",
+  "port": 3128,
+  "outbound": {
+   "protocol": "http",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example.com",
+      "port": 3128,
+      "users": [
+       {
+        "user": "u",
+        "pass": "p"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "https://h.example.com#HS",
+  "ok": true,
+  "scheme": "http",
+  "name": "HS",
+  "server": "h.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "http",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example.com",
+      "port": 443
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "http://h.example.com:0",
+  "ok": true,
+  "scheme": "http",
+  "name": "http-h.example.com:80",
+  "server": "h.example.com",
+  "port": 80,
+  "outbound": {
+   "protocol": "http",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example.com",
+      "port": 80
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "http://",
+  "ok": false,
+  "error": "link",
+  "message": "invalid http proxy link"
+ },
+ {
+  "input": "hysteria://h.example.com:8443/?auth=secret&upmbps=50&down_mbps=100&peer=cdn.example.com&alpn=h3,h2&obfs=mask#HY1",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "HY1",
+  "server": "h.example.com",
+  "port": 8443,
+  "outbound": {
+   "type": "hysteria",
+   "server": "h.example.com",
+   "server_port": 8443,
+   "auth_str": "secret",
+   "up_mbps": 50,
+   "down_mbps": 100,
+   "obfs": "mask",
+   "tls": {
+    "enabled": true,
+    "server_name": "cdn.example.com",
+    "alpn": [
+     "h3",
+     "h2"
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://u:p@h.example.com:20000-20100/?up=10%20mbps&down=abc&insecure=1&ca_str=a%0Ab&tfo=1&hop_interval=10s",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "hysteria-h.example.com:20000",
+  "server": "h.example.com",
+  "port": 20000,
+  "outbound": {
+   "type": "hysteria",
+   "server": "h.example.com",
+   "server_ports": [
+    "20000:20100"
+   ],
+   "auth_str": "u:p",
+   "up": "10 mbps",
+   "down": "abc",
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example.com",
+    "certificate": [
+     "a",
+     "b"
+    ],
+    "insecure": true
+   },
+   "tcp_fast_open": true,
+   "hop_interval": "10s"
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://h.example.com:443,5000-5002?mport=6000-6100&up=5",
+  "ok": true,
+  "scheme": "hysteria",
+  "name": "hysteria-h.example.com:6000",
+  "server": "h.example.com",
+  "port": 6000,
+  "outbound": {
+   "type": "hysteria",
+   "server": "h.example.com",
+   "server_ports": [
+    "6000:6100"
+   ],
+   "up_mbps": 5,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example.com"
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "hysteria://h.example.com:1-2-3",
+  "ok": false,
+  "error": "link",
+  "message": "invalid port range: 1-2-3"
+ },
+ {
+  "input": "tuic://2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365:pw@h.example.com:443?congestion_control=cubic&udp_over_stream=1&udp_relay_mode=quic&alpn=h3&disable_sni=1&heartbeat=5s&tfo=1#T",
+  "ok": true,
+  "scheme": "tuic",
+  "name": "T",
+  "server": "h.example.com",
+  "port": 443,
+  "outbound": {
+   "type": "tuic",
+   "server": "h.example.com",
+   "server_port": 443,
+   "uuid": "2DD61D93-75D8-4DA4-AC0E-6AECE7EAC365",
+   "password": "pw",
+   "udp_over_stream": true,
+   "heartbeat": "5s",
+   "tcp_fast_open": true,
+   "tls": {
+    "enabled": true,
+    "server_name": "h.example.com",
+    "disable_sni": true,
+    "alpn": [
+     "h3"
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "tuic://h.example.com:443",
+  "ok": false,
+  "error": "link",
+  "message": "invalid tuic link: missing uuid"
+ },
+ {
+  "input": "tuic://u@h.example.com:abc",
+  "ok": false,
+  "error": "link",
+  "message": "invalid port: abc"
+ },
+ {
+  "input": "naive+https://client.id-1:AAAAAAAAAAAAAAAAAAAAAA@naive.example.com:8443?insecure-concurrency=4#Naive%20one",
+  "ok": true,
+  "scheme": "naive",
+  "name": "Naive one",
+  "server": "naive.example.com",
+  "port": 8443,
+  "outbound": {
+   "type": "naive",
+   "server": "naive.example.com",
+   "server_port": 8443,
+   "insecure_concurrency": 4
+  },
+  "group": "NaiveProxy"
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com#n",
+  "ok": true,
+  "scheme": "naive",
+  "name": "n",
+  "server": "naive.example.com",
+  "port": 443,
+  "outbound": {
+   "type": "naive",
+   "server": "naive.example.com",
+   "server_port": 443
+  },
+  "group": "NaiveProxy"
+ },
+ {
+  "input": "naive+https://c:short@naive.example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy неверный secret."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@1.2.3.4#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy адрес сервера должен быть доменным именем в нижнем регистре."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@Naive.Example.com#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy адрес сервера должен быть доменным именем в нижнем регистре."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com?x=1#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy допустим только параметр insecure-concurrency."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com?insecure-concurrency=100#n",
+  "ok": false,
+  "error": "link",
+  "message": "insecure-concurrency в ключе NaiveProxy должен быть от 1 до 99."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com/path#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy не должно быть пути."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy нет имени после #."
+ },
+ {
+  "input": "naive+https://c:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB@naive.example.com :9#n",
+  "ok": false,
+  "error": "link",
+  "message": "В ключе NaiveProxy не должно быть пробелов и переводов строки."
+ },
+ {
+  "input": "{\"protocol\": \"vmess\", \"settings\": {\"vnext\": [{\"address\": \"j.example.com\", \"port\": 10086, \"users\": [{\"id\": \"x\"}]}]}}",
+  "ok": true,
+  "scheme": "vmess",
+  "name": "json-vmess",
+  "server": "j.example.com",
+  "port": 10086,
+  "outbound": {
+   "protocol": "vmess",
+   "settings": {
+    "vnext": [
+     {
+      "address": "j.example.com",
+      "port": 10086,
+      "users": [
+       {
+        "id": "x"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"protocol\": \"socks\", \"settings\": {\"servers\": [{\"address\": \"s.example.com\", \"port\": 1080, \"users\": [{\"user\": \"u\", \"pass\": \"p\"}]}]}, \"streamSettings\": {\"network\": \"tcp\", \"security\": \"tls\", \"tlsSettings\": {\"serverName\": \"s.example.com\", \"alpn\": [\"h2\", \"http/1.1\"], \"fingerprint\": \"firefox\", \"allowInsecure\": true}}}",
+  "ok": true,
+  "scheme": "socks",
+  "name": "json-socks",
+  "server": "s.example.com",
+  "port": 1080,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "s.example.com",
+      "port": 1080,
+      "users": [
+       {
+        "user": "u",
+        "pass": "p"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "s.example.com",
+     "alpn": [
+      "h2",
+      "http/1.1"
+     ],
+     "fingerprint": "firefox",
+     "allowInsecure": true
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"protocol\": \"http\", \"settings\": {\"servers\": [{\"address\": \"h.example.com\", \"port\": 8443}]}, \"streamSettings\": {\"network\": \"tcp\", \"security\": \"tls\", \"tlsSettings\": {\"pinnedPeerCertSha256\": \"abababababababababababababababababababababababababababababababab\"}}}",
+  "ok": true,
+  "scheme": "http",
+  "name": "json-http",
+  "server": "h.example.com",
+  "port": 8443,
+  "outbound": {
+   "protocol": "http",
+   "settings": {
+    "servers": [
+     {
+      "address": "h.example.com",
+      "port": 8443
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "tls",
+    "tlsSettings": {
+     "pinnedPeerCertSha256": "abababababababababababababababababababababababababababababababab"
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"protocol\": \"shadowsocks\", \"settings\": {\"servers\": [{\"address\": \"x.example.com\", \"port\": 443, \"method\": \"aes-256-gcm\", \"password\": \"pw\"}]}, \"streamSettings\": {\"network\": \"tcp\", \"security\": \"reality\", \"realitySettings\": {\"serverName\": \"r.example.com\", \"publicKey\": \"PUB\", \"shortId\": \"01\", \"fingerprint\": \"\"}}}",
+  "ok": true,
+  "scheme": "shadowsocks",
+  "name": "json-shadowsocks",
+  "server": "x.example.com",
+  "port": 443,
+  "outbound": {
+   "protocol": "shadowsocks",
+   "settings": {
+    "servers": [
+     {
+      "address": "x.example.com",
+      "port": 443,
+      "method": "aes-256-gcm",
+      "password": "pw"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "r.example.com",
+     "publicKey": "PUB",
+     "shortId": "01",
+     "fingerprint": ""
+    }
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"protocol\": \"socks\", \"settings\": {\"servers\": [{\"address\": \"q.example.com\", \"port\": 1}]}, \"streamSettings\": {\"network\": \"kcp\", \"security\": \"tls\", \"tlsSettings\": {}}}",
+  "ok": true,
+  "scheme": "socks",
+  "name": "json-socks",
+  "server": "q.example.com",
+  "port": 1,
+  "outbound": {
+   "protocol": "socks",
+   "settings": {
+    "servers": [
+     {
+      "address": "q.example.com",
+      "port": 1
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "kcp",
+    "security": "tls",
+    "tlsSettings": {}
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"type\": \"anytls\", \"tag\": \"saved\", \"server\": \"example.com\", \"server_port\": 443, \"password\": \"secret\", \"tls\": {\"enabled\": true}}",
+  "ok": true,
+  "scheme": "anytls",
+  "name": "json-saved",
+  "server": "example.com",
+  "port": 443,
+  "outbound": {
+   "type": "anytls",
+   "tag": "saved",
+   "server": "example.com",
+   "server_port": 443,
+   "password": "secret",
+   "tls": {
+    "enabled": true
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"outbounds\": [{\"type\": \"direct\", \"tag\": \"direct\"}, {\"type\": \"hysteria2\", \"tag\": \"proxy\", \"server\": \"h.example.com\", \"server_ports\": [\"5000:6000\"], \"password\": \"x\"}]}",
+  "ok": true,
+  "scheme": "hysteria2",
+  "name": "json-proxy",
+  "server": "h.example.com",
+  "port": 5000,
+  "outbound": {
+   "type": "hysteria2",
+   "tag": "proxy",
+   "server": "h.example.com",
+   "server_ports": [
+    "5000:6000"
+   ],
+   "password": "x"
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"endpoints\": [{\"type\": \"wireguard\", \"tag\": \"w\", \"peers\": [{\"address\": \"w.example.com\", \"port\": 51820}], \"amnezia\": {\"jc\": 3}}]}",
+  "ok": true,
+  "scheme": "awg",
+  "name": "json-w",
+  "server": "w.example.com",
+  "port": 51820,
+  "outbound": {
+   "type": "wireguard",
+   "tag": "w",
+   "peers": [
+    {
+     "address": "w.example.com",
+     "port": 51820
+    }
+   ],
+   "amnezia": {
+    "jc": 3
+   }
+  },
+  "group": ""
+ },
+ {
+  "input": "{\"outbounds\": []}",
+  "ok": false,
+  "error": "link",
+  "message": "JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`"
+ },
+ {
+  "input": "{\"nothing\": 1}",
+  "ok": false,
+  "error": "link",
+  "message": "JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`"
+ },
+ {
+  "input": "{not json",
+  "ok": false,
+  "error": "other",
+  "message": "JSONDecodeError"
+ },
+ {
+  "input": "ftp://x",
+  "ok": false,
+  "error": "link",
+  "message": "unsupported scheme: ftp"
+ },
+ {
+  "input": "",
+  "ok": false,
+  "error": "link",
+  "message": "empty input"
+ },
+ {
+  "input": "vless://",
+  "ok": false,
+  "error": "link",
+  "message": "invalid vless link"
+ },
+ {
+  "input": "vless://u@h:0",
+  "ok": true,
+  "scheme": "vless",
+  "name": "vless-h:443",
+  "server": "h",
+  "port": 443,
+  "outbound": {
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "h",
+      "port": 443,
+      "users": [
+       {
+        "id": "u",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "tcp",
+    "security": "none"
+   }
+  },
+  "group": ""
+ }
+]

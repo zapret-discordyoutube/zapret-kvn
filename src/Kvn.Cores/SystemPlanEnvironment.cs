@@ -34,6 +34,6 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
         => ($"{prefix}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant()}", new string(Enumerable.Range(0, passwordLength).Select(_ => Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)]).ToArray()));
 
     public string NextTunInterfaceName() => "xftun" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
-    public string Path(string constantName) => constantName switch { "HYSTERIA_PATH_DEFAULT" => bundle.Hysteria, _ => throw new KeyNotFoundException(constantName) };
+    public string Path(string constantName) => constantName switch { "HYSTERIA_PATH_DEFAULT" => bundle.Hysteria, "NAIVE_PATH_DEFAULT" => bundle.Naive, _ => throw new KeyNotFoundException(constantName) };
     public IReadOnlyList<string> CachedAddresses(string host) => Array.Empty<string>();   // TODO(M4): the trusted-DoH address memory
 }

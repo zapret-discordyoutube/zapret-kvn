@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using Kvn.Cores;
+using Kvn.Domain;
+using Kvn.Import;
 using Kvn.Runtime;
 using Xunit;
 namespace Kvn.Tests;
@@ -10,6 +12,16 @@ public sealed class RealCoreFactAttribute : FactAttribute
 {
     public static string CoreDir => Environment.GetEnvironmentVariable("KVN_CORE_DIR") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-next-core";
     public RealCoreFactAttribute() { if (!RealData.Available || !File.Exists(Path.Combine(CoreDir, "sing-box.exe"))) Skip = "no real core bundle or real test data here"; }
+}
+
+/// Needs the real core bundle and a real NaiveProxy key; without a key the test is skipped, which is an honest "unproven".
+public sealed class RealNaiveFactAttribute : FactAttribute
+{
+    public RealNaiveFactAttribute()
+    {
+        if (!RealData.Available || !File.Exists(Path.Combine(RealCoreFactAttribute.CoreDir, "naive.exe"))) Skip = "no real core bundle or real test data here";
+        else if (RealCoreTests.NaiveKeyFile is null) Skip = "UNPROVEN: no real NaiveProxy test key here (KVN_TEST_NAIVE_KEY or ~/.config/kvn-test-naive-key-win)";
+    }
 }
 
 /// TUN tests change the routes of the machine: they run only on request (KVN_E2E_TUN=1), elevated, and only when the harness has started a watchdog
@@ -30,14 +42,19 @@ public sealed class RealTunFactAttribute : FactAttribute
 [Collection("RealCores")]
 public class RealCoreTests
 {
-    static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
+    static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia", "naive" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
 
     static async Task PageThroughTunnel(string source, bool expectXray)
     {
+        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == source); Assert.True(index >= 0);
+        await PageThroughTunnel(source, PlanNode.From(imported[index].node, $"real-{index}"));
+    }
+
+    static async Task PageThroughTunnel(string source, PlanNode node)
+    {
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-m3-" + Guid.NewGuid().ToString("N")[..8]);
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
-        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == source); Assert.True(index >= 0);
-        var plan = RuntimePlanner.PlanProxy(doc, PlanNode.From(imported[index].node, $"real-{index}"), new SystemPlanEnvironment(bundle, work), "default.json");
+        var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); var clock = Stopwatch.StartNew(); long connectedMs = 0, pageMs = 0, probeMs = 0;
         try
         {
@@ -60,6 +77,18 @@ public class RealCoreTests
     [RealCoreFact] public Task Real_VLESS_server_brings_a_real_page_through_Xray_and_sing_box_in_proxy_mode() => PageThroughTunnel("vless", true);
     [RealCoreFact] public Task Real_Hysteria2_server_brings_a_real_page_through_Hysteria_and_sing_box_in_proxy_mode() => PageThroughTunnel("hysteria2", false);
     [RealCoreFact] public Task Real_AmneziaWG_server_brings_a_real_page_through_Amnezia_and_sing_box_in_proxy_mode() => PageThroughTunnel("awg", false);
+
+    /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY` or `~/.config/kvn-test-naive-key-win`. Never printed.
+    public static string? NaiveKeyFile => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY") is { Length: > 0 } e ? e
+        : new[] { "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);
+
+    [RealNaiveFact]
+    public async Task Real_NaiveProxy_key_brings_a_real_page_through_the_stock_naive_client_and_sing_box_in_proxy_mode()
+    {
+        var node = LinkParser.ParseSingle(File.ReadAllText(NaiveKeyFile!).Trim());
+        Assert.Equal("naive", node.Scheme); Assert.Equal(ProtocolCore.Naive, ProtocolOwner.Of(node.Info));
+        await PageThroughTunnel("naive", PlanNode.From(node, "real-naive"));
+    }
 
     /// The public address as the machine sees it, with no proxy setting. (The template blocks api.ipify.org, ifconfig.me and similar on purpose.)
     static async Task<string> PublicAddress()

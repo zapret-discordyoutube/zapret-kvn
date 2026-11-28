@@ -84,7 +84,7 @@ public static class XrayOutbound
         return outbound;
     }
 
-    static bool TlsOverQuic(JsonObject stream)
+    public static bool TlsOverQuic(JsonObject stream)
     {
         var network = stream["network"] is null ? "tcp" : Low(stream["network"]); if (QuicNetworks.Contains(network)) return true;
         foreach (var key in new[] { "tlsSettings", "realitySettings" })

@@ -38,7 +38,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         switch (node)
         {
-            case JsonObject o: foreach (var (k, v) in o) { if (SecretKeys.Contains(k) && v is JsonValue jv && jv.TryGetValue<string>(out var s)) r.Add(s); else CollectSecrets(v, r); } break;
+            case JsonObject o:
+                foreach (var (k, v) in o)
+                {
+                    if (SecretKeys.Contains(k) && v is JsonValue jv && jv.TryGetValue<string>(out var s)) r.Add(s);
+                    else if (k == "secrets" && v is JsonArray list) { foreach (var item in list) if (item is JsonValue iv && iv.TryGetValue<string>(out var t)) r.Add(t); }   // values a planner marked "never in a log"
+                    else CollectSecrets(v, r);
+                }
+                break;
             case JsonArray a: foreach (var i in a) CollectSecrets(i, r); break;
             case JsonValue v when v.TryGetValue<string>(out var text): CollectUriUserInfo(text, r); break;
         }
@@ -73,8 +80,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         try
         {
             var outcome = plan["outcome"]?.ToString();
-            if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar"))
-                throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском (поддержаны: hybrid_xray_sidecar, hysteria_sidecar, amnezia_sidecar)", Array.Empty<string>());
+            if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar" or "naive_sidecar" or "native_singbox"))
+                throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             var front = Write("sing-box.json", plan["singbox_config"]!);
             SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
             TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
@@ -118,8 +125,42 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
                 break;
             }
+            case "naive_sidecar": await StartNaiveAsync(plan["naive_sidecar"]!.AsObject(), ct); break;
+            case "native_singbox": break;   // sing-box owns the protocol itself: there is no sidecar to start
             default: await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct); break;
         }
+    }
+
+    /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
+    /// expired key must not hold a connect for over a minute with no word).
+    public static readonly TimeSpan NaiveReadyWait = TimeSpan.FromSeconds(25);
+    static readonly (string Host, string Path)[] HttpsEndpoints = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };
+
+    /// The stock naive client as a loopback SOCKS5 helper. Its config holds the key's secret, so the file exists only while the process starts
+    /// (naive reads it at launch) and is deleted as soon as the relay listens or the start fails. Ready = one HTTPS request through naive reached
+    /// the internet, which proves the key is accepted and the path works (a bare listener proves neither).
+    async Task StartNaiveAsync(JsonObject sc, CancellationToken ct)
+    {
+        var config = (JsonObject)sc["config"]!.DeepClone(); config.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
+        // TODO(M4): Python hands naive the server address from the trusted DoH (`host-resolver-rules`); until that is ported naive resolves the name itself.
+        var cfg = Write("naive.json", config); ManagedProcess proc;
+        try
+        {
+            proc = Launch("naive", bundle.Naive, cfg);
+            await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
+        }
+        finally { try { File.Delete(cfg); } catch (IOException) { } }
+        var errors = new Dictionary<string, string>(); var deadline = DateTime.UtcNow + NaiveReadyWait; int turn = 0;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
+            var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
+            var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+            if (outcome is null) return;
+            errors[host] = outcome; await Task.Delay(1000, ct);
+        }
+        throw new SessionException("TunnelNotReady", "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
     }
 
     /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").

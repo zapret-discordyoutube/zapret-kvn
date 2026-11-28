@@ -52,7 +52,8 @@ public static class RuntimePlanner
         var outbounds = runtime["outbounds"] as JsonArray;
         if (outbounds != null && outbounds.Any(i => i is JsonObject o && o["type"]?.ToString() == "wireguard")) throw new ArgumentException("WireGuard в outbounds устарел; используйте клиентский endpoint в endpoints. Возврат к native WG отключён.");
         var proxyIndex = FindProxyOutboundIndex(outbounds);
-        if (runtime["endpoints"] is JsonArray eps && eps.Any(i => i is JsonObject o && o["type"]?.ToString() == "wireguard")) throw new NotPortedException("raw WireGuard endpoint in the template");
+        if (runtime["endpoints"] is JsonArray eps && eps.Where(i => i is JsonObject o && o["type"]?.ToString() == "wireguard").ToList() is { Count: > 0 } wg)
+            return PlanRawWireGuardEndpoint(doc, runtime, outbounds, proxyIndex, wg, sel, clash, env, sourcePath);
         if (proxyIndex is null) { DnsContract.Validate(runtime); return NewPlan("native_singbox", doc, sourcePath, runtime, false, false, sel, clash); }
         if (node is null) throw new ArgumentException("В конфиге есть outbound tag `proxy`. Выберите сервер для запуска sing-box.");
         return node.Core switch
@@ -60,9 +61,79 @@ public static class RuntimePlanner
             ProtocolCore.Hysteria => PlanHysteriaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Amnezia => PlanAmneziaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool),
-            ProtocolCore.Naive => throw new NotPortedException("Naive sidecar plan"),
-            _ => throw new NotPortedException("native sing-box outbound plan"),
+            ProtocolCore.Naive => PlanNaiveSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
+            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
         };
+    }
+
+    public const int NaiveSidecarRelayPort = 11810;
+
+    /// A WireGuard/AWG endpoint written in the user's own template: the official Amnezia client carries it, the `direct` outbound under its tag only names the transport.
+    static JsonObject PlanRawWireGuardEndpoint(SingboxDocument doc, JsonObject runtime, JsonArray? outbounds, int? proxyIndex, List<JsonNode?> endpoints, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath)
+    {
+        if (endpoints.Count != 1 || proxyIndex is not null) throw new ArgumentException("Официальный WG/AWG runtime поддерживает один клиентский endpoint без второго selected-node proxy. Разделите endpoints на профили.");
+        var raw = (JsonObject)endpoints[0]!; var tag = raw["tag"]?.ToString() ?? "";
+        if (tag.Length == 0) throw new ArgumentException("WG/AWG endpoint требует непустой tag.");
+        if (outbounds != null && outbounds.Any(i => i is JsonObject o && o["tag"]?.ToString() == tag)) throw new ArgumentException("WG/AWG endpoint tag конфликтует с outbound.");
+        var peer = raw["peers"] is JsonArray pa && pa.Count > 0 && pa[0] is JsonObject po ? po : new JsonObject();
+        var rawNode = new PlanNode("raw-wg-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw.ToJsonString()))).ToLowerInvariant(), tag, raw["amnezia"] is JsonObject am && am.Count > 0 ? "awg" : "wireguard", peer["address"]?.ToString() ?? "", peer["port"] is JsonValue pv && pv.TryGetValue<int>(out var pn) ? pn : 0, "", raw);
+        var endpointsArray = (JsonArray)runtime["endpoints"]!; endpointsArray.Remove(raw);
+        if (endpointsArray.Count == 0) runtime.Remove("endpoints");
+        var list = SingboxContracts.EnsureArray(runtime, "outbounds"); list.Add(new JsonObject { ["type"] = "direct", ["tag"] = tag });
+        return PlanAmneziaSidecar(doc, runtime, list.Count - 1, rawNode, sel, clash, env, sourcePath, tag, false);
+    }
+
+    /// The protocols sing-box itself owns: the selected node becomes the `proxy` outbound; a domain server resolves through the bootstrap resolver and leaves directly.
+    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath)
+    {
+        var native = SingboxOutbound.Build(node, "proxy");
+        ((JsonArray)runtime["outbounds"]!)[proxyIndex] = native;
+        EnsureProxyServerBootstrapContract(runtime, native, node.Server, false, env);
+        DnsContract.Validate(runtime);
+        return NewPlan("native_singbox", doc, sourcePath, runtime, true, true, sel, clash);
+    }
+
+    static void EnsureProxyServerBootstrapContract(JsonObject payload, JsonObject proxyOutbound, string preferredServer, bool ipv6First, IPlanEnvironment env)
+    {
+        var server = (string.IsNullOrEmpty(preferredServer) ? proxyOutbound["server"]?.ToString() ?? "" : preferredServer).Trim(); bool endpoint = false;
+        if (server.Length == 0 && proxyOutbound["peers"] is JsonArray peers && peers.Count > 0 && peers[0] is JsonObject p0) { server = (p0["address"]?.ToString() ?? "").Trim(); endpoint = true; }
+        if (server.Length == 0 || XrayOutbound.LooksLikeIp(server, out _)) return;
+        // A domain proxy server must resolve through bootstrap-dns, or proxy-dns could recurse into the proxy outbound before the tunnel is ready.
+        var resolver = ServerBootstrapResolver(payload, server, env);
+        if (ipv6First && !endpoint) proxyOutbound["domain_resolver"] = new JsonObject { ["server"] = resolver, ["strategy"] = "prefer_ipv6" }; else proxyOutbound["domain_resolver"] = resolver;
+        var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(payload, "route"), "rules");
+        var direct = new JsonObject { ["domain"] = Arr(server), ["action"] = "route", ["outbound"] = "direct" };
+        for (int i = 0; i < rules.Count; i++)
+            if (rules[i] is JsonObject r && r["domain"] is JsonArray d && d.Any(x => x?.ToString() == server)) { rules[i] = direct; return; }
+        int insertAt = 0;
+        for (int i = 0; i < rules.Count; i++)
+        {
+            if (rules[i] is not JsonObject r) continue;
+            if (r["action"]?.ToString() == "sniff" || r["protocol"]?.ToString() == "dns") { insertAt = i + 1; continue; }
+            break;
+        }
+        rules.Insert(insertAt, direct);
+    }
+
+    /// A NaiveProxy key (owner decision 2026-11-27): the stock naive client is the only owner of the protocol and starts from the original key line;
+    /// sing-box keeps routing, DNS and TUN and dials naive's loopback SOCKS5 port as the node's `proxy` outbound.
+    static JsonObject PlanNaiveSidecar(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath)
+    {
+        NaiveKey key;
+        try { key = NaiveKey.Parse((node.Link ?? "").Trim()); }
+        catch (NaiveKeyException e) { throw new ArgumentException("NaiveProxy запускается только из исходного ключа naive+https://. Импортируйте ключ заново. " + e.Message); }
+        int relayPort; try { relayPort = env.FindFreePort(NaiveSidecarRelayPort, allowEphemeralFallback: true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для NaiveProxy."); }
+        var (user, password) = env.LoopbackCredentials("naive", 24);
+        ((JsonArray)SingboxContracts.EnsureArray(runtime, "outbounds"))[proxyIndex] = new JsonObject { ["type"] = "socks", ["tag"] = "proxy", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost };
+        EnsureProcessDirectRoute(runtime, env.Path("NAIVE_PATH_DEFAULT"));
+        DnsContract.Validate(runtime);
+        var plan = NewPlan("naive_sidecar", doc, sourcePath, runtime, true, true, sel, clash);
+        plan["naive_sidecar"] = new JsonObject
+        {
+            ["relay_port"] = relayPort, ["relay_username"] = user, ["relay_password"] = password, ["config"] = key.HelperConfig(relayPort, user, password),
+            ["context"] = Identity(node), ["server_host"] = key.Host, ["secrets"] = Arr(key.Secrets()),
+        };
+        return plan;
     }
 
     /// `_ensure_process_direct_route`: the helper's own sockets leave directly, ahead of user routing.
@@ -264,7 +335,6 @@ public static class RuntimePlanner
     {
         var rawLink = (node.Link ?? "").Trim(); var scheme = rawLink.Contains(':') ? rawLink[..rawLink.IndexOf(':')].ToLowerInvariant() : rawLink.ToLowerInvariant();
         if (scheme is not ("hy2" or "hysteria2")) throw new ArgumentException("Hysteria2 можно запустить через официальное ядро только из исходной ссылки hy2:// или hysteria2://. Импортируйте сервер ссылкой.");
-        // TODO(M2): `classify_hysteria_uri` (capability check) rejects links the runtime cannot run; the real links are valid, so it is not ported yet.
         int relayPort; try { relayPort = env.FindFreePort(HysteriaSidecarRelayPort, allowEphemeralFallback: true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для Hysteria2."); }
         var (user, password) = env.LoopbackCredentials("hysteria", 24);
         var outbounds = SingboxContracts.EnsureArray(runtime, "outbounds");

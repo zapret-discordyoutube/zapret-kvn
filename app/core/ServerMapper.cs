@@ -38,16 +38,26 @@ public static class ServerMapper
     static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.0} ГБ" : $"{b / (double)(1L << 20):0} МБ";
     static string Host(string url) { try { return new Uri(url).Host + "/…"; } catch (UriFormatException) { return "…"; } }
 
+    /// "VLESS", "VLESS Reality", "VMess WS", ...: the protocol and what makes the connection different (transport / security) from the Xray stream settings.
+    static string StreamLabel(string name, JsonObject o)
+    {
+        var ss = o["streamSettings"] as JsonObject; var net = ss?["network"]?.ToString(); var sec = ss?["security"]?.ToString();
+        return net == "xhttp" ? name + " XHTTP" : sec == "reality" ? name + " Reality" : net switch { "ws" => name + " WS", "grpc" => name + " gRPC", "httpupgrade" => name + " HTTPUpgrade", "tcp" or null => name, _ => name + " " + net };
+    }
+
     static string Proto(StoredServer s, JsonObject o)
     {
         switch (s.Scheme.ToLowerInvariant())
         {
-            case "vless":
-                var ss = o["streamSettings"] as JsonObject; var net = ss?["network"]?.ToString(); var sec = ss?["security"]?.ToString();
-                return net == "xhttp" ? "VLESS XHTTP" : sec == "reality" ? "VLESS Reality" : net switch { "ws" => "VLESS WS", "grpc" => "VLESS gRPC", "httpupgrade" => "VLESS HTTPUpgrade", "tcp" or null => "VLESS", _ => "VLESS " + net };
+            case "vless": return StreamLabel("VLESS", o);
+            case "vmess": return StreamLabel("VMess", o);
+            case "trojan": return StreamLabel("Trojan", o);
             case "hy2" or "hysteria2": return "Hysteria2";
+            case "hysteria": return "Hysteria";
             case "wireguard" or "awg" or "amneziawg": return o["amnezia"] != null || o["jc"] != null ? "AmneziaWG" : "WireGuard";
-            case "vmess": return "VMess"; case "trojan": return "Trojan"; case "ss" or "shadowsocks": return "Shadowsocks"; case "tuic": return "TUIC"; case "naive" or "naive+https": return "Naive";
+            case "ss" or "shadowsocks": return "Shadowsocks"; case "tuic": return "TUIC"; case "naive" or "naive+https": return "Naive";
+            case "socks": return "SOCKS"; case "http" or "https": return "HTTP";
+            case "anytls": return "AnyTLS";
             default: return s.Scheme;
         }
     }

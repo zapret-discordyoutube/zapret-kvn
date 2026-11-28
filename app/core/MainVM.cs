@@ -271,7 +271,7 @@ public sealed class MainVM : Obs
     public bool HasSelected => _sel != null; public bool NoSelected => _sel == null; public IReadOnlyList<KV> SelectedDetails => _sel?.Details ?? Array.Empty<KV>();
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
     string GroupKey(ServerItem s) => Cfg.GroupMode switch { 1 => s.Group, 2 => s.Country, 3 => s.Proto, _ => "" };
-    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto == "Hysteria2", 3 => s.Proto is "VMess" or "Trojan", 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto is "Hysteria2" or "VMess" or "Trojan" or "WireGuard") };
+    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto == "Hysteria2", 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
     public void Rebuild()
     {
         var q = All.Where(s => ProtoMatch(s) && (!_favOnly || s.Favorite) && (_search.Length == 0 || s.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Group.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Proto.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.Address.Contains(_search)));
@@ -300,7 +300,7 @@ public sealed class MainVM : Obs
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
         {
-            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : "Свои", ++n); if (pings.TryGetValue(st.Id, out var p)) item.Ping = p;
+            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); if (pings.TryGetValue(st.Id, out var p)) item.Ping = p;
             if (st.Id == curId && State != ConnState.Off) item.IsCurrent = true; All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);

@@ -14,11 +14,13 @@ public sealed class StoredServer
     public int Port { get; set; }
     public string Link { get; set; } = "";
     public string OutboundJson { get; set; } = "{}";
+    /// A folder the importer chose for the server (NaiveProxy keys); empty = by subscription.
+    public string Group { get; set; } = "";
     /// Id of the subscription it came from; empty for a hand-added link.
     public string SubscriptionId { get; set; } = "";
     public bool Favorite { get; set; }
     public JsonObject Outbound => (JsonObject)JsonNode.Parse(OutboundJson)!;
-    public ImportedNode ToImported() => new(Name, Scheme, Server, Port, Link, Outbound);
+    public ImportedNode ToImported() => new(Name, Scheme, Server, Port, Link, Outbound, Group);
 }
 
 public sealed class StoredSubscription
@@ -80,7 +82,7 @@ public sealed class Library
         foreach (var n in r.Nodes)
         {
             var id = IdOf(n);
-            State.Servers.Add(new StoredServer { Id = id, Name = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString(), SubscriptionId = sub.Id, Favorite = old.TryGetValue(id, out var o) && o.Favorite });
+            State.Servers.Add(new StoredServer { Id = id, Name = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString(), Group = n.Group, SubscriptionId = sub.Id, Favorite = old.TryGetValue(id, out var o) && o.Favorite });
         }
         if (State.SelectedServerId.Length > 0 && State.Servers.All(s => s.Id != State.SelectedServerId)) State.SelectedServerId = "";
         sub.UpdatedAt = DateTime.Now; sub.LastError = ""; sub.UsedBytes = r.UsedBytes; sub.TotalBytes = r.TotalBytes; sub.ExpiresAt = r.ExpiresAt; sub.UpdateHours = r.UpdateHours;
@@ -94,7 +96,7 @@ public sealed class Library
         lock (_gate)
         {
             var id = IdOf(n); State.Servers.RemoveAll(x => x.Id == id && x.SubscriptionId.Length == 0);
-            s = new StoredServer { Id = id, Name = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString() };
+            s = new StoredServer { Id = id, Name = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString(), Group = n.Group };
             State.Servers.Add(s);
         }
         Save(); return s;
