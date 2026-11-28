@@ -4,5 +4,5 @@ param([int]$Seconds = 150, [string]$Marker = "C:\\Users\\privacy\\kvn-next\\tun.
 $log = "C:\\Users\\privacy\\kvn-next\\tun-watch.log"; "watchdog start $(Get-Date -Format T), limit ${Seconds}s" | Set-Content $log
 for ($i = 0; $i -lt $Seconds / 2; $i++) { if (Test-Path $Marker) { "test finished, watchdog exits $(Get-Date -Format T)" | Add-Content $log; exit 0 }; Start-Sleep -Seconds 2 }
 "TIMEOUT: killing cores and test host $(Get-Date -Format T)" | Add-Content $log
-Get-Process | Where-Object { $_.ProcessName -match 'sing-box|xray|hysteria' -and $_.Path -like 'C:\\Users\\privacy\\kvn-next-core\\*' } | ForEach-Object { "kill $($_.ProcessName) $($_.Id)" | Add-Content $log; Stop-Process -Id $_.Id -Force }
-Get-Process testhost*, dotnet -ErrorAction SilentlyContinue | ForEach-Object { "kill $($_.ProcessName) $($_.Id)" | Add-Content $log; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+Get-Process | Where-Object { $_.ProcessName -match 'sing-box|xray|hysteria' -and $_.Path -like 'C:\\Users\\privacy\\kvn-next-core*' } | ForEach-Object { "kill $($_.ProcessName) $($_.Id)" | Add-Content $log; Stop-Process -Id $_.Id -Force }
+Get-Process testhost*, dotnet, ZapretKVN -ErrorAction SilentlyContinue | ForEach-Object { "kill $($_.ProcessName) $($_.Id)" | Add-Content $log; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }

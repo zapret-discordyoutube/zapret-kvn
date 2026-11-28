@@ -87,7 +87,19 @@ public class RealCoreTests
             Assert.NotNull(tun);
             using var direct = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(25) };   // NO proxy: only the TUN can carry this
             Assert.Contains("Example Domain", await direct.GetStringAsync("http://example.com/", cts.Token));
-            var during = await PublicAddress(); Assert.True(during != before, "the public address did not change: traffic is not going through the VPN server");
+            // The strongest proof is the core's own account: an HTTP request held open is listed by the clash API with the chain it was routed through.
+            // (The public address is only informational: a node's exit can legitimately equal the machine's own address.)
+            int clash = plan["clash_api_port"]!.GetValue<int>(); string chain = "";
+            using (var held = new System.Net.Sockets.TcpClient())
+            {
+                await held.ConnectAsync("example.com", 80, cts.Token); var s = held.GetStream(); var req = System.Text.Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: keep-alive\r\n\r\n"); await s.WriteAsync(req, cts.Token);
+                await Task.Delay(800, cts.Token);
+                using var api = new HttpClient(new HttpClientHandler { UseProxy = false }); var json = await api.GetStringAsync($"http://127.0.0.1:{clash}/connections", cts.Token);
+                foreach (var c in System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("connections").EnumerateArray())
+                    if (c.GetProperty("metadata").GetProperty("host").GetString() == "example.com") chain = string.Join(">", c.GetProperty("chains").EnumerateArray().Select(x => x.GetString()));
+            }
+            Assert.True(chain.EndsWith("proxy"), $"the core routed example.com through '{chain}', not through the proxy outbound: traffic is not going through the VPN server");
+            var during = await PublicAddress(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"TUN vless: public address {(during != before ? "changed" : "equals the direct one (node exit)")}, example.com chain {chain}{Environment.NewLine}");
         }
         catch (SessionException e) { Assert.Fail($"{e.Kind}: {e.Message} | tail: {string.Join(" / ", e.Tail.TakeLast(8))}"); }
         finally { await session.StopAsync(); }
