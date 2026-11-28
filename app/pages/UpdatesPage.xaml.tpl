@@ -8,6 +8,7 @@
         <StackPanel Orientation="Horizontal"><TextBlock Text="Установлена версия " Style="{StaticResource Muted}"/><TextBlock Text="{Binding Updates.CurrentVersion}" FontWeight="SemiBold"/></StackPanel>
         <TextBlock Text="{Binding Updates.Status}" FontSize="16" FontWeight="SemiBold" Margin="0,8,0,0" TextWrapping="Wrap"/>
         <ProgressBar Minimum="0" Maximum="1" Value="{Binding Updates.Progress}" Margin="0,10,0,0" Visibility="{Vis Updates.Busy}"/>
+        <TextBlock Text="{Binding Updates.PlanLine}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
         <TextBlock Text="{Binding Updates.Notes}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0"/>
         <Button Content="Скачать и установить" Command="{Binding Updates.InstallCmd}" IsEnabled="{Binding Updates.Idle}" Visibility="{Vis Updates.HasOffer}" Margin="0,14,0,0" Padding="18,7"/>
       </StackPanel>

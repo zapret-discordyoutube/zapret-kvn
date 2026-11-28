@@ -14,4 +14,7 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kvn.Swap\Kvn.Swap.csproj" />
+  </ItemGroup>
 </Project>

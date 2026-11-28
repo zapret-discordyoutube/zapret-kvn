@@ -19,14 +19,30 @@ public sealed class FieldRow : Obs
     public FieldRow(FormVM form, SchemaField field)
     {
         _form = form; _field = field; var (kind, shape) = SchemaEditing.KindFor(field.Shape, field.Name, false); Kind = kind; _shape = shape; Name = field.Name; Label = Catalog.FieldLabel(field.Name) + (field.Shape.Deprecated ? " (устарело)" : "");
-        Removable = !field.Required && !form.Model.Locked; Editable = !form.Model.Locked; Load();
+        Removable = !field.Required && !form.Model.Locked; Editable = !form.Model.Locked;
+        if (Kind == EditorKind.Union) { _unionObject = field.Shape.Alts.FirstOrDefault(a => a.Kind == "object"); var scalar = field.Shape.Alts.FirstOrDefault(a => a.Kind != "object"); _unionScalar = scalar is null ? null : scalar.Kind != "string" || scalar.TagRef is not null ? scalar : field.Shape; }
+        Load();
         RemoveCmd = new Cmd(() => _form.RemoveField(Name));
     }
     public string Name { get; } public string Label { get; } public EditorKind Kind { get; } public bool Removable { get; } public bool Editable { get; } public Cmd RemoveCmd { get; }
     public bool IsBool => Kind == EditorKind.Bool; public bool IsPick => Kind is EditorKind.Enum or EditorKind.Tag; public bool IsText => Kind == EditorKind.Text;
-    public bool IsMulti => Kind is EditorKind.List or EditorKind.Json or EditorKind.Object or EditorKind.Union or EditorKind.NestedList; public bool IsChoices => Kind == EditorKind.ChoiceList;
+    public bool IsMulti => Kind is EditorKind.List or EditorKind.Json or EditorKind.NestedList; public bool IsChoices => Kind == EditorKind.ChoiceList;
     public string Hint => Kind switch { EditorKind.Json or EditorKind.Object or EditorKind.Union or EditorKind.NestedList => "значение в формате JSON", EditorKind.List => "по одному значению на строку", _ => _shape.Kind == "duration" ? "например 300ms, 5s, 1m" : _shape.Kind == "int" ? "число" : "" };
     public ObservableCollection<string> Options { get; } = new(); readonly List<JsonNode?> _optionValues = new();
+    /// The nested form of an object field (`ObjectEditor` of the Python app: an indented sub-form) or of the object side of a «string | object» field. It edits the very object of the user's JSON; an empty pinned object stays detached until the first real edit,
+    /// so showing it never adds `{}` to the JSON.
+    public FormVM? Nested { get; private set; }
+    public bool IsObject => Kind == EditorKind.Object; public bool IsUnion => Kind == EditorKind.Union;
+    /// Union: the short form (a string or a tag) is on screen, not the object.
+    public bool UnionShort => IsUnion && Nested is null;
+    /// Union: is the short form a tag (a list to pick from) or plain text.
+    public bool UnionShortIsTag => UnionShort && UnionScalarShape.Kind == "string" && UnionScalarShape.TagRef is not null;
+    Shape? _unionScalar, _unionObject;
+    Shape UnionScalarShape => _unionScalar ?? _field.Shape;
+    /// The body of a union was replaced (short <-> detailed): the page draws the row's editor again.
+    public event Action? BodyChanged;
+    public Cmd SwitchUnionCmd => new(() => { SchemaEditing.UnionSwitch(_form.Model.Value, Name, _field.Shape); _form.Changed(); Load(); BodyChanged?.Invoke(); });
+    public bool CanSwitchUnion => IsUnion && _unionObject is not null && _unionScalar is not null && Editable;
     public ObservableCollection<ChoiceBox> Choices { get; } = new();
     public bool BoolValue { get => _bool; set { if (_refreshing || !Set(ref _bool, value)) return; _form.Write(Name, JsonValue.Create(value)); } }
     public string? SelectedOption { get => _selected; set { if (_refreshing || !Set(ref _selected, value)) return; var i = value is null ? -1 : Options.IndexOf(value); if (i >= 0) _form.Write(Name, _optionValues[i]?.DeepClone()); } }
@@ -52,12 +68,12 @@ public sealed class FieldRow : Obs
                     var values = _field.Shape.EnumValues.Select(v => v?.DeepClone()).ToList(); if (current is not null && !values.Any(v => SchemaEditing.PyEquals(v, current))) values.Add(current.DeepClone());
                     SetOptions(values, v => Catalog.EnumLabel(Name, v?.ToString() ?? ""), current); break;
                 }
-                case EditorKind.Tag:
-                {
-                    var known = RouteDocument.Tags(_form.Document, _field.Shape.TagRef ?? ""); var values = known.Select(t => (JsonNode?)JsonValue.Create(t)).ToList();
-                    if (current is JsonValue cv && cv.TryGetValue<string>(out var cs) && cs.Length > 0 && !known.Contains(cs)) values.Add(JsonValue.Create(cs));
-                    SetOptions(values, v => { var t = v?.ToString() ?? ""; return _field.Shape.TagRef == "outbound" ? Catalog.OutboundLabel(t) : known.Contains(t) ? t : $"{t} — нет такого тега"; }, current); break;
-                }
+                case EditorKind.Tag: LoadTag(_field.Shape, current); break;
+                case EditorKind.Object: BuildNested(current, _field.Shape); break;
+                case EditorKind.Union:
+                    if (current is JsonObject || _unionScalar is null) BuildNested(current, _unionObject ?? _field.Shape);
+                    else { Nested = null; var scalar = UnionScalarShape; if (scalar.Kind == "string" && scalar.TagRef is not null) LoadTag(scalar, current); else Text = current is null ? "" : Show(current); }
+                    Raise(nameof(Nested), nameof(UnionShort), nameof(UnionShortIsTag), nameof(CanSwitchUnion)); break;
                 case EditorKind.Text: Text = current is null ? "" : Show(current); break;
                 case EditorKind.List: Text = string.Join("\n", SchemaEditing.AsList(current).Select(Show)); break;
                 case EditorKind.ChoiceList:
@@ -69,6 +85,19 @@ public sealed class FieldRow : Obs
             }
         }
         finally { _refreshing = false; }
+    }
+
+    void LoadTag(Shape shape, JsonNode? current)
+    {
+        var known = RouteDocument.Tags(_form.Document, shape.TagRef ?? ""); var values = known.Select(t => (JsonNode?)JsonValue.Create(t)).ToList();
+        if (current is JsonValue cv && cv.TryGetValue<string>(out var cs) && cs.Length > 0 && !known.Contains(cs)) values.Add(JsonValue.Create(cs));
+        SetOptions(values, v => { var t = v?.ToString() ?? ""; return shape.TagRef == "outbound" ? Catalog.OutboundLabel(t) : known.Contains(t) ? t : $"{t} — нет такого тега"; }, current);
+    }
+
+    void BuildNested(JsonNode? current, Shape shape)
+    {
+        var obj = current as JsonObject ?? new JsonObject(); if (shape.Node is null) { Nested = null; return; }
+        Nested = new FormVM(_form.Model.Schema, shape.Node, obj, Name, _form.Document, () => { if (!ReferenceEquals(Current, obj)) _form.Model.Value[Name] = obj; _form.Changed(); }, locked: _form.Model.Locked); Raise(nameof(Nested));
     }
 
     void SetOptions(List<JsonNode?> values, Func<JsonNode?, string> label, JsonNode? current)
@@ -84,6 +113,7 @@ public sealed class FieldRow : Obs
         switch (Kind)
         {
             case EditorKind.Text: error = SchemaEditing.CommitText(_form.Model.Value, Name, _field.Shape, Text, out changed); break;
+            case EditorKind.Union when Nested is null: error = SchemaEditing.CommitText(_form.Model.Value, Name, UnionScalarShape, Text, out changed); break;
             case EditorKind.List: error = SchemaEditing.CommitList(_form.Model.Value, Name, _shape, Text, out changed); if (error is null) Load(); break;
             default: error = SchemaEditing.CommitJson(_form.Model.Value, Name, Text, out changed); break;
         }

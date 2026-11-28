@@ -15,6 +15,7 @@ public sealed class FormModel(SingboxSchema schema, JsonObject node, JsonObject 
     static readonly Dictionary<(string, int), string> GroupTitles = new() { [("rule", 0)] = "Условия", [("rule", 1)] = "Действие", [("dns_rule", 0)] = "Условия", [("dns_rule", 1)] = "Действие" };
     readonly HashSet<string> _hidden = (hidden ?? Array.Empty<string>()).ToHashSet(); readonly HashSet<string> _shownExtra = new();
     public JsonObject Value => value;
+    public SingboxSchema Schema => schema;
     public string Context => context;
     public bool Locked => locked;
     public IReadOnlySet<string> ShownExtra => _shownExtra;

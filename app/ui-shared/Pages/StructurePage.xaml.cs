@@ -100,6 +100,30 @@ public partial class StructurePage : UserControl, IPage
         return grid;
     }
 
+    /// An object field: its own form, indented under a thin rule, drawn again when its structure changes (the `ObjectEditor` of the Python app).
+    FrameworkElement NestedHost(FormVM nested)
+    {
+        var host = new Border { BorderThickness = new Thickness(2, 0, 0, 0), BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(90, 128, 128, 128)), Padding = new Thickness(12, 2, 0, 2), Child = BuildForm(nested) };
+        nested.Rebuilt += () => host.Child = BuildForm(nested); return host;
+    }
+
+    /// A «string | object» field: the short form (text or a tag) or the object's form, with the button that switches between them (the `UnionEditor` of the Python app).
+    FrameworkElement UnionHost(FieldRow row)
+    {
+        var holder = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        void Render()
+        {
+            FrameworkElement body;
+            if (row.Nested is { } nested) body = NestedHost(nested);
+            else if (row.UnionShortIsTag) { var c = new ComboBox { ItemsSource = row.Options, SelectedItem = row.SelectedOption, MinWidth = 240, PlaceholderText = "не выбрано", IsEnabled = row.Editable }; c.SelectionChanged += (_, _) => { if (c.SelectedItem is string t) row.SelectedOption = t; }; body = c; }
+            else { var tb = new TextBox { Text = row.Text, IsEnabled = row.Editable }; tb.LostFocus += (_, _) => { row.Text = tb.Text; row.Commit(); }; tb.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { row.Text = tb.Text; row.Commit(); } }; body = tb; }
+            var grid = new Grid { ColumnSpacing = 6 }; grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.Children.Add(body);
+            if (row.CanSwitchUnion) { var sw = new Button { Content = row.Nested is null ? "Подробно" : "Кратко", Padding = new Thickness(8, 4, 8, 4), VerticalAlignment = VerticalAlignment.Top, Command = row.SwitchUnionCmd }; ToolTipService.SetToolTip(sw, "Кратко / подробно"); Grid.SetColumn(sw, 1); grid.Children.Add(sw); }
+            holder.Content = grid;
+        }
+        row.BodyChanged += Render; Render(); return holder;
+    }
+
     FrameworkElement BuildRow(FieldRow row, bool unknown = false)
     {
         FrameworkElement editor; var error = new TextBlock { Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 229, 72, 77)), TextWrapping = TextWrapping.Wrap, Visibility = row.HasError ? Visibility.Visible : Visibility.Collapsed, Text = row.Error, FontSize = 12 };
@@ -109,6 +133,8 @@ public partial class StructurePage : UserControl, IPage
             case Kvn.Routing.EditorKind.Bool when !unknown: { var t = new ToggleSwitch { IsOn = row.BoolValue, OnContent = "", OffContent = "", MinWidth = 0, IsEnabled = row.Editable }; t.Toggled += (_, _) => row.BoolValue = t.IsOn; editor = t; break; }
             case Kvn.Routing.EditorKind.Enum or Kvn.Routing.EditorKind.Tag when !unknown: { var c = new ComboBox { ItemsSource = row.Options, SelectedItem = row.SelectedOption, MinWidth = 240, PlaceholderText = row.Kind == Kvn.Routing.EditorKind.Tag ? "не выбрано" : "по умолчанию", IsEnabled = row.Editable }; c.SelectionChanged += (_, _) => { if (c.SelectedItem is string s) row.SelectedOption = s; }; editor = c; break; }
             case Kvn.Routing.EditorKind.Text when !unknown: { var tb = new TextBox { Text = row.Text, PlaceholderText = row.Hint, IsEnabled = row.Editable }; tb.LostFocus += (_, _) => { row.Text = tb.Text; row.Commit(); }; tb.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { row.Text = tb.Text; row.Commit(); } }; editor = tb; break; }
+            case Kvn.Routing.EditorKind.Object when !unknown && row.Nested is { } nestedForm: editor = NestedHost(nestedForm); break;
+            case Kvn.Routing.EditorKind.Union when !unknown: editor = UnionHost(row); break;
             case Kvn.Routing.EditorKind.ChoiceList when !unknown:
             {
                 var flow = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };

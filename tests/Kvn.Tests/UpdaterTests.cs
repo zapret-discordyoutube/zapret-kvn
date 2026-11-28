@@ -1,0 +1,167 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using Kvn.Services.Sharing;
+using Kvn.Services.Updates;
+using Kvn.Swap;
+using Xunit;
+namespace Kvn.Tests;
+
+/// The package folders are REAL: the app folder of the published Dev 1 build and the app folder of a fresh build (`tools/win10_pack.ps1`). Nothing here is an invented file tree; where the two folders are not on this machine the tests are skipped, an honest "unproven".
+public sealed class RealPackagesFactAttribute : FactAttribute
+{
+    public static string Old => Environment.GetEnvironmentVariable("KVN_UPD_OLD") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-updater-data\dev1\app";
+    public static string New => Environment.GetEnvironmentVariable("KVN_UPD_NEW") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-next\dist\stage\app";
+    public RealPackagesFactAttribute() { if (!File.Exists(Path.Combine(Old, "ZapretKVN.exe")) || !File.Exists(Path.Combine(New, "ZapretKVN.exe"))) Skip = "no real package folders here (KVN_UPD_OLD, KVN_UPD_NEW)"; }
+}
+
+/// A real server on a real socket that serves one file with HTTP ranges; optionally it cuts the first body in the middle or flips a byte inside a region (a hacked mirror).
+sealed class RangeServer : IDisposable
+{
+    readonly TcpListener _listener = new(IPAddress.Loopback, 0); readonly string _file; readonly CancellationTokenSource _cts = new(); readonly Task _loop;
+    public long CutFirstAfter = -1, FlipAt = -1; public int Requests; public long BytesSent; int _served; readonly List<string> _ranges = new();
+    public IReadOnlyList<string> Ranges { get { lock (_ranges) return _ranges.ToList(); } }
+    public RangeServer(string file) { _file = file; _listener.Start(); _loop = Task.Run(Loop); }
+    public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/pack";
+    async Task Loop() { while (!_cts.IsCancellationRequested) { TcpClient c; try { c = await _listener.AcceptTcpClientAsync(_cts.Token); } catch (Exception) { return; } _ = Task.Run(() => Handle(c)); } }
+    async Task Handle(TcpClient client)
+    {
+        using var _ = client; await using var stream = client.GetStream(); var head = new StringBuilder(); var one = new byte[1];
+        try
+        {
+            while (!head.ToString().EndsWith("\r\n\r\n")) { if (await stream.ReadAsync(one) == 0) return; head.Append((char)one[0]); }
+            Interlocked.Increment(ref Requests); long total = new FileInfo(_file).Length, from = 0, to = total - 1; bool ranged = false;
+            foreach (var line in head.ToString().Split("\r\n")) if (line.StartsWith("Range: bytes=", StringComparison.OrdinalIgnoreCase)) { var r = line[13..].Split('-'); from = long.Parse(r[0]); to = Math.Min(total - 1, long.Parse(r[1])); ranged = true; lock (_ranges) _ranges.Add($"{from}-{to}"); }
+            bool cut = Interlocked.Increment(ref _served) == 1 && CutFirstAfter >= 0;
+            var header = $"HTTP/1.1 {(ranged ? "206 Partial Content" : "200 OK")}\r\nContent-Length: {to - from + 1}\r\n{(ranged ? $"Content-Range: bytes {from}-{to}/{total}\r\n" : "")}Connection: close\r\n\r\n"; await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
+            await using var f = new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.Read); f.Seek(from, SeekOrigin.Begin); var buf = new byte[64 * 1024]; long left = to - from + 1, sent = 0;
+            while (left > 0)
+            {
+                int n = await f.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left))); if (n == 0) break;
+                if (FlipAt >= from && FlipAt < from + sent + n) buf[FlipAt - from - sent] ^= 0x5A;
+                if (cut && sent + n > CutFirstAfter) { await stream.WriteAsync(buf.AsMemory(0, (int)Math.Max(0, CutFirstAfter - sent))); return; }
+                await stream.WriteAsync(buf.AsMemory(0, n)); left -= n; sent += n; Interlocked.Add(ref BytesSent, n);
+            }
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+    }
+    public void Dispose() { _cts.Cancel(); _listener.Stop(); }
+}
+
+public class UpdaterTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-upd-" + Guid.NewGuid().ToString("N")[..8]);
+    public UpdaterTests() => Directory.CreateDirectory(_work);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
+    // One pack of the new build, made once per run: the real build, the real compressor, the real list shape.
+    static readonly Lazy<(string Dir, Manifest Manifest)> Release = new(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-upd-release-" + Guid.NewGuid().ToString("N")[..8]); var r = PackBuilder.Build(RealPackagesFactAttribute.New, dir, "0.9.0.99", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest);
+        return (dir, ReleaseManifest.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(r.ManifestPath))));
+    });
+
+    static IReadOnlyDictionary<string, InstalledFile> Files(string dir) => PackageInventory.Scan(dir);
+
+    [RealPackagesFact]
+    public void The_plan_names_exactly_the_files_that_really_differ_between_two_real_builds()
+    {
+        var (_, manifest) = Release.Value; var old = Files(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(manifest, old);
+        Assert.Equal(manifest.Files.Count, plan.Keep.Count + plan.Reuse.Count + plan.Fetch.Count);
+        foreach (var e in plan.Keep) Assert.Equal(e.Sha256, old[e.Path].Sha256);                                   // kept: really the same bytes at the same path
+        foreach (var e in plan.Fetch) Assert.True(!old.TryGetValue(e.Path, out var o) || o.Sha256 != e.Sha256);       // fetched: really different or absent
+        foreach (var (e, from) in plan.Reuse) Assert.Equal(e.Sha256, old[from].Sha256);
+        Assert.Equal(plan.Fetch.Sum(f => f.ZSize), plan.FetchBytes);
+        Assert.NotEmpty(plan.Fetch);                        // two different builds: something changed
+        Assert.NotEmpty(plan.Keep);                         // and a lot did not: that is the point of the file-level update
+        Assert.True(plan.FetchBytes < plan.PackBytes, $"nothing saved: {plan.FetchBytes} of {plan.PackBytes}");
+    }
+
+    [RealPackagesFact]
+    public async Task Stage_builds_the_new_folder_from_ranges_and_every_file_equals_the_signed_list_and_unchanged_files_are_not_downloaded()
+    {
+        var (dir, manifest) = Release.Value; var old = Files(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(manifest, old);
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); var stage = Path.Combine(_work, "stage");
+        await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, RealPackagesFactAttribute.Old, stage);
+        var built = Files(stage); Assert.Equal(manifest.Files.Count, built.Count);
+        foreach (var e in manifest.Files) { Assert.Equal(e.Sha256, built[e.Path].Sha256); Assert.Equal(e.Size, built[e.Path].Size); }
+        Assert.True(server.BytesSent <= plan.FetchBytes + server.Ranges.Count * (long)PackFetcher.MaxGap, $"sent {server.BytesSent}, the plan said {plan.FetchBytes}");   // only the changed files travel (plus small gaps inside a range)
+        Assert.True(server.BytesSent < manifest.Pack.Size / 2 || plan.UseInstaller, "the whole pack travelled");
+    }
+
+    [RealPackagesFact]
+    public async Task A_cut_connection_is_resumed_and_a_hacked_mirror_is_refused_with_nothing_left_to_swap()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old)); var packFile = Path.Combine(dir, manifest.Pack!.Name);
+        using (var cutting = new RangeServer(packFile) { CutFirstAfter = Math.Max(1, plan.FetchBytes / 3) })
+        {
+            var stage = Path.Combine(_work, "stage-cut"); await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, cutting.Url, RealPackagesFactAttribute.Old, stage);
+            foreach (var e in manifest.Files) Assert.Equal(e.Sha256, Files(stage)[e.Path].Sha256); Assert.True(cutting.Requests > 1, "the cut should have cost a second request");
+        }
+        var victim = plan.Fetch.OrderByDescending(f => f.ZSize).First();
+        using (var hacked = new RangeServer(packFile) { FlipAt = victim.Offset + victim.ZSize / 2 })
+        {
+            var stage = Path.Combine(_work, "stage-hacked"); var ex = await Assert.ThrowsAsync<UpdateException>(() => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, hacked.Url, RealPackagesFactAttribute.Old, stage));
+            Assert.Equal("hash", ex.Code);
+            Assert.False(File.Exists(Path.Combine(stage, victim.Path.Replace('/', '\\'))), "a file that failed its check must not stay in the staging folder");
+        }
+    }
+
+    [RealPackagesFact]
+    public async Task Files_come_from_a_neighbour_by_hash_and_the_release_host_is_not_asked_for_them()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old));
+        using var peer = new ShareServer(new InstalledFiles(RealPackagesFactAttribute.New, manifest.Files), "127.0.0.1", 0, null, true); peer.Start();
+        using var dead = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); dead.Dispose();    // closed: any request to the release host would fail
+        var fetcher = new PackFetcher(new HttpClient()) { Neighbours = new[] { new Neighbour("127.0.0.1", peer.Port) }, WorkDirectory = Path.Combine(_work, "peer") }; var stage = Path.Combine(_work, "stage-peer");
+        await fetcher.StageAsync(plan, manifest, dead.Url, RealPackagesFactAttribute.Old, stage);
+        foreach (var e in manifest.Files) Assert.Equal(e.Sha256, Files(stage)[e.Path].Sha256);
+        Assert.Equal(plan.Fetch.Count(f => f.Size >= 0), fetcher.FromNeighbours.Files);
+    }
+
+    // ----- the swap: a real package root with the real Dev 1 folder, the new folder staged by the fetcher -----
+    async Task<(string Root, Manifest Manifest)> RootWithStage()
+    {
+        var (dir, manifest) = Release.Value; var root = Path.Combine(_work, "root-" + Guid.NewGuid().ToString("N")[..6]); var app = AppSwap.AppPath(root); Directory.CreateDirectory(app);
+        foreach (var f in Directory.EnumerateFiles(RealPackagesFactAttribute.Old, "*", SearchOption.AllDirectories)) { var d = Path.Combine(app, Path.GetRelativePath(RealPackagesFactAttribute.Old, f)); Directory.CreateDirectory(Path.GetDirectoryName(d)!); File.Copy(f, d); }
+        File.WriteAllText(Path.Combine(root, AppSwap.LauncherName), "launcher");
+        var plan = UpdatePlan.Make(manifest, Files(app)); using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+        await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, AppSwap.StagePath(root)); AppSwap.MarkStaged(root, manifest.Version);
+        return (root, manifest);
+    }
+    static bool Matches(string app, Manifest m) { var f = Files(app); return f.Count == m.Files.Count && m.Files.All(e => f.TryGetValue(e.Path, out var x) && x.Sha256 == e.Sha256); }
+
+    [RealPackagesFact]
+    public async Task The_launcher_swap_puts_the_new_folder_in_place_keeps_the_old_one_and_a_confirmed_start_removes_it()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(AppSwap.AppPath(root));
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(AppSwap.AppPath(root), manifest));
+        Assert.Equal(oldFiles.Count, Files(Path.Combine(root, AppSwap.Prev)).Count); Assert.False(Directory.Exists(AppSwap.StagePath(root)));
+        Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root)); Assert.Equal(1, AppSwap.Read(root)!.Attempts);   // started, not confirmed yet
+        AppSwap.WriteOk(root, manifest.Version); Assert.Equal(SwapOutcome.Confirmed, AppSwap.Resolve(root)); Assert.False(Directory.Exists(Path.Combine(root, AppSwap.Prev)));
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
+    }
+
+    [RealPackagesFact]
+    public async Task A_build_that_never_confirms_itself_is_rolled_back_to_the_previous_folder_and_not_offered_again()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(Path.Combine(AppSwap.AppPath(root)));
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root)); Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root));
+        Assert.Equal(SwapOutcome.RolledBack, AppSwap.Resolve(root));
+        var back = Files(AppSwap.AppPath(root)); Assert.Equal(oldFiles.Count, back.Count); Assert.All(oldFiles, kv => Assert.Equal(kv.Value.Sha256, back[kv.Key].Sha256));
+        Assert.True(AppSwap.IsBad(root, manifest.Version)); Assert.Equal("rolledback", AppSwap.Read(root)!.Phase);
+    }
+
+    [RealPackagesFact]
+    public async Task A_folder_with_a_file_in_use_is_not_swapped_until_it_is_free_like_a_running_exe()
+    {
+        var (root, manifest) = await RootWithStage(); var busy = Path.Combine(AppSwap.AppPath(root), "ZapretKVN.exe");
+        using (new FileStream(busy, FileMode.Open, FileAccess.Read, FileShare.Read))   // what a running program holds: no share-delete
+        {
+            Assert.Equal(SwapOutcome.StillRunning, AppSwap.Resolve(root)); Assert.True(Directory.Exists(AppSwap.AppPath(root))); Assert.True(Directory.Exists(AppSwap.StagePath(root)), "nothing may be lost while it waits"); Assert.Equal("staged", AppSwap.Read(root)!.Phase);
+        }
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(AppSwap.AppPath(root), manifest));
+    }
+}

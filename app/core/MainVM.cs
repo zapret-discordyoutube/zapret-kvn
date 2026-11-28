@@ -85,7 +85,7 @@ public sealed class MainVM : Obs
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
-        Updates = new UpdateVM(_paths.AppDirectory, t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
+        Updates = new UpdateVM(_paths.AppDirectory, _paths.DataDirectory, v => _sharing is null || !Cfg.ShareUpdatesLan ? Array.Empty<Kvn.Services.Sharing.Neighbour>() : Kvn.Services.Sharing.ShareDiscover.FindNeighbours(Kvn.Services.Updates.UpdateSettings.Product, v, 2.0, Kvn.Services.Sharing.ShareProtocol.DiscoveryPortNext), t => ShowToast(t), t => Log("INFO", "update", t), _post, () => ExitRequested?.Invoke());
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
@@ -97,6 +97,8 @@ public sealed class MainVM : Obs
         if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => AppErrors.NoteCrash(e.Exception); _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
+        // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);

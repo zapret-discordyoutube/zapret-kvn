@@ -14,6 +14,9 @@ static class Program
     {
         if (args.Contains("--do-uninstall")) return DoUninstall(args);
         if (args.Contains("--uninstall")) return StartUninstall(args);
+        // A verified update waits in update\stage: the launcher is the only part outside app\, so it swaps the folders before the app starts (and rolls back a build that never confirmed itself). --apply-update: the app has just asked for it and is closing, so wait for it.
+        try { ApplyUpdate(AppContext.BaseDirectory.TrimEnd('\\', '/'), args.Contains("--apply-update")); } catch (Exception) { }
+        args = args.Where(a => a != "--apply-update").ToArray();
         var app = Path.Combine(AppContext.BaseDirectory, "app", "ZapretKVN.exe");
         if (!File.Exists(app)) { MessageBoxW(IntPtr.Zero, "Не найдена папка app рядом с ZapretKVN.exe.\nПереустановите программу или распакуйте архив целиком.", Caption, 0x10); return 1; }
         try
@@ -23,6 +26,17 @@ static class Program
             Process.Start(psi); return 0;
         }
         catch (Exception e) { MessageBoxW(IntPtr.Zero, "Не удалось запустить программу:\n" + e.Message, Caption, 0x10); return 1; }
+    }
+
+    static void ApplyUpdate(string root, bool waitForApp)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(waitForApp ? 45 : 0);
+        while (true)
+        {
+            var outcome = Kvn.Swap.AppSwap.Resolve(root);
+            if (outcome != Kvn.Swap.SwapOutcome.StillRunning || DateTime.UtcNow >= deadline) return;
+            Thread.Sleep(500);
+        }
     }
 
     // --- uninstall: run from a temp copy so the install folder (including this exe) can be deleted ---

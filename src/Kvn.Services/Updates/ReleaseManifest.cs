@@ -4,10 +4,13 @@ using System.Text.RegularExpressions;
 namespace Kvn.Services.Updates;
 
 public sealed class ManifestException(string message, string code) : Exception(message) { public string Code { get; } = code; }
-public sealed record FileEntry(string Path, long Size, string Sha256, long ZSize = 0);
+/// `Offset` and `ZSize`: where the Brotli-compressed bytes of this file lie in the release's pack file (`-1`: the release has no pack, only the installer).
+public sealed record FileEntry(string Path, long Size, string Sha256, long ZSize = 0, long Offset = -1);
 public sealed record PatchEntry(string FromSha256, string ToSha256, long Size, string Kind = "zstd");
 public sealed record InstallerEntry(string Name, long Size, string Sha256);
-public sealed record Manifest(string Product, string Channel, string Version, long Created, string Key, IReadOnlyList<FileEntry> Files, InstallerEntry? Installer, IReadOnlyList<PatchEntry> Patches);
+/// The pack file of a release: the compressed bytes of every file, one after another (named in the signed list, so it is believed only by the hashes of its parts).
+public sealed record PackEntry(string Name, long Size);
+public sealed record Manifest(string Product, string Channel, string Version, long Created, string Key, IReadOnlyList<FileEntry> Files, InstallerEntry? Installer, IReadOnlyList<PatchEntry> Patches, PackEntry? Pack = null);
 
 /// The signed list of a release (port of `zapret_update/manifest.py`, the reading side): it names everything a version is made of, the files with size and SHA-256 and the installer, and next to it lies an Ed25519 signature over the exact bytes of the list.
 /// The program believes a downloaded file only if it is in a list with a good signature: a substituted file does not pass even if a hacked mirror serves it with a matching checksum. Order of checks: the signature over the BYTES first, before any JSON is parsed,
@@ -77,7 +80,7 @@ public static class ReleaseManifest
         if (o["files"] is JsonArray fa) foreach (var item in fa)
         {
             if (item is not JsonObject f) throw new ManifestException("в списке выпуска неверная запись файла", "format");
-            var entry = new FileEntry(SafeRelativePath(Text(f["path"])), Size(f["size"]), Sha(f["sha256"]), f.ContainsKey("zsize") ? Size(f["zsize"]) : 0);
+            var entry = new FileEntry(SafeRelativePath(Text(f["path"])), Size(f["size"]), Sha(f["sha256"]), f.ContainsKey("zsize") ? Size(f["zsize"]) : 0, f.ContainsKey("offset") ? Size(f["offset"]) : -1);
             if (!seen.Add(entry.Path)) throw new ManifestException($"файл назван в списке дважды: {entry.Path}", "format"); files.Add(entry);
         }
         InstallerEntry? installer = null;
@@ -87,6 +90,14 @@ public static class ReleaseManifest
             var name = Text(io["name"]); if (name.Length == 0 || name.Contains('/') || name.Contains('\\') || name is "." or "..") throw new ManifestException("в списке выпуска неверное имя установщика", "format");
             installer = new InstallerEntry(name, Size(io["size"]), Sha(io["sha256"]));
         }
+        PackEntry? pack = null;
+        if (o["pack"] is { } rp)
+        {
+            if (rp is not JsonObject po) throw new ManifestException("в списке выпуска неверная запись архива файлов", "format");
+            var name = Text(po["name"]); if (name.Length == 0 || name.Contains('/') || name.Contains('\\') || name is "." or "..") throw new ManifestException("в списке выпуска неверное имя архива файлов", "format");
+            pack = new PackEntry(name, Size(po["size"]));
+            foreach (var f in files) if (f.Offset < 0 || f.ZSize <= 0 && f.Size > 0 || f.Offset + f.ZSize > pack.Size) throw new ManifestException($"файл вне архива файлов: {f.Path}", "format");
+        }
         var targets = files.Select(f => f.Sha256).ToHashSet(); var patches = new List<PatchEntry>();
         foreach (var kind in PatchKinds)
             if (o[PatchFields[kind]] is JsonArray pa) foreach (var item in pa)
@@ -94,7 +105,7 @@ public static class ReleaseManifest
                 if (item is not JsonObject p || (p.ContainsKey("kind") ? Text(p["kind"]) : kind) != kind) throw new ManifestException("в списке выпуска неверная запись заплатки", "format");
                 var patch = new PatchEntry(Sha(p["from"]), Sha(p["to"]), Size(p["size"]), kind); if (!targets.Contains(patch.ToSha256)) throw new ManifestException("заплатка ведёт к файлу, которого нет в выпуске", "format"); patches.Add(patch);
             }
-        return new Manifest(product, channel, version, created, key, files, installer, patches);
+        return new Manifest(product, channel, version, created, key, files, installer, patches, pack);
     }
 
     /// The path of a file inside the program folder: no way out and no drives.

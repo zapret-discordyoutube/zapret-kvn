@@ -6,7 +6,7 @@ public sealed class UpdateException(string message, string code) : Exception(mes
 /// A verified offer: the signed list says what the version is, and where its installer lies.
 /// A release of the feed with its signed list verified: the raw bytes and the signature, the list itself and the way to find an asset's address.
 public sealed record SignedRelease(JsonObject Release, JsonArray Assets, byte[] Raw, string Signature, Manifest Manifest, Func<string, string> UrlOf);
-public sealed record UpdateOffer(string Version, string Notes, Manifest Manifest, string InstallerUrl);
+public sealed record UpdateOffer(string Version, string Notes, Manifest Manifest, string InstallerUrl, SignedRelease? Signed = null);
 
 /// Checking for a new version and fetching it (the client half of `updates/app_updater.py`, without its mirrors and delta zips): the release feed names the files of the newest release; the program takes only `update-manifest.json` and its
 /// signature from it, verifies the signature over the BYTES with the trusted keys, and believes the installer only as the signed list describes it (name, size, SHA-256). A feed that lies about a file changes nothing: the file must match the list.
@@ -49,7 +49,7 @@ public sealed class UpdateClient(HttpClient http, string product, string channel
         if (manifest.Installer is null) throw new ManifestException("в подписанном списке выпуска нет архива", "format");
         var installerUrl = signed.UrlOf(manifest.Installer.Name); if (installerUrl.Length == 0) throw new UpdateException("в выпуске нет установщика, названного в списке", "feed");
         if (!_trusted(installerUrl)) throw new UpdateException("адрес установщика не из списка доверенных", "url");
-        return new UpdateOffer(manifest.Version, signed.Release["body"]?.ToString() ?? "", manifest, installerUrl);
+        return new UpdateOffer(manifest.Version, signed.Release["body"]?.ToString() ?? "", manifest, installerUrl, signed);
     }
 
     /// Download the installer of the offer into `directory`: the size and the SHA-256 come from the signed list only; a file that does not match is deleted and refused.

@@ -1,0 +1,46 @@
+using System.Security.Cryptography;
+namespace Kvn.Services.Updates;
+
+public sealed record InstalledFile(long Size, string Sha256);
+
+/// What an update has to do, worked out from the signed list and what is on disk. Pure data, no I/O: `Keep` files are already right where they are, `Reuse` files are right but under another installed name, `Fetch` files must be downloaded
+/// (`FetchBytes` is what travels, the Brotli size), the rest of the old folder is simply not carried over. `UseInstaller` says the whole installer is the cheaper or the only way (and why).
+public sealed record UpdatePlan(IReadOnlyList<FileEntry> Keep, IReadOnlyList<(FileEntry Entry, string From)> Reuse, IReadOnlyList<FileEntry> Fetch, long FetchBytes, long PackBytes, bool UseInstaller, string Reason)
+{
+    /// Above this share of the whole pack the installer wins: one stream, one check, no staging. The two are within a few percent of each other there.
+    public const double InstallerShare = 0.7;
+
+    public static UpdatePlan Make(Manifest manifest, IReadOnlyDictionary<string, InstalledFile> installed)
+    {
+        var byPath = new Dictionary<string, InstalledFile>(installed, StringComparer.OrdinalIgnoreCase); var bySha = new Dictionary<string, string>();
+        foreach (var (path, f) in byPath.OrderBy(k => k.Key, StringComparer.Ordinal)) bySha.TryAdd(f.Sha256, path);
+        var keep = new List<FileEntry>(); var reuse = new List<(FileEntry, string)>(); var fetch = new List<FileEntry>();
+        foreach (var e in manifest.Files)
+        {
+            if (byPath.TryGetValue(e.Path, out var here) && here.Size == e.Size && here.Sha256.Equals(e.Sha256, StringComparison.OrdinalIgnoreCase)) keep.Add(e);
+            else if (bySha.TryGetValue(e.Sha256, out var other)) reuse.Add((e, other));
+            else fetch.Add(e);
+        }
+        long pack = manifest.Files.Sum(f => f.ZSize), fetchBytes = fetch.Sum(f => f.ZSize);
+        if (manifest.Pack is null) return new UpdatePlan(keep, reuse, fetch, fetchBytes, pack, true, "в выпуске нет архива файлов");
+        if (fetch.Count == 0) return new UpdatePlan(keep, reuse, fetch, 0, pack, false, "все файлы уже на месте");
+        if (manifest.Installer is not null && pack > 0 && fetchBytes > InstallerShare * pack) return new UpdatePlan(keep, reuse, fetch, fetchBytes, pack, true, "изменилась большая часть файлов");
+        return new UpdatePlan(keep, reuse, fetch, fetchBytes, pack, false, "по файлам");
+    }
+}
+
+/// The hashes of the files of an installed folder (`app\`), by relative path with `/`.
+public static class PackageInventory
+{
+    public static IReadOnlyDictionary<string, InstalledFile> Scan(string directory)
+    {
+        var result = new System.Collections.Concurrent.ConcurrentDictionary<string, InstalledFile>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(directory)) return result;
+        Parallel.ForEach(Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories), new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, file =>
+        {
+            try { using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan); var sha = Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant(); result[Path.GetRelativePath(directory, file).Replace('\\', '/')] = new InstalledFile(s.Length, sha); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        });
+        return result;
+    }
+}

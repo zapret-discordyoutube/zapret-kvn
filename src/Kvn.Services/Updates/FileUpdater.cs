@@ -1,0 +1,56 @@
+using System.Diagnostics;
+using Kvn.Services.Sharing;
+using Kvn.Swap;
+namespace Kvn.Services.Updates;
+
+/// The file-level update of one installed copy, from the signed list to the swap request. The decisions live elsewhere and are tested alone (`UpdatePlan`, `PackFetcher`, `AppSwap`); this class only strings them together and knows where things lie:
+/// the package root (`ZapretKVN.exe` + `app\` + `update\`), the staging folder, the list of the next version. A copy that is not laid out like a package (a development run) has no root and updates by installer only.
+public sealed class FileUpdater(string appDirectory, string dataDirectory)
+{
+    public string? Root { get; } = AppSwap.RootOf(appDirectory);
+    public bool Available => Root is not null;
+    const string NextList = "next-manifest.json";
+    string NextPath => Path.Combine(Root!, AppSwap.UpdateDir, NextList);
+
+    /// What an update to this signed release would take, or null when the copy has no package root. Hashes the installed folder, so it runs off the UI thread.
+    public UpdatePlan? Plan(Manifest manifest) => Root is null ? null : UpdatePlan.Make(manifest, PackageInventory.Scan(appDirectory));
+
+    /// Download the missing files (neighbours first when there are any), build and verify the new folder and tell the launcher about it. Throws `UpdateException` for a file that does not match the signed list; then nothing is staged.
+    public async Task StageAsync(SignedRelease signed, UpdatePlan plan, HttpClient http, IReadOnlyList<Neighbour>? neighbours = null, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        if (Root is null) throw new UpdateException("копия программы лежит не в папке пакета", "layout"); var manifest = signed.Manifest;
+        var packUrl = signed.UrlOf(manifest.Pack?.Name ?? ""); if (packUrl.Length == 0) throw new UpdateException("в выпуске нет архива файлов, названного в списке", "feed");
+        var stage = AppSwap.StagePath(Root); Directory.CreateDirectory(Path.Combine(Root, AppSwap.UpdateDir));
+        var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { Neighbours = neighbours ?? Array.Empty<Neighbour>(), WorkDirectory = Path.Combine(Root, AppSwap.UpdateDir, "peer-work") };
+        await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, stage, progress, ct);
+        File.WriteAllBytes(NextPath, signed.Raw); File.WriteAllText(NextPath + ".sig", signed.Signature);   // becomes the list the sharing serves once the new version has started
+        AppSwap.MarkStaged(Root, manifest.Version);
+    }
+
+    /// The new version is staged: start the launcher, which waits for this process to end, swaps the folders and starts the new app. The caller exits right after.
+    public void RequestRestart()
+    {
+        if (Root is null) return; var launcher = Path.Combine(Root, AppSwap.LauncherName);
+        Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true, WorkingDirectory = Root, Arguments = "--apply-update" });
+    }
+
+    /// Called once the app is up. The new version adopts its own signed list for the sharing; after it has run for a while it confirms itself, which tells the launcher the swap worked (otherwise the next starts roll back).
+    public void AfterStart(string version, string installedListPath)
+    {
+        if (Root is null) return;
+        try
+        {
+            if (File.Exists(NextPath) && File.Exists(NextPath + ".sig"))
+            {
+                var m = ReleaseManifest.LoadSigned(File.ReadAllBytes(NextPath), File.ReadAllText(NextPath + ".sig").Trim(), UpdateSettings.TrustedKeys, UpdateSettings.Product, UpdateSettings.Channel, "", true);
+                if (m.Version == version) { Directory.CreateDirectory(Path.GetDirectoryName(installedListPath)!); File.Copy(NextPath, installedListPath, true); File.Copy(NextPath + ".sig", installedListPath + ".sig", true); File.Delete(NextPath); File.Delete(NextPath + ".sig"); }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ManifestException or ArgumentException or FormatException) { }
+    }
+
+    /// Written after the app has stayed up long enough to be called healthy.
+    public void Confirm(string version) { if (Root is not null && AppSwap.Read(Root) is { Phase: "swapped" } j && j.Version == version) AppSwap.WriteOk(Root, version); }
+
+    public bool IsBad(string version) => Root is not null && AppSwap.IsBad(Root, version);
+}

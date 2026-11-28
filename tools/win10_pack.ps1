@@ -2,14 +2,16 @@
 param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min')
 $ErrorActionPreference = 'Stop'
 $Next = 'C:\Users\privacy\kvn-next'; $Root = "$Next\app"; $out = "$Next\dist"; $log = "$out\pack.log"; $ver = $Version
+# 0.9.0-dev2 -> assembly/file version 0.9.0.2: the Dev line numbers its builds in the fourth part, so the updater sees dev2 as newer than dev1 (0.9.0.0)
+$asmVer = if ($ver -match '^(\d+\.\d+\.\d+)-dev(\d+)$') { "$($Matches[1]).$($Matches[2])" } else { $ver -replace '-.*$','' }
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $log }
 New-Item -ItemType Directory $out -Force | Out-Null; "" | Set-Content $log
 try {
-  foreach ($d in "$out\stage", "$out\launcher", "$out\setup") { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
+  foreach ($d in "$out\stage", "$out\launcher", "$out\setup", "$out\release") { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
   Remove-Item "$out\*.zip", "$out\*.exe", "$out\SHA256SUMS.txt" -ErrorAction SilentlyContinue
   New-Item -ItemType Directory "$out\stage" | Out-Null
   Set-Location "$Root\winui"
-  L 'publish app'; & dotnet publish Spike.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:PublishReadyToRun=true "-p:Version=$($ver -replace '-.*$','')" -nologo -v:m -o "$out\stage\app" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
+  L 'publish app'; & dotnet publish Spike.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:PublishReadyToRun=true "-p:Version=$asmVer" -nologo -v:m -o "$out\stage\app" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   if (-not (Test-Path "$out\stage\app\ZapretKVN.exe")) { throw 'app publish failed' }
   $before = (Get-ChildItem "$out\stage\app" -Recurse -File | Measure-Object Length -Sum).Sum
   Get-ChildItem "$out\stage\app" -Directory | Where-Object { $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]+)*$' -and $_.Name -notmatch '^(en|en-US|ru|ru-RU)$' } | Remove-Item -Recurse -Force
@@ -22,7 +24,7 @@ try {
   $after = (Get-ChildItem "$out\stage\app" -Recurse -File | Measure-Object Length -Sum).Sum
   L ("app files: {0} MB -> {1} MB after pruning locales and adding cores" -f [int]($before/1MB), [int]($after/1MB))
   Set-Location "$Root\launcher"
-  L 'publish launcher'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true "-p:Version=$($ver -replace '-.*$','')" -nologo -v:m -o "$out\launcher" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
+  L 'publish launcher'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true "-p:Version=$asmVer" -nologo -v:m -o "$out\launcher" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\ZapretKVN.exe"
   L ("launcher: {0:N1} MB" -f ((Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB))
   & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" "$out\payload.zip"
@@ -31,9 +33,12 @@ try {
   & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" $portable
   L ("portable zip: {0:N1} MB" -f ((Get-Item $portable).Length / 1MB))
   Set-Location "$Root\setup"
-  L 'publish setup'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$out\payload.zip" "-p:Version=$($ver -replace '-.*$','')" -nologo -v:m -o "$out\setup" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
+  L 'publish setup'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$out\payload.zip" "-p:Version=$asmVer" -nologo -v:m -o "$out\setup" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   Copy-Item "$out\setup\ZapretKVN-Setup.exe" "$out\ZapretKVN-Setup-$ver.exe"
   L ("setup exe: {0:N1} MB" -f ((Get-Item "$out\ZapretKVN-Setup-$ver.exe").Length / 1MB))
+  # the file-level update: the pack of every file of app\ and the list to be signed (the signature is made on CT 201 with the owner's key, tools/publish_dev_release.py)
+  L 'pack files (the list to sign)'; & dotnet run --project "$Root\packtool" -c Release -- "$out\stage\app" "$out\release" $asmVer zapret-kvn-next dev kvn-2026a "$out\ZapretKVN-Setup-$ver.exe" 2>&1 | ForEach-Object { L ([string]$_) }
+  if (-not (Test-Path "$out\release\update-manifest.json")) { throw 'the file list was not made' }
   Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup|portable' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"
   L 'OK'
 } catch { L ("FAILED: " + $_.Exception.Message) }

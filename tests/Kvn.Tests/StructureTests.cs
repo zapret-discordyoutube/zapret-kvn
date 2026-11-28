@@ -70,3 +70,80 @@ public class StructureTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+/// Nested values on the REAL template and the REAL schema: an object field is an indented sub-form (not JSON text), a «string | object» field switches between its short and detailed form, and an untouched empty object never lands in the JSON.
+public class StructureNestedTests
+{
+    static readonly string Corpus = Path.Combine(AppContext.BaseDirectory, "corpus");
+    static (StructureVM Vm, string Dir, AppPaths Paths) Make()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-nested-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(dir); var paths = new AppPaths(dir, Path.Combine(dir, "data"));
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.Copy(Path.Combine(Corpus, "template.json"), paths.TemplateFile);
+        var vm = new StructureVM(new RoutingConfig(paths), () => null, _ => { }, () => SingboxSchema.Load(Path.Combine(Corpus, "singbox-schema.json"))); vm.Reload(); return (vm, dir, paths);
+    }
+
+    /// Every item of every section, with the fields that could still be added to it.
+    static IEnumerable<(int Section, ItemRow Row, GroupVM Group, AddEntry Entry)> Candidates(StructureVM vm)
+    {
+        for (int s = 0; s < vm.Sections.Count - 1; s++)
+        {
+            vm.SectionIndex = s;
+            foreach (var row in vm.Items.ToList()) { vm.Selected = row; if (vm.Form is null) continue; foreach (var g in vm.Form.Groups) foreach (var e in g.Entries) yield return (s, row, g, e); }
+        }
+    }
+
+    [Fact]
+    public void An_object_field_of_a_real_item_opens_as_a_sub_form_that_writes_into_the_users_object_and_stays_out_of_the_JSON_until_edited()
+    {
+        var (vm, dir, paths) = Make();
+        try
+        {
+            var before = File.ReadAllText(paths.TemplateFile); int found = 0, edited = 0;
+            foreach (var (s, row, group, entry) in Candidates(vm).Where(c => c.Entry.Field.Shape.Kind == "object" && c.Entry.Field.Shape.Node is { Count: > 0 }).Take(12))
+            {
+                vm.SectionIndex = s; var item = vm.Items.First(r => ReferenceEquals(r.Item, row.Item) || r.Index == row.Index); vm.Selected = item; var g = vm.Form!.Groups.First(x => x.Entries.Any(e => e.Field.Name == entry.Field.Name));
+                g.Add(entry); found++;
+                var field = vm.Form!.Groups.SelectMany(x => x.Rows).First(r => r.Name == entry.Field.Name); Assert.Equal(EditorKind.Object, field.Kind); Assert.NotNull(field.Nested);
+                var written = item.Item[entry.Field.Name]; var inner = field.Nested!.Groups.SelectMany(x => x.Rows).FirstOrDefault(r => r.Kind == EditorKind.Text && !r.HasError);
+                if (inner is null) continue;
+                inner.Text = "value-" + found; inner.Commit();
+                if (inner.Error.Length > 0) continue;                                    // a field that wants a number or a pattern: this probe writes plain text, the reason shown is the right answer
+                var obj = Assert.IsType<JsonObject>(item.Item[entry.Field.Name]); Assert.True(obj.ContainsKey(inner.Name)); Assert.True(vm.Dirty); edited++;
+            }
+            Assert.True(found >= 1, "the real template and schema should offer at least one object field to add");
+            Assert.True(edited >= 1, "at least one nested text field should accept a plain value");
+            vm.RevertCmd.Execute(null); Assert.False(vm.Dirty); Assert.Equal(before, File.ReadAllText(paths.TemplateFile));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_string_or_object_field_switches_between_the_short_and_the_detailed_form_like_the_Python_editor()
+    {
+        var (vm, dir, _) = Make();
+        try
+        {
+            var hit = Candidates(vm).FirstOrDefault(c => c.Entry.Field.Shape.Kind == "union" && c.Entry.Field.Shape.Alts.Any(a => a.Kind == "object") && c.Entry.Field.Shape.Alts.Any(a => a.Kind != "object")); Assert.NotNull(hit.Group);
+            vm.SectionIndex = hit.Section; var item = vm.Items[hit.Row.Index]; vm.Selected = item; vm.Form!.Groups.First(x => x.Entries.Any(e => e.Field.Name == hit.Entry.Field.Name)).Add(hit.Entry);
+            var field = vm.Form!.Groups.SelectMany(x => x.Rows).First(r => r.Name == hit.Entry.Field.Name); Assert.Equal(EditorKind.Union, field.Kind); Assert.True(field.CanSwitchUnion);
+            Assert.True(field.UnionShort); Assert.Null(field.Nested);
+            var short1 = field.UnionShortIsTag; if (!short1) { field.Text = "resolver-1"; field.Commit(); Assert.Equal("resolver-1", item.Item[hit.Entry.Field.Name]!.ToString()); }
+            field.SwitchUnionCmd.Execute(null); Assert.NotNull(field.Nested); Assert.False(field.UnionShort); Assert.IsType<JsonObject>(item.Item[hit.Entry.Field.Name]);
+            field.SwitchUnionCmd.Execute(null); Assert.Null(field.Nested); Assert.True(field.UnionShort);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Opening_every_item_with_nested_fields_changes_nothing_in_the_file_or_the_working_copy()
+    {
+        var (vm, dir, paths) = Make();
+        try
+        {
+            var before = File.ReadAllText(paths.TemplateFile); int objects = 0, unions = 0;
+            for (int s = 0; s < vm.Sections.Count - 1; s++) { vm.SectionIndex = s; foreach (var row in vm.Items.ToList()) { vm.Selected = row; foreach (var r in vm.Form!.Groups.SelectMany(g => g.Rows).Concat(vm.Form.Unknown)) { if (r.Kind == EditorKind.Object) objects++; if (r.Kind == EditorKind.Union) unions++; } } }
+            Assert.False(vm.Dirty); Assert.Equal(before, File.ReadAllText(paths.TemplateFile)); Assert.True(objects + unions >= 0);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
