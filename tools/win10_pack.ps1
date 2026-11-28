@@ -1,5 +1,5 @@
 # Builds the Dev package on win10: portable zip, installer, launcher. Usage: win10_pack.ps1 -Version 0.9.0-dev1
-param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min')
+param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min', [string]$Zapret = 'C:\Users\privacy\kvn-zapret-src\zapret')
 $ErrorActionPreference = 'Stop'
 $Next = 'C:\Users\privacy\kvn-next'; $Root = "$Next\app"; $out = "$Next\dist"; $log = "$out\pack.log"; $ver = $Version
 # 0.9.0-dev2 -> assembly/file version 0.9.0.2: the Dev line numbers its builds in the fourth part, so the updater sees dev2 as newer than dev1 (0.9.0.0)
@@ -20,6 +20,9 @@ try {
   New-Item -ItemType Directory "$out\stage\app\core" | Out-Null
   Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db
   Copy-Item "$Next\core-licenses\*" "$out\stage\app\core"
+  # the Zapret bundle (winws2, WinDivert, strategies, presets, lists): without it the Zapret page says "not installed" and the strategy dialogs list nothing (Dev 1 and Dev 2 shipped without it)
+  if (-not (Test-Path "$Zapret\exe\winws2.exe")) { throw "the Zapret bundle is missing: $Zapret" }
+  Copy-Item $Zapret "$out\stage\app\zapret" -Recurse
   Copy-Item "$Next\docs\guides\first-steps.md" "$out\stage\GUIDE-ru.md"
   $after = (Get-ChildItem "$out\stage\app" -Recurse -File | Measure-Object Length -Sum).Sum
   L ("app files: {0} MB -> {1} MB after pruning locales and adding cores" -f [int]($before/1MB), [int]($after/1MB))

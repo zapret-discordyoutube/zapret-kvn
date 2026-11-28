@@ -209,3 +209,18 @@ public class AutostartTargetTests
         finally { Directory.Delete(root, true); }
     }
 }
+
+/// The package must carry the Zapret bundle: Dev 1 and Dev 2 shipped without it, so the Zapret page said "not installed" and the strategy dialog listed nothing (found on the owner's machine). Checked on the REAL packaged folder.
+public class PackagedZapretTests
+{
+    [RealPackagesFact]
+    public void The_packaged_app_folder_has_winws2_and_a_strategy_catalogue_for_every_kind_of_server()
+    {
+        var zapret = Path.Combine(RealPackagesFactAttribute.New, "zapret");
+        Assert.True(File.Exists(Path.Combine(zapret, "exe", "winws2.exe")), "winws2.exe is not in the package");
+        Assert.True(File.Exists(Path.Combine(zapret, "windivert.filter")) || Directory.Exists(Path.Combine(zapret, "lists")));
+        var tcp = Kvn.Zapret.Strategies.LoadCatalog(zapret, Kvn.Zapret.Transport.Tcp); var udp = Kvn.Zapret.Strategies.LoadCatalog(zapret, Kvn.Zapret.Transport.Udp);
+        Assert.NotEmpty(tcp); Assert.NotEmpty(udp);
+        Assert.True(tcp.ContainsKey("alt9"), "the default TCP strategy must be in the catalogue"); Assert.True(udp.ContainsKey("general_bf_32"), "the default QUIC strategy must be in the catalogue");
+    }
+}

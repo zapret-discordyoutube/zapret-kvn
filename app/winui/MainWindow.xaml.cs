@@ -75,15 +75,15 @@ public sealed partial class MainWindow : Window
 
     void Go(string key, string? tab = null)
     {
-        _key = key;
-        var item = Kvn.Ui.Nav.Items.First(i => i.Key == key);
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); _key = key;
+        var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         if (!_pages.TryGetValue(key, out var p))
         {
             p = item.Tabs == null ? Kvn.Ui.Nav.CreateLeaf(key) : new Kvn.Ui.Controls.TabHost(item); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm);
             if (item.Tabs != null && tab == null) ((Kvn.Ui.Controls.TabHost)p).Select(item.Tabs[0].Key);
         }
         if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
-        Host.Content = p; if (!(p is IPage { OwnEntrance: true }) && item.Tabs == null) Anim.SlideIn(p, 0, 16, 300);
+        Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));   // later item: the page comes from the right; earlier: from the left
     }
     /// Jump to "group" or "group/tab" (from the global search, other pages, the tray).
     void Open(string path)
