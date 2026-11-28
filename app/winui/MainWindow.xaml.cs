@@ -256,7 +256,8 @@ public sealed partial class MainWindow : Window
         await Task.Delay(2600);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png"));
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));
-        _vm.Zapret.Selected ??= _vm.Zapret.Presets.FirstOrDefault(); _vm.Zapret.EditCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-preset-page.png")); CloseFullPage(); await Task.Delay(400);
+        _vm.Zapret.Selected ??= _vm.Zapret.Presets.FirstOrDefault(); _vm.Zapret.EditCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-preset-page.png")); if (Kvn.Ui.Controls.CodeView.Last is { } cv) { cv.Model.DocEnd(false); cv.Model.Type("\n--wf-t"); cv.Model.Type("c"); cv.ShowCompletionNow(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-zapret-editor-completion.png")); }
+        CloseFullPage(); await Task.Delay(400);
         _vm.Zapret.PickTcpCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-strategy-page.png")); CloseFullPage(); await Task.Delay(400);
         _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
         _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);

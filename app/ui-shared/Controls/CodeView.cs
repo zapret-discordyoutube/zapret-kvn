@@ -24,6 +24,9 @@ public sealed class CodeView : Grid
     public string LanguageName { get => (string)GetValue(LanguageNameProperty); set => SetValue(LanguageNameProperty, value); }
     public EditorModel Model { get; private set; } = new();
     public event Action? TextChanged;
+    /// Screenshot runs: the editor that was created last, and a way to open the completion list without a key press.
+    public static CodeView? Last { get; private set; }
+    public void ShowCompletionNow() => ShowCompletion(explicitRequest: true);
 
     const double GutterWidth = 58, LineHeight = 20, FontSize_ = 13.5;
     readonly FontFamily _font = new("Cascadia Mono, Consolas");
@@ -69,7 +72,7 @@ public sealed class CodeView : Grid
         Loaded += (_, _) => { MeasureChar(); ApplyTheme(); Layout(); _blink.Start(); }; Unloaded += (_, _) => _blink.Stop(); ActualThemeChanged += (_, _) => { ApplyTheme(); Render(); }; SizeChanged += (_, _) => Layout();
         GotFocus += (_, _) => { _caret.Opacity = 1; _blink.Start(); }; LostFocus += (_, _) => { if (!_findBar.IsPresent() && !_popup.IsPresent()) _caret.Opacity = 0; };
         KeyDown += OnKeyDown; CharacterReceived += OnChar; PointerPressed += OnPointerPressed; PointerMoved += OnPointerMoved; PointerReleased += (_, e) => { _dragging = false; ReleasePointerCapture(e.Pointer); }; PointerWheelChanged += OnWheel;
-        SetModel(new EditorModel(Text)); SetLanguage(LanguageName);
+        SetModel(new EditorModel(Text)); SetLanguage(LanguageName); Last = this;
     }
 
     // ---------------- model and text

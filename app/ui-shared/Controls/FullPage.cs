@@ -38,7 +38,7 @@ public sealed class FullPage : Grid
         var closeItem = new MenuFlyoutItem { Text = closeText, Icon = new FontIcon { Glyph = "" } }; closeItem.Click += (_, _) => Close(false); menu.Items.Add(closeItem);
         more.Flyout = menu; header.Children.Add(more); Children.Add(header);
 
-        if (body.Tag as string == "wide")
+        if (body.Tag as string == "wide" || (body as UserControl)?.Content is FrameworkElement { Tag: "wide" })
         {
             // a table or an editor: the whole width and height of the window; the body scrolls itself (a list virtualizes, an editor has its own scroll bars)
             body.Margin = new Thickness(40, 8, 40, 14); Grid.SetRow(body, 1); Children.Add(body);
