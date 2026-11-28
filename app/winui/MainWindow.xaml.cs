@@ -278,6 +278,7 @@ public sealed partial class MainWindow : Window
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png"));
+        { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400);
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));

@@ -516,7 +516,7 @@ public sealed class MainVM : Obs
     public Cmd CopySocksCmd => new(() => { CopyRequested?.Invoke(ProxySocksText); ShowToast("Скопировано: SOCKS5 " + ProxySocksText); });
     public Cmd CopyHttpCmd => new(() => { CopyRequested?.Invoke(ProxyHttpText); ShowToast("Скопировано: HTTP " + ProxyHttpText); });
     public string ModeText => Cfg.Tun ? "Режим TUN" : "Системный прокси";
-    public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : "Через туннель идут программы, которые используют прокси Windows";
+    public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : "Через туннель идут программы с прокси Windows";
     public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 && !string.Equals(CurrentCore, CurrentProto, StringComparison.OrdinalIgnoreCase) ? " · " + CurrentCore : "");
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";

@@ -22,6 +22,21 @@ public sealed class TrayMenuWindow : Window
         Activated += (_, e) => { if (e.WindowActivationState == WindowActivationState.Deactivated) Hide(); };
     }
 
+    /// Screenshot runs only: shows the popup and renders ITS content to a PNG inside the app (a window capture of WinUI comes out blank on the test machine).
+    public async Task ShotAsync(string path, System.Drawing.Point at)
+    {
+        try
+        {
+            ShowAt(at); if (Content is Border back) back.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 44, 44, 44)); await Task.Delay(700);   // the acrylic is not part of a render: a plain dark backdrop for the picture only
+            var rtb = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await rtb.RenderAsync((FrameworkElement)Content); var px = await rtb.GetPixelsAsync();
+            using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream(); var enc = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, ms);
+            enc.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(px)); await enc.FlushAsync();
+            ms.Seek(0); using var fs = File.Create(path); await System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(ms).CopyToAsync(fs);
+        }
+        catch (Exception e) { File.WriteAllText(path + ".err", e.ToString()); }
+        Hide();
+    }
+
     public void Hide() { try { AppWindow.Hide(); } catch (Exception) { } }
 
     /// Show the menu next to the icon: above the point when the taskbar is at the bottom, below it otherwise, always inside the screen.
@@ -34,6 +49,15 @@ public sealed class TrayMenuWindow : Window
         int x = Math.Clamp(cursor.X - w / 2, work.X + 8, Math.Max(work.X + 8, work.X + work.Width - w - 8));
         int y = cursor.Y - h - 10 >= work.Y ? cursor.Y - h - 10 : Math.Min(cursor.Y + 10, work.Y + work.Height - h - 8);
         AppWindow.MoveAndResize(new RectInt32(x, y, w, h)); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd);
+        // The first measure above is only a guess (the buttons have no template before they are shown): once the real layout exists, fit the window to it, keeping it inside the screen.
+        void Fit(object? _, object __)
+        {
+            _list.LayoutUpdated -= Fit; if (_list.ActualHeight < 10) return;
+            int real = (int)((_list.ActualHeight + 16) * scale); if (Math.Abs(real - h) < 3) return;
+            int top = cursor.Y - real - 10 >= work.Y ? cursor.Y - real - 10 : Math.Min(cursor.Y + 10, work.Y + work.Height - real - 8);
+            AppWindow.MoveAndResize(new RectInt32(x, Math.Max(work.Y, top), w, Math.Min(real, work.Height)));
+        }
+        _list.LayoutUpdated += Fit;
     }
 
     void Build()
@@ -55,7 +79,7 @@ public sealed class TrayMenuWindow : Window
         var m1 = Mode("Прокси", !_vm.Cfg.Tun, () => _vm.SetProxyModeCmd.Execute(null)); var m2 = Mode("TUN", _vm.Cfg.Tun, () => _vm.SetTunModeCmd.Execute(null)); Grid.SetColumn(m2, 1); modes.Children.Add(m1); modes.Children.Add(m2); _list.Children.Add(modes);
         // Zapret
         _list.Children.Add(Label("Zapret")); _list.Children.Add(Row("", _vm.Zapret.ToggleText + " Zapret", _vm.Zapret.PresetName, () => _vm.Zapret.ToggleCmd.Execute(null)));
-        if (!_vm.Cfg.Tun) _list.Children.Add(Row("", "Копировать адрес прокси", _vm.ProxyHttpText, () => _vm.CopyHttpCmd.Execute(null)));
+        if (!_vm.Cfg.Tun) _list.Children.Add(Row("", "Скопировать прокси", _vm.ProxyHttpText, () => _vm.CopyHttpCmd.Execute(null)));
         _list.Children.Add(new Border { Height = 1, Opacity = 0.15, Background = new SolidColorBrush(Colors.Gray), Margin = new Thickness(6, 4, 6, 4) });
         _list.Children.Add(Row("", "Открыть окно", null, _open));
         _list.Children.Add(Row("", "Проверить обновления", null, () => { _open(); _vm.Updates.CheckCmd.Execute(null); }));
