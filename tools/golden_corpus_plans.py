@@ -39,7 +39,11 @@ def main() -> None:
     records = []
     for index, link in enumerate(pick()):
         node = parse_single(link); node.id = f"corpus-{index}"
-        for mode, fn in (("tun", rp.plan_singbox_runtime), ("proxy", rp.plan_singbox_proxy_runtime)):
+        modes = (("tun", lambda d, n: rp.plan_singbox_runtime(d, n)), ("proxy", lambda d, n: rp.plan_singbox_proxy_runtime(d, n)),
+                 # IPv6 first and the proxy ports open to the home network: the options of the settings page
+                 ("tun-lan-v6", lambda d, n: rp.plan_singbox_runtime(d, n, share_lan=True, server_ipv6_first=True)),
+                 ("proxy-v6", lambda d, n: rp.plan_singbox_proxy_runtime(d, n, server_ipv6_first=True)))
+        for mode, fn in modes:
             gp.det.reset(); rec = {"i": index, "link": link, "scheme": node.scheme, "mode": mode}
             try:
                 rec["plan"] = gp.plain(fn(doc, node)); rec["error"] = None

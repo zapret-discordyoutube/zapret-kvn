@@ -25,7 +25,16 @@ public class CorpusPlanTests
             var env = new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths);
             var node = PlanNode.From(LinkParser.ParseSingle(rec["link"]!.ToString()), $"corpus-{i}"); string tag = $"#{i} {scheme} [{mode}]";
             JsonObject? plan = null; string? failure = null;
-            try { plan = mode == "tun" ? RuntimePlanner.PlanTun(doc, node, env, env0["template_path"]!.ToString()) : RuntimePlanner.PlanProxy(doc, node, env, env0["template_path"]!.ToString()); }
+            try
+            {
+                var src = env0["template_path"]!.ToString();
+                plan = mode switch
+                {
+                    "tun" => RuntimePlanner.PlanTun(doc, node, env, src), "proxy" => RuntimePlanner.PlanProxy(doc, node, env, src),
+                    "tun-lan-v6" => RuntimePlanner.PlanTun(doc, node, env, src, shareLan: true, ipv6First: true), "proxy-v6" => RuntimePlanner.PlanProxy(doc, node, env, src, ipv6First: true),
+                    _ => throw new InvalidOperationException("unknown mode " + mode),
+                };
+            }
             catch (Exception e) when (e is ArgumentException or NotPortedException) { failure = e.Message; }
             if (rec["error"] is not null)
             {

@@ -159,7 +159,7 @@ public sealed class BootstrapDns
     }
 
     /// Trusted DoH, then the system resolver, then the remembered address.
-    public async Task<BootstrapResolution> ResolveAsync(string host, TimeSpan? timeout = null, CancellationToken ct = default)
+    public async Task<BootstrapResolution> ResolveAsync(string host, TimeSpan? timeout = null, CancellationToken ct = default, bool allowSystem = true)
     {
         host = Normalize(host); if (host.Length == 0) return new BootstrapResolution(Array.Empty<string>(), "literal");
         if (IPAddress.TryParse(host, out var literal)) return new BootstrapResolution(new[] { literal.ToString() }, "literal");
@@ -171,7 +171,7 @@ public sealed class BootstrapDns
         // A plain query to the provider only here, when the trusted path gave nothing, and only for the server connected to now
         // (the provider sees its IP in the handshake anyway). The names of other servers come from the cache, with no network.
         Exception? systemError = null;
-        try { addresses = await SystemLookup(host, ct); } catch (Exception e) when (e is SocketException or IOException) { systemError = e; addresses = new(); }
+        try { addresses = allowSystem ? await SystemLookup(host, ct) : new(); } catch (Exception e) when (e is SocketException or IOException) { systemError = e; addresses = new(); }
         if (addresses.Count > 0) return new BootstrapResolution(addresses, "system");   // not remembered: a system answer may be forged
         var cached = Lookup(host);
         if (cached.Count > 0)

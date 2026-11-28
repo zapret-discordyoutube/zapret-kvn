@@ -55,3 +55,33 @@ public sealed class FamilyMemory(TimeSpan? ttl = null)
     public void Failed(string name, string address) { int f = address.Contains(':') ? 6 : 4; if (name.Length == 0) return; lock (_gate) { var e = Fresh(name) ?? new Entry(); if (e.Worked == f) e.Worked = 0; e.Failed = f; Store(name, e); } }
     public void Reset() { lock (_gate) _entries.Clear(); }
 }
+
+public static class UplinkIpv6
+{
+    /// A global address of the network itself (not link-local, not ULA, not a tunnel over IPv4: Teredo 2001::/32 and 6to4 2002::/16).
+    public static bool IsNativeGlobal(string value)
+    {
+        if (!System.Net.IPAddress.TryParse(value.Split('%')[0], out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return false;
+        var b = ip.GetAddressBytes(); if ((b[0] & 0xE0) != 0x20) return false;   // 2000::/3
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) return false; if (b[0] == 0x20 && b[1] == 0x02) return false;
+        return true;
+    }
+
+    /// Whether the main connection of the PC has its own global IPv6 (an up adapter with an IPv4 gateway, not a tunnel, the lowest index). Without it nothing changes: an IPv6 attempt would only lose time.
+    public static bool Has(string? ownTunInterface = null)
+    {
+        try
+        {
+            foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().OrderBy(n => { try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue; } catch (System.Net.NetworkInformation.NetworkInformationException) { return int.MaxValue; } }))
+            {
+                if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || n.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+                if (n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase) || (ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase))) continue;
+                var props = n.GetIPProperties();
+                if (!props.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any))) continue;
+                return props.UnicastAddresses.Any(a => IsNativeGlobal(a.Address.ToString()));   // the first such adapter is the main connection
+            }
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        return false;
+    }
+}

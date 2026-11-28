@@ -1,0 +1,213 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Kvn.Domain;
+using Kvn.Import;
+using Kvn.Runtime;
+namespace Kvn.Cores;
+
+/// `State`: ok (the server answered, `PingMs` is the RTT) | no_answer (the core did not reach the target through the server) | unmeasured (nothing to measure it
+/// with, or the address cannot be learned: never taken for "dead").
+public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "")
+{
+    public const string Ok = "ok", NoAnswer = "no_answer", Unmeasured = "unmeasured";
+    public bool Measured => State != Unmeasured;
+}
+
+/// Port of `network/latency_probe.py`: a server's latency by a REAL connection through the same core that connects the VPN (Xray for VLESS/VMess/Trojan,
+/// sing-box for Shadowsocks and the like, the official client for Hysteria2), through a temporary local HTTP proxy. On the wire it is an ordinary client
+/// connection: the core's handshake with a browser fingerprint, an encrypted request inside the tunnel, no empty connections. The server name comes from the
+/// trusted DoH or the remembered address and is handed to the core directly, so the provider's DNS never sees it; with no address the server is "not measured",
+/// not "dead". The number is a WARM request: the first opens the connection (handshakes with the server and TLS to the target), the next ones reuse it,
+/// and their time is a circle client → server → target → back, that is the RTT to the server (a cold time with all handshakes is 800-1000 ms instead of the real 40-120).
+public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, BootstrapDns dns)
+{
+    public const string ProbeHost = "www.gstatic.com", ProbePath = "/generate_204";
+    public const int WarmRequests = 2;
+    public static readonly TimeSpan CoreStartTimeout = TimeSpan.FromSeconds(10), RequestTimeout = TimeSpan.FromSeconds(8);
+
+    /// Why this server cannot be checked through a core; empty = it can.
+    public static string UnmeasurableReason(PlanNode node)
+    {
+        switch (node.Core)
+        {
+            case ProtocolCore.Amnezia: return "AmneziaWG проверяется только подключением";
+            case ProtocolCore.Naive: return "NaiveProxy проверяется только подключением";
+            case ProtocolCore.Xray:
+                var tls = NodeValidation.Problem(new ImportedNode(node.Name, node.Scheme, node.Server, node.Port, node.Link, node.Outbound));
+                return tls is not null && node.Outbound["streamSettings"]?["tlsSettings"] is not null ? $"Тест для {node.Name} пропущен: Xray 26.x не поддерживает allowInsecure без pcs." : "";
+            case ProtocolCore.Hysteria: return IsHysteriaLink(node) ? "" : "Hysteria2 проверяется по исходной ссылке hy2://";
+            case ProtocolCore.SingBox: return SingboxOutbound.IsEndpoint(node.Outbound) ? "Конечные точки WireGuard проверяются только подключением" : "";
+        }
+        return "";
+    }
+
+    public static bool IsHysteriaLink(PlanNode node) => (node.Outbound["type"]?.ToString() ?? "").Trim().ToLowerInvariant() == "hysteria2" && (node.Link ?? "").Trim().Split(':')[0].ToLowerInvariant() is "hy2" or "hysteria2" && HysteriaUri.Invalid(node.Link) is null;
+
+    static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+
+    // ---- a core's own config for one server ----
+    static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    {
+        var outbound = XrayOutbound.ApplyBrowserFingerprint(XrayOutbound.Normalize((JsonObject)node.Outbound.DeepClone())); outbound["tag"] = "proxy";
+        var config = new JsonObject
+        {
+            ["log"] = new JsonObject { ["loglevel"] = "none" },
+            ["inbounds"] = new JsonArray(new JsonObject { ["tag"] = "http-in", ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "http", ["settings"] = new JsonObject() }),
+            ["outbounds"] = new JsonArray(outbound),
+        };
+        if (!addresses.Contains(host))
+        {
+            // The server's address comes from Xray's built-in DNS hosts, not from the system.
+            config["dns"] = new JsonObject { ["hosts"] = new JsonObject { [host] = new JsonArray(FirstFamily(addresses).Select(a => (JsonNode?)a).ToArray()) } };
+            var stream = outbound["streamSettings"] as JsonObject ?? new JsonObject(); outbound["streamSettings"] = stream;
+            var sockopt = stream["sockopt"] as JsonObject ?? new JsonObject(); stream["sockopt"] = sockopt; sockopt["domainStrategy"] = "UseIP";
+        }
+        return config;
+    }
+
+    static List<string> FirstFamily(IReadOnlyList<string> addresses) { var f = addresses.Count > 0 && addresses[0].Contains(':'); var same = addresses.Where(a => a.Contains(':') == f).ToList(); return same.Count > 0 ? same : addresses.ToList(); }
+
+    static JsonObject SingboxConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    {
+        var config = new JsonObject
+        {
+            ["log"] = new JsonObject { ["level"] = "panic" },
+            ["inbounds"] = new JsonArray(new JsonObject { ["type"] = "http", ["tag"] = "probe-in", ["listen"] = "127.0.0.1", ["listen_port"] = port }),
+            ["route"] = new JsonObject { ["final"] = "proxy" },
+            ["outbounds"] = new JsonArray(SingboxOutbound.Build(node, "proxy")),
+        };
+        if (!addresses.Contains(host))
+        {
+            config["dns"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["type"] = "hosts", ["tag"] = "probe-hosts", ["predefined"] = new JsonObject { [host] = new JsonArray(addresses.Select(a => (JsonNode?)a).ToArray()) } }) };
+            ((JsonObject)config["route"]!)["default_domain_resolver"] = "probe-hosts";
+        }
+        return config;
+    }
+
+    static JsonObject HysteriaConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    {
+        var config = Kvn.Runtime.HysteriaConfig.BuildUriClientConfig(node.Link.Trim(), node.Outbound, "127.0.0.1", port, "", "");
+        config.Remove("socks5"); config["http"] = new JsonObject { ["listen"] = $"127.0.0.1:{port}" };
+        if (!addresses.Contains(host))
+        {
+            // One pinned address, no fallback: IPv6 only if it already worked with this name.
+            var address = ServerFamily.OrderAddresses(host, addresses, ipv6First: false, ServerFamily.Memory, provenOnly: true).First();
+            var tls = config["tls"] as JsonObject ?? new JsonObject(); config["tls"] = tls; tls.TryAdd("sni", host); config["server"] = ServerFamily.ReplaceServerHost(config["server"]!.ToString(), address);
+        }
+        return config;
+    }
+
+    // ---- the temporary core ----
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string newFile, string existingFile, IntPtr reserved);
+
+    /// The same binary under its own name (a hard link, else a copy): the plan of a TUN session routes that process directly, so the probe's own sockets
+    /// do not enter the tunnel, and the main helper (`xray.exe`) is not touched. Any failure means: run from the original path (measuring matters more than bypassing TUN).
+    public static string PrepareCopy(string source, string target)
+    {
+        try
+        {
+            if (!File.Exists(source)) return source; if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return source;
+            bool Same() { var a = new FileInfo(source); var b = new FileInfo(target); return b.Exists && a.Length == b.Length && Math.Abs((a.LastWriteTimeUtc - b.LastWriteTimeUtc).TotalSeconds) < 2; }
+            if (Same()) return target;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!); var tmp = target + ".tmp"; File.Delete(tmp);
+            if (!CreateHardLinkW(tmp, source, IntPtr.Zero)) File.Copy(source, tmp, true);
+            File.Move(tmp, target, true); return Same() ? target : source;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return source; }
+    }
+
+    /// Latency of one server. A first attempt goes to the address from the trusted DNS; if it did not get through, one more attempt where the core resolves the name itself
+    /// (in TUN mode through the DNS of sing-box): a one-time failure of the pinned address is not taken for a dead server.
+    public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default)
+    {
+        var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct);
+        if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
+        var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct);
+        return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
+    }
+
+    public const string NameMissing = "имя сервера не существует";
+
+    async Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct)
+    {
+        var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
+        var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
+        List<string> addresses;
+        if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself
+        else if (IPAddress.TryParse(host, out var literal)) addresses = new() { literal.ToString() };
+        else
+        {
+            try
+            {
+                var r = await dns.ResolveAsync(host, ct: ct, allowSystem: false);   // the system resolver is never asked for the name of a server
+                addresses = ServerFamily.OrderAddresses(host, r.Addresses.OrderBy(a => a.Contains(':')).ThenBy(a => a, StringComparer.Ordinal), ipv6First: false, ServerFamily.Memory).ToList();
+                if (addresses.Count == 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "адрес сервера не узнать без открытого DNS");
+            }
+            catch (BootstrapNameNotFoundException) { return new ProbeResult(ProbeResult.NoAnswer, Reason: NameMissing); }
+            catch (IOException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "адрес сервера не узнать без открытого DNS"); }
+        }
+        int port = FreePort(); string exe; string[] args; JsonObject config; string cwd = bundle.Directory; Dictionary<string, string>? env = null;
+        try
+        {
+            switch (node.Core)
+            {
+                case ProtocolCore.Xray:
+                    exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
+                case ProtocolCore.Hysteria:
+                    exe = PrepareCopy(bundle.Hysteria, Path.Combine(speedTestDirectory, "hysteria-speedtest.exe")); config = HysteriaConfig(node, port, host, addresses); args = new[] { "--disable-update-check", "--log-level", "error", "client", "--config" }; break;
+                default:
+                    exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses); args = new[] { "run", "--disable-color", "-c" }; break;
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidCastException or NotPortedException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "конфиг ядра не собрать: " + e.Message); }
+        catch (CoreMissingException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "нет ядра для этого протокола"); }
+
+        var configFile = Path.Combine(Path.GetTempPath(), "probe_" + Guid.NewGuid().ToString("N")[..10] + ".json");
+        using var job = new JobObject(); ManagedProcess? proc = null;
+        try
+        {
+            await File.WriteAllTextAsync(configFile, config.ToJsonString(), ct);
+            var psi = new ProcessStartInfo(exe) { WorkingDirectory = cwd, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in args.Append(configFile)) psi.ArgumentList.Add(a); if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
+            using var process = new Process { StartInfo = psi, EnableRaisingEvents = true }; process.Start(); job.Assign(process); process.BeginOutputReadLine(); process.BeginErrorReadLine();
+            try
+            {
+                var deadline = DateTime.UtcNow + CoreStartTimeout; bool ready = false;
+                while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline) { if (process.HasExited) break; if (PortOpen(port)) { ready = !process.HasExited; break; } await Task.Delay(50, ct); }
+                try { File.Delete(configFile); } catch (IOException) { }   // the config holds the server's keys; the core has read it
+                if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
+                if (!ready) return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро не запустилось");
+                try { return new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)); }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { return new ProbeResult(ProbeResult.NoAnswer, Reason: e.InnerException?.Message ?? e.Message); }
+            }
+            finally { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро: " + e.Message); }
+        finally { try { File.Delete(configFile); } catch (IOException) { } if (proc is not null) await proc.DisposeAsync(); }
+    }
+
+    static bool PortOpen(int port) { try { using var c = new TcpClient(); return c.ConnectAsync("127.0.0.1", port).Wait(500); } catch (Exception e) when (e is AggregateException or SocketException) { return false; } }
+
+    /// RTT through the proxy on `port`: the best of the warm requests, ms. The first request opens the connection and is the fallback value.
+    public static async Task<int> WarmRttAsync(int port, int warm = WarmRequests, TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}"), UseProxy = true, ConnectTimeout = timeout ?? RequestTimeout }) { Timeout = timeout ?? RequestTimeout };
+        async Task<double> Request()
+        {
+            var clock = Stopwatch.StartNew();
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://{ProbeHost}{ProbePath}") { Version = HttpVersion.Version11, VersionPolicy = HttpVersionPolicy.RequestVersionExact };
+            req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"); req.Headers.TryAddWithoutValidation("Accept", "*/*"); req.Headers.TryAddWithoutValidation("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7");
+            using var reply = await http.SendAsync(req, ct); await reply.Content.ReadAsByteArrayAsync(ct);
+            if ((int)reply.StatusCode >= 500) throw new IOException($"HTTP {(int)reply.StatusCode}");
+            return clock.Elapsed.TotalMilliseconds;
+        }
+        var best = await Request(); double? warmBest = null;   // cold: the handshakes with the server and TLS to the target
+        try { for (int i = 0; i < Math.Max(1, warm); i++) { var t = await Request(); warmBest = warmBest is null ? t : Math.Min(warmBest.Value, t); } }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException) { }   // the cold request answered: the server is alive, the number is the cold one
+        return Math.Max(1, (int)Math.Round(warmBest ?? best));
+    }
+}

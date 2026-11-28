@@ -12,7 +12,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched;
+    readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger;
     public static string Version => (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "0.9.0") + "-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
@@ -37,8 +37,10 @@ public sealed class MainVM : Obs
             SaveSettings(); if (e.PropertyName == nameof(Settings.GroupMode)) Rebuild();
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
+            if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
+            if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
         };
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First };
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -53,6 +55,10 @@ public sealed class MainVM : Obs
             Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary();
         });
         _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
+        _pinger = new PingService(new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns), () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null);
+        _pinger.Measured += o => _post(() => OnPingMeasured(o));
+        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); });
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.Log += e => _post(() => OnSessionLog(e));
@@ -64,8 +70,15 @@ public sealed class MainVM : Obs
         PingSelectedCmd = Cmd.Async(async () =>
         {
             if (Selected == null) return;
-            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {Selected.PingText}"); }
-            else ShowToast("Задержку можно измерить только у подключённого сервера: проверка остальных выдавала бы их оператору связи");
+            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {Selected.PingText}"); return; }
+            if (_lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } st) { _pinger.Request(new[] { st }); ShowToast($"Проверяю «{Selected.Name}»…"); }
+        });
+        PingAllCmd = Cmd.Async(async () =>
+        {
+            if (_pinger.Busy) { _pinger.Cancel(); ShowToast("Проверка остановлена"); return; }
+            var targets = _lib.State.Servers.ToList(); if (targets.Count == 0) return;
+            if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по одному, с паузой 10–20 секунд между серверами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
+            _pinger.Request(targets);
         });
         FavoriteCmd = new Cmd(() => { if (Selected != null) { Selected.Favorite = !Selected.Favorite; _lib.SetFavorite(Selected.StoredId, Selected.Favorite); Rebuild(); } });
         DeleteCmd = new Cmd(() =>
@@ -116,7 +129,29 @@ public sealed class MainVM : Obs
         SyncFromLibrary(); RefreshLogs(); RefreshTop();
         Log("INFO", "app", $"Zapret KVN {Version} запущен"); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
         _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
-        if (persist) { _sched.Start(); ApplyAutostart(repairOnly: true); }
+        if (persist) { _sched.Start(); ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) ApplyLanFirewall(); }   // the path of the cores may have changed (a moved folder): the rule is by program
+    }
+
+    /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
+    void ApplyLanFirewall()
+    {
+        bool on = Cfg.LanProxy; var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
+        _ = Task.Run(() =>
+        {
+            var error = LanFirewall.Apply(on, programs);
+            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (_conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
+        });
+    }
+
+    /// What to type into the other device: this PC's addresses and the ports of the running connection (or a note while there is none).
+    public string LanProxyHint
+    {
+        get
+        {
+            if (!Cfg.LanProxy) return "Выключено: прокси доступен только на этом компьютере";
+            var addresses = LanFirewall.LanAddresses(_conn.TunInterface); var a = addresses.Count > 0 ? string.Join(" или ", addresses) : "адрес компьютера в сети";
+            return _conn.State == LinkState.On ? $"На другом устройстве: прокси {a}, порт {_conn.HttpPort} (HTTP) или {_conn.SocksPort} (SOCKS5)" : $"На другом устройстве: прокси {a}; порты видны при подключении";
+        }
     }
 
     /// The scheduled task that starts the app with Windows follows the setting; a moved portable folder is repaired at every start. Off the UI thread: schtasks is slow.
@@ -146,7 +181,7 @@ public sealed class MainVM : Obs
     public void Shutdown()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); Stats.Save(true);
+        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
@@ -194,7 +229,17 @@ public sealed class MainVM : Obs
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);
     public string PingNowText => _state == ConnState.On ? $"{_ping} мс" : "—";
     public double[] DownSeries { get; } = new double[90]; public double[] UpSeries { get; } = new double[90];
-    public Cmd ConnectCmd { get; }
+    public Cmd ConnectCmd { get; } public Cmd PingAllCmd { get; }
+    int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : "Пинг всех";
+    /// One server answered (or did not): the row shows it. A server that could not be measured keeps its earlier value, only the log tells why.
+    void OnPingMeasured(PingOutcome o)
+    {
+        var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return;
+        if (o.Result.State == ProbeResult.Ok) row.Ping = o.Result.PingMs ?? 0;
+        else if (o.Result.State == ProbeResult.NoAnswer) { row.Ping = 9999; Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); }
+        else { Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_pingTotal <= 1) ShowToast(o.Result.Reason); }
+        RefreshTop();
+    }
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
@@ -238,7 +283,7 @@ public sealed class MainVM : Obs
     async Task MeasurePing()
     {
         if (_conn.State != LinkState.On || CurrentServer == null) return;
-        try { var t = await _conn.ProbeAsync(); _ping = (int)t.TotalMilliseconds; CurrentServer.Ping = _ping; Raise(nameof(PingNowText)); RefreshTop(); }
+        try { _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); CurrentServer.Ping = _ping; Raise(nameof(PingNowText)); RefreshTop(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
     }
 

@@ -19,16 +19,18 @@ public static class RuntimePlanner
     public const int HysteriaSidecarRelayPort = 11809;
     public const string ProxyHost = "127.0.0.1";
 
-    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null)
+    /// `shareLan`: the local SOCKS/HTTP ports listen on all addresses (devices of the home network use them), otherwise on loopback only.
+    /// `ipv6First`: the VPN server is dialled over IPv6 first when the network has it (the cores race the families themselves).
+    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false)
     {
-        var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool);
+        var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan);
+        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First);
     }
 
-    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null)
+    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool);
+        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First);
     }
 
     static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash) => new()
@@ -47,7 +49,7 @@ public static class RuntimePlanner
         return null;
     }
 
-    static JsonObject PlanRuntimeOutbound(SingboxDocument doc, JsonObject runtime, PlanNode? node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool)
+    static JsonObject PlanRuntimeOutbound(SingboxDocument doc, JsonObject runtime, PlanNode? node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false)
     {
         var outbounds = runtime["outbounds"] as JsonArray;
         if (outbounds != null && outbounds.Any(i => i is JsonObject o && o["type"]?.ToString() == "wireguard")) throw new ArgumentException("WireGuard в outbounds устарел; используйте клиентский endpoint в endpoints. Возврат к native WG отключён.");
@@ -60,9 +62,9 @@ public static class RuntimePlanner
         {
             ProtocolCore.Hysteria => PlanHysteriaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Amnezia => PlanAmneziaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool),
+            ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool, ipv6First),
             ProtocolCore.Naive => PlanNaiveSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
+            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, ipv6First),
         };
     }
 
@@ -84,11 +86,11 @@ public static class RuntimePlanner
     }
 
     /// The protocols sing-box itself owns: the selected node becomes the `proxy` outbound; a domain server resolves through the bootstrap resolver and leaves directly.
-    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath)
+    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, bool ipv6First = false)
     {
         var native = SingboxOutbound.Build(node, "proxy");
         ((JsonArray)runtime["outbounds"]!)[proxyIndex] = native;
-        EnsureProxyServerBootstrapContract(runtime, native, node.Server, false, env);
+        EnsureProxyServerBootstrapContract(runtime, native, node.Server, ipv6First, env);
         DnsContract.Validate(runtime);
         return NewPlan("native_singbox", doc, sourcePath, runtime, true, true, sel, clash);
     }
@@ -167,7 +169,7 @@ public static class RuntimePlanner
     static JsonArray Arr(params string[] v) => new(v.Select(x => (JsonNode?)x).ToArray());
 
     /// `_plan_hybrid_runtime`: VLESS/VMess/Trojan on the native Xray core behind two loopback relays, dialled through a protect inbound.
-    static JsonObject PlanHybrid(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool)
+    static JsonObject PlanHybrid(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false)
     {
         int relayPort, protectPort, apiPort;
         try
@@ -185,7 +187,7 @@ public static class RuntimePlanner
             ReplaceOrAppendTagged(outbounds, tag, new JsonObject { ["type"] = "socks", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost, ["tag"] = tag });
         ReplaceOrAppendTagged(SingboxContracts.EnsureArray(runtime, "inbounds"), ProtectInboundTag, new JsonObject { ["type"] = "shadowsocks", ["tag"] = ProtectInboundTag, ["listen"] = ProxyHost, ["listen_port"] = protectPort, ["method"] = SsProtectMethod, ["password"] = protectPassword });
         EnsureHybridProtectRoute(runtime);
-        EnsureHybridServerBootstrap(runtime, new[] { node.Server }.Concat((pool ?? Array.Empty<PlanNode>()).Select(p => p.Server)), false, env);
+        EnsureHybridServerBootstrap(runtime, new[] { node.Server }.Concat((pool ?? Array.Empty<PlanNode>()).Select(p => p.Server)), ipv6First, env);
         DnsContract.Validate(runtime);
         var (sidecarConfig, tags, desyncTargets) = BuildXraySidecarConfig(node, pool, apiPort, relayPort, user, password, protectPort, protectPassword);
         EnsureHybridDesyncRoutes(runtime, desyncTargets, env);

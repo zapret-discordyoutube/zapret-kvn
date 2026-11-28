@@ -100,7 +100,7 @@ public sealed class SubVM : Obs
 
 public sealed class Settings : Obs
 {
-    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun = true, _launch, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
+    int _theme, _group = 1, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun = true, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
@@ -109,6 +109,10 @@ public sealed class Settings : Obs
     /// true: TUN (the whole system goes through the tunnel); false: system proxy.
     public bool Tun { get => _tun; set => Set(ref _tun, value); }
     public int GroupMode { get => _group; set => Set(ref _group, value); }
+    /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
+    public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
+    /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
+    public bool ServerIpv6First { get => _v6; set => Set(ref _v6, value); }
     /// Start with Windows (a scheduled task with the highest rights; see Autostart).
     public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
     /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).

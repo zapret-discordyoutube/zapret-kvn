@@ -11,6 +11,9 @@
     <Row Icon="E7E8" Title="Запускать вместе с Windows" Desc="Приложение стартует при входе в систему, свёрнутым в трей, без запроса прав"><Toggle Bind="Cfg.LaunchOnStartup"/></Row>
     <TextBlock Text="Подключение" Style="{StaticResource Section}"/>
     <Row Icon="E968" Title="Режим TUN" Desc="Включено: весь трафик системы идёт через туннель. Выключено: системный прокси"><Toggle Bind="Cfg.Tun"/></Row>
+    <Row Icon="E839" Title="Прокси для устройств в сети" Desc="Приставка, телевизор или телефон без своего VPN подключаются к прокси этого компьютера. Открывается только для домашней сети"><Toggle Bind="Cfg.LanProxy"/></Row>
+    <TextBlock Text="{Binding LanProxyHint}" Style="{StaticResource Muted}" Margin="46,0,0,10" TextWrapping="Wrap"/>
+    <Row Icon="E774" Title="К серверу сначала по IPv6" Desc="Если у сети есть IPv6, соединение с сервером начинается с него и быстро откатывается на IPv4. Так обходится блокировка адреса IPv4"><Toggle Bind="Cfg.ServerIpv6First"/></Row>
     <TextBlock Text="Автоматика" Style="{StaticResource Section}"/>
     <Row Icon="E72C" Title="Переподключаться самому" Desc="Если ядро упало или сменилась сеть, соединение поднимается заново. Главный выключатель всей автоматики"><Toggle Bind="Cfg.AutoReconnect"/></Row>
     <Row Icon="E702" Title="Перезапуск при смене сети" Desc="Другая точка Wi-Fi, кабель, мобильная сеть: туннель стартует заново на новой сети"><Toggle Bind="Cfg.ReconnectOnNetworkChange"/></Row>

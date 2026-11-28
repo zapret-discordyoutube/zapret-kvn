@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Kvn.Cores;
+using Kvn.Runtime;
 using Kvn.Services;
 using Xunit;
 namespace Kvn.Tests;
@@ -308,5 +309,83 @@ public class AutostartTests
             Autostart.Repair(false, moved); Assert.False(Autostart.IsRegistered());
         }
         finally { Autostart.Disable(); }
+    }
+}
+
+[Collection("RealCores")]
+public class PingTests
+{
+    static AppPaths Paths() { var d = Path.Combine(Path.GetTempPath(), "kvn-ping-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); return new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; }
+    static async Task<Library> LibAsync(AppPaths paths)
+    {
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+        foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
+        lib.AddLink(RealData.Text("awg.conf")); return lib;
+    }
+    static LatencyProbe Probe(AppPaths p, out BootstrapDns dns) { dns = new BootstrapDns(Path.Combine(p.DataDirectory, "bootstrap-dns.json")); return new LatencyProbe(new CoreBundle(p.CoreDirectory), Path.Combine(p.DataDirectory, "speedtest"), dns); }
+
+    [RealCoreFact]
+    public async Task Real_servers_are_measured_through_their_own_core_and_AmneziaWG_is_said_to_need_a_connection()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _); var report = new List<string>();
+        foreach (var scheme in new[] { "vless", "hysteria2" })
+        {
+            var node = PlanNode.From(lib.State.Servers.First(s => s.Scheme == scheme).ToImported(), "x"); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var r = await probe.ProbeNodeAsync(node, ct: cts.Token);
+            Assert.True(r.State == ProbeResult.Ok, $"{scheme}: {r.State} {r.Reason}"); Assert.InRange(r.PingMs!.Value, 1, 5000); report.Add($"{scheme} {r.PingMs} ms");
+        }
+        var awg = PlanNode.From(lib.State.Servers.First(s => s.Scheme is "awg" or "wireguard").ToImported(), "awg");
+        var ra = await probe.ProbeNodeAsync(awg); Assert.Equal(ProbeResult.Unmeasured, ra.State); Assert.Contains("только подключением", ra.Reason);
+        await Task.Delay(500); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());   // no temporary core outlives its measurement
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "ping: " + string.Join(", ", report) + Environment.NewLine);
+    }
+
+    [RealCoreFact]
+    public async Task One_connection_serves_all_copies_of_a_server_and_a_cancelled_pass_leaves_the_queue_untouched()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var vless = lib.State.Servers.Where(s => s.Scheme == "vless").Take(3).ToList(); Assert.Equal(3, vless.Count);
+        // Two stored copies of one server under different names: the same address, port and settings.
+        var copy = new StoredServer { Id = "copy-of-first", Name = "Another name", ProviderName = "Another name", Scheme = vless[0].Scheme, Server = vless[0].Server, Port = vless[0].Port, Link = vless[0].Link, OutboundJson = vless[0].OutboundJson };
+        var outcomes = new List<PingOutcome>(); using var svc = new PingService(probe, () => null, pause: () => TimeSpan.FromMilliseconds(50)); svc.Measured += o => { lock (outcomes) outcomes.Add(o); };
+        Assert.Equal(2, svc.Request(new[] { vless[0], copy })); Assert.Equal(0, svc.Request(new[] { vless[0] }));   // already waiting: not queued twice
+        var deadline = DateTime.UtcNow.AddSeconds(60); while (DateTime.UtcNow < deadline && svc.Busy) await Task.Delay(200);
+        Assert.False(svc.Busy); Assert.Equal(2, outcomes.Count); Assert.Equal(outcomes[0].Result, outcomes[1].Result);
+        Assert.Single(svc.Gate.Journal());   // ONE connection to the server wire for two rows
+        // A pass of three, cancelled after the first: the others are never touched.
+        outcomes.Clear(); using var slow = new PingService(probe, () => null, pause: () => TimeSpan.FromSeconds(30)); slow.Measured += o => { lock (outcomes) outcomes.Add(o); };
+        slow.Request(vless); deadline = DateTime.UtcNow.AddSeconds(60); while (DateTime.UtcNow < deadline && outcomes.Count == 0) await Task.Delay(100);
+        Assert.Equal(2, slow.Cancel()); Assert.False(slow.Busy); await Task.Delay(1500); Assert.Single(outcomes); Assert.Single(slow.Gate.Journal());
+    }
+}
+
+public class LanFirewallTests
+{
+    [Fact]
+    public void The_rule_is_by_program_for_the_local_subnet_only_and_has_its_own_name()
+    {
+        var on = LanFirewall.RuleCommands(true, new[] { @"C:\core\sing-box.exe", @"C:\core\xray.exe" }); Assert.Equal(3, on.Count);
+        Assert.Equal(new[] { "advfirewall", "firewall", "delete", "rule", $"name={LanFirewall.RuleName}" }, on[0]);
+        foreach (var add in on.Skip(1)) { Assert.Contains("remoteip=localsubnet", add); Assert.Contains("dir=in", add); Assert.Contains("protocol=TCP", add); Assert.Contains("action=allow", add); }
+        Assert.Single(LanFirewall.RuleCommands(false, new[] { @"C:\core\sing-box.exe" })); Assert.NotEqual("ZapretKVN LAN proxy", LanFirewall.RuleName);   // the Python app's rule is never touched
+    }
+
+    [Fact]
+    public void Only_a_network_native_global_IPv6_address_counts_as_IPv6_of_the_network()
+    {
+        Assert.True(UplinkIpv6.IsNativeGlobal("2a03:6f00:14:1::1a0")); Assert.True(UplinkIpv6.IsNativeGlobal("2001:db8::1"));
+        Assert.False(UplinkIpv6.IsNativeGlobal("fe80::1%12")); Assert.False(UplinkIpv6.IsNativeGlobal("fd00::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2002:c000:204::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2001:0:4136:e378::1")); Assert.False(UplinkIpv6.IsNativeGlobal("192.168.1.2"));
+    }
+
+    [AdminFact]
+    public void The_real_firewall_gets_the_rule_and_loses_it()
+    {
+        var program = Path.Combine(AppContext.BaseDirectory, "Kvn.Tests.exe");
+        try
+        {
+            Assert.Equal("", LanFirewall.Apply(true, new[] { program })); Assert.True(LanFirewall.IsOpen());
+            Assert.Equal("", LanFirewall.Apply(false, new[] { program })); Assert.False(LanFirewall.IsOpen());
+        }
+        finally { LanFirewall.Apply(false, Array.Empty<string>()); }
     }
 }

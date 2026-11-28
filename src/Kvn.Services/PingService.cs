@@ -1,0 +1,123 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Kvn.Cores;
+using Kvn.Runtime;
+namespace Kvn.Services;
+
+/// The gate of the app's own probes: WHEN and WHERE it may knock. The requirement is not to give the VPN servers away to the provider's equipment: a user works with one
+/// server; a batch of simultaneous handshakes to different addresses, or an even rhythm of background requests, gives away the whole subscription. So: the connected
+/// server is measured through its own connection; another server only on a button, one at a time, with a random pause between servers of a sweep; every probe is journaled.
+public sealed class ProbeGate
+{
+    public enum Kind { Sweep, User, Current, Candidate }
+    public sealed record Record(Kind Kind, string Target, DateTime At);
+    /// The pause between servers of one "ping all" pass: separate connections on the wire, not a fan.
+    public static readonly (double Low, double High) SweepPauseSeconds = (10.0, 20.0);
+    readonly object _gate = new(); readonly Queue<Record> _journal = new(); const int JournalLimit = 512;
+    public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
+    public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
+    public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
+}
+
+public sealed record PingOutcome(string ServerId, ProbeResult Result);
+
+/// Port of `network/ping_service.py`: a queue of measurements with deduplication. Identical servers (same address, port and connection settings) are measured by ONE
+/// connection and all get the result (a subscription often repeats a server under different names); the order is random, not the list's; one connection at a time and a
+/// pause of the gate between servers of a pass; a pass can be cancelled, the servers still in the queue are not touched.
+public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?> currentRoute, ProbeGate? gate = null, Func<TimeSpan>? pause = null) : IDisposable
+{
+    sealed record Target(string Id, string Endpoint, PlanNode Node, int SessionPort);
+    readonly ProbeGate _gate = gate ?? new(); readonly Func<TimeSpan> _pause = pause ?? (() => ProbeGate.SweepPause());
+    readonly Channel<Target> _queue = Channel.CreateUnbounded<Target>(); readonly object _lock = new(); readonly CancellationTokenSource _cts = new();
+    readonly HashSet<string> _pending = new(); readonly Dictionary<string, List<string>> _waiters = new(); int _done, _total; Task? _worker;
+    public ProbeGate Gate => _gate;
+    public event Action<PingOutcome>? Measured;
+    public event Action<int, int, bool>? Progress;   // done, total, finished
+    public bool Busy { get { lock (_lock) return _pending.Count > 0; } }
+
+    static string SettingsKey(StoredServer s)
+    {
+        var meaningful = new JsonObject(); foreach (var (k, v) in s.Outbound) if (k is not ("tag" or "remarks")) meaningful[k] = v?.DeepClone();
+        return JsonSerializer.Serialize(new object[] { s.Link ?? "", meaningful });
+    }
+
+    /// Queue servers; returns how many were new.
+    public int Request(IEnumerable<StoredServer> servers)
+    {
+        var fresh = new List<Target>(); var route = currentRoute();
+        lock (_lock)
+            foreach (var s in servers)
+            {
+                if (!_pending.Add(s.Id)) continue;
+                fresh.Add(new Target(s.Id, $"{s.Server.Trim().ToLowerInvariant()}|{s.Port}|{SettingsKey(s)}", PlanNode.From(s.ToImported(), s.Id), route is { } r && r.Id == s.Id ? r.Port : 0));
+            }
+        if (fresh.Count == 0) return 0;
+        var leaders = new List<Target>();
+        lock (_lock)
+            foreach (var t in fresh)
+            {
+                if (_waiters.TryGetValue(t.Endpoint, out var list)) list.Add(t.Id); else { _waiters[t.Endpoint] = new() { t.Id }; leaders.Add(t); }
+            }
+        foreach (var t in leaders.OrderBy(_ => Random.Shared.Next())) _queue.Writer.TryWrite(t);
+        lock (_lock) { _total += fresh.Count; }
+        Progress?.Invoke(_done, _total, false);
+        lock (_lock) _worker ??= Task.Run(() => RunAsync(_cts.Token));
+        return fresh.Count;
+    }
+
+    /// Stop the pass: servers still in the queue are not measured. The one in progress finishes (not longer than its timeout) and reports as usual.
+    public int Cancel()
+    {
+        int removed = 0;
+        lock (_lock)
+        {
+            while (_queue.Reader.TryRead(out var leader)) if (_waiters.Remove(leader.Endpoint, out var ids)) foreach (var id in ids) { _pending.Remove(id); removed++; }
+            _total -= removed;
+        }
+        if (removed > 0) { bool finished; lock (_lock) { finished = _pending.Count == 0; } Progress?.Invoke(_done, Math.Max(_total, _done), finished); if (finished) lock (_lock) _done = _total = 0; }
+        return removed;
+    }
+
+    async Task RunAsync(CancellationToken ct)
+    {
+        try
+        {
+            bool first = true;
+            while (await _queue.Reader.WaitToReadAsync(ct))
+            {
+                if (!first) await Task.Delay(_pause(), ct);   // the next server of a pass only after the pause, and the queue is read only after it: a cancel in between takes it back
+                if (!_queue.Reader.TryRead(out var target)) { first = true; continue; }
+                bool sweeping = !first || _queue.Reader.Count > 0;
+                _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
+                await Task.Delay(Random.Shared.Next(0, 120), ct);   // a random start blurs an even volley
+                ProbeResult result;
+                try
+                {
+                    result = target.SessionPort > 0
+                        ? await TrySession(target.SessionPort, ct) ?? await probe.ProbeNodeAsync(target.Node, ct: ct)
+                        : await probe.ProbeNodeAsync(target.Node, ct: ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
+                List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
+                foreach (var id in ids)
+                {
+                    bool finished; lock (_lock) { if (!_pending.Remove(id)) continue; _done++; finished = _pending.Count == 0; }
+                    Measured?.Invoke(new PingOutcome(id, result)); Progress?.Invoke(_done, _total, finished);
+                    if (finished) lock (_lock) _done = _total = 0;
+                }
+                first = _queue.Reader.Count == 0;   // a pass ended: the next request starts fresh, with no pause
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// The connected server is measured through its own tunnel: the path is already proven, and a second core next to a running TUN could give a false "dead".
+    static async Task<ProbeResult?> TrySession(int port, CancellationToken ct)
+    {
+        try { return new ProbeResult(ProbeResult.Ok, await LatencyProbe.WarmRttAsync(port, ct: ct)); }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException) { return null; }
+    }
+
+    public void Dispose() { _cts.Cancel(); lock (_lock) { _pending.Clear(); _waiters.Clear(); } }
+}

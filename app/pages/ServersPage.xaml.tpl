@@ -7,6 +7,7 @@
       <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Margin="8,0,0,0" Width="160"/>
       <ComboBox Grid.Column="2" ItemsSource="{Binding GroupNames}" SelectedIndex="{Binding Cfg.GroupMode, Mode=TwoWay}" Margin="8,0,0,0" Width="150"/>
       <ToggleButton Grid.Column="3" Style="{StaticResource ChipToggle}" Content="★" IsChecked="{Binding FavOnly, Mode=TwoWay}" Margin="8,0,0,0" ToolTipService.ToolTip="Только избранные"/>
+      <Button Grid.Column="4" Command="{Binding PingAllCmd}" Content="{Binding PingAllText}" Margin="8,0,0,0" Padding="14,0"/>
       <Button Grid.Column="5" Style="{StaticResource PrimaryButton}" Command="{Binding AddServerCmd}" Margin="8,0,0,0" Padding="14,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E710" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Добавить"/></StackPanel></Button>
       <Button x:Name="MoreBtn" Grid.Column="6" Style="{StaticResource GhostButton}" Margin="8,0,0,0"><Icon Glyph="E712" Size="16"/></Button>
     </Grid>

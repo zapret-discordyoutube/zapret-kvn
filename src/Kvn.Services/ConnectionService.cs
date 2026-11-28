@@ -22,6 +22,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
     public string? TunInterface => _session?.TunInterface;
     public DateTime? ConnectedAt { get; private set; }
+    /// The local SOCKS/HTTP ports of a TUN session listen on all addresses (devices of the home network use them); proxy mode always does.
+    public bool ShareLan { get; set; }
+    /// "IPv6 to the VPN server first": used only when the setting is on AND the network itself has IPv6 (else an attempt would only lose time).
+    public bool ServerIpv6First { get; set; } = true;
     /// Set false for tests and machines where the system proxy must stay untouched.
     public bool ApplySystemProxy { get; set; } = true;
     public event Action<LinkState>? StateChanged;
@@ -51,7 +55,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
                 var node = PlanNode.From(server.ToImported(), server.Id); var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
-                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json") : RuntimePlanner.PlanProxy(doc, node, env, "default.json");
+                bool v6 = ServerIpv6First && UplinkIpv6.Has();
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", shareLan: ShareLan, ipv6First: v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", ipv6First: v6);
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
