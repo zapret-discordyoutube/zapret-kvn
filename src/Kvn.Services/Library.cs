@@ -40,6 +40,8 @@ public sealed class StoredSubscription
     /// The user's own interval, hours; 0 = use the provider's or 24.
     public int UserIntervalHours { get; set; }
     public bool AutoUpdate { get; set; } = true;
+    /// `zapret-server-ids` of the last reply: the link name -> the catalogue server (a relay line carries `Via`). Empty = the header did not come.
+    public Dictionary<string, Kvn.Services.Reports.ServerRef> ServerIds { get; set; } = new();
     /// zapret | happ | incy | v2raytun | custom: the headers the request imitates.
     public string ClientProfile { get; set; } = "zapret";
     public string UserAgent { get; set; } = "";
@@ -100,7 +102,7 @@ public sealed class Library
     {
         var sub = new StoredSubscription { Id = NewId(url), Name = (name ?? "").Trim(), Url = (url ?? "").Trim() }; configure?.Invoke(sub);
         FetchResult result;
-        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); }
+        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
         catch (SubscriptionUnreachableException e) when (e.TunnelUntried && proxyPort <= 0)
         {
             lock (_gate)
@@ -136,12 +138,19 @@ public sealed class Library
         s.BackoffUntil = now + TimeSpan.FromMinutes(s.FailureCount == 1 ? 15 : s.FailureCount == 2 ? 60 : 360); s.LastError = FetchFailure.Sanitize(message);
     }
 
+    /// What the reply says about the catalogue ids of the service's servers (`Service`, whether it is the project's own, is set by the fetch) (`zapret-server-ids`, also on a 304: an unchanged subscription still refreshes the map).
+    static void NoteReportHeaders(StoredSubscription sub, IReadOnlyDictionary<string, string> headers)
+    {
+        string? Get(string name) => headers.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids);
+    }
+
     /// Refreshes one subscription. `proxyPort` > 0 = a VPN is connected and its HTTP port can carry the request (the second route).
     public async Task<UpdateOutcome> UpdateSubscriptionAsync(string id, int proxyPort = 0, FetchMode mode = FetchMode.Auto, bool force = false, CancellationToken ct = default)
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
         FetchResult result;
-        try { result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); }
+        try { result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };

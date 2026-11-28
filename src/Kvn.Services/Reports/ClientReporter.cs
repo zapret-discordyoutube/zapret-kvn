@@ -1,0 +1,414 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Kvn.Cores;
+namespace Kvn.Services.Reports;
+
+public enum SendStatus { Available, Sending, Sent, Queued, NotOurs }
+
+/// The last failure for the notice: what the path check found and what happened to the report. `DiagnosisText` is vpnbot's verdict text for this report (Russian, shown as is), or `ClientReporter.WaitingText` until it arrives; null - nothing to show yet
+/// (the check is running).
+public sealed record FailureReport(int Attempt, bool Checking, string? DiagnosisText, string? Detail, SendStatus Status);
+
+/// How the reporter talks to the ingest: one short connection per request, directly or through the app's local HTTP proxy.
+public interface IReportTransport
+{
+    /// POST /v1/reports: the status (null when nothing answered), the answer of an accepted batch and the `Date` header of the reply.
+    Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct);
+    Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct);
+}
+
+public sealed class HttpReportTransport : IReportTransport
+{
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15); public const int MaxReplyBytes = 64 * 1024;
+    static HttpClient Client(int? proxyPort) => new(new SocketsHttpHandler { UseProxy = proxyPort is > 0, Proxy = proxyPort is > 0 ? new System.Net.WebProxy($"http://127.0.0.1:{proxyPort}") : null, PooledConnectionLifetime = TimeSpan.Zero, ConnectTimeout = Timeout, AllowAutoRedirect = false }) { Timeout = Timeout };
+
+    /// One short connection per request (`Connection: close`).
+    public async Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct)
+    {
+        try
+        {
+            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/reports") { Content = new ByteArrayContent(body) }; request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); request.Headers.ConnectionClose = true;
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); var date = response.Headers.TryGetValues("Date", out var d) ? d.FirstOrDefault() : null; int status = (int)response.StatusCode; byte[]? reply = null;
+            if (status is 200 or 202) { try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length < MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.ToArray(); } catch (IOException) { } }
+            return (status, reply, date);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return (null, null, null); }
+    }
+
+    public async Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct)
+    {
+        try
+        {
+            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Get, url); request.Headers.ConnectionClose = true; using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); if ((int)response.StatusCode != 200) return null;
+            await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= maxBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); return all.Length <= maxBytes ? all.ToArray() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return null; }
+    }
+}
+
+/// Network side of the connection reports (port of `client_reports/reporter.py`): queue on disk, send directly first, then via the tunnel. The decisions (contract, classification, queue, token) live in `ReportContract`. Here: the install id,
+/// `GET /v1/network` (only directly - through the tunnel the ingest would see the VPN server's network), `POST /v1/reports` and the one functional HTTPS probe through the Xray relay after a VLESS connect (owner decision 19.11.2026). No timers: work
+/// runs when a report is queued and at start-up.
+/// Schema 3 (vpnbot «schema 3 live» / «completion live» 2026-11-19): the app sends facts, vpnbot judges and answers with a verdict per report, whose text goes onto the failure notice. A failure goes at once; when the path is checked (rarely:
+/// `PathCheckPerServerMs`, `PathCheckPerInstallMs`) the same report follows whole. The «Отправить отчёт» button is `ForceReport`. After a success the flow is measured through the session, once per server per `FlowCheckPerServerMs`.
+/// `enabled` false (a Dev build, a test run): nothing is written to the queue and nothing leaves; the notice and the path check still work.
+public sealed class ClientReporter
+{
+    public const string AppName = "zapret-kvn-next", Platform = "windows", WaitingText = "Разбор сбоя появится, когда отчёт дойдёт до сервиса.";
+    public const int AppErrorsPerBatch = 20;
+    public const long PathCheckPerServerMs = 24L * 3600 * 1000, PathCheckPerInstallMs = 10L * 60 * 1000, FlowCheckPerServerMs = 6L * 3600 * 1000;
+    static readonly HashSet<string> UdpSchemes = new() { "hysteria2", "hy2", "wireguard", "awg", "amneziawg", "wg", "tuic" };
+
+    readonly string _root; readonly AppIdentity _app; readonly bool _enabled; readonly ReportQueue _queue; readonly ReportContract.NetworkTokenCache _tokens; readonly IngestHostCache _ingest; readonly Random _random;
+    readonly Func<int?> _tunnelProxyPort; readonly Func<bool> _directIsDirect; readonly Action<string> _log; readonly Func<long> _now; readonly IReportTransport _transport; readonly BlockProbe? _probe; readonly Func<int?, Task<Check?>> _flowProbe; readonly NoDataProbe? _noDataProbe;
+    readonly Func<Relay, Task<string>> _relayCheck; readonly Func<AttemptDetails> _context; readonly Func<string, string?> _serverAddress; readonly AppErrors.Store _appErrors;
+    readonly ReportContract.ReportClock _clock = new(); readonly Dictionary<string, long> _sentOffsets = new(), _failedHosts = new(), _probedAt = new(), _flowCheckedAt = new(); readonly Dictionary<string, ServerVerdict> _verdicts = new();
+    readonly object _lock = new(), _failureLock = new(); readonly SemaphoreSlim _flushLock = new(1, 1); volatile bool _stoppedUntilNext; Pending? _failure;
+    public event Action<FailureReport?>? FailureChanged;
+    public bool Enabled => _enabled;
+
+    sealed class Pending(int attempt, ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, ProbeTarget? target, string name)
+    {
+        public readonly int Attempt = attempt; public readonly ServerRef? Ref = reference; public readonly string Scheme = scheme, Name = name; public ReportContract.AttemptFacts Facts = facts; public readonly long ElapsedMs = elapsedMs, AttemptedAtMs = attemptedAtMs; public readonly ProbeTarget? Target = target;
+        public bool Checking, Checked; public Relay? Relay; public Dictionary<string, Check> Checks = new(); public string? ProbedAddress; public object? Warp; public AttemptRecord? Record;
+        public SendStatus Status = reference is null && target is null ? SendStatus.NotOurs : SendStatus.Available;
+    }
+
+    public ClientReporter(string root, string appVersion, Func<int?> tunnelProxyPort, Func<bool>? directIsDirect = null, Action<string>? log = null, Func<long>? nowMs = null, IReportTransport? transport = null, BlockProbe? probe = null, Func<int?, Task<Check?>>? flowProbe = null,
+        NoDataProbe? noDataProbe = null, Func<Relay, Task<string>>? relayCheck = null, Func<AttemptDetails>? context = null, Func<string, string?>? serverAddress = null, bool enabled = false, Random? random = null)
+    {
+        _root = root; _enabled = enabled; _log = log ?? (_ => { }); _now = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); if (!_enabled) _log("[client-report] off (a Dev build or a test run): nothing is written or sent");
+        _app = new AppIdentity(AppName, SafeVersion(appVersion), Platform); _queue = new ReportQueue(Path.Combine(root, "queue.jsonl"));
+        // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an older version is left behind and a fresh one is asked (the value itself stays opaque)
+        _tokens = new ReportContract.NetworkTokenCache(Path.Combine(root, "network-token-2")); _ingest = new IngestHostCache(Path.Combine(root, "ingest-hosts")); _random = random ?? Random.Shared; _tunnelProxyPort = tunnelProxyPort; _directIsDirect = directIsDirect ?? (() => true);
+        _transport = transport ?? new HttpReportTransport(); _probe = probe; _flowProbe = flowProbe ?? (port => ReportProbes.MeasureFlowAsync(port)); _noDataProbe = noDataProbe; _relayCheck = relayCheck ?? (async r => await ReportProbes.RelayHealthAsync(r, ReportProbes.HttpsEndpoints, TimeSpan.FromSeconds(10)));
+        _context = context ?? (() => new AttemptDetails()); _serverAddress = serverAddress ?? (_ => null); _appErrors = new AppErrors.Store(Path.Combine(root, "app-errors.json"), _now);
+    }
+
+    static string SafeVersion(string? version) { var cleaned = new string((version ?? "").Where(c => (c < 128 && char.IsLetterOrDigit(c)) || c is '.' or '+' or '-').ToArray()); cleaned = cleaned.Length > 32 ? cleaned[..32] : cleaned; return cleaned.Length > 0 ? cleaned : "0"; }
+
+    // ---- entry points (any thread; work goes to the thread pool) ----
+
+    /// One finished attempt; `relay` asks for the VLESS probe before the verdict. A report is written only for a server of the service; the path check and the notice work for any server.
+    public Task OnAttempt(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay = null, ProbeTarget? target = null, int attempt = 0, string name = "", object? warp = null)
+    {
+        if (reference is null && (facts.Succeeded || facts.Cancelled) && relay is null) { if (facts.Succeeded) ClearFailure(); return Task.CompletedTask; }
+        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp));
+    }
+
+    /// A new connection attempt: the previous failure leaves the notice.
+    public void BeginAttempt(int attempt) { bool cleared = false; lock (_failureLock) { if (_failure is not null && _failure.Attempt != attempt) { _failure = null; cleared = true; } } if (cleared) FailureChanged?.Invoke(null); }
+
+    /// The «Отправить отчёт» button: a failure without a report yet is written and the queue is sent now. The result arrives through `FailureChanged`.
+    public Task ForceReport()
+    {
+        var pending = _failure; if (pending is null || (pending.Ref is null && ForeignOf(pending) is null)) return Task.CompletedTask;
+        pending.Status = SendStatus.Sending; Publish(pending);
+        return Spawn(async () =>
+        {
+            try { if (pending.Record is null) pending.Record = WriteFailure(pending, flush: false); _stoppedUntilNext = false; await FlushAsync(wait: true); }
+            finally { pending.Status = StatusOf(pending); _log($"[client-report] report by button: {(pending.Status == SendStatus.Sent ? "sent" : "queued")}"); Publish(pending); }
+        });
+    }
+
+    public Task Flush() => _stoppedUntilNext || !_enabled ? Task.CompletedTask : Spawn(() => FlushAsync());
+
+    /// Ask `GET /v1/network` now, while requests are really direct (no TUN session): app start, the start of a connection, after a disconnect. In TUN mode the token cannot be asked later.
+    public Task PrefetchToken() => !_enabled || !_directIsDirect() || !_tokens.NeedsRefresh(_now()) ? Task.CompletedTask : Spawn(RefreshTokenAsync);
+
+    async Task Spawn(Func<Task> work) { try { await Task.Run(work); } catch (Exception e) { _log($"[client-report] failed: {e.GetType().Name}"); } }   // never let a report break the app
+
+    // ---- work ----
+
+    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp)
+    {
+        bool udp = UdpSchemes.Contains((scheme ?? "").ToLowerInvariant()); Relay? noData = null; Check? health = null;
+        if (relay is not null)
+        {
+            var started = Environment.TickCount64; var result = await _relayCheck(relay); long waited = Environment.TickCount64 - started; elapsedMs += waited; bool passed = result == ReportChecks.Answered;
+            facts = new ReportContract.AttemptFacts(Succeeded: passed, TrafficFailed: !passed); noData = passed ? null : relay; if (!passed) health = new Check(result, Math.Min(waited, ReportChecks.MaxCheckMs));
+            _log($"[client-report] VLESS check through the server: {(passed ? "passed" : "no answer")}");
+        }
+        facts = facts with { UdpTransport = udp };
+        if (facts.Cancelled || facts.Succeeded)
+        {
+            var found = new Dictionary<string, Check>();
+            if (facts.Succeeded) { var flow = await CheckFlow(target); if (flow is not null) found["flow"] = flow; ClearFailure(); }
+            if (reference is not null) Write(reference, ReportContract.OutcomeOf(facts), elapsedMs, attemptedAtMs, Details(target, null, warp), carrier: CarrierOf(target, scheme), coreCode: "", found: found);
+            return;
+        }
+        var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp };
+        if (health is not null && ReportContract.AttemptCoreCode(facts).Length == 0) pending.Checks[ReportChecks.Health] = health;   // a fact the app already has (vpnbot 2026-11-20): it costs no traffic, so no rarity limit; it goes with the first copy
+        await OnFailure(pending);
+    }
+
+    async Task OnFailure(Pending pending)
+    {
+        lock (_failureLock) _failure = pending; Publish(pending); var target = pending.Target; bool direct = _directIsDirect();
+        bool noData = pending.Relay is not null && _noDataProbe is not null && target is not null && ProbeSlot(target);
+        bool path = pending.Relay is null && target is not null && _probe is not null && direct && ReportProbes.NeedsPathCheck(ReportContract.AttemptCoreCode(pending.Facts)) && ProbeSlot(target);
+        // Completion (vpnbot «completion live» 2026-11-19): the core's part goes at once, so the panel sees the failure without waiting for the probes and the attempt is placed in the network it was made from; the same report whole follows after the check.
+        pending.Record = WriteFailure(pending, complete: noData || path ? false : null); pending.Status = StatusOf(pending); Publish(pending);
+        if (noData)
+        {
+            // the tunnel was up and carried nothing: the path to the server is proven, only the no-data probes say more (owner 2026-11-19: no probe that cannot change the answer)
+            pending.Checking = true; Publish(pending);
+            try { foreach (var kv in await _noDataProbe!.RunAsync(pending.Relay!, direct)) pending.Checks[kv.Key] = kv.Value; } catch (Exception e) { _log($"[client-report] no-data check failed: {e.GetType().Name}"); }   // a probe never breaks a report
+        }
+        else if (path)
+        {
+            // in TUN mode a "direct" socket follows the user's routing: the probes would test the VPN, not the path
+            pending.Checking = true; Publish(pending); PathFacts facts;
+            try { facts = await _probe!.RunAsync(target!, KnownAddress(target!)); } catch (Exception e) { _log($"[client-report] path check failed: {e.GetType().Name}"); facts = PathFacts.Empty; }
+            foreach (var kv in facts.Checks) pending.Checks[kv.Key] = kv.Value; pending.ProbedAddress = facts.ProbedAddress;
+            if (facts.ProbedAddress is not null) TakeSlot(_probedAt, "ip:" + facts.ProbedAddress, PathCheckPerServerMs);
+        }
+        if (pending.Checking)
+        {
+            pending.Checking = false; pending.Checked = true; _log($"[client-report] path check -> {Summary(pending.Checks)}");
+            // everything that can be sent goes by itself (owner 2026-11-19: «send everything we possibly can automatically, even without the button»); a server of the user's own goes in full (address, port, protocol, name)
+            if (pending.Record is { } first) pending.Record = WriteFailure(pending, complete: true, reportId: first.ReportId);
+        }
+        pending.Status = StatusOf(pending); Publish(pending);
+    }
+
+    AttemptRecord? WriteFailure(Pending p, bool flush = true, bool? complete = null, string reportId = "")
+    {
+        var foreign = p.Ref is null ? ForeignOf(p) : null; if (p.Ref is null && foreign is null) return null;
+        return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete, reportId: reportId);
+    }
+
+    static string CarrierOf(ProbeTarget? target, string scheme) => target is not null ? target.Carrier : ReportChecks.CarrierOf(scheme);
+    string? KnownAddress(ProbeTarget target) { try { return _serverAddress(target.Host); } catch (Exception) { return null; } }   // the address the start itself used: then no DNS probe is needed
+
+    /// At most one check per install in `PathCheckPerInstallMs` and per server host and server IP in `PathCheckPerServerMs` (rows sharing an IP, e.g. «через Россию», share it).
+    bool ProbeSlot(ProbeTarget target)
+    {
+        var address = ReportProbes.LiteralAddress(target.Host) ?? KnownAddress(target); var keys = new List<(string, long)> { ("install", PathCheckPerInstallMs), ("host:" + target.Host, PathCheckPerServerMs) }; if (address is not null) keys.Add(("ip:" + address, PathCheckPerServerMs));
+        var now = _now(); lock (_lock) { if (keys.Any(k => _probedAt.TryGetValue(k.Item1, out var at) && now - at < k.Item2)) return false; }
+        foreach (var (key, interval) in keys) TakeSlot(_probedAt, key, interval); return true;
+    }
+
+    /// `flow` after a success: at most once per server per `FlowCheckPerServerMs`, TCP lines only.
+    async Task<Check?> CheckFlow(ProbeTarget? target)
+    {
+        if (target is null || target.Carrier != "tcp" || _probe is null || !TakeSlot(_flowCheckedAt, target.Host, FlowCheckPerServerMs)) return null;
+        var port = _tunnelProxyPort(); Check? flow; try { flow = await _flowProbe(port is > 0 ? port : null); } catch (Exception) { flow = null; }
+        _log("[client-report] flow check -> " + (flow is not null ? $"{flow.R}, {flow.B} B, {flow.Ms} ms" : "not run")); return flow;
+    }
+
+    bool TakeSlot(Dictionary<string, long> stamps, string key, long intervalMs)
+    {
+        var now = _now(); lock (_lock) { if (stamps.TryGetValue(key, out var last) && now - last < intervalMs) return false; foreach (var stale in stamps.Where(kv => now - kv.Value >= PathCheckPerServerMs).Select(kv => kv.Key).ToList()) stamps.Remove(stale); stamps[key] = now; return true; }
+    }
+
+    ForeignServer? ForeignOf(Pending p) => p.Target is null ? null : ReportContract.ForeignOf(p.Target.Host, p.Target.Protocol.Length > 0 ? p.Target.Protocol : p.Scheme, p.Name);
+
+    /// The report's details: the common part from `context` and this server's address, port, transport.
+    AttemptDetails Details(ProbeTarget? target, string? probedAddress, object? warp = null)
+    {
+        AttemptDetails baseDetails; try { baseDetails = _context(); } catch (Exception) { baseDetails = new AttemptDetails(); }
+        if (target is null) return ReportContract.Cleaned(baseDetails);
+        string? noted; try { noted = _serverAddress(target.Host); } catch (Exception) { noted = null; }
+        return ReportContract.Cleaned(baseDetails with { ServerIp = ReportProbes.LiteralAddress(target.Host) ?? noted ?? probedAddress, Port = target.Port, Transport = target.Transport, Security = target.Security });
+    }
+
+    SendStatus StatusOf(Pending p)
+    {
+        if (p.Record is null) return p.Ref is null && ForeignOf(p) is null ? SendStatus.NotOurs : SendStatus.Available;
+        var line = ReportContract.QueueLine(p.Record); return _queue.Pending(_now()).Any(r => ReportContract.QueueLine(r) == line) ? SendStatus.Queued : SendStatus.Sent;
+    }
+
+    void Publish(Pending p)
+    {
+        if (!ReferenceEquals(_failure, p)) return; ServerVerdict? verdict; lock (_lock) verdict = p.Record is not null && _verdicts.TryGetValue(p.Record.ReportId, out var v) ? v : null;
+        string? text, detail; if (verdict is not null) { text = verdict.Text; detail = verdict.Detail; } else if (p.Record is not null && !p.Checking) { text = WaitingText; detail = null; } else { text = null; detail = null; }
+        FailureChanged?.Invoke(new FailureReport(p.Attempt, p.Checking, text, detail, p.Status));
+    }
+
+    void ClearFailure() { bool had; lock (_failureLock) { had = _failure is not null; _failure = null; } if (had) FailureChanged?.Invoke(null); }
+
+    AttemptRecord? Write(ServerRef? reference, Outcome outcome, long elapsedMs, long attemptedAtMs, AttemptDetails? details = null, ForeignServer? foreign = null, bool flush = true, string carrier = "tcp", string coreCode = "", Dictionary<string, Check>? found = null, bool? complete = null, string reportId = "")
+    {
+        if ((reference is null && foreign is null) || !_enabled) return null;
+        if (_tokens.NeedsRefresh(_now())) RefreshTokenAsync().GetAwaiter().GetResult();
+        var record = new AttemptRecord(reference?.ServerId ?? "", reference?.Product ?? "", outcome, "", "", Math.Max(0, Math.Min(elapsedMs, ReportContract.MaxElapsedMs)), attemptedAtMs, _tokens.Current(_now()), foreign, ReportContract.Cleaned(details ?? new AttemptDetails()),
+            reportId.Length > 0 ? reportId : ReportContract.NewReportId(), reference?.Via ?? "", ReportChecks.Carriers.Contains(carrier) ? carrier : "tcp", ReportChecks.CoreCodeOf(coreCode), ReportChecks.Ordered(found ?? new Dictionary<string, Check>()), complete);
+        _queue.Add(record);
+        var who = reference is not null ? $"{reference.Product}/{reference.ServerId}" + (reference.Via.Length > 0 ? $" via {reference.Via}" : "") : $"foreign {foreign?.Protocol}"; var code = record.CoreCode.Length > 0 ? " " + record.CoreCode : ""; var part = complete switch { false => ", first copy", true => ", completion", _ => "" };
+        _log($"[client-report] {who} {outcome.ToString().ToLowerInvariant()}{code}, {record.ChecksOrEmpty.Count} checks{part}, queued {_queue.Size()}");
+        if (flush) { _stoppedUntilNext = false; _ = Flush(); }
+        return record;
+    }
+
+    async Task FlushAsync(bool wait = false)
+    {
+        if (!_enabled) return; if (!await _flushLock.WaitAsync(wait ? Timeout.Infinite : 0)) return;
+        try
+        {
+            while (true)
+            {
+                var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
+                if (batch.Count == 0) { await FlushAppErrorsAsync(); return; }
+                // a refused batch is split until the refused reports stand alone: the good ones are never lost
+                var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
+            }
+        }
+        finally { _flushLock.Release(); }
+    }
+
+    /// `ReportContract.Deliver` with asynchronous sends (the split rules are the same).
+    static async Task<SendAction?> DeliverAsync<T>(IReadOnlyList<T> batch, Func<IReadOnlyList<T>, Task<SendAction>> send, Action<IReadOnlyList<T>, SendAction> resolved, int[]? budget = null)
+    {
+        budget ??= new[] { ReportContract.SplitBudget }; var action = await send(batch);
+        if (action == SendAction.Remove || (action == SendAction.Drop && (batch.Count == 1 || budget[0] < 2))) { resolved(batch, action); return null; }
+        if (action != SendAction.Drop) return action; budget[0] -= 2; int half = batch.Count / 2;
+        foreach (var part in new[] { batch.Take(half).ToList(), batch.Skip(half).ToList() }) { var stopped = await DeliverAsync(part, send, resolved, budget); if (stopped is not null) return stopped; }
+        return null;
+    }
+
+    void Resolved(IReadOnlyList<AttemptRecord> part, SendAction action) { _queue.Remove(part); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} report(s), removed"); }
+
+    /// An app error not about any server (crash, start without a server, subscription, update, permission, storage): a code and, for a crash, frames - never a message, path, address or URL. Goes with the next send. Written at once (a crash may end the
+    /// process); sent from a background thread.
+    public void OnAppError(AppError error, long? atMs = null)
+    {
+        if (!_enabled) return; AttemptDetails details; try { details = _context(); } catch (Exception) { details = new AttemptDetails(); }
+        var record = _appErrors.Add(error, _app.Version, _tokens.Current(_now()), details, atMs); if (record is null) return;
+        _log($"[client-report] app error {error.Code} ({error.Step}), times: {record.Count}"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    /// App errors after the reports, through the same names, clock and split; a stop leaves them for later.
+    async Task FlushAppErrorsAsync()
+    {
+        while (true)
+        {
+            var due = _appErrors.Due(AppErrorsPerBatch); if (due.Count == 0) return;
+            var stopped = await DeliverAsync<AppErrorRecord>(due, part => SendCorrectedAsync(part, SendAppErrorsOnceAsync), (part, action) => { _appErrors.Sent(part); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} app error(s), removed"); });
+            if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
+        }
+    }
+
+    async Task<SendAction?> SendAppErrorsOnceAsync(IReadOnlyList<AppErrorRecord> batch)
+    {
+        var installId = InstallId();
+        foreach (var (via, proxyPort) in Routes())
+        {
+            long offset = _clock.Applied(); var items = new JsonArray(batch.Select(r => (JsonNode)AppErrors.RecordJson(installId, AppName, Platform, r, via, offset)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
+            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+            {
+                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
+                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
+                _log($"[client-report] app errors {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+            }
+        }
+        return null;
+    }
+
+    /// A refusal right after the ingest's clock was first learnt is sent once more in its time.
+    async Task<SendAction> SendCorrectedAsync<T>(IReadOnlyList<T> batch, Func<IReadOnlyList<T>, Task<SendAction?>>? once = null)
+    {
+        var one = once ?? (b => SendOnceAsync((IReadOnlyList<AttemptRecord>)b)); long used = _clock.Applied(); var action = await SendAsync(batch, one);
+        if (action != SendAction.Drop || _clock.Applied() == used) return action;
+        _log($"[client-report] the PC clock is {-_clock.Applied() / 1000} s off the ingest: resent in its time"); return await SendAsync(batch, one);
+    }
+    Task<SendAction> SendCorrectedAsync(IReadOnlyList<AttemptRecord> batch) => SendCorrectedAsync<AttemptRecord>(batch, null);
+
+    /// Directly, then through the tunnel; up to `TriesPerPath` ingest names on each path. When no name answered, the feed of names is asked once and the send repeated.
+    async Task<SendAction> SendAsync<T>(IReadOnlyList<T> batch, Func<IReadOnlyList<T>, Task<SendAction?>> once)
+    {
+        if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync();
+        var action = await once(batch);
+        if (action is null && _ingest.FeedDue(_now(), nothingAnswered: true) && await RefreshFeedAsync()) action = await once(batch);
+        if (action is null) { _log($"[client-report] batch {batch.Count} not sent: no ingest name answered"); return SendAction.TryOtherPath; }
+        return action.Value;
+    }
+
+    List<(string Via, int? Port)> Routes()
+    {
+        var routes = new List<(string, int?)>(); if (_directIsDirect()) routes.Add((ReportContract.SentDirect, null)); var port = _tunnelProxyPort();
+        if (port is > 0) routes.Add((ReportContract.SentTunnel, port)); else if (!_directIsDirect()) routes.Add((ReportContract.SentTunnel, null));   // a TUN session without a local HTTP inbound: a request without a proxy is captured by the TUN itself; it is still labelled tunnel, and the ingest takes no network from the source of a tunnel report
+        return routes;
+    }
+
+    async Task<SendAction?> SendOnceAsync(IReadOnlyList<AttemptRecord> batch)
+    {
+        var installId = InstallId();
+        foreach (var (via, proxyPort) in Routes())
+        {
+            long offset = _clock.Applied(); Dictionary<string, long> sent; lock (_lock) sent = new(_sentOffsets); var body = Encoding.UTF8.GetBytes(ReportContract.BatchJson(installId, _app, batch, via, offset, sent));
+            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+            {
+                var (status, reply, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
+                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
+                _log($"[client-report] batch {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}");
+                if (action == SendAction.Remove) { NoteSentOffsets(batch, offset, sent); NoteVerdicts(batch, ReportContract.ParseReply(reply, batch.Count)); }
+                return action;
+            }
+        }
+        return null;
+    }
+
+    void NoteSentOffsets(IReadOnlyList<AttemptRecord> batch, long offset, Dictionary<string, long> sent)
+    {
+        lock (_lock) { foreach (var r in batch) if (r.ReportId.Length > 0) _sentOffsets[r.ReportId] = sent.TryGetValue(r.ReportId, out var o) ? o : offset; while (_sentOffsets.Count > 256) _sentOffsets.Remove(_sentOffsets.Keys.First()); }
+    }
+
+    /// Keep vpnbot's verdicts by report_id and show the one of the failure on the notice.
+    void NoteVerdicts(IReadOnlyList<AttemptRecord> batch, List<ServerVerdict?> verdicts)
+    {
+        lock (_lock) { for (int i = 0; i < batch.Count; i++) if (verdicts[i] is not null && batch[i].ReportId.Length > 0) _verdicts[batch[i].ReportId] = verdicts[i]!; while (_verdicts.Count > 64) _verdicts.Remove(_verdicts.Keys.First()); }
+        var pending = _failure;
+        if (pending?.Record is not null) { ServerVerdict? v; lock (_lock) v = _verdicts.GetValueOrDefault(pending.Record.ReportId); if (v is not null) { _log($"[client-report] verdict: {v.Detail} ({v.Level}, {v.Confidence})"); pending.Status = StatusOf(pending); Publish(pending); } }
+    }
+
+    List<string> HostOrder()
+    {
+        var now = _now(); HashSet<string> failed; lock (_lock) { foreach (var h in _failedHosts.Where(kv => now - kv.Value >= IngestHosts.FailedForMs).Select(kv => kv.Key).ToList()) _failedHosts.Remove(h); failed = _failedHosts.Keys.ToHashSet(); }
+        return IngestHosts.Order(_ingest.Hosts(), failed, list => { for (int i = list.Count - 1; i > 0; i--) { int j = _random.Next(i + 1); (list[i], list[j]) = (list[j], list[i]); } });
+    }
+
+    void NoteFailed(string host) { lock (_lock) _failedHosts[host] = _now(); }
+    void LearnClock(string? date) => _clock.Learn(ReportContract.DateHeaderMs(date), _now());
+
+    /// Ingest names from the zapret-links feed (entry pages on script.google.com and the gist), directly, then through the tunnel. True when at least one name was learnt.
+    async Task<bool> RefreshFeedAsync()
+    {
+        _ingest.NoteFeedAttempt(_now());
+        foreach (var (_, proxyPort) in Routes())
+            foreach (var feed in IngestHosts.Feeds)
+            {
+                var text = await _transport.GetAsync(feed, proxyPort, IngestHosts.MaxFeedBytes, CancellationToken.None); var hosts = text is not null ? IngestHosts.ParseFeed(Encoding.UTF8.GetString(text)) : new List<string>();
+                if (hosts.Count > 0) { _ingest.Store(hosts, _now()); _log($"[client-report] ingest names from the feed {new Uri(feed).Host}: {hosts.Count}"); return true; }
+            }
+        _log("[client-report] the feed of ingest names did not answer"); return false;
+    }
+
+    /// `GET /v1/network` only directly: through the tunnel the ingest would see the VPN server's network.
+    async Task RefreshTokenAsync()
+    {
+        if (!_directIsDirect()) return; if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync(); JsonNode? data = null;
+        foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+        {
+            var text = await _transport.GetAsync($"https://{host}/v1/network?install_id={InstallId()}", null, 4096, CancellationToken.None); if (text is null) { NoteFailed(host); continue; }
+            try { data = JsonNode.Parse(Encoding.UTF8.GetString(text)); } catch (Exception e) when (e is JsonException or DecoderFallbackException) { data = null; }
+            break;
+        }
+        if (data is JsonObject o && o["network_token"] is JsonValue v && v.TryGetValue<string>(out var token) && ReportContract.IsNetworkToken(token)) { _tokens.Store(new ReportContract.NetworkToken(token, _now())); _log("[client-report] network token received"); }
+    }
+
+    string InstallId()
+    {
+        lock (_lock)
+        {
+            var path = Path.Combine(_root, "install-id");
+            try { var value = File.ReadAllText(path).Trim(); if (ReportContract.IsInstallId(value)) return value; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var fresh = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); Directory.CreateDirectory(_root); File.WriteAllText(path, fresh); return fresh;
+        }
+    }
+
+    /// The probes for the log: names, results and times, no addresses.
+    static string Summary(Dictionary<string, Check> found) => found.Count == 0 ? "no probe" : string.Join(' ', ReportChecks.Ordered(found).Select(p => $"{p.Item1}={p.Item2.R}/{p.Item2.Ms}ms" + (p.Item2.B is not null ? $"/{p.Item2.B}B" : "")));
+}

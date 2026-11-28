@@ -56,6 +56,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public static readonly TimeSpan WarpDirectRetry = TimeSpan.FromSeconds(600), WarpMasqueBudget = TimeSpan.FromSeconds(12);
     /// The account was registered through the running VPN: the connection has to restart so that it enters through the hop.
     public event Action? WarpAccountRegistered;
+    /// A connect attempt ended (connected, failed or cancelled): the facts the client reports are made of.
+    public event Action<Kvn.Services.Reports.ConnectAttempt>? Attempt;
+    int _attemptNumber;
     /// Test seam: how the direct routes reach the API (null: the real ones). A test makes them fail like a provider that resets the request; the registration through the VPN stays real.
     public WarpRequester? WarpDirectRequester { get; set; }
     public const string WarpDirectFailed = "Не удалось зарегистрировать аккаунт WARP напрямую: провайдер блокирует запрос. Это подключение идёт без входа через WARP, адрес сервера на этот раз виден провайдеру. После подключения аккаунт будет зарегистрирован через VPN, и вход через WARP включится сам.";
@@ -215,6 +218,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
             Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber);
             ConnectionSession? session = null;
             try
             {
@@ -277,12 +281,15 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
+                    Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
                 if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }
                 if (_registerWarpViaVpn) { var vpnPort = session.HttpPort; _ = Task.Run(() => RegisterWarpViaVpnAsync(vpnPort, server)); }
                 if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
             }
-            catch
+            catch (Exception attemptError)
             {
+                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0));
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
                 _session = null; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
             }

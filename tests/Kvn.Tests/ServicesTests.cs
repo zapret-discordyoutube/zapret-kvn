@@ -20,6 +20,8 @@ sealed class RealBodyServer : IDisposable
     public string? Etag { get; set; }
     /// When set, every answer is this status with the reason text as its body (a provider that refuses).
     public int? Status { get; set; }
+    /// Extra header lines of every answer (each ends with CRLF), like the service's own headers.
+    public string ExtraHeaders { get; set; } = "";
     public RealBodyServer(byte[] body)
     {
         Body = body; _l.Start();
@@ -34,8 +36,8 @@ sealed class RealBodyServer : IDisposable
                     LastUserAgent = req.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
                     string head; byte[] body = Body;
                     if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"; }
-                    else if (Etag != null && req.Contains($"If-None-Match: {Etag}", StringComparison.OrdinalIgnoreCase)) { body = Array.Empty<byte>(); head = $"HTTP/1.1 304 Not Modified\r\nETag: {Etag}\r\nConnection: close\r\n\r\n"; }
-                    else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\nprofile-title: Test%20Sub\r\nprofile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
+                    else if (Etag != null && req.Contains($"If-None-Match: {Etag}", StringComparison.OrdinalIgnoreCase)) { body = Array.Empty<byte>(); head = $"HTTP/1.1 304 Not Modified\r\nETag: {Etag}\r\n{ExtraHeaders}Connection: close\r\n\r\n"; }
+                    else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}{ExtraHeaders}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\nprofile-title: Test%20Sub\r\nprofile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
                     await s.WriteAsync(Encoding.ASCII.GetBytes(head)); await s.WriteAsync(body);
                 }
             }
