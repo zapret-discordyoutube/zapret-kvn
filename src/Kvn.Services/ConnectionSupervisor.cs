@@ -52,6 +52,15 @@ public sealed class ConnectionSupervisor : IDisposable
         catch { if (NetworkFingerprint.Current().Length == 0) _retryOnNetwork = true; throw; }   // no network at all: try again when it returns
     }
 
+    /// Move a running tunnel to another server: through the running front when both are servers of its pool (no restart, nothing else is touched), otherwise a full reconnect.
+    public async Task SwitchAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
+    {
+        if (manual) { ResetCycle(true); _manualHold = true; }
+        _desired = true; _mode = mode; _lastTarget = server;
+        if (await _conn.TrySwitchAsync(server, ct)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
+        await _conn.DisconnectAsync(); await ConnectAsync(server, mode, false, ct);
+    }
+
     public async Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; await _conn.DisconnectAsync(); }
 
     /// Restart the connection on `server` by the app's own decision (the selected server changed in a refreshed subscription): not a manual choice, nothing is pinned.

@@ -43,6 +43,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action? ZapretConflict;
     /// Masking ("Маскировка"): a connect runs a masked COPY of the server, built from the current settings (and the trial of "Подбор"). Null: no masking.
     public MaskingRuntime? Masking { get; set; }
+    /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
+    public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
+    JsonObject? _plan;
     /// The history of traffic: a session is opened when the tunnel comes up and closed when it ends; the traffic of each program is written into it every two seconds.
     public TrafficHistory? History { get; set; }
     /// The programs' traffic of the running session, every two seconds (the list is the whole session so far).
@@ -93,11 +96,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
-                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", shareLan: ShareLan, ipv6First: v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", ipv6First: v6);
+                var pool = node.Core != Kvn.Domain.ProtocolCore.SingBox ? null : PoolProvider?.Invoke().Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
-                _session = session;
+                _session = session; _plan = plan;
                 if (mode == TunnelMode.Proxy && ApplySystemProxy) _proxy.Enable("127.0.0.1", session.HttpPort);
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
@@ -145,6 +149,14 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
         }
         finally { _gate.Release(); }
+    }
+
+    /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front).
+    public async Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default)
+    {
+        if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
+        try { await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0); } catch (SessionException) { return false; }
+        Current = server; return true;
     }
 
     /// One real request through the running tunnel (the "ping" of the connected server).

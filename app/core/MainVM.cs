@@ -50,6 +50,7 @@ public sealed class MainVM : Obs
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
         _conn.ProcessStats += snaps => _post(() => History.SetLive(snaps));
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
+        _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) == Kvn.Domain.ProtocolCore.SingBox).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         _lib = new Library(new StateStore(_paths.StateFile), new SubscriptionService(Version));
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
@@ -93,7 +94,7 @@ public sealed class MainVM : Obs
         _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => AppendToFile(new LogLine { Level = "INFO", Source = "app", Text = s }); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
-        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
+        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; if (State == ConnState.On && _lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } target && Selected != CurrentServer) { try { await _sup.SwitchAsync(target, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); CurrentServer = Selected; _lib.Select(target.Id); return; } catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException) { Log("WARN", "core", "Переключение: " + e.Message); } } if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
         PingSelectedCmd = Cmd.Async(async () =>
         {
             if (Selected == null) return;
