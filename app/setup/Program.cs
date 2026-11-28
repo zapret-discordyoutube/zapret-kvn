@@ -1,5 +1,6 @@
 // Zapret KVN installer: one window (folder, shortcuts, autostart), progress, "Apps & features" registration.
-// Silent mode for scripts: ZapretKVN-Setup.exe /S [/DIR=C:\path] [/NODESKTOP] [/AUTOSTART]
+// Silent mode (also what the app's own updater uses): ZapretKVN-Setup.exe /S [/DIR=C:\path] [/NODESKTOP] [/AUTOSTART] [/RUN]
+// Over an existing installation the folder, the autostart entry and the desktop shortcut are kept as they are, unless the command line says otherwise; /RUN starts the program when the work is done.
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
@@ -13,20 +14,43 @@ static class Program
     public static string Version => Assembly.GetExecutingAssembly().GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "0";
     public static string DefaultDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Zapret KVN");
 
+    /// The folder of the installation that is already there (the uninstall entry the installer wrote last time), or null when the program is not installed or the folder is gone.
+    public static string? ExistingDir()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(UninstallKey); var d = (k?.GetValue("InstallLocation") as string)?.Trim().TrimEnd('\\');
+            return d is { Length: > 3 } && File.Exists(Path.Combine(d, "ZapretKVN.exe")) ? d : null;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or IOException or UnauthorizedAccessException) { return null; }
+    }
+    public static bool AutostartIsOn() { try { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("ZapretKVN") is string { Length: > 0 }; } catch (Exception e) when (e is System.Security.SecurityException or IOException) { return false; } }
+    public static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Zapret KVN.lnk");
+
     [STAThread]
     static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        string dir = DefaultDir; bool silent = false, desktop = true, autostart = false;
+        var existing = ExistingDir();
+        string? dirArg = null; bool silent = false, run = false, desktopOff = false, autostartOn = false;
         foreach (var a in args)
         {
             if (a.Equals("/S", StringComparison.OrdinalIgnoreCase) || a.Equals("/SILENT", StringComparison.OrdinalIgnoreCase)) silent = true;
-            else if (a.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase)) dir = a[5..].Trim('"');
-            else if (a.Equals("/NODESKTOP", StringComparison.OrdinalIgnoreCase)) desktop = false;
-            else if (a.Equals("/AUTOSTART", StringComparison.OrdinalIgnoreCase)) autostart = true;
+            else if (a.StartsWith("/DIR=", StringComparison.OrdinalIgnoreCase)) dirArg = a[5..].Trim('"');
+            else if (a.Equals("/NODESKTOP", StringComparison.OrdinalIgnoreCase)) desktopOff = true;
+            else if (a.Equals("/AUTOSTART", StringComparison.OrdinalIgnoreCase)) autostartOn = true;
+            else if (a.Equals("/RUN", StringComparison.OrdinalIgnoreCase)) run = true;
         }
-        if (silent) { try { Install(dir, desktop, autostart, null); return 0; } catch (Exception e) { File.WriteAllText(Path.Combine(Path.GetTempPath(), "zapretkvn-setup-error.txt"), e.ToString()); return 1; } }
-        Application.Run(new InstallerForm(dir));
+        // the folder: what the command line says, else where the program already is, else the default one
+        var dir = dirArg ?? existing ?? DefaultDir;
+        // an update keeps the user's choices: the desktop shortcut only if it is there, the autostart only if it is on (a fresh install offers both defaults)
+        bool desktop = !desktopOff && (existing is null || File.Exists(DesktopLink)), autostart = autostartOn || (existing is not null && AutostartIsOn());
+        if (silent)
+        {
+            try { Install(dir, desktop, autostart, null); if (run) Process.Start(new ProcessStartInfo(Path.Combine(dir, "ZapretKVN.exe")) { UseShellExecute = false, WorkingDirectory = dir }); return 0; }
+            catch (Exception e) { File.WriteAllText(Path.Combine(Path.GetTempPath(), "zapretkvn-setup-error.txt"), e.ToString()); return 1; }
+        }
+        Application.Run(new InstallerForm(dir, desktop, autostart, existing is not null));
         return 0;
     }
 

@@ -18,9 +18,21 @@ public static class UpdateSettings
     /// The installed version as four numbers (`0.9.0.N`): the Dev line numbers its builds in the fourth.
     public static string InstalledVersion() { var v = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 9, 0, 0); return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}.{Math.Max(0, v.Revision)}"; }
 
-    /// Start the installer of a downloaded update quietly over the current installation; the caller then closes the app (the installer replaces its files).
-    public static void LaunchInstaller(string installerPath, string installDirectory)
+    /// The folder the installer has to write into: the package root. The app runs from `<root>\\app\\` (the small launcher `ZapretKVN.exe` sits in the root), so a caller that passes the app's own folder gets its parent.
+    public static string PackageRoot(string appDirectory)
     {
-        var psi = new ProcessStartInfo(installerPath) { UseShellExecute = true }; psi.ArgumentList.Add("/S"); psi.ArgumentList.Add("/DIR=" + installDirectory.TrimEnd('\\')); Process.Start(psi);
+        var dir = appDirectory.TrimEnd('\\', '/');
+        return string.Equals(Path.GetFileName(dir), "app", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(dir) is { Length: > 0 } parent && File.Exists(Path.Combine(parent, "ZapretKVN.exe")) ? parent : dir;
+    }
+
+    /// The arguments of a silent update by the installer: no window (`/S`), the same folder as the running copy, and `/RUN` so that the installer starts the program again when it is done.
+    public static IReadOnlyList<string> InstallerArguments(string appDirectory) => new[] { "/S", "/RUN", "/DIR=" + PackageRoot(appDirectory) };
+
+    /// Start the installer of a downloaded update silently over the current installation; the caller then closes the app (the installer replaces its files and starts it again).
+    public static void LaunchInstaller(string installerPath, string appDirectory)
+    {
+        var psi = new ProcessStartInfo(installerPath) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
+        foreach (var a in InstallerArguments(appDirectory)) psi.ArgumentList.Add(a);
+        Process.Start(psi);
     }
 }

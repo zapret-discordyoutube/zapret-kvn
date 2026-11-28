@@ -13,15 +13,15 @@ sealed class InstallerForm : Form
     readonly Button _ok = new() { Text = "Установить" }, _cancel = new() { Text = "Отмена" }, _browse = new() { Text = "Обзор…" };
     bool _busy, _done;
 
-    public InstallerForm(string dir)
+    public InstallerForm(string dir, bool desktop, bool autostart, bool update)
     {
         Text = $"Установка Zapret KVN {Program.Version}"; ClientSize = new Size(600, 400); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 9.5f); BackColor = Color.White; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.png")) { if (s != null) Controls.Add(new PictureBox { Image = Image.FromStream(s), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(28, 28, 72, 72) }); }
-        _title.Text = Directory.Exists(Path.Combine(dir, "app")) ? "Обновление Zapret KVN" : "Установка Zapret KVN"; _title.Font = new Font("Segoe UI Semibold", 17f); _title.Bounds = new Rectangle(116, 28, 460, 38);
+        _title.Text = update || Directory.Exists(Path.Combine(dir, "app")) ? "Обновление Zapret KVN" : "Установка Zapret KVN"; _title.Font = new Font("Segoe UI Semibold", 17f); _title.Bounds = new Rectangle(116, 28, 460, 38);
         _sub.Text = $"Версия {Program.Version}. Программа ставится только для вашего пользователя, права администратора не нужны."; _sub.Bounds = new Rectangle(118, 68, 456, 44); _sub.ForeColor = Color.FromArgb(90, 90, 96);
         var l = new Label { Text = "Папка установки", Bounds = new Rectangle(30, 136, 300, 20), ForeColor = Color.FromArgb(90, 90, 96) };
-        _dir.Text = dir; _dir.Bounds = new Rectangle(30, 160, 450, 26); _browse.Bounds = new Rectangle(490, 158, 84, 30);
+        _desktop.Checked = desktop; _auto.Checked = autostart; _dir.Text = dir; _dir.Bounds = new Rectangle(30, 160, 450, 26); _browse.Bounds = new Rectangle(490, 158, 84, 30);
         _desktop.Location = new Point(30, 206); _auto.Location = new Point(30, 234); _run.Location = new Point(30, 262);
         _bar.Bounds = new Rectangle(30, 304, 544, 14); _status.Bounds = new Rectangle(30, 324, 544, 22);
         _ok.Bounds = new Rectangle(386, 352, 100, 32); _cancel.Bounds = new Rectangle(494, 352, 80, 32); AcceptButton = _ok; CancelButton = _cancel;

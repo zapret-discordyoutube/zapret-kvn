@@ -199,6 +199,23 @@ public class LiveUpdateTests : IDisposable
     }
 }
 
+public class InstallerLaunchTests
+{
+    [Fact]
+    public void The_silent_update_goes_into_the_package_root_not_into_the_app_folder_and_starts_the_program_again()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kvn-inst-" + Guid.NewGuid().ToString("N")[..8]); var app = Path.Combine(root, "app"); Directory.CreateDirectory(app);
+        try
+        {
+            Assert.Equal(app, UpdateSettings.PackageRoot(app));   // no launcher beside `app`: a loose folder is its own root
+            File.WriteAllText(Path.Combine(root, "ZapretKVN.exe"), "launcher");
+            Assert.Equal(root, UpdateSettings.PackageRoot(app)); Assert.Equal(root, UpdateSettings.PackageRoot(app + "\\"));
+            Assert.Equal(new[] { "/S", "/RUN", "/DIR=" + root }, UpdateSettings.InstallerArguments(app));   // silent, restart, same folder
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}
+
 public class AutostartTargetTests
 {
     [Fact]
