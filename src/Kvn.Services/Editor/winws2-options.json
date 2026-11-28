@@ -1,0 +1,768 @@
+{
+ "schema": 1,
+ "source": "ZapretGUI src/profile/winws2_language/options.py",
+ "options": [
+  {
+   "name": "debug",
+   "arg": "optional",
+   "scope": "global",
+   "value": "debug",
+   "summary": "Журнал отладки: 1 — в консоль, 0 — выключить, @файл — в файл, syslog.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1",
+    "@logs/winws2_debug.log",
+    "syslog"
+   ],
+   "placeholder": "@logs/winws2_debug.log"
+  },
+  {
+   "name": "dry-run",
+   "arg": "none",
+   "scope": "global",
+   "value": "none",
+   "summary": "Только проверить параметры и выйти (код 0, если всё верно).",
+   "repeat": "last"
+  },
+  {
+   "name": "intercept",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Перехват трафика: 0 — только выполнить --lua-init и выйти.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "fuzz",
+   "arg": "required",
+   "scope": "global",
+   "value": "int",
+   "summary": "Скрытая отладочная опция разработчика; перехват при ней выключается.",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "version",
+   "arg": "none",
+   "scope": "global",
+   "value": "none",
+   "summary": "Показать версию и сразу выйти — остальные опции не выполняются.",
+   "repeat": "last"
+  },
+  {
+   "name": "comment",
+   "arg": "optional",
+   "scope": "any",
+   "value": "text",
+   "summary": "Комментарий, winws2 его игнорирует.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "daemon",
+   "arg": "none",
+   "scope": "global",
+   "value": "none",
+   "summary": "Уйти в фон (демон).",
+   "repeat": "last"
+  },
+  {
+   "name": "chdir",
+   "arg": "optional",
+   "scope": "global",
+   "value": "path",
+   "summary": "Сменить рабочую папку; без значения — папка exe. Влияет на все следующие относительные пути.",
+   "repeat": "last"
+  },
+  {
+   "name": "pidfile",
+   "arg": "required",
+   "scope": "global",
+   "value": "file",
+   "summary": "Записать номер процесса в файл.",
+   "repeat": "last"
+  },
+  {
+   "name": "ctrack-timeouts",
+   "arg": "required",
+   "scope": "global",
+   "value": "ctrack_timeouts",
+   "summary": "Таймауты отслеживания соединений SYN:ESTABLISHED:FIN[:UDP] в секундах (по умолчанию 60:300:60:60).",
+   "repeat": "last",
+   "placeholder": "60:300:60:60"
+  },
+  {
+   "name": "ctrack-disable",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Выключить отслеживание соединений (1 или без значения).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "payload-disable",
+   "arg": "optional",
+   "scope": "global",
+   "value": "payload_list",
+   "summary": "Не распознавать эти типы данных; без значения — не распознавать ничего.",
+   "repeat": "last"
+  },
+  {
+   "name": "server",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Режим сервера: входящие соединения обрабатываются как исходящие.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "ipcache-lifetime",
+   "arg": "required",
+   "scope": "global",
+   "value": "int",
+   "summary": "Сколько секунд помнить имя сервера и число хопов для IP (0 — вечно, по умолчанию 7200).",
+   "repeat": "last",
+   "values": [
+    "7200",
+    "84600",
+    "0"
+   ],
+   "int_min": 0
+  },
+  {
+   "name": "ipcache-hostname",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Запоминать имя сервера по IP, чтобы hostlist срабатывал и без SNI (1 или без значения).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "reasm-disable",
+   "arg": "optional",
+   "scope": "global",
+   "value": "payload_list",
+   "summary": "Не собирать из частей эти типы данных (tls_client_hello, quic_initial); без значения — ничего.",
+   "repeat": "last"
+  },
+  {
+   "name": "writable",
+   "arg": "optional",
+   "scope": "global",
+   "value": "path",
+   "summary": "Создать папку, доступную Lua-скриптам на запись (переменная WRITABLE).",
+   "repeat": "last"
+  },
+  {
+   "name": "blob",
+   "arg": "required",
+   "scope": "global",
+   "value": "blob",
+   "summary": "Объявить фейк (набор байтов): имя:@файл, имя:+смещение@файл или имя:0xHEX.",
+   "repeat": "accumulate",
+   "placeholder": "имя:@bin/файл.bin"
+  },
+  {
+   "name": "lua-init",
+   "arg": "required",
+   "scope": "global",
+   "value": "lua_init",
+   "summary": "Загрузить Lua-файл (@файл) или выполнить Lua-код. Порядок строк сохраняется.",
+   "repeat": "accumulate",
+   "placeholder": "@lua/файл.lua"
+  },
+  {
+   "name": "lua-gc",
+   "arg": "required",
+   "scope": "global",
+   "value": "int",
+   "summary": "Принудительная сборка мусора Lua каждые N секунд (0 — выключить).",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "hostlist",
+   "arg": "required",
+   "scope": "profile",
+   "value": "file",
+   "summary": "Профиль работает только для доменов из файла (поддомены тоже). В файле «^домен» — без поддоменов, «!домен» — исключение из этого файла: «ru» и «!torrents.ru» — все .ru, кроме torrents.ru. Файлов может быть несколько — хватит совпадения в любом. Имя сайта движок узнаёт из первого пакета с данными, до этого профиль со списком сайтов не срабатывает.",
+   "repeat": "accumulate",
+   "placeholder": "lists/файл.txt"
+  },
+  {
+   "name": "hostlist-domains",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Домены прямо в строке через запятую; работают «^» (без поддоменов) и «!» (исключение): «ru,!torrents.ru». Все --hostlist-domains профиля складываются в один список.",
+   "repeat": "accumulate",
+   "placeholder": "example.com,example.org"
+  },
+  {
+   "name": "hostlist-exclude",
+   "arg": "required",
+   "scope": "profile",
+   "value": "file",
+   "summary": "Не применять профиль к доменам из файла (поддомены тоже). Исключение сильнее включения: домен отсюда профиль не возьмёт, даже если он есть в --hostlist, — соединение уйдёт в профили ниже. «!домен» в файле — не исключать этот домен: «ru» и «!torrents.ru» исключают все .ru, кроме torrents.ru.",
+   "repeat": "accumulate",
+   "placeholder": "lists/файл.txt"
+  },
+  {
+   "name": "hostlist-exclude-domains",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Исключаемые домены прямо в строке через запятую; «!» — не исключать: «ru,!torrents.ru».",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "hostlist-auto",
+   "arg": "required",
+   "scope": "profile",
+   "value": "file",
+   "summary": "Автосписок: winws2 сам дописывает в файл домены, где заметил блокировку. Один на профиль. «!домен» в автосписке значит «исключён»: стратегия не применяется, неудачи не считаются, и движок не допишет домен снова. Писать «!» туда не рекомендуется.",
+   "repeat": "once",
+   "placeholder": "lists/autohostlist.txt"
+  },
+  {
+   "name": "hostlist-auto-fail-threshold",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "Сколько неудач подряд добавляют домен в автосписок (1..20).",
+   "repeat": "last",
+   "int_min": 1,
+   "int_max": 20
+  },
+  {
+   "name": "hostlist-auto-fail-time",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "За сколько секунд должны случиться все неудачи (не меньше 1).",
+   "repeat": "last",
+   "int_min": 1
+  },
+  {
+   "name": "hostlist-auto-retrans-threshold",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "Сколько повторов запроса считать неудачей (2..10).",
+   "repeat": "last",
+   "int_min": 2,
+   "int_max": 10
+  },
+  {
+   "name": "hostlist-auto-retrans-maxseq",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "Считать повторы только в пределах этой относительной позиции.",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "hostlist-auto-retrans-reset",
+   "arg": "optional",
+   "scope": "profile",
+   "value": "bool01",
+   "summary": "Отправлять RST при долгих повторах (по умолчанию 1).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "hostlist-auto-incoming-maxseq",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "Считать соединение успешным, если входящих данных больше этого порога.",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "hostlist-auto-udp-in",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "UDP-неудача: пришло не больше стольких пакетов.",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "hostlist-auto-udp-out",
+   "arg": "required",
+   "scope": "profile",
+   "value": "int",
+   "summary": "UDP-неудача: отправлено не меньше стольких пакетов.",
+   "repeat": "last",
+   "int_min": 0
+  },
+  {
+   "name": "hostlist-auto-debug",
+   "arg": "required",
+   "scope": "global",
+   "value": "file",
+   "summary": "Файл журнала срабатываний автосписка (одна на весь запуск).",
+   "repeat": "last"
+  },
+  {
+   "name": "new",
+   "arg": "optional",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Начать новый профиль; имя можно задать как --new=имя.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "skip",
+   "arg": "none",
+   "scope": "profile",
+   "value": "none",
+   "summary": "Отключить этот профиль (он не участвует в обработке).",
+   "repeat": "last"
+  },
+  {
+   "name": "name",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Имя профиля.",
+   "repeat": "last"
+  },
+  {
+   "name": "template",
+   "arg": "optional",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Сделать профиль шаблоном для --import (у шаблона должно быть имя).",
+   "repeat": "last"
+  },
+  {
+   "name": "import",
+   "arg": "required",
+   "scope": "profile",
+   "value": "template",
+   "summary": "Скопировать в профиль настройки объявленного ранее шаблона.",
+   "repeat": "last"
+  },
+  {
+   "name": "cookie",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Строка профиля, которую видят Lua-функции.",
+   "repeat": "last"
+  },
+  {
+   "name": "filter-l3",
+   "arg": "required",
+   "scope": "profile",
+   "value": "l3",
+   "summary": "Версия IP: ipv4, ipv6 или обе через запятую.",
+   "repeat": "accumulate",
+   "values": [
+    "ipv4",
+    "ipv6",
+    "ipv4,ipv6"
+   ]
+  },
+  {
+   "name": "filter-tcp",
+   "arg": "required",
+   "scope": "profile",
+   "value": "ports",
+   "summary": "TCP-порты профиля: 443, 80,443, 1024-65535, ~ — отрицание, * — все.",
+   "repeat": "accumulate",
+   "values": [
+    "80,443",
+    "443",
+    "*"
+   ],
+   "placeholder": "443"
+  },
+  {
+   "name": "filter-udp",
+   "arg": "required",
+   "scope": "profile",
+   "value": "ports",
+   "summary": "UDP-порты профиля: 443, 50000-50099, ~ — отрицание, * — все.",
+   "repeat": "accumulate",
+   "values": [
+    "443",
+    "443-65535",
+    "*"
+   ],
+   "placeholder": "443"
+  },
+  {
+   "name": "filter-icmp",
+   "arg": "required",
+   "scope": "profile",
+   "value": "icmp",
+   "summary": "Тип[:код] ICMP через запятую, * — все.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "filter-ipp",
+   "arg": "required",
+   "scope": "profile",
+   "value": "ipp",
+   "summary": "Номер IP-протокола через запятую, * — все.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "filter-l7",
+   "arg": "required",
+   "scope": "profile",
+   "value": "l7_list",
+   "summary": "Протоколы профиля: tls, http, quic, discord, stun, wireguard и др.",
+   "repeat": "last"
+  },
+  {
+   "name": "ipset",
+   "arg": "required",
+   "scope": "profile",
+   "value": "file",
+   "summary": "Профиль работает только для IP/подсетей из файла (1.2.3.4, 10.0.0.0/8, IPv6). Адрес известен с первого пакета, поэтому условие срабатывает сразу. Файлов может быть несколько — хватит совпадения в любом.",
+   "repeat": "accumulate",
+   "placeholder": "lists/ipset-файл.txt"
+  },
+  {
+   "name": "ipset-ip",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "IP и подсети прямо в строке через запятую.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "ipset-exclude",
+   "arg": "required",
+   "scope": "profile",
+   "value": "file",
+   "summary": "Не применять профиль к IP/подсетям из файла. Исключение сильнее включения: адрес отсюда профиль не возьмёт, даже если он есть в --ipset, — соединение уйдёт в профили ниже.",
+   "repeat": "accumulate",
+   "placeholder": "lists/ipset-exclude.txt"
+  },
+  {
+   "name": "ipset-exclude-ip",
+   "arg": "required",
+   "scope": "profile",
+   "value": "text",
+   "summary": "Исключаемые IP и подсети прямо в строке через запятую.",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "payload",
+   "arg": "required",
+   "scope": "profile",
+   "value": "payload_list",
+   "summary": "Типы данных для следующих --lua-desync (до следующего --payload).",
+   "repeat": "last",
+   "values": [
+    "tls_client_hello",
+    "http_req",
+    "quic_initial",
+    "all"
+   ]
+  },
+  {
+   "name": "in-range",
+   "arg": "required",
+   "scope": "profile",
+   "value": "range",
+   "summary": "Какие входящие пакеты видят следующие --lua-desync (x — никакие, a — все, n2-n5 …).",
+   "repeat": "last",
+   "values": [
+    "x",
+    "a",
+    "-d8",
+    "-n3"
+   ]
+  },
+  {
+   "name": "out-range",
+   "arg": "required",
+   "scope": "profile",
+   "value": "range",
+   "summary": "Какие исходящие пакеты видят следующие --lua-desync (например -d8, -n8, a).",
+   "repeat": "last",
+   "values": [
+    "-d8",
+    "-n8",
+    "-d10",
+    "a",
+    "x"
+   ]
+  },
+  {
+   "name": "lua-desync",
+   "arg": "required",
+   "scope": "profile",
+   "value": "lua_desync",
+   "summary": "Вызвать Lua-функцию обхода: функция:аргумент=значение:…",
+   "repeat": "accumulate"
+  },
+  {
+   "name": "wf-iface",
+   "arg": "required",
+   "scope": "global",
+   "value": "wf_iface",
+   "summary": "Номер сетевого интерфейса[.подинтерфейса] для перехвата.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-l3",
+   "arg": "required",
+   "scope": "global",
+   "value": "l3",
+   "summary": "Версия IP для перехвата. В текущей версии winws2 ни на что не влияет.",
+   "repeat": "last",
+   "values": [
+    "ipv4",
+    "ipv6",
+    "ipv4,ipv6"
+   ]
+  },
+  {
+   "name": "wf-tcp-in",
+   "arg": "required",
+   "scope": "global",
+   "value": "ports",
+   "summary": "Перехватывать входящий TCP с этих портов.",
+   "repeat": "last",
+   "values": [
+    "80,443"
+   ]
+  },
+  {
+   "name": "wf-tcp-out",
+   "arg": "required",
+   "scope": "global",
+   "value": "ports",
+   "summary": "Перехватывать исходящий TCP на эти порты.",
+   "repeat": "last",
+   "values": [
+    "80,443",
+    "80,443,2053,2083,2087,2096,8443"
+   ]
+  },
+  {
+   "name": "wf-udp-in",
+   "arg": "required",
+   "scope": "global",
+   "value": "ports",
+   "summary": "Перехватывать входящий UDP с этих портов.",
+   "repeat": "last",
+   "values": [
+    "443"
+   ]
+  },
+  {
+   "name": "wf-udp-out",
+   "arg": "required",
+   "scope": "global",
+   "value": "ports",
+   "summary": "Перехватывать исходящий UDP на эти порты.",
+   "repeat": "last",
+   "values": [
+    "443",
+    "443-65535"
+   ]
+  },
+  {
+   "name": "wf-tcp-empty",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Перехватывать пустые TCP-пакеты без SYN/RST/FIN (по умолчанию 0).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "wf-icmp-in",
+   "arg": "required",
+   "scope": "global",
+   "value": "icmp",
+   "summary": "Перехватывать входящий ICMP: тип[:код], *, -.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-icmp-out",
+   "arg": "required",
+   "scope": "global",
+   "value": "icmp",
+   "summary": "Перехватывать исходящий ICMP: тип[:код], *, -.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-ipp-in",
+   "arg": "required",
+   "scope": "global",
+   "value": "ipp",
+   "summary": "Перехватывать входящие пакеты с этим номером IP-протокола.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-ipp-out",
+   "arg": "required",
+   "scope": "global",
+   "value": "ipp",
+   "summary": "Перехватывать исходящие пакеты с этим номером IP-протокола.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-raw",
+   "arg": "required",
+   "scope": "global",
+   "value": "wf_filter",
+   "summary": "Полный фильтр WinDivert (текст или @файл); заменяет все остальные --wf-*.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-raw-part",
+   "arg": "required",
+   "scope": "global",
+   "value": "wf_filter",
+   "summary": "Часть фильтра WinDivert (текст или @файл), части объединяются через ИЛИ.",
+   "repeat": "accumulate",
+   "placeholder": "@windivert.filter/файл.txt"
+  },
+  {
+   "name": "wf-raw-filter",
+   "arg": "required",
+   "scope": "global",
+   "value": "wf_filter",
+   "summary": "Общее условие WinDivert (текст или @файл), добавляется через И. Только одно.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-filter-lan",
+   "arg": "required",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Не перехватывать локальные адреса (по умолчанию 1).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "wf-filter-loopback",
+   "arg": "required",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Не перехватывать loopback (по умолчанию 1).",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "wf-priority",
+   "arg": "required",
+   "scope": "global",
+   "value": "int",
+   "summary": "Приоритет фильтра WinDivert, от -30000 до 30000 (по умолчанию 0).",
+   "repeat": "last",
+   "int_min": -30000,
+   "int_max": 30000
+  },
+  {
+   "name": "wf-save",
+   "arg": "required",
+   "scope": "global",
+   "value": "file",
+   "summary": "Сохранить итоговый фильтр WinDivert в файл и выйти — обход не запустится.",
+   "repeat": "last"
+  },
+  {
+   "name": "wf-dup-check",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "1 (по умолчанию) — не запускать вторую копию winws2 с тем же фильтром.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "ssid-filter",
+   "arg": "required",
+   "scope": "global",
+   "value": "text",
+   "summary": "Работать, только если подключена одна из этих Wi-Fi сетей (через запятую).",
+   "repeat": "last"
+  },
+  {
+   "name": "ssid-filter-neg",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Обратить фильтр Wi-Fi сетей.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "nlm-filter",
+   "arg": "required",
+   "scope": "global",
+   "value": "text",
+   "summary": "Работать, только если подключена одна из этих сетей Windows (имя или GUID).",
+   "repeat": "last"
+  },
+  {
+   "name": "nlm-filter-neg",
+   "arg": "optional",
+   "scope": "global",
+   "value": "bool01",
+   "summary": "Обратить фильтр сетей Windows.",
+   "repeat": "last",
+   "values": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "name": "nlm-list",
+   "arg": "optional",
+   "scope": "global",
+   "value": "text",
+   "summary": "Показать список сетей Windows и сразу выйти — обход не запустится.",
+   "repeat": "last",
+   "values": [
+    "all"
+   ]
+  }
+ ]
+}
