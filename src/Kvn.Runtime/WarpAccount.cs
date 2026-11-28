@@ -100,7 +100,7 @@ public static class WarpDelivery
         return sb.ToString();
     }
 
-    static void Write(string path, JsonNode document)
+    public static void Write(string path, JsonNode document)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!); var tmp = Path.Combine(Path.GetDirectoryName(path)!, ".warp-delivered-" + Guid.NewGuid().ToString("N")[..8]);
         try { File.WriteAllText(tmp, Compact(document), new UTF8Encoding(false)); File.Move(tmp, path, true); } catch { try { File.Delete(tmp); } catch (IOException) { } throw; }

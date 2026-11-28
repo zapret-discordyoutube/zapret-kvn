@@ -77,6 +77,8 @@ public sealed class MainVM : Obs
         _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p, node => _masking.DesyncOf(node) is not null);
         _conn.AttachZapret(_zapret);
         _conn.Notice += text => _post(() => { Log("WARN", "zapret", text); ShowToast(text); });
+        _conn.WarpHopGaveUp += () => _post(() => _ = ReconnectToSelected());   // the tunnel of the hop carries nothing: restart without it
+        _conn.WarpAccountRegistered += () => _post(() => _ = ReconnectToSelected());   // registered through the VPN: restart so that the connection enters through the hop
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
@@ -85,6 +87,7 @@ public sealed class MainVM : Obs
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         var routingConfig = new RoutingConfig(_paths); Routing = new RoutingVM(routingConfig, _paths, () => Dialogs, t => ShowToast(t), Log, _post);
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
+        Structure = new StructureVM(routingConfig, () => Dialogs, t => ShowToast(t), LoadSchema);
         Tour = new TourVM(() => Cfg.TourDone = true); StartTourCmd = new Cmd(() => Tour.Start());
         // Services (YouTube, AI, Telegram) on a server of their own next to the main one; ticking writes the blocks into the same JSON the routing pages edit.
         _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins;
@@ -190,6 +193,13 @@ public sealed class MainVM : Obs
         }   // the path of the cores may have changed (a moved folder): the rule is by program
     }
 
+    /// The JSON Schema of the pinned sing-box core, shipped next to the app (`schema/singbox-schema.json`): the structured routing pages follow it exactly. Null when it is missing.
+    static Kvn.Routing.SingboxSchema? LoadSchema()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "schema", "singbox-schema.json");
+        try { return File.Exists(path) ? Kvn.Routing.SingboxSchema.Load(path) : null; } catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { return null; }
+    }
+
     SmartSwitchService _smart = null!;
     /// The servers as the smart check sees them: what the last pings and speed tests said, who is under maintenance and who the ordinary speed test cannot measure.
     IReadOnlyList<SmartNode> SmartNodes()
@@ -254,6 +264,7 @@ public sealed class MainVM : Obs
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
     }
+    public StructureVM Structure { get; private set; } = null!;
     public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
     public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
     public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;

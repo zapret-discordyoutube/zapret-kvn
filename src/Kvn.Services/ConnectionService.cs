@@ -50,8 +50,98 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The WARP entry hop (owner decision 2026-11-25, default off): the folder with the account files (`warp-entry-profile.json` and its `.masque`); null = the hop is off. With it on the connection enters through Cloudflare WARP and the
     /// provider never sees the server address.
     public string? WarpDirectory { get; set; }
-    public const string WarpNoAccount = "Вход через WARP включён, но аккаунта WARP нет: он приходит вместе с подпиской сервиса. Обновите подписку или выключите вход через WARP.";
     WarpHopHealth? _hop; readonly System.Diagnostics.Stopwatch _hopClock = new();
+    /// The WARP folder of THIS connect: null when the setting is off or the hop is suspended for this start (no account could be registered directly).
+    string? _warpActive; bool _registerWarpViaVpn; DateTime _warpDirectFailedAt = DateTime.MinValue;
+    public static readonly TimeSpan WarpDirectRetry = TimeSpan.FromSeconds(600), WarpMasqueBudget = TimeSpan.FromSeconds(12);
+    /// The account was registered through the running VPN: the connection has to restart so that it enters through the hop.
+    public event Action? WarpAccountRegistered;
+    /// Test seam: how the direct routes reach the API (null: the real ones). A test makes them fail like a provider that resets the request; the registration through the VPN stays real.
+    public WarpRequester? WarpDirectRequester { get; set; }
+    public const string WarpDirectFailed = "Не удалось зарегистрировать аккаунт WARP напрямую: провайдер блокирует запрос. Это подключение идёт без входа через WARP, адрес сервера на этот раз виден провайдеру. После подключения аккаунт будет зарегистрирован через VPN, и вход через WARP включится сам.";
+    public const string WarpViaVpnFailed = "Аккаунт WARP не удалось зарегистрировать и через VPN: подключение работает без входа через WARP. Попытка повторится при следующем подключении.";
+
+    /// The API host's addresses from the trusted DoH, asked only when a route is really tried (a worker thread, like Python's `resolve_bootstrap`).
+    Func<IEnumerable<string>> ApiAddresses(CancellationToken ct) => () => Dns.ResolveAsync(WarpApi.Host, ct: ct).GetAwaiter().GetResult().Addresses;
+    // ---- the hop that carries nothing is given up (owner 2026-11-27, mobile network): the connection restarts without it ----
+    DateTime _warpPauseUntil = DateTime.MinValue;
+    /// After a start with the entry that carried nothing the entry is not tried on the same network for this long; traffic is checked 25 s after the connect, then every 12 s, and three silent checks give the entry up
+    /// (so that the rotation through the other address blocks and ports of the core has the time it needs on a network that cuts some of them).
+    public TimeSpan WarpPause { get; set; } = TimeSpan.FromSeconds(600); public TimeSpan WarpProbeFirst { get; set; } = TimeSpan.FromSeconds(25); public TimeSpan WarpProbeRetry { get; set; } = TimeSpan.FromSeconds(12); public const int WarpProbeFailures = 3;
+    /// Test seam: how the probe asks "does traffic cross the connection?" (the real one is one request through the local HTTP proxy).
+    public Func<int, Task<bool>> WarpTrafficProbe { get; set; } = port => WarpHopHealth.TrafficPassesThroughAsync(port);
+    public event Action? WarpHopGaveUp;
+    public const string WarpGaveUp = "Вход через WARP не заработал в этой сети: туннель WARP не пропускает трафик. Подключение перезапускается без входа, адрес сервера на этот раз виден провайдеру. Вход снова будет пробоваться через 10 минут или в другой сети.";
+    /// The network changed: a pause earned on the old one says nothing about the new one.
+    public void NetworkChanged() => _warpPauseUntil = DateTime.MinValue;
+
+    async Task WatchWarpAsync(int port, StoredServer server, CancellationToken ct)
+    {
+        try
+        {
+            if (port <= 0) return; await Task.Delay(WarpProbeFirst, ct); int failures = 0;
+            while (State == LinkState.On && ReferenceEquals(Current, server) && _hop is not null)
+            {
+                if (await WarpTrafficProbe(port)) { WarpLog("[warp-entry] проверка: трафик через вход WARP проходит"); return; }
+                if (ct.IsCancellationRequested || State != LinkState.On) return;
+                WarpLog($"[warp-entry] проверка: трафик через вход WARP не прошёл ({++failures})");
+                if (failures >= WarpProbeFailures)
+                {
+                    _warpPauseUntil = DateTime.UtcNow + WarpPause;
+                    WarpLog("[warp-entry] туннель WARP не пропускает трафик ни по одному кандидату, подключаюсь без входа через WARP"); Notice?.Invoke(WarpGaveUp); WarpHopGaveUp?.Invoke(); return;
+                }
+                await Task.Delay(WarpProbeRetry, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    void WarpLog(string text) => Log?.Invoke(new SessionEvent(DateTime.Now, "warp", text));
+
+    /// Port of `_ensure_warp_account_steps`: before planning, make sure the account files exist (owner decision 2026-11-25). Direct routes first; when every one fails this start runs WITHOUT the hop and the
+    /// account is registered through the VPN as soon as it is up. Returns the folder of the account, or null for "no hop this time".
+    async Task<string?> PrepareWarpAsync(CancellationToken ct)
+    {
+        _registerWarpViaVpn = false; if (WarpDirectory is not { Length: > 0 } dir) return null;
+        if (DateTime.UtcNow < _warpPauseUntil) { WarpLog($"[warp-entry] вход через WARP приостановлен после отказа, ещё {(int)(_warpPauseUntil - DateTime.UtcNow).TotalSeconds} с"); return null; }   // a start with the entry carried nothing a moment ago on this network
+        var profile = Path.Combine(dir, WarpDelivery.AccountFile); var clock = System.Diagnostics.Stopwatch.StartNew(); WarpOutcome outcome;
+        if (WarpDelivery.AccountFileReady(profile)) { WarpLog("[warp-entry] вход через WARP включён, аккаунт WARP готов"); outcome = new(true, "cached", "account file is there"); }
+        else if (DateTime.UtcNow - _warpDirectFailedAt < WarpDirectRetry) outcome = new(false, "skipped", "the direct routes failed a moment ago");   // do not make this connect wait for every timeout again
+        else
+        {
+            outcome = await WarpRegistration.EnsureAccountAsync(profile, ApiAddresses(ct), requester: WarpDirectRequester, ct: ct); if (!outcome.Ok) _warpDirectFailedAt = DateTime.UtcNow;
+        }
+        if (outcome.Ok)
+        {
+            if (outcome.Route != "cached") WarpLog($"[warp-entry] аккаунт WARP зарегистрирован, путь: {outcome.Route}, {clock.ElapsedMilliseconds} мс");
+            // the second account, for the MASQUE tunnel the core falls back to where WireGuard is cut: waited for a short while, a blocked API is told by the budget
+            var masqueClock = System.Diagnostics.Stopwatch.StartNew();
+            var masque = await WarpMasqueAccount.EnsureAsync(profile, ApiAddresses(ct), budget: WarpMasqueBudget, requester: WarpDirectRequester, ct: ct);
+            if (masque.Route != "cached") WarpLog(masque.Ok ? $"[warp-entry] аккаунт MASQUE готов, путь: {masque.Route}, {masque.ElapsedMs} мс" : $"[warp-entry] аккаунт MASQUE не зарегистрирован ({masque.Route}: {masque.Detail}), {masqueClock.ElapsedMilliseconds} мс");
+            if (masque.Ok) return dir;
+        }
+        else WarpLog($"[warp-entry] аккаунт WARP не зарегистрировать напрямую ({outcome.Route}: {outcome.Detail}), {clock.ElapsedMilliseconds} мс");
+        _registerWarpViaVpn = true; Notice?.Invoke(WarpDirectFailed); return null;
+    }
+
+    /// Port of `_register_warp_via_vpn_steps`: the VPN is up, so the registration request leaves from the VPN server's address. Registered once and reused for good, the MASQUE account too.
+    async Task RegisterWarpViaVpnAsync(int httpPort, StoredServer server)
+    {
+        if (WarpDirectory is not { Length: > 0 } dir) return; var profile = Path.Combine(dir, WarpDelivery.AccountFile);
+        if (httpPort <= 0) { WarpLog("[warp-entry] нет локального порта HTTP, аккаунт WARP через VPN не зарегистрировать"); return; }
+        var proxy = $"http://127.0.0.1:{httpPort}"; var ct = _connectCts?.Token ?? CancellationToken.None;
+        try
+        {
+            var outcome = await WarpRegistration.EnsureAccountAsync(profile, proxyUrl: proxy, timeout: TimeSpan.FromSeconds(20), ct: ct);
+            if (outcome.Ok) { var masque = await WarpMasqueAccount.EnsureAsync(profile, proxyUrl: proxy, timeout: TimeSpan.FromSeconds(20), budget: TimeSpan.FromSeconds(40), ct: ct); if (!masque.Ok) { WarpLog($"[warp-entry] аккаунт MASQUE через VPN не зарегистрирован ({masque.Detail})"); outcome = new(false, masque.Route, masque.Detail); } }
+            if (!outcome.Ok) { WarpLog($"[warp-entry] аккаунт WARP через VPN не зарегистрирован ({outcome.Detail})"); Notice?.Invoke(WarpViaVpnFailed); return; }
+            if (State != LinkState.On || !ReferenceEquals(Current, server)) return;   // the connection changed meanwhile: the next connect finds the account
+            WarpLog("[warp-entry] аккаунт WARP зарегистрирован через VPN, перезапускаю подключение со входом через WARP"); _warpDirectFailedAt = DateTime.MinValue; Notice?.Invoke("Аккаунт WARP зарегистрирован: подключение перезапустится со входом через WARP.");
+            WarpAccountRegistered?.Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { WarpLog($"[warp-entry] аккаунт WARP через VPN: {e.GetType().Name}"); }
+    }
 
     // ---- service slots (docs/SERVICE_SLOTS.md): a server per service next to the main one ----
     /// Every server a slot may use, with what the last checks said about it. Null: no slots (their selectors in the JSON then follow the main server).
@@ -128,6 +218,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             ConnectionSession? session = null;
             try
             {
+                _warpActive = await PrepareWarpAsync(_connectCts.Token);
                 paths.EnsureTemplate();
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
@@ -155,17 +246,16 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys);
                     var assigned = new Dictionary<string, SlotAssigned?>();
                     foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
-                    bool helpersAllowed = mode == TunnelMode.Tun || WarpDirectory is not { Length: > 0 };
+                    bool helpersAllowed = mode == TunnelMode.Tun || _warpActive is not { Length: > 0 };
                     slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable);
                     var reasons = assignments.Where(a => a.Reason.Length > 0).ToDictionary(a => a.SlotId, a => a.Reason);
                     slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
                     foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
                 }
                 SlotPlans = slotPlans;
-                if (WarpDirectory is { Length: > 0 } warpDir)
+                if (_warpActive is { Length: > 0 } warpDir)
                 {
                     var profile = Path.Combine(warpDir, WarpDelivery.AccountFile);
-                    if (!WarpDelivery.AccountFileReady(profile) || !WarpDelivery.MasqueFileReady(WarpDelivery.MasqueAccountPath(profile))) throw new ArgumentException(WarpNoAccount);
                     WarpPlan.Apply(plan, profile, mode == TunnelMode.Tun, env, slotPlans.Where(p => p.Helper is not null).Select(p => HelperExecutable(p.Helper!.Core, p.SlotId))); _hop = new WarpHopHealth(); _hopClock.Restart();
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
@@ -186,6 +276,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }
+                if (_registerWarpViaVpn) { var vpnPort = session.HttpPort; _ = Task.Run(() => RegisterWarpViaVpnAsync(vpnPort, server)); }
                 if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
             }
             catch
@@ -235,7 +327,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     async Task StartSlotsAsync(ConnectionSession session, JsonObject plan, IReadOnlyList<SlotRuntimePlan> plans, int clash, string mainId, Dictionary<string, PlanNode> nodes, TunnelMode mode, CancellationToken ct)
     {
         var providerTags = new Dictionary<string, string>(); if (plan["provider_payload"] is not null && plan["selector_tags"] is JsonObject tags) foreach (var kv in tags) providerTags[kv.Key] = kv.Value!.ToString();
-        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || WarpDirectory is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n);
+        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || _warpActive is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n);
         slots.Log += text => Log?.Invoke(new SessionEvent(DateTime.Now, "slots", text)); slots.Changed += () => SlotsChanged?.Invoke();
         slots.HelperFailed += (slot, node) => { lock (SlotFailed) { if (!SlotFailed.TryGetValue(slot, out var set)) SlotFailed[slot] = set = new(); set.Add(node); } };
         Slots = slots; SlotNodes = nodes;

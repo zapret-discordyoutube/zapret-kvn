@@ -181,7 +181,7 @@ public sealed class ConnectionSupervisor : IDisposable
             {
                 await Task.Delay(NetworkPoll, ct);
                 var current = NetworkFingerprint.Current(_conn.TunInterface); if (current.Length == 0) continue;   // a failed read is not "the network is gone"
-                var previous = _fingerprint; _fingerprint = current; var s = _settings();
+                var previous = _fingerprint; _fingerprint = current; var s = _settings(); if (previous.Length > 0 && previous != current) _conn.NetworkChanged();
                 if (_retryOnNetwork && _conn.State == LinkState.Off && _lastTarget is not null && s.ReconnectOnNetworkChange && s.AutoReconnect)
                 {
                     _retryOnNetwork = false; Log?.Invoke("[network] сеть появилась после неудачного подключения — повторная попытка");

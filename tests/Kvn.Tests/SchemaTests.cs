@@ -50,7 +50,8 @@ public class SchemaTests
         {
             var want = (JsonObject)kv.Value!; var node = Schema.Section(kv.Key);
             Assert.Equal(((JsonArray?)want["section_keys"])?.Select(x => x!.ToString()).ToList(), node.Select(p => p.Key).Order().ToList());
-            if (node["type"]?.ToString() == "array") { var item = Schema.ArrayItem(kv.Key); Same(want["item_groups"], SerGroups(Schema.Groups(item, new JsonObject())), kv.Key + ": item groups"); Assert.Equal(want["item_discriminator"]?.ToString(), Schema.Discriminator(item)); Same(want["item_variants"], SerVariants(Schema.Variants(item)), kv.Key + ": item variants"); }
+            if (node["type"]?.ToString() == "array") { var item = Schema.ArrayItem(kv.Key); if (item.Count == 0) { Assert.Null(want["item_groups"]); Assert.Null(want["item_variants"]); continue; }   // the recorder says `if item`: an empty item is "none"
+                Same(want["item_groups"], SerGroups(Schema.Groups(item, new JsonObject())), kv.Key + ": item groups"); Assert.Equal(want["item_discriminator"]?.ToString(), Schema.Discriminator(item)); Same(want["item_variants"], SerVariants(Schema.Variants(item)), kv.Key + ": item variants"); }
         }
     }
 

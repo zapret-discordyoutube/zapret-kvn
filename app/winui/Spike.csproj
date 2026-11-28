@@ -29,6 +29,7 @@
     <Compile Include="App.xaml.cs;MainWindow.xaml.cs;TourLayer.cs;Gen\**\*.cs;..\ui-shared\**\*.cs" />
     <Content Include="..\assets\flags\*.png" Link="flags\%(Filename)%(Extension)"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\templates\sing-box\default.json" Link="templates\sing-box\default.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
+    <Content Include="..\assets\sing-box-schema\singbox-schema.json" Link="schema\singbox-schema.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\ZapretKVN.ico" Link="ZapretKVN.ico"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <ProjectReference Include="..\core\Kvn.Core.csproj" />
     <ProjectReference Include="..\tray\Kvn.Tray.csproj" />

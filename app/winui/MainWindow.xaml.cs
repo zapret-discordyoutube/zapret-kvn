@@ -173,6 +173,7 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") await Task.Delay(500);
                 await Save(Path.Combine(dir, $"{theme}-{n.Key}{(tab == null ? "" : "-" + tab.Key)}.png"));
             }
+        if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }
         { // the popup layer is not captured by RenderTargetBitmap: draw the same list with the same template
             SearchBox.Text = "riga";
             var lv = new ListView { ItemsSource = Hits("riga"), ItemTemplate = (DataTemplate)Root.Resources["HitTemplate"], Width = 600, SelectionMode = ListViewSelectionMode.None };
