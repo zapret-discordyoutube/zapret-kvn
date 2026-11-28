@@ -23,6 +23,29 @@ if (args.Length >= 3 && args[0] == "stage")
     AppSwap.MarkStaged(root, manifest.Version); Console.WriteLine($"staged {manifest.Version}"); return 0;
 }
 
+//   kvn-packtool stage-feed <package-root> <installed-version>
+//       the same path as the app's «Обновления» button against the REAL public feed over the real network: check the feed, verify the signed list, plan against <root>\app, download the changed
+//       files by HTTP ranges from the release assets, build and verify the stage. Prints every step with the time it took (this is where a blocked host or a slow redirect shows).
+if (args.Length >= 3 && args[0] == "stage-feed")
+{
+    string root = Path.GetFullPath(args[1]), installed = args[2]; var clock = System.Diagnostics.Stopwatch.StartNew(); void T(string m) => Console.WriteLine($"[{clock.Elapsed.TotalSeconds,6:0.0} s] {m}");
+    var agent = "ZapretKVN-Next/" + installed;
+    var offer = await ReleaseRoutes.RunAsync(TimeSpan.FromSeconds(40), agent, 0, http => new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, installed), T);
+    if (offer is null) { T("the feed offers nothing newer than " + installed); return 0; }
+    T($"offer {offer.Version}, signed list verified: {offer.Signed is not null}");
+    var app = AppSwap.AppPath(root); var plan = UpdatePlan.Make(offer.Manifest, PackageInventory.Scan(app)); T($"plan: fetch {plan.Fetch.Count} files ({plan.FetchBytes / 1048576.0:0.#} MB of {plan.PackBytes / 1048576.0:0.#} MB), installer: {plan.UseInstaller} ({plan.Reason})");
+    if (plan.UseInstaller || offer.Signed is null) { T("this release goes by the installer: not staged"); return 0; }
+    double last = -1; var progress = new Progress<double>(p => { if (p - last >= 0.1 || p >= 1) { last = p; T($"progress {p * 100:0} %"); } });
+    Directory.CreateDirectory(Path.Combine(root, AppSwap.UpdateDir));
+    await ReleaseRoutes.RunAsync(TimeSpan.FromMinutes(10), agent, 0, async http =>
+    {
+        using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { WorkDirectory = Path.Combine(root, AppSwap.UpdateDir, "peer-work") };
+        await fetcher.StageAsync(plan, offer.Manifest, offer.Signed.UrlOf(offer.Manifest.Pack!.Name), app, AppSwap.StagePath(root), new Progress<double>(p => { stall.CancelAfter(TimeSpan.FromSeconds(75)); ((IProgress<double>)progress).Report(p); }), stall.Token); return 0;
+    }, T);
+    AppSwap.MarkStaged(root, offer.Manifest.Version); T($"staged {offer.Manifest.Version}"); return 0;
+}
+
 if (args.Length < 6) { Console.Error.WriteLine("usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>] | stage <package-root> <release-folder>"); return 2; }
 var r = PackBuilder.Build(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), args[2], args[3], args[4], args[5], args.Length > 6 ? Path.GetFullPath(args[6]) : null);
 Console.WriteLine($"{r.Files} files, {r.Bytes / 1048576} MB -> pack {r.PackedBytes / 1048576} MB; manifest {new FileInfo(r.ManifestPath).Length} bytes; compressed {r.Compressed}, from the cache {r.FromCache}");

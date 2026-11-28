@@ -175,6 +175,9 @@ public sealed class SubscriptionHttp(string appVersion)
     }
 
     /// The connection of the bypass route: addresses from trusted DoH (system DNS first, then DoH at the resolvers' literal IPs), each tried in turn with the ClientHello split.
+    /// A handler whose connections take the bypass route (addresses from trusted DoH, ClientHello split): the updater reaches the release host through it when the network blocks that host by its name.
+    public SocketsHttpHandler NewBypassHandler() => new() { ConnectTimeout = TimeSpan.FromSeconds(10), ConnectCallback = (context, token) => BypassConnectAsync(context, token) };
+
     async ValueTask<Stream> BypassConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var host = context.DnsEndPoint.Host; int port = context.DnsEndPoint.Port;

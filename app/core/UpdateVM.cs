@@ -6,6 +6,7 @@ namespace Kvn.Core;
 /// any other copy, or a release where nearly everything changed, updates by the installer. Only shows and sequences: every decision is in `UpdateClient`, `UpdatePlan`, `PackFetcher`, `AppSwap`.
 public sealed class UpdateVM : Obs
 {
+    readonly Kvn.Services.SubscriptionHttp _bypass = new(UpdateSettings.InstalledVersion());
     readonly string _installDir; readonly FileUpdater _files; readonly Func<string, IReadOnlyList<Neighbour>> _neighbours; UpdatePlan? _plan; string _planLine = ""; readonly Action<string> _toast, _log; readonly Action<Action> _post; readonly Action _exit; UpdateOffer? _offer; string _status = "Проверка ещё не запускалась"; string _notes = ""; double _progress; bool _busy;
     public UpdateVM(string installDir, string dataDir, Func<string, IReadOnlyList<Neighbour>> neighbours, Action<string> toast, Action<string> log, Action<Action> post, Action exit) { _installDir = installDir; _files = new FileUpdater(installDir, dataDir); _neighbours = neighbours; _toast = toast; _log = log; _post = post; _exit = exit; CheckCmd = Cmd.Async(CheckAsync, e => Fail(e)); InstallCmd = Cmd.Async(InstallAsync, e => Fail(e)); }
     public string CurrentVersion => UpdateSettings.InstalledVersion();
@@ -26,7 +27,7 @@ public sealed class UpdateVM : Obs
 
     void Fail(Exception e)
     {
-        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, OperationCanceledException => "Загрузка остановилась: сервер выпусков не отвечает", HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
+        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, UpdateNetworkException n => n.Message, OperationCanceledException => "Загрузка остановилась: сервер выпусков не отвечает", HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
         _failed = true; RaiseState(); Status = text; _log(text); if (!_auto) _toast(text);
     }
 
@@ -103,11 +104,5 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
         finally { _auto = false; }
     }
 
-    async Task<T> NetAsync<T>(TimeSpan timeout, Func<HttpClient, Task<T>> work)
-    {
-        HttpClient Make(int port) { var h = port > 0 ? new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}") }) : new HttpClient(); h.Timeout = timeout; h.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion); return h; }
-        try { using var h = Make(0); return await work(h); }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException && ProxyPort() > 0)
-        { _log("update: the direct way failed (" + e.Message + "), trying through the tunnel"); using var h = Make(ProxyPort()); return await work(h); }
-    }
+    Task<T> NetAsync<T>(TimeSpan timeout, Func<HttpClient, Task<T>> work) => ReleaseRoutes.RunAsync(timeout, "ZapretKVN-Next/" + CurrentVersion, ProxyPort(), work, _log, _bypass);
 }
