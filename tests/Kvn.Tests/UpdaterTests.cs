@@ -192,3 +192,20 @@ public class LiveUpdateTests : IDisposable
         var built = PackageInventory.Scan(stage); Assert.Equal(m.Files.Count, built.Count); Assert.All(m.Files, e => Assert.Equal(e.Sha256, built[e.Path].Sha256));
     }
 }
+
+public class AutostartTargetTests
+{
+    [Fact]
+    public void A_package_copy_autostarts_through_the_launcher_and_a_loose_copy_starts_its_own_exe()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kvn-auto-" + Guid.NewGuid().ToString("N")[..8]); var app = Path.Combine(root, "app"); Directory.CreateDirectory(app);
+        try
+        {
+            var loose = Kvn.Services.Autostart.DefaultTarget(app); Assert.Equal(Path.Combine(app, "ZapretKVN.exe"), loose.Executable);   // no launcher beside `app`: development run
+            File.WriteAllText(Path.Combine(root, "ZapretKVN.exe"), "launcher");
+            var pkg = Kvn.Services.Autostart.DefaultTarget(app); Assert.Equal(Path.Combine(root, "ZapretKVN.exe"), pkg.Executable); Assert.Equal(root, pkg.WorkingDirectory); Assert.Equal("--tray", pkg.Arguments);
+            Assert.Equal(Path.Combine(root, "ZapretKVN.exe"), Kvn.Services.Autostart.DefaultTarget(app + "\\").Executable);   // a trailing slash does not change the answer
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}
