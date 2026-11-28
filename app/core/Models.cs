@@ -203,6 +203,9 @@ public sealed class Settings : Obs
     public bool TourDone { get => _tourDone; set => Set(ref _tourDone, value); }
     bool _shareLan = true, _shareNet;
     /// Give the update files to computers of the local network (on by default) and, only on the person's wish, over the internet.
+    bool _autoUpd = true;
+    /// Check for updates by itself (a minute after the start, then every six hours) and stage a file-level update in the background.
+    public bool AutoUpdate { get => _autoUpd; set => Set(ref _autoUpd, value); }
     public bool ShareUpdatesLan { get => _shareLan; set => Set(ref _shareLan, value); }
     public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
     Dictionary<string, string> _slotPins = new();

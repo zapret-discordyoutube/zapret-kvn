@@ -18,7 +18,7 @@ public sealed class UpdateVM : Obs
     /// A colour name the shared status brush converter knows: blue while working, amber when something waits for the person, green when up to date.
     public string StateColor => StateKey switch { "busy" => "running", "offer" => "warn", "ok" => "ok", _ => "idle" };
     public double ProgressPercent => _progress * 100; public string ProgressText => _busy && _progress > 0 ? $"{_progress * 100:0}%" : "";
-    void RaiseState() => Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText));
+    void RaiseState() => Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText), nameof(Face));
     /// How the update will travel: by files (how much instead of how much) or by the installer.
     public string PlanLine { get => _planLine; private set => Set(ref _planLine, value); }
     public FileUpdater Files => _files;
@@ -26,23 +26,26 @@ public sealed class UpdateVM : Obs
 
     void Fail(Exception e)
     {
-        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
-        Status = text; _log(text); _toast(text);
+        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, OperationCanceledException => "Загрузка остановилась: сервер выпусков не отвечает", HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
+        _failed = true; RaiseState(); Status = text; _log(text); if (!_auto) _toast(text);
     }
 
-    async Task CheckAsync()
+    Task CheckAsync() => CheckCoreAsync();
+
+    /// The check itself, shared by the button and the automatic run. Returns what it found so a caller never waits on the posted state.
+    async Task<(UpdateOffer? Offer, UpdatePlan? Plan)> CheckCoreAsync()
     {
-        Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor)); Notes = "";
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(40) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion);
-        var offer = await new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, UpdateSettings.InstalledVersion());
+        _failed = false; Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(Face)); Notes = "";
+        var offer = await NetAsync(TimeSpan.FromSeconds(40), http => new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, UpdateSettings.InstalledVersion()));
         bool bad = offer is not null && _files.IsBad(offer.Version); if (bad) offer = null;
         UpdatePlan? plan = null; if (offer is not null && _files.Available) plan = await Task.Run(() => _files.Plan(offer.Manifest));
         _post(() =>
         {
-            _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor)); Notes = offer?.Notes ?? ""; Busy = false;
+            _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(Face)); Notes = offer?.Notes ?? ""; Busy = false;
             Status = bad ? "Эта версия не запустилась на этом компьютере и откатилась: повторно не предлагается" : offer is null ? "Установлена последняя версия" : $"Доступна версия {offer.Version}";
-            PlanLine = plan is null ? (offer is null ? "" : "Обновление установщиком целиком") : plan.UseInstaller ? $"Обновление установщиком целиком ({plan.Reason})" : plan.Fetch.Count == 0 ? "Скачивать нечего: нужные файлы уже есть" : $"По файлам: {FormatMb(plan.FetchBytes)} вместо {FormatMb(offer!.Manifest.Installer?.Size ?? plan.PackBytes)}";
+PlanLine = plan is null ? (offer is null ? "" : "Обновление установщиком целиком") : plan.UseInstaller ? $"Обновление установщиком целиком ({plan.Reason})" : plan.Fetch.Count == 0 ? "Скачивать нечего: нужные файлы уже есть" : $"По файлам: {FormatMb(plan.FetchBytes)} вместо {FormatMb(offer!.Manifest.Installer?.Size ?? plan.PackBytes)}";
         });
+        return (offer, plan);
     }
 
     /// Screenshot runs only: shows the given release note (a real one, from a file) as if an update offered it.
@@ -50,20 +53,61 @@ public sealed class UpdateVM : Obs
 
     static string FormatMb(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} КБ" : $"{bytes / 1048576.0:0.#} МБ";
 
-    async Task InstallAsync()
+    Task InstallAsync() => _offer is { } offer ? InstallCoreAsync(offer, _plan, true) : Task.CompletedTask;
+
+    /// By files: fetch what changed, verify, stage; `restart` also restarts into it now, otherwise the launcher swaps it at the next start of the program. Otherwise the installer.
+    async Task InstallCoreAsync(UpdateOffer offer, UpdatePlan? plan, bool restart)
     {
-        if (_offer is not { } offer) return; Busy = true;
-        if (_plan is { UseInstaller: false } plan && offer.Signed is { } signed)
+        Busy = true; _failed = false;
+        if (plan is { UseInstaller: false } && offer.Signed is { } signed)
         {
-            Status = "Скачиваю изменившиеся файлы…"; using var fileHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(10) }; fileHttp.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion);
+            Status = "Скачиваю изменившиеся файлы…"; Progress = 0;
             var near = await Task.Run(() => _neighbours(offer.Version));   // the neighbours that already run the new version
-            await _files.StageAsync(signed, plan, fileHttp, near, new Progress<double>(p => _post(() => Progress = p)));
-            _post(() => { Status = "Новая версия собрана и проверена по подписанному списку, перезапускаю…"; _log($"update {offer.Version}: staged by files, {FormatMb(plan.FetchBytes)} downloaded"); _files.RequestRestart(); _exit(); });
+            // A download that makes no progress for 75 s is a dead one (a blocked host looks exactly like that): it is cut and, with a tunnel up, tried again through it.
+            await NetAsync(TimeSpan.FromMinutes(10), async http =>
+            {
+                using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+                await _files.StageAsync(signed, plan, http, near, new Progress<double>(p => { stall.CancelAfter(TimeSpan.FromSeconds(75)); _post(() => Progress = p); }), stall.Token); return 0;
+            });
+            _log($"update {offer.Version}: staged by files, {FormatMb(plan.FetchBytes)} downloaded");
+            if (restart) { _post(() => { Status = "Новая версия собрана и проверена по подписанному списку, перезапускаю…"; _files.RequestRestart(); _exit(); }); return; }
+            _post(() => { _staged = true; _stagedVersion = offer.Version; Busy = false; Progress = 1; Raise(nameof(Staged)); Status = $"Версия {offer.Version} скачана и проверена: применится при следующем запуске"; _toast($"Обновление {offer.Version} скачано, применится при следующем запуске программы"); });
             return;
         }
         Status = "Загружаю установщик…";
-        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion);
-        var path = await new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).DownloadAsync(offer, Path.Combine(Path.GetTempPath(), "kvn-update"), new Progress<double>(p => _post(() => Progress = p)));
+        var path = await NetAsync(Timeout.InfiniteTimeSpan, http => new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).DownloadAsync(offer, Path.Combine(Path.GetTempPath(), "kvn-update"), new Progress<double>(p => _post(() => Progress = p))));
         _post(() => { Status = "Установщик проверен по подписанному списку, запускаю обновление…"; UpdateSettings.LaunchInstaller(path, _installDir); _exit(); });
+    }
+
+    // ---- automatic updating: a quiet check after the start and every six hours, a file-level update is staged in the background ----
+    /// The local HTTP port of the running connection, or 0: a network that blocks the release host directly is reached through the tunnel.
+    public Func<int> ProxyPort { get; set; } = () => 0;
+    public Func<bool> AutoEnabled { get; set; } = () => true;
+    bool _auto, _staged, _failed; string _stagedVersion = ""; Timer? _autoTimer;
+    public bool Staged => _staged; public Cmd RestartNowCmd => new(() => { _files.RequestRestart(); _exit(); });
+    /// A face for the state of the page: it follows the work, the way a person reacts while waiting.
+    public string Face => _failed ? "(╥﹏╥)" : _staged ? "ヽ(´▽`)/" : _busy ? (_progress <= 0 ? "(・_・ )?" : _progress < 0.34 ? "(｀・ω・´)" : _progress < 0.67 ? "ᕕ( ᐛ )ᕗ" : "٩(◕‿◕)۶") : _offer is not null ? "(๑•̀ㅂ•́)و✧" : StateKey == "ok" ? "(｡•̀ᴗ-)✧" : "(・ω・)";
+
+    public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }
+
+    async Task AutoAsync()
+    {
+        _auto = true;
+        try
+        {
+            var (offer, plan) = await CheckCoreAsync(); if (offer is null) return;
+            if (plan is { UseInstaller: false }) await InstallCoreAsync(offer, plan, false);
+            else _post(() => _toast($"Доступна версия {offer.Version}: откройте «Обновления»"));   // a whole installer is not downloaded behind the person's back
+        }
+        catch (Exception e) { _post(() => Fail(e)); }
+        finally { _auto = false; }
+    }
+
+    async Task<T> NetAsync<T>(TimeSpan timeout, Func<HttpClient, Task<T>> work)
+    {
+        HttpClient Make(int port) { var h = port > 0 ? new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}") }) : new HttpClient(); h.Timeout = timeout; h.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next/" + CurrentVersion); return h; }
+        try { using var h = Make(0); return await work(h); }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException && ProxyPort() > 0)
+        { _log("update: the direct way failed (" + e.Message + "), trying through the tunnel"); using var h = Make(ProxyPort()); return await work(h); }
     }
 }
