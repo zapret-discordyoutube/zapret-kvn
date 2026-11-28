@@ -279,6 +279,10 @@ public sealed partial class MainWindow : Window
         await Task.Delay(2600);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+        _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
+        _vm.Cfg.GroupBy = "type+country"; _vm.Cfg.GroupSmart = false; await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-grouped-plain.png"));
+        _ = ShowPage("Вид списка", Kvn.Ui.Pages.ViewFlyout.Content(_vm), null, "Закрыть"); await Task.Delay(1100); await Save(Path.Combine(dir, $"{theme}-view-panel.png")); CloseFullPage(); await Task.Delay(300);
+        _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400);
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));

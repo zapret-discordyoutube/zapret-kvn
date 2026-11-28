@@ -15,6 +15,9 @@ public static class ViewFlyout
         flyout.Opening += (_, _) => Render(); flyout.Content = host; button.Flyout = flyout;
     }
 
+    /// Screenshot runs only: the same content as a plain element (a flyout is not part of a render).
+    public static FrameworkElement Content(MainVM vm) => Build(vm, () => { });
+
     static FrameworkElement Build(MainVM vm, Action again)
     {
         var cfg = vm.Cfg; var panel = new StackPanel { Width = 380, Spacing = 8, Padding = new Thickness(4) };
@@ -68,12 +71,13 @@ public static class ViewFlyout
     }
 
     static TextBlock Head(string text) => new() { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 8, 0, 0) };
-    static Button Chip(string text, bool chosen) => new() { Content = text, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 6, 6), Background = chosen ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)), Foreground = chosen ? (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"] : null };
+    static Button Chip(string text, bool chosen) { var b = Chip0(text, chosen); if (chosen) b.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"]; return b; }
+    static Button Chip0(string text, bool chosen) => new() { Content = text, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 6, 6), Background = chosen ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) };
     static Grid Row(string title) { var g = new Grid { ColumnSpacing = 4 }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) }); return g; }
     static Border Boxed(Grid row) => new() { Child = row, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)), Padding = new Thickness(0, 2, 4, 2) };
     static Button Tool(string glyph, string tip, Action click, bool enabled)
     {
-        var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6), MinWidth = 32, MinHeight = 32, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), IsEnabled = enabled };
+        var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") }, Padding = new Thickness(8, 6, 8, 6), MinWidth = 32, MinHeight = 32, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), IsEnabled = enabled };
         ToolTipService.SetToolTip(b, tip); b.Click += (_, _) => click(); return b;
     }
     static FrameworkElement Combo(string header, IEnumerable<string> options, string current, Action<string> set)

@@ -138,6 +138,7 @@ public class PasteFlowTests
             var headers = vm.Rows.Where(r => r.IsHeader).ToList(); Assert.Contains(headers, h => h.Depth == 0); Assert.Contains(headers, h => h.Depth == 1);
             Assert.Equal(vm.All.Select(x => x.Proto).Distinct().Count(), headers.Count(h => h.Depth == 0)); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
             Assert.All(vm.Rows.Where(r => !r.IsHeader), r => Assert.Equal(2, r.Depth));
+            Assert.All(headers.Where(h => h.Depth == 1), h => Assert.True(h.Title.Length > 2 && h.Title != h.Title.ToLowerInvariant(), "a country header shows the name («Россия»), not the code: " + h.Title));
             var countryHeader = headers.First(h => h.Depth == 1); countryHeader.ToggleCmd!.Execute(null); Assert.True(vm.Rows.Count(r => !r.IsHeader) < total);   // a collapsed group keeps only its header
             vm.ExpandAllCmd.Execute(null); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));
             var country = vm.All.First().Country; vm.Cfg.GroupBy = ""; vm.CountryFilter = country; Assert.True(vm.HasFilter); Assert.All(vm.Rows.Where(r => !r.IsHeader), r => Assert.Equal(country, r.Server!.Country));

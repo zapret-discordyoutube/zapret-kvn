@@ -761,7 +761,7 @@ public sealed class MainVM : Obs
         var root = ServerGrouping.Build(list, GroupLevels.Parse(Cfg.GroupBy), Cfg.GroupSmart, (s, l) => facts[s].Value(l)); _lastRoot = root;
         foreach (var (header, item, depth) in ServerGrouping.Flatten(root, _collapsed))
         {
-            if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
+            if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Level == GroupLevel.Country ? CountryNames.Title(header.Value == "—" ? "" : header.Value) : header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
             else rows.Add(RowOf(item!, depth + (connected is not null ? 0 : 0)));
         }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
