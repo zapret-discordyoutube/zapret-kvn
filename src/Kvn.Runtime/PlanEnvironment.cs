@@ -32,6 +32,7 @@ public sealed class DeterministicEnvironment(SpeedTestPaths speedTest, IReadOnly
     public int CredentialCount { get; private set; }
     public int TunCount { get; private set; }
     public SpeedTestPaths SpeedTest { get; } = speedTest;
+    public (int Socks, int Http) RequestedProxyPorts { get; set; } = (SingboxContracts.DefaultSocksPort, SingboxContracts.DefaultHttpPort);
     public string Path(string constantName) => paths != null && paths.TryGetValue(constantName, out var p) ? p : throw new KeyNotFoundException(constantName);
 
     public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false)
