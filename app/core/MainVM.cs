@@ -340,13 +340,14 @@ public sealed class MainVM : Obs
     public void Shutdown()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _speed.Dispose(); Stats.Save(true);
+        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _speed.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
         try { _zapret.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // winws2 goes with the app (the job object is the backstop)
         try { _sharing?.StopAsync().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // the ports close and the firewall rule of the internet sharing goes
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
+        FlushFile();   // the last lines (the whole exit) must be on disk before the process ends
     }
 
     /// The cores of the app with the versions the real core manifest of the bundle pins (`sources[].version`), and whether each file is there.
@@ -758,8 +759,11 @@ public sealed class MainVM : Obs
     async Task UpdateAllSubs() { SubBusy = true; try { foreach (var s in Subs.ToList()) await UpdateSub(s); SyncFromLibrary(); ShowToast("Подписки обновлены"); } finally { SubBusy = false; } }
 
     // ---------- logs ----------
-    readonly List<LogLine> _logs = new(); IReadOnlyList<LogLine> _vis = Array.Empty<LogLine>(); string _logQ = ""; int _logLvl; bool _logPause;
-    public IReadOnlyList<LogLine> LogVisible { get => _vis; private set => Set(ref _vis, value); }
+    readonly List<LogLine> _logs = new(); string _logQ = ""; int _logLvl; bool _logPause;
+    // The journal can speak hundreds of lines a second (a core that fails in a loop). One collection that grows by the new lines and loses its oldest, flushed four times a second, keeps the window alive: a new list per line made the list rebuild every row each time and froze the app.
+    readonly System.Collections.ObjectModel.ObservableCollection<LogLine> _visible = new(); readonly List<LogLine> _pendingVisible = new(); System.Threading.Timer? _logTimer;
+    const int LogWindow = 300;
+    public IReadOnlyList<LogLine> LogVisible => _visible;
     public string[] LevelNames { get; } = { "Все уровни", "INFO и выше", "WARN и выше", "Только ERROR" };
     public int LogLevel { get => _logLvl; set { if (Set(ref _logLvl, value)) RefreshLogs(); } } public string LogQuery { get => _logQ; set { if (Set(ref _logQ, value)) RefreshLogs(); } }
     public bool LogPaused { get => _logPause; set { if (Set(ref _logPause, value) && !value) RefreshLogs(); } }
@@ -767,21 +771,44 @@ public sealed class MainVM : Obs
     public void Log(string level, string src, string text)
     {
         var line = new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }; _logs.Add(line); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
-        if (!_logPause) RefreshLogs(); AppendToFile(line);
+        if (!_logPause && Passes(line)) _pendingVisible.Add(line);
+        if (_persist) _fileQueue.Enqueue((DateTime.Now, line));
+        _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
     }
 
-    /// The journal also goes to `logs\app.log` (two files of up to 2 MB), so a problem can be examined after the window is gone. Core output is already redacted.
-    void AppendToFile(LogLine l)
+    bool Passes(LogLine l) { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; return Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase)); }
+
+    /// On the window thread, four times a second: the new lines go to the list, the list keeps the last `LogWindow`, and the lines wait in the file queue for the writer.
+    void FlushLogs()
     {
-        if (!_persist) return;
-        lock (_fileGate)
-            try
-            {
-                Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, "app.log");
-                if (File.Exists(f) && new FileInfo(f).Length > 2 * 1024 * 1024) File.Move(f, Path.Combine(_paths.LogDirectory, "app.1.log"), true);
-                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {l.Level,-5} {l.Source,-8} {LogRedactor.Shared.Registry.Redact(l.Text)}{Environment.NewLine}");
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        FlushFile();
+        if (_pendingVisible.Count == 0) return;
+        var batch = _pendingVisible.ToList(); _pendingVisible.Clear();
+        if (batch.Count >= LogWindow) { _visible.Clear(); foreach (var l in batch.TakeLast(LogWindow)) _visible.Add(l); return; }
+        foreach (var l in batch) _visible.Add(l);
+        while (_visible.Count > LogWindow) _visible.RemoveAt(0);
+    }
+
+    /// The journal also goes to `logs\app.log` (two files of up to 2 MB), so a problem can be examined after the window is gone. Core output is already redacted. Lines wait in a queue and are written in batches by `FlushFile` on a thread-pool thread:
+    /// the redaction and the file work of every line used to run on the window thread.
+    readonly System.Collections.Concurrent.ConcurrentQueue<(DateTime at, LogLine line)> _fileQueue = new();
+    void FlushFile()
+    {
+        if (!_persist || _fileQueue.IsEmpty) return;
+        Task.Run(() =>
+        {
+            lock (_fileGate)
+                try
+                {
+                    var text = new System.Text.StringBuilder();
+                    while (_fileQueue.TryDequeue(out var item)) text.Append($"{item.at:yyyy-MM-dd HH:mm:ss.fff} {item.line.Level,-5} {item.line.Source,-8} {LogRedactor.Shared.Registry.Redact(item.line.Text)}{Environment.NewLine}");
+                    if (text.Length == 0) return;
+                    Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, "app.log");
+                    if (File.Exists(f) && new FileInfo(f).Length > 2 * 1024 * 1024) File.Move(f, Path.Combine(_paths.LogDirectory, "app.1.log"), true);
+                    File.AppendAllText(f, text.ToString());
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }).Wait(TimeSpan.FromSeconds(3));
     }
     readonly object _fileGate = new();
     readonly DiagnosticsExport _diag = new(LogRedactor.Shared);
@@ -815,7 +842,7 @@ public sealed class MainVM : Obs
         ["first_seen"] = r.FirstSeen, ["last_seen"] = r.LastSeen, ["occurrences"] = r.Occurrences,
     }).ToArray());
     static int Rank(string l) => l switch { "ERROR" => 3, "WARN" => 2, "INFO" => 1, _ => 0 };
-    void RefreshLogs() { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; LogVisible = _logs.Where(l => Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase))).TakeLast(300).ToList(); }
+    void RefreshLogs() { _pendingVisible.Clear(); _visible.Clear(); foreach (var l in _logs.Where(Passes).TakeLast(LogWindow)) _visible.Add(l); }
     public IReadOnlyList<LogLine> RecentLog => _logs.TakeLast(5).Reverse().ToList();
 
     // ---------- about ----------

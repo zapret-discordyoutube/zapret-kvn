@@ -11,11 +11,11 @@
       <ListView x:Name="LogList" ItemsSource="{Binding LogVisible}" SelectionMode="None" IsItemClickEnabled="False">
         <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="10,0"/><Setter Property="Margin" Value="0"/><Setter Property="UseSystemFocusVisuals" Value="False"/></Style></ListView.ItemContainerStyle>
         <ListView.ItemTemplate><DataTemplate>
-          <Grid Height="20" ColumnSpacing="10" ToolTipService.ToolTip="{Binding Text}"><Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="44"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid Height="20" ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="44"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}" Opacity="0.55" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="1" Text="{Binding Level}" Style="{StaticResource Mono}" FontWeight="SemiBold" Foreground="{Binding Level, Converter={StaticResource LevelBrush}}" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="2" Text="{Binding Source}" Style="{StaticResource Mono}" Opacity="0.65" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="3" Text="{Binding Text}" Style="{StaticResource Mono}" IsTextSelectionEnabled="True" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid>
+            <TextBlock Grid.Column="3" Text="{Binding Text}" Style="{StaticResource Mono}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid>
         </DataTemplate></ListView.ItemTemplate>
       </ListView>
     </Border>
