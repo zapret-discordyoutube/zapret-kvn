@@ -46,6 +46,8 @@ public sealed partial class MainWindow : Window
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
         _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
+        TrayMenuWindow? trayMenu = null;
+        _tray.RightClick += pt => DispatcherQueue.TryEnqueue(() => { trayMenu ??= new TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
         _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
         _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
