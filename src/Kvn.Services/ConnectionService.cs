@@ -10,6 +10,8 @@ public enum LinkState { Off, Connecting, On, Stopping }
 /// Planning (template, ports, native core choice) is the runtime layer; processes are the cores layer; this class only sequences them.
 public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 {
+    /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
+    public BootstrapDns Dns { get; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
     readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
     ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic;
     public LinkState State { get; private set; } = LinkState.Off;
@@ -48,9 +50,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 paths.EnsureTemplate();
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
-                var node = PlanNode.From(server.ToImported(), server.Id); var env = new SystemPlanEnvironment(bundle, paths.DataDirectory);
+                var node = PlanNode.From(server.ToImported(), server.Id); var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns);
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json") : RuntimePlanner.PlanProxy(doc, node, env, "default.json");
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory);
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns);
                 session.Event += OnSessionEvent;
                 await session.StartAsync(plan, _connectCts.Token);
                 _session = session;
@@ -60,7 +62,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 {
                     _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
-                Set(LinkState.On);
+                Set(LinkState.On); Dns.RefreshInBackground(server.Server);   // keep the remembered address of this server fresh (at most once per ten minutes)
             }
             catch
             {

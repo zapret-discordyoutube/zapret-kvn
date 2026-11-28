@@ -13,7 +13,7 @@ public sealed class SessionException(string kind, string message, IReadOnlyList<
 
 /// One connection: starts the native sidecar, then the sing-box front, waits for real readiness, and watches every core for the rest of the
 /// session. Everything runs inside one job object, so no core outlives the app. Start is one async method with cancellation (no generator steps).
-public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory) : IAsyncDisposable
+public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory, BootstrapDns? dns = null) : IAsyncDisposable
 {
     static readonly HashSet<string> SecretKeys = new() { "password", "pass", "private_key", "pre_shared_key", "header_protection_key", "publicKey", "shortId", "id", "obfs_password", "secret" };
     readonly List<ManagedProcess> _cores = new(); readonly SecretRedactor _redactor = new(); JobObject? _job; CancellationTokenSource? _watchCts;
@@ -119,7 +119,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             }
             case "hysteria_sidecar":
             {
-                var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", sc["config"]!);
+                var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", await PinHysteriaServerAsync(sc["config"]!.AsObject(), ct));
                 // `lazy: true`: the remote handshake happens on the first request, so readiness of the relay listener is what can be awaited here.
                 sidecar = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
                 await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
@@ -129,6 +129,23 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             case "native_singbox": break;   // sing-box owns the protocol itself: there is no sidecar to start
             default: await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct); break;
         }
+    }
+
+    /// The official Hysteria client resolves the server name with the system DNS, which on a network that forges answers gives "no such host" or a foreign address.
+    /// The trusted address goes into the client's server URI, the name stays in the SNI so the certificate is still checked against it.
+    async Task<JsonNode> PinHysteriaServerAsync(JsonObject config, CancellationToken ct)
+    {
+        if (dns is null || config["server"]?.ToString() is not { Length: > 0 } server) return config;
+        var host = Kvn.Import.UrlSplit.Parse(server).Hostname; if (string.IsNullOrEmpty(host) || System.Net.IPAddress.TryParse(host, out _)) return config;
+        try
+        {
+            var resolved = await dns.ResolveAsync(host, ct: ct); if (resolved.Source == "system" || resolved.Addresses.Count == 0) return config;
+            var address = ServerFamily.OrderAddresses(host, resolved.Addresses, ipv6First: false, ServerFamily.Memory).First();
+            var pinned = (JsonObject)config.DeepClone(); var tls = pinned["tls"] as JsonObject ?? new JsonObject(); pinned["tls"] = tls; tls.TryAdd("sni", host);
+            pinned["server"] = ServerFamily.ReplaceServerHost(server, address);
+            Emit("log", $"[hysteria][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), {(address.Contains(':') ? "IPv6" : "IPv4")}"); return pinned;
+        }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return config; }
     }
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
@@ -143,7 +160,18 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         var config = (JsonObject)sc["config"]!.DeepClone(); config.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
         int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
-        // TODO(M4): Python hands naive the server address from the trusted DoH (`host-resolver-rules`); until that is ported naive resolves the name itself.
+        // The server's address from the trusted DoH goes to naive as `host-resolver-rules` (Chromium's `MAP name ip` keeps the SNI and the certificate check);
+        // without a trusted answer, or for an IPv6-only server, naive resolves the name itself.
+        if (dns is not null && sc["server_host"]?.ToString() is { Length: > 0 } serverHost && !System.Net.IPAddress.TryParse(serverHost, out _))
+        {
+            try
+            {
+                var resolved = await dns.ResolveAsync(serverHost, ct: ct);
+                var v4 = resolved.Source != "system" ? ServerFamily.OrderAddresses(serverHost, resolved.Addresses, ipv6First: false, ServerFamily.Memory).FirstOrDefault(a => !a.Contains(':')) : null;
+                if (v4 is not null) { config["host-resolver-rules"] = $"MAP {serverHost} {v4}"; Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), IPv4"); }
+            }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { }
+        }
         var cfg = Write("naive.json", config); ManagedProcess proc;
         try
         {
@@ -173,7 +201,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString(), targetRef = sc["context"]?["ref"]?.ToString() ?? "";
         const int session = 1, target = 1;
         // Peer names become addresses before the core starts: the core would ask the physical adapter's plain DNS, which providers intercept and spoof.
-        // TODO(M3): Python resolves through DoH by IP first (bootstrap_dns); until that is ported the system resolver is used, IPv4 first.
+        // The trusted path first (DoH by IP, then the system resolver, then the remembered address); a name that stays unresolved is left to the core.
         string? firstV4 = null;
         foreach (var peer in (payload["endpoint"]?["peers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
         {
@@ -182,11 +210,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             {
                 try
                 {
-                    using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(6));
-                    var found = (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).OrderBy(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 0 : 1).ToList();
-                    if (found.Count == 0) continue; peer["address"] = found[0].ToString(); literal = found[0];
+                    using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(8));
+                    IEnumerable<string> found = dns is not null ? (await dns.ResolveAsync(host, ct: dnsCts.Token)).Addresses
+                        : (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).Select(a => a.ToString());
+                    var ordered = ServerFamily.OrderAddresses(host, found, ipv6First: false, ServerFamily.Memory).ToList();
+                    if (ordered.Count == 0) continue; peer["address"] = ordered[0]; literal = System.Net.IPAddress.Parse(ordered[0]);
                 }
-                catch (Exception e) when (e is System.Net.Sockets.SocketException or OperationCanceledException && !ct.IsCancellationRequested) { continue; }
+                catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { continue; }
             }
             if (firstV4 is null && literal.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) firstV4 = literal.ToString();
         }

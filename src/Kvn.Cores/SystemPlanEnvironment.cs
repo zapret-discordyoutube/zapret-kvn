@@ -5,7 +5,7 @@ using Kvn.Runtime;
 namespace Kvn.Cores;
 
 /// The production environment of the planner: real free-port probing, real randomness. Tests use `DeterministicEnvironment` instead.
-public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirectory) : IPlanEnvironment
+public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirectory, BootstrapDns? dns = null) : IPlanEnvironment
 {
     const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     public SpeedTestPaths SpeedTest { get; } = new(System.IO.Path.Combine(dataDirectory, "speedtest", "xray-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "hysteria-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "sing-box-speedtest.exe"));
@@ -35,5 +35,6 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
 
     public string NextTunInterfaceName() => "xftun" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
     public string Path(string constantName) => constantName switch { "HYSTERIA_PATH_DEFAULT" => bundle.Hysteria, "NAIVE_PATH_DEFAULT" => bundle.Naive, _ => throw new KeyNotFoundException(constantName) };
-    public IReadOnlyList<string> CachedAddresses(string host) => Array.Empty<string>();   // TODO(M4): the trusted-DoH address memory
+    /// Addresses remembered from a trusted answer, unchanged until the app restarts (a config that is already built must not change under a running session).
+    public IReadOnlyList<string> CachedAddresses(string host) => dns?.CachedAddresses(host) ?? Array.Empty<string>();
 }
