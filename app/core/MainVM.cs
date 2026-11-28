@@ -718,6 +718,8 @@ public sealed class MainVM : Obs
         Rows = rows; CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop();
     }
     public void FocusServer(ServerItem s) { Search = s.Name; SelectedRow = Rows.FirstOrDefault(r => r.Server == s); }
+    /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
+    public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });
     public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
     public Cmd AddServerCmd { get; } public Cmd CopyLinkCmd { get; } public Cmd ImportCmd { get; } public Cmd ExpandAllCmd { get; } public Cmd CollapseAllCmd { get; }
     public IReadOnlyList<ServerItem> Top { get; private set; } = Array.Empty<ServerItem>();
