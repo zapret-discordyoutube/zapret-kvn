@@ -11,6 +11,20 @@ public sealed class DetailsVM(string title, IReadOnlyList<DetailsGroup> groups, 
     public string Title { get; } = title; public IReadOnlyList<DetailsGroup> Groups { get; } = groups; public string CopyLabel { get; } = copyLabel; public string CopyText { get; } = copyText;
 }
 
+/// The page of one server (owner 2026-11-28: a proper window, designed from scratch): who it is (flag, name, chips), what it measures (ping, speed: live, from the same `ServerItem` the list uses), what to do with it (connect, ping, favourite, copy the link, delete)
+/// and the facts in three groups. The actions are given by `MainVM`; the page only shows them.
+public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyList<KV> connection, IReadOnlyList<KV> protocol, IReadOnlyList<KV> source) : Obs, IClosable
+{
+    public ServerItem Server { get; } = server; public string Subtitle { get; } = subtitle;
+    public IReadOnlyList<KV> ConnectionRows { get; } = connection; public IReadOnlyList<KV> ProtocolRows { get; } = protocol; public IReadOnlyList<KV> SourceRows { get; } = source;
+    public Action? RequestClose { get; set; }
+    public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!;
+    public string FavoriteText => Server.Favorite ? "Убрать из избранного" : "В избранное";
+    public string FavoriteGlyph => Server.Favorite ? "\uE735" : "\uE734";
+    public string ConnectText => Server.IsCurrent ? "Отключиться" : "Подключиться";
+    public void Refresh() => Raise(nameof(FavoriteText), nameof(FavoriteGlyph), nameof(ConnectText));
+}
+
 public sealed class ServerItem : Obs
 {
     public int Id { get; init; }

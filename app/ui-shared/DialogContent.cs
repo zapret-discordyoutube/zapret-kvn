@@ -17,6 +17,7 @@ public static class DialogContent
         MaskingCustomVM => new Dialogs.MaskingCustomDialog { DataContext = vm },
         MaskingTuneVM => new Dialogs.MaskingTuneDialog { DataContext = vm },
         ServicePickVM => new Dialogs.ServicePickDialog { DataContext = vm },
+        ServerPageVM => new Dialogs.ServerPageDialog { DataContext = vm },
         _ => throw new ArgumentException("no dialog for " + vm.GetType().Name),
     };
 }

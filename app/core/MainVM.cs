@@ -410,14 +410,20 @@ public sealed class MainVM : Obs
     {
         if (Dialogs is null) return; var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); var sub = stored is null || stored.SubscriptionId.Length == 0 ? null : _lib.State.Subscriptions.FirstOrDefault(x => x.Id == stored.SubscriptionId);
         var (mask, _) = MaskingMenuFor(s);
-        var groups = new List<DetailsGroup>
+        var row = Rows.FirstOrDefault(r => r.Server == s);
+        ServerPageVM? page = null;
+        page = new ServerPageVM(s, sub is null ? (s.Group.Length > 0 ? s.Group + " · добавлен вручную" : "добавлен вручную") : "подписка «" + sub.Name + "»" + (s.Group.Length > 0 && s.Group != sub.Name ? " · " + s.Group : ""),
+            new KV[] { new("Адрес", s.Address), new("Порт", s.Port.ToString()), new("Имя сервера в TLS (SNI)", s.Sni), new("Транспорт", s.Transport) },
+            new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт протокол", s.Core), new("Маскировка для этого сервера", mask) },
+            new KV[] { new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»") })
         {
-            new("Основное", new KV[] { new("Название", s.Name), new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»"), new("В избранном", s.Favorite ? "да" : "нет") }),
-            new("Протокол и ядро", new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт этот протокол", s.Core), new("Транспорт", s.Transport), new("Имя сервера в TLS (SNI)", s.Sni) }),
-            new("Адрес", new KV[] { new("Адрес", s.Address), new("Порт", s.Port.ToString()) }),
-            new("Измерения", new KV[] { new("Задержка", s.PingText), new("Скорость", s.SpeedText), new("Маскировка для этого сервера", mask) }),
+            ConnectCmd = new Cmd(() => { SelectedRow = row; ConnectSelectedCmd.Execute(null); page?.RequestClose?.Invoke(); }),
+            PingCmd = new Cmd(() => { SelectedRow = row; PingSelectedCmd.Execute(null); }),
+            FavoriteCmd = new Cmd(() => { ToggleFavoriteCmd.Execute(s); page?.Refresh(); }),
+            CopyCmd = new Cmd(() => { CopyRequested?.Invoke(s.LinkText); ShowToast("Ссылка скопирована"); }),
+            DeleteCmd = new Cmd(() => { SelectedRow = row; DeleteCmd.Execute(null); page?.RequestClose?.Invoke(); }),
         };
-        await Dialogs.Details(new DetailsVM(s.Name, groups, "Копировать ссылку", s.LinkText));
+        await Dialogs.Edit(s.Name, page, "");
     }
     public async Task ShowSubscriptionDetails(SubscriptionItem item)
     {

@@ -29,6 +29,9 @@ public sealed class Cmd : ICommand
     public void Raise() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
+/// A page view model that can close its own page (after Connect, Delete): the host fills `RequestClose` when it opens the page.
+public interface IClosable { Action? RequestClose { get; set; } }
+
 public interface IDialogs
 {
     Task<bool> Confirm(string title, string text, string ok);
