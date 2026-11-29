@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "releases": {
-    "windows": "0.8.141",
-    "android": "v0.6.78"
+    "windows": "0.8.144",
+    "android": "v0.6.79"
   },
-  "checked_at_utc": "2026-11-29T15:59:47.971046+00:00",
+  "checked_at_utc": "2026-11-29T21:06:48.080591+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -43,8 +43,8 @@
       "runtime/amnezia/go.sum": "f0500c449e0dd06ea7c291bb99994b7c194899bf3173e2c8b18a814e949ebed1"
     },
     "android": {
-      "core.properties": "025aa441f85fd875988c74e508e5fc5b3f532a94e94fdcf2be5f3966d1f416f4",
-      "core-patches/series.sha256": "4adb1873760ba9cff2a368a5ff6b92a4aac547087f2d0089c65e890f27dd4225",
+      "core.properties": "d1a23426b60314b4d3d63828019c16384ca36f522a23b061213f2a5c13a9f7db",
+      "core-patches/series.sha256": "0615d05256d9e5dbd134876137219594730ea8546532b291911a138d2a2d0c61",
       "core-patches/0005-official-amnezia-wg-unified.patch": "29b64e439388638f4237cd1ddaa23782adef63f15b51435c7d77e6a6144fd709"
     }
   }
