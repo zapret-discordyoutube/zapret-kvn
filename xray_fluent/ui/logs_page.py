@@ -3,7 +3,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, PlainTextEdit, PrimaryPushButton, PushButton, SearchLineEdit, SubtitleLabel
+from qfluentwidgets import BodyLabel, CheckBox, PlainTextEdit, PrimaryPushButton, PushButton, SearchLineEdit, SubtitleLabel
 from qfluentwidgets import FluentIcon as FIF
 from .adaptive_buttons import AdaptiveButtonRow
 
@@ -11,6 +11,9 @@ from .adaptive_buttons import AdaptiveButtonRow
 class LogsPage(QWidget):
     clear_requested = pyqtSignal()
     export_diag_requested = pyqtSignal()
+    # «Проверить соединение»: показывать ли имена серверов в журнале и проверять ли все сохранённые серверы (отметки на этот запуск).
+    path_test_requested = pyqtSignal(bool, bool)
+    path_test_cancel_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -41,6 +44,23 @@ class LogsPage(QWidget):
         toolbar.addWidget(self.clear_btn)
         toolbar.addWidget(self.export_btn)
         root.addLayout(toolbar)
+
+        # Проверка пути до серверов теми же клиентами, что и подключение; один полный журнал для передачи целиком.
+        path_row = QHBoxLayout()
+        self.path_test_btn = PushButton(FIF.SYNC, "Проверить соединение", self)
+        self.path_test_btn.setToolTip(
+            "DNS, TCP и рукопожатие до сохранённых серверов теми же клиентами, что и подключение, 12 попыток на сервер. "
+            "Пароли и ключи в журнал не попадают. Для чистого замера выключите VPN.")
+        self.path_test_names = CheckBox("Показать имена серверов в журнале", self)
+        self.path_test_all = CheckBox("Все сохранённые серверы (по очереди, с паузами 10–20 с)", self)
+        self.path_test_all.setToolTip(
+            "По умолчанию проверяется один выбранный сервер: пачка одновременных проверок разных серверов выдала бы список подписки.")
+        self._path_test_running = False
+        path_row.addWidget(self.path_test_btn)
+        path_row.addWidget(self.path_test_names)
+        path_row.addWidget(self.path_test_all)
+        path_row.addStretch(1)
+        root.addLayout(path_row)
         # Не хватает места — подписи уходят в подсказки, остаются значки.
         self._toolbar_fit = AdaptiveButtonRow(toolbar, [self.export_btn, self.errors_btn, self.clear_btn])
 
@@ -63,6 +83,21 @@ class LogsPage(QWidget):
         self.errors_btn.toggled.connect(self._schedule_full_refresh)
         self.clear_btn.clicked.connect(self.clear_requested)
         self.export_btn.clicked.connect(self.export_diag_requested)
+        self.path_test_btn.clicked.connect(self._on_path_test_clicked)
+
+    def set_path_test_state(self, running: bool, text: str = "") -> None:
+        """Пока проверка идёт: кнопка занята и показывает ход («Проверяем: 2 из 6»)."""
+        self._path_test_running = running
+        self.path_test_names.setEnabled(not running)
+        self.path_test_all.setEnabled(not running)
+        # Пока идёт проверка, та же кнопка её останавливает: проход по серверам с паузами бывает долгим.
+        self.path_test_btn.setText(f"Остановить · {text}" if running and text else "Остановить проверку" if running else "Проверить соединение")
+
+    def _on_path_test_clicked(self) -> None:
+        if self._path_test_running:
+            self.path_test_cancel_requested.emit()
+        else:
+            self.path_test_requested.emit(self.path_test_names.isChecked(), self.path_test_all.isChecked())
 
     def append_line(self, line: str) -> None:
         self._lines.append(line)

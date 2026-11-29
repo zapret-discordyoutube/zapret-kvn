@@ -128,7 +128,8 @@ def collect_runtime_diagnostics(controller) -> dict:
     })
 
 
-def export_diagnostics(zip_path: Path, state: AppState, logs: list[str], *, runtime_errors=(), runtime=None) -> Path:
+def export_diagnostics(zip_path: Path, state: AppState, logs: list[str], *, runtime_errors=(), runtime=None,
+                       extra_files: dict[str, bytes] | None = None) -> Path:
     zip_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Буфер логов и журнал ошибок маскируются заново текущим реестром:
@@ -153,5 +154,8 @@ def export_diagnostics(zip_path: Path, state: AppState, logs: list[str], *, runt
             _redact(runtime) if runtime is not None else {"schema": 1, "components": {}, "available": False},
             ensure_ascii=False, indent=2,
         ))
+        # Например, последний журнал «Проверить соединение»: один архив несёт всё.
+        for name, data in (extra_files or {}).items():
+            archive.writestr(name, data)
 
     return zip_path

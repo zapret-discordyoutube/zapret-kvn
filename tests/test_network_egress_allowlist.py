@@ -24,6 +24,12 @@ PRIMITIVES = {
 
 # модуль → разрешённые примитивы. Причина — в комментарии.
 ALLOWED: dict[str, set[str]] = {
+    # «Проверить соединение» (владелец 2026-11-29, docs/PATH_TEST.md): только по нажатию кнопки, по ОДНОМУ выбранному серверу
+    # (все сохранённые — по явной отметке, по очереди, с паузой 10–20 с между серверами, с отменой; каждая проверка идёт в
+    # журнал шлюза). DNS, TCP и платформенный TLS к проверяемому хосту и к контрольному cp.cloudflare.com; настоящий клиент —
+    # stock naive.exe с поддельными учётными данными (loopback-порт и сокет к его SOCKS).
+    "diagnostics/path_test/steps.py": {"create_connection", "getaddrinfo"},
+    "diagnostics/path_test/naive_probe.py": {"create_connection", "socket"},
     # Локальные порты: свободен ли порт на 127.0.0.1 перед запуском ядра.
     "application/connection_service.py": {"socket"},
     "application/controller.py": {"socket"},

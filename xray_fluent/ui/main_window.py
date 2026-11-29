@@ -9,7 +9,7 @@ import sys
 import time
 import logging
 
-from PyQt6.QtCore import QEvent, QPoint, QTimer, QUrl
+from PyQt6.QtCore import QEvent, QPoint, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QGuiApplication, QIcon
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMenu, QSystemTrayIcon, QWidget
 from qfluentwidgets import (
@@ -117,6 +117,10 @@ _native_event_error_logged = False
 
 
 class MainWindow(FluentWindow):
+    # «Проверить соединение»: ход и итог приходят из рабочего потока сигналами (в окно напрямую из потока писать нельзя).
+    _path_test_progress = pyqtSignal(int, int)
+    _path_test_done = pyqtSignal(str, str)
+
     def __init__(self, defer_init: bool = False):
         super().__init__()
         # Присутствие окна: память подтягивается заранее, когда окно возвращают из долгого фона.
@@ -677,6 +681,10 @@ class MainWindow(FluentWindow):
 
         self.logs_page.clear_requested.connect(self._clear_logs_view)
         self.logs_page.export_diag_requested.connect(self._export_diagnostics)
+        self.logs_page.path_test_requested.connect(self._run_path_test)
+        self.logs_page.path_test_cancel_requested.connect(self._cancel_path_test)
+        self._path_test_progress.connect(self._on_path_test_progress)
+        self._path_test_done.connect(self._on_path_test_done)
 
         self.settings_page.save_requested.connect(self._on_settings_page_saved)
         self.settings_page.masking_tune_requested.connect(self._open_masking_tune)
@@ -1788,6 +1796,48 @@ class MainWindow(FluentWindow):
 
     def _clear_logs_view(self) -> None:
         self.logs_page.clear_view()
+
+    def _cancel_path_test(self) -> None:
+        event = getattr(self, "_path_test_cancel", None)
+        if event is not None:
+            event.set()
+            self.logs_page.set_path_test_state(True, "останавливаем…")
+
+    def _run_path_test(self, include_host_names: bool, all_servers: bool = False) -> None:
+        """«Проверить соединение»: прогон идёт в рабочем потоке, окно не замирает; журнал открывается папкой по готовности."""
+        import threading
+        if getattr(self, "_path_test_running", False):
+            return
+        self._path_test_running = True
+        self._path_test_cancel = cancel = threading.Event()
+        self.logs_page.set_path_test_state(True, "Проверяем…")
+
+        def work() -> None:
+            try:
+                path = self.controller.run_path_test(
+                    include_host_names, lambda done, total: self._path_test_progress.emit(int(done), int(total)),
+                    all_servers=all_servers, cancelled=cancel.is_set)
+                self._path_test_done.emit(str(path), "")
+            except Exception as exc:  # noqa: BLE001 - ошибка проверки показывается пользователю, а не роняет окно
+                self._path_test_done.emit("", f"{type(exc).__name__}: {exc}")
+
+        threading.Thread(target=work, name="path-test", daemon=True).start()
+
+    def _on_path_test_progress(self, done: int, total: int) -> None:
+        self.logs_page.set_path_test_state(True, f"Проверяем: {done} из {total}")
+
+    def _on_path_test_done(self, path: str, error: str) -> None:
+        self._path_test_running = False
+        self.logs_page.set_path_test_state(False)
+        if error:
+            self._show_status("error", f"Не удалось выполнить проверку: {error}")
+            return
+        self._show_status("success", f"Журнал проверки сохранён: {path}")
+        from .file_manager import reveal_file
+        try:
+            reveal_file(Path(path))
+        except OSError:
+            self._show_status("warning", f"Журнал сохранён, но папку открыть не удалось: {path}")
 
     def _export_diagnostics(self) -> None:
         path = self.controller.build_diagnostics()

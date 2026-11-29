@@ -229,6 +229,7 @@ from ..client_reports.contract import INGEST_SEED, AttemptDetails, AttemptFacts,
 from ..client_reports.probe import BlockProbe, NoDataProbe
 from ..client_reports.reporter import ClientReporter, core_versions, probe_target_for, server_ref_for
 from ..constants import (
+    RUNTIME_DIR,
     APP_NAME,
     APP_VERSION,
     DATA_DIR,
@@ -5077,9 +5078,24 @@ class AppController(QObject):
     def build_diagnostics(self) -> Path:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         output = LOG_DIR / f"diagnostics_{stamp}.zip"
+        from ..diagnostics.path_test import service as path_test_service
         return export_diagnostics(output, self.state, self.recent_logs,
                                   runtime_errors=self.runtime_errors.snapshot(),
-                                  runtime=collect_runtime_diagnostics(self))
+                                  runtime=collect_runtime_diagnostics(self),
+                                  extra_files=path_test_service.last_entries(RUNTIME_DIR / "path-test"))
+
+    def run_path_test(self, include_host_names: bool, progress=None, *, all_servers: bool = False, cancelled=None) -> Path:
+        """«Проверить соединение»: блокирующий прогон, вызывать из рабочего потока. Возвращает путь к полному журналу."""
+        from ..constants import NAIVE_PATH_DEFAULT
+        from ..diagnostics.path_test import service as path_test_service
+        result = path_test_service.run(
+            list(self.state.nodes), include_host_names=include_host_names, directory=RUNTIME_DIR / "path-test",
+            selected_node_id=(self.selected_node.id if self.selected_node is not None else None), all_servers=all_servers,
+            cancelled=cancelled,
+            app_name="Zapret KVN", app_version=APP_VERSION, vpn_active=bool(self.connected), network_type="unknown",
+            timezone=datetime.now().astimezone().tzname() or "unknown", naive_path=NAIVE_PATH_DEFAULT, progress=progress,
+        )
+        return result.text_path
 
     def auto_connect_if_needed(self) -> None:
         if not self.state.settings.auto_connect_last or self.locked:
