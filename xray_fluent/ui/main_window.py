@@ -710,6 +710,7 @@ class MainWindow(FluentWindow):
         self.controller.selection_changed.connect(self._on_selection_changed)
         self.controller.connection_changed.connect(self._on_connection_changed)
         self.controller.connection_status_changed.connect(self.dashboard_page.set_runtime_status)
+        self.controller.connection_family_changed.connect(self.dashboard_page.set_connection_family)
         self.controller.routing_changed.connect(self._on_routing_changed)
         self.controller.settings_changed.connect(self._on_settings_changed)
         self.controller.log_line.connect(self.logs_page.append_line)

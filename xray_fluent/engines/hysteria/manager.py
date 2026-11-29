@@ -510,6 +510,13 @@ class HysteriaManager(QObject):
         self._mark_running()
         return True
 
+    @property
+    def pinned_family(self) -> int | None:
+        """Семейство адреса, на который закреплено соединение с сервером (4/6), иначе ``None``."""
+        if self._family_pin is None:
+            return None
+        return 6 if ":" in self._family_pin[1] else 4
+
     def _ipv6_fallback_address(self) -> str | None:
         """IPv4 того же сервера, если попытка закрепила IPv6 и есть куда откатиться."""
         if self._family_pin is None or self._family_retry_address is not None:

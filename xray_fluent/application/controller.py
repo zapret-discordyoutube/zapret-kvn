@@ -277,7 +277,7 @@ from ..network.bootstrap_dns import cached_addresses
 from ..network.bootstrap_dns import resolve_bootstrap
 from ..network.bootstrap_dns import refresh_async as refresh_bootstrap_address
 from ..network.network_monitor import NetworkMonitor
-from ..network import entry_hop, server_family, warp_masque_account, warp_registration
+from ..network import connection_family, entry_hop, server_family, warp_masque_account, warp_registration
 from ..network.warp_hop_health import HopHealth, WarpFacts, registration_result, traffic_passes_through, tunnel_result
 from ..network.physical_route import (
     has_network,
@@ -465,6 +465,7 @@ class AppController(QObject):
     selection_changed = pyqtSignal(object)
     _warp_probe_result = pyqtSignal(int, bool)
     connection_changed = pyqtSignal(bool)
+    connection_family_changed = pyqtSignal(str)  # "IPv6" / "IPv4" / "" (not known)
     connection_status_changed = pyqtSignal(str, str)
     routing_changed = pyqtSignal(object)
     settings_changed = pyqtSignal(object)
@@ -524,6 +525,7 @@ class AppController(QObject):
         self._warp_summary_timer.setSingleShot(True)
         self._warp_summary_timer.timeout.connect(self._log_warp_health_summary)
         self.connection_changed.connect(self._on_connection_changed_for_warp)
+        self.connection_changed.connect(self._on_connection_changed_for_family)
         # slot id -> servers whose helper did not start this app run: the next launch picks another one.
         self._slot_failed: dict[str, set[str]] = {}
         self.amnezia = self._new_amnezia_manager()
@@ -1712,6 +1714,48 @@ class AppController(QObject):
                 self._warp_hop_gave_up()
             return
         QTimer.singleShot(int(_WARP_PROBE_RETRY_S * 1000), lambda: self._run_warp_probe(generation))
+
+    def _on_connection_changed_for_family(self, connected: bool) -> None:
+        """Which address family carries the connection to the server: shown on the dashboard, remembered for the ping."""
+        self._family_generation = getattr(self, "_family_generation", 0) + 1
+        if not connected:
+            self.connection_family_changed.emit("")
+            return
+        runner = TransitionRunner(self._observe_family_steps(self._family_generation), is_current=lambda: True, parent=self)
+        self._family_runner = runner
+        runner.start()
+
+    def _observe_family_steps(self, generation: int) -> TransitionSteps:
+        # The core's own race and the pinned helpers settle within seconds; a second look catches a late connection.
+        for delay_ms in (3000, 9000):
+            yield sleep_ms(delay_ms)
+            session = self._active_session
+            if generation != self._family_generation or not self.connected or session is None or not session.node_server:
+                return False
+            host = session.node_server
+            pinned = None
+            for manager in (self.hysteria, self.naive, self.amnezia):
+                value = getattr(manager, "pinned_family", None)
+                if value in (4, 6):
+                    pinned = value
+                    break
+            try:
+                family = yield run_in_worker(lambda: connection_family.observe(host, pinned=pinned))
+            except Exception as exc:  # noqa: BLE001 — a display aid must never break the connection
+                self._log(f"[family] could not read the connection family: {type(exc).__name__}")
+                return False
+            if generation != self._family_generation or not self.connected:
+                return False
+            if family in (4, 6):
+                text = connection_family.label(family)
+                # Remembered for the ping and the next start; IPv4 only when «IPv6 first» is on, so that a setting that was off
+                # does not leave an «IPv4 worked» note behind that would hold IPv6 back for half an hour once it is turned on.
+                if family == 6 or self._server_ipv6_first():
+                    server_family.MEMORY.succeeded_family(host, family)
+                self._log(f"[family] connected to the server over {text}")
+                self.connection_family_changed.emit(text)
+                return True
+        return False
 
     def _on_connection_changed_for_warp(self, connected: bool) -> None:
         if connected and self._warp_health is not None:

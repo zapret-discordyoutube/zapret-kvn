@@ -227,6 +227,7 @@ class AmneziaManager(QObject):
         # IPv6 к серверу первым (controller): гонка семейств у единственного пира.
         self.server_ipv6_first = False
         self._race_host: str | None = None
+        self._answered_family: int | None = None
         self.last_failure: tuple[str, str] | None = None
 
     @property
@@ -270,6 +271,7 @@ class AmneziaManager(QObject):
                               target_id=context.ref if context else "")
         payload = deepcopy(config)
         self._race_host = None
+        self._answered_family = None
         try:
             self._race_host = yield from resolve_peers_steps(payload, ipv6_first=self.server_ipv6_first)
             if self._race_host:
@@ -484,11 +486,17 @@ class AmneziaManager(QObject):
                 self._failed = True
                 self._report("observer", "Invalid Amnezia control event: " + redact_runtime_log(line.decode("utf-8", errors="replace")))
 
+    @property
+    def pinned_family(self) -> int | None:
+        """Семейство, по которому сервер ответил в этой сессии (4/6), иначе ``None``."""
+        return self._answered_family if self.is_running else None
+
     def _family_answered(self, family) -> None:
         """Сервер ответил по семейству ``family`` (4 или 6): запомнить для этого имени."""
 
         if family not in (4, 6):
             return
+        self._answered_family = family
         label = "IPv6" if family == 6 else "IPv4"
         self.log_received.emit(f"[amnezia][stage=address_family] server answered over {label}, kept for this session")
         if self._race_host:

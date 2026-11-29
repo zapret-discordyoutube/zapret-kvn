@@ -178,6 +178,7 @@ class DashboardPage(StackedSection):
         self._connected = False
         self._connection_phase = "idle"
         self._connection_message = "Прокси остановлен"
+        self._connection_family = ""
         self._mode = "rule"
         self._settings = AppSettings()
         self._routing = RoutingSettings()
@@ -749,6 +750,14 @@ class DashboardPage(StackedSection):
             self._connection_message = self._default_connection_message()
         self._refresh_dashboard()
 
+    def set_connection_family(self, family: str) -> None:
+        """«IPv6» / «IPv4» — по какому семейству адресов идёт соединение с сервером; пусто — не известно."""
+        family = family if family in {"IPv6", "IPv4"} else ""
+        if family == self._connection_family:
+            return
+        self._connection_family = family
+        self._refresh_connection_card()
+
     def set_failure_report(self, report: object | None) -> None:
         """The path check and the report of the last failure (``FailureReport`` or None)."""
         self._failure_report = report
@@ -1303,7 +1312,7 @@ class DashboardPage(StackedSection):
             text = self._connection_message
         elif self._connected:
             # Что идёт через туннель, говорит карточка «Режим работы».
-            text = ""
+            text = f"К серверу по {self._connection_family}" if self._connection_family else ""
         else:
             text = "Нажмите на кнопку питания, чтобы подключиться"
         note = self._system_proxy_note()
