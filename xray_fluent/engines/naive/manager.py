@@ -42,6 +42,10 @@ PROBE_TIMEOUT_SECONDS = 3.0
 #: Hard wall time of one probe step (see `_tunnel_ready_steps`).
 PROBE_WALL_SECONDS = 4.0
 RECENT_LINES = 40
+#: «IPv6 к серверу первым»: how long the pinned IPv6 address gets to carry the first request before the same server is
+#: tried over IPv4 (the Hysteria2 helper uses the same window).
+_IPV6_FAMILY_WINDOW_S = 4.0
+_RETRY_OTHER_FAMILY = object()
 
 
 class NaiveManager(QObject):
@@ -69,8 +73,12 @@ class NaiveManager(QObject):
         self._recent: deque[str] = deque(maxlen=RECENT_LINES)
         self.diagnostic_config = None
         self.last_failure: tuple[str, str] | None = None
-        #: «IPv6 к серверу первым» (controller): then naive resolves the name itself and races the families.
+        #: «IPv6 к серверу первым» (controller): the trusted IPv6 address is pinned first; a server that does not answer
+        #: over it within `_IPV6_FAMILY_WINDOW_S` is restarted on its IPv4 address (like the Hysteria2 helper).
         self.server_ipv6_first = False
+        self._family_pin: tuple[str, str, tuple[str, ...]] | None = None
+        self._family_retry_address: str | None = None
+        self._family_failed: tuple[str, str] | None = None
 
     # ── state ────────────────────────────────────────────────────────────
 
@@ -123,35 +131,57 @@ class NaiveManager(QObject):
         self._context = context
         self._secrets = tuple(s for s in (*secrets, relay_username, relay_password) if s)
         cancelled = lambda: should_continue is not None and not should_continue()  # noqa: E731
+        self._family_pin = None
+        self._family_retry_address = None
+        self._family_failed = None
         try:
             exe = NAIVE_PATH_DEFAULT
             if not exe.is_file():
                 raise OSError("naive.exe is missing from the installed core bundle")
-            config = yield from self._pin_trusted_address_steps(config, server_host)
-            if cancelled():
-                return False
-            self.diagnostic_config = capture_runtime_config(exe, config)
-            self._config_path = self._write_config(config)
-            self._process.setProgram(str(exe))
-            self._process.setArguments([str(self._config_path)])
-            self._process.setWorkingDirectory(str(exe.parent))
-            self._process.start()
-            if not (yield wait_process_started(self._process, 5000)):
-                raise OSError(self._process.errorString())
-            if not (yield from wait_for_loopback_relay_steps(
-                relay_port,
-                should_continue=lambda: not self._failed and not cancelled()
-                and self._process.state() != QProcess.ProcessState.NotRunning,
-            )):
+            base_config = config
+            while True:
+                config = yield from self._pin_trusted_address_steps(base_config, server_host)
                 if cancelled():
+                    return False
+                self.diagnostic_config = capture_runtime_config(exe, config)
+                self._config_path = self._write_config(config)
+                self._process.setProgram(str(exe))
+                self._process.setArguments([str(self._config_path)])
+                self._process.setWorkingDirectory(str(exe.parent))
+                self._process.start()
+                if not (yield wait_process_started(self._process, 5000)):
+                    raise OSError(self._process.errorString())
+                if not (yield from wait_for_loopback_relay_steps(
+                    relay_port,
+                    should_continue=lambda: not self._failed and not cancelled()
+                    and self._process.state() != QProcess.ProcessState.NotRunning,
+                )):
+                    if cancelled():
+                        yield from self.stop_steps()
+                        return False
+                    raise OSError("naive did not open its local SOCKS port")
+                # naive has read its config by now; the secret no longer needs to sit on disk.
+                self._cleanup_config()
+                fallback = self._ipv6_fallback_address()
+                ready = yield from self._tunnel_ready_steps(
+                    relay_port, relay_username, relay_password, cancelled,
+                    family_window=_IPV6_FAMILY_WINDOW_S if fallback else None,
+                )
+                if ready is _RETRY_OTHER_FAMILY and fallback:
+                    host, address, _ordered = self._family_pin or ("", "", ())
+                    self._family_failed = (host, address)
+                    self._family_retry_address = fallback
+                    self.log_received.emit(
+                        f"[naive][stage=address_family] server did not answer over IPv6 in {_IPV6_FAMILY_WINDOW_S:g} s, "
+                        "retrying over IPv4")
+                    yield from self.stop_steps()
+                    self._expected = False
+                    self._recent.clear()
+                    continue
+                if not ready:
                     yield from self.stop_steps()
                     return False
-                raise OSError("naive did not open its local SOCKS port")
-            # naive has read its config by now; the secret no longer needs to sit on disk.
-            self._cleanup_config()
-            if not (yield from self._tunnel_ready_steps(relay_port, relay_username, relay_password, cancelled)):
-                yield from self.stop_steps()
-                return False
+                break
         except (OSError, ValueError) as exc:
             if not self._failed:
                 self._report("startup", str(exc))
@@ -159,21 +189,44 @@ class NaiveManager(QObject):
             return False
         finally:
             self._cleanup_config()
+        self._remember_family()
         self._running = True
         self.state_changed.emit(True)
         return True
+
+    def _remember_family(self) -> None:
+        """The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4
+        proved the server (and the key) fine, so a wrong key never marks IPv6 as dead."""
+        if self._family_pin is None:
+            return
+        host, address, _ordered = self._family_pin
+        if self._family_failed is not None:
+            server_family.MEMORY.failed(*self._family_failed)
+        server_family.MEMORY.succeeded(host, address)
+
+    def _ipv6_fallback_address(self) -> str | None:
+        """The IPv4 of the same server, when this attempt pinned IPv6 and there is something to fall back to."""
+        if self._family_pin is None or self._family_retry_address is not None:
+            return None
+        _host, address, ordered = self._family_pin
+        if ":" not in address:
+            return None
+        return server_family.has_other_family(ordered, address)
 
     def _pin_trusted_address_steps(self, config: dict, host: str) -> TransitionSteps:
         """The server's address from the app's trusted DoH, handed to naive as ``host-resolver-rules``.
 
         Like the Hysteria2 helper, naive would otherwise ask the system resolver, and a network that forges those answers
         leaves a live server with «no such host» or a wrong address. The TLS name stays the host name (Chromium's
-        ``MAP name ip`` keeps SNI and the certificate check). No trusted answer, an IPv6-first setting or an IPv6-only
-        server leaves the name for naive to resolve and race itself.
+        ``MAP name ip`` keeps SNI and the certificate check). Without «IPv6 first» the first IPv4 address is pinned (an
+        IPv6-only server is left for naive to resolve). With it the IPv6 address goes first, unless the family memory says
+        this name answered over IPv4 or not over IPv6, and `start_steps` restarts on IPv4 when IPv6 stays silent. No
+        trusted answer leaves the name for naive to resolve.
         """
 
+        self._family_pin = None
         host = str(host or "").strip().lower()
-        if not host or self.server_ipv6_first:
+        if not host:
             return config
         try:
             ipaddress.ip_address(host)
@@ -186,12 +239,16 @@ class NaiveManager(QObject):
             return config
         if resolution.source == "system" or not resolution.addresses:
             return config
-        ordered = server_family.order_addresses(host, resolution.addresses, ipv6_first=False, memory=server_family.MEMORY)
-        address = next((item for item in ordered if ":" not in item), "")
-        if not address:
+        ordered = server_family.order_addresses(
+            host, resolution.addresses, ipv6_first=self.server_ipv6_first, memory=server_family.MEMORY)
+        address = self._family_retry_address if self._family_retry_address in ordered else (ordered[0] if ordered else "")
+        if not address or (":" in address and not self.server_ipv6_first):
             return config
-        self.log_received.emit(f"[naive][stage=resolve] server address from trusted DNS ({resolution.source}), IPv4")
-        return {**config, "host-resolver-rules": f"MAP {host} {address}"}
+        self._family_pin = (host, address, tuple(ordered))
+        family = "IPv6" if ":" in address else "IPv4"
+        self.log_received.emit(f"[naive][stage=resolve] server address from trusted DNS ({resolution.source}), {family}")
+        target = f"[{address}]" if ":" in address else address
+        return {**config, "host-resolver-rules": f"MAP {host} {target}"}
 
     def _write_config(self, config: dict) -> Path:
         RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
@@ -212,10 +269,15 @@ class NaiveManager(QObject):
             except OSError:
                 pass
 
-    def _tunnel_ready_steps(self, port: int, username: str, password: str, cancelled) -> TransitionSteps:
-        """One HTTPS request through naive to the key's server proves the key is accepted and the path works."""
+    def _tunnel_ready_steps(self, port: int, username: str, password: str, cancelled,
+                            family_window: float | None = None) -> TransitionSteps:
+        """One HTTPS request through naive to the key's server proves the key is accepted and the path works.
 
-        deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+        With ``family_window`` (the server was pinned to IPv6) it returns ``_RETRY_OTHER_FAMILY`` once that many seconds
+        passed without a working request, instead of waiting out the whole timeout."""
+
+        started = time.monotonic()
+        deadline = started + READY_TIMEOUT_SECONDS
         errors: dict[str, str] = {}
 
         def attempt(endpoint) -> str | None:
@@ -247,6 +309,9 @@ class NaiveManager(QObject):
             if outcome is None:
                 return True
             errors[endpoint[0]] = str(outcome)
+            # The next probe would start after the 1 s pause: give up on this family when that is past the window.
+            if family_window is not None and time.monotonic() - started + 1.0 >= family_window:
+                return _RETRY_OTHER_FAMILY
             yield sleep_ms(1000)
         last_error = "; ".join(f"{host}: {text}" for host, text in errors.items())
         if not self._failed and not cancelled():

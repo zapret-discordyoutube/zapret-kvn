@@ -109,5 +109,68 @@ class NaiveLiveTests(unittest.TestCase):
         self.assertFalse(any(key_secret in line for line in logs), "the secret reached a log line")
 
 
+# The family tests need the stock client and the real key, on Windows (naive.exe) or elsewhere via KVN_NAIVE_BINARY
+# (the Linux build of the same client). Only the trusted resolver's answer is controlled, so that the name has an IPv6
+# address that is never reachable (a documentation prefix with no route) next to the server's real IPv4 address.
+_NAIVE_BINARY = Path(os.environ["KVN_NAIVE_BINARY"]) if os.environ.get("KVN_NAIVE_BINARY") else NAIVE_PATH_DEFAULT
+
+
+@unittest.skipUnless(_NAIVE_BINARY.is_file() and real_naive_key.available(), "needs the stock naive client and the real key")
+class NaiveFamilyLiveTests(unittest.TestCase):
+    def _run(self, *, ipv6_first: bool):
+        import socket
+        from unittest import mock
+        from urllib.parse import urlparse
+
+        from xray_fluent.engines.naive import manager as naive_manager
+        from xray_fluent.network import server_family
+        from xray_fluent.network.bootstrap_dns import BootstrapResolution
+
+        node = parse_single(real_naive_key.key_line())
+        document = parse_singbox_document(TEMPLATE_PATH, TEMPLATE_PATH.read_text(encoding="utf-8"))
+        side = plan_singbox_proxy_runtime(document, node).naive_sidecar
+        proxy = urlparse(side.config["proxy"])
+        v4 = socket.getaddrinfo(proxy.hostname, proxy.port or 443, socket.AF_INET)[0][4][0]
+        resolution = BootstrapResolution(addresses=frozenset({"2001:db8:dead::1", v4}), source="doh")
+        server_family.MEMORY.reset()
+        manager = NaiveManager()
+        manager.server_ipv6_first = ipv6_first
+        logs: list[str] = []
+        manager.log_received.connect(logs.append)
+        timings = []
+        try:
+            with mock.patch.object(naive_manager, "NAIVE_PATH_DEFAULT", _NAIVE_BINARY), \
+                    mock.patch.object(naive_manager, "resolve_bootstrap", lambda name: resolution), \
+                    mock.patch.object(naive_manager, "capture_runtime_config", lambda exe, config: None):
+                for _ in range(2):
+                    began = time.monotonic()
+                    ok = manager.start(side.config, side.relay_port, relay_username=side.relay_username,
+                                       relay_password=side.relay_password, context=side.context, secrets=side.secrets,
+                                       server_host=side.server_host)
+                    timings.append((ok, time.monotonic() - began, [line for line in logs if "stage=" in line]))
+                    logs.clear()
+                    manager.stop()
+        finally:
+            manager.stop()
+        return timings, server_family.MEMORY.prefer_ipv6(side.server_host, True)
+
+    def test_a_dead_ipv6_costs_one_window_then_ipv4_is_remembered(self) -> None:
+        timings, prefers_ipv6 = self._run(ipv6_first=True)
+        (ok1, took1, lines1), (ok2, took2, lines2) = timings
+        self.assertTrue(ok1, "the tunnel did not come up over IPv4 after IPv6 stayed silent")
+        self.assertTrue(any("retrying over IPv4" in line for line in lines1))
+        self.assertTrue(ok2)
+        self.assertFalse(any("retrying over IPv4" in line for line in lines2), "memory must start the second try on IPv4")
+        self.assertLess(took2, took1 - 3.0)
+        self.assertFalse(prefers_ipv6)
+
+    def test_without_ipv6_first_the_ipv4_address_is_pinned_and_nothing_is_retried(self) -> None:
+        timings, _ = self._run(ipv6_first=False)
+        for ok, _took, lines in timings:
+            self.assertTrue(ok)
+            self.assertTrue(any("IPv4" in line for line in lines))
+            self.assertFalse(any("address_family" in line for line in lines))
+
+
 if __name__ == "__main__":
     unittest.main()
