@@ -11,6 +11,7 @@ sealed class ColumnGrip : Microsoft.UI.Xaml.Controls.Grid
 }
 public partial class ServersPage : UserControl, IPage
 {
+    public bool FullBleed => true;
     public ServersPage() { InitializeComponent(); }
 
     // ---- the columns: width and visibility of each, written into the header and into every row ----
@@ -20,8 +21,8 @@ public partial class ServersPage : UserControl, IPage
         for (int i = 0; i < all.Count; i++)
         {
             var c = all[i]; var def = g.ColumnDefinitions[i + 1];
-            if (c.Stretch) { def.Width = c.Visible ? new GridLength(1, GridUnitType.Star) : new GridLength(0); def.MinWidth = c.Visible ? c.Width : 0; }
-            else { def.Width = new GridLength(c.Shown); def.MinWidth = 0; }
+            // every shown column is proportional: the window divides its width between them by itself, no sum is calculated here; the stored width is only the weight, the column's own minimum keeps it readable
+            def.Width = c.Visible ? (c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star)) : new GridLength(0); def.MinWidth = c.Visible ? c.MinWidth : 0;   // the flag column is a plain fixed width, the rest share what is left
         }
         foreach (var child in g.Children.OfType<FrameworkElement>())
         {
@@ -32,7 +33,7 @@ public partial class ServersPage : UserControl, IPage
     static Grid? RowGridOf(DependencyObject? container) => (container as ListViewItem)?.ContentTemplateRoot is Grid root ? root.Children.OfType<Grid>().FirstOrDefault(g => g.Tag as string == "rowgrid") : null;
     void ApplyAll(ServerColumns cols)
     {
-        ApplyColumns(cols, HeaderGrid); TableBox.MinWidth = 20 + 30 + cols.All.Sum(c => c.Stretch ? (c.Visible ? c.Width : 0) : c.Shown);   // wider than the window: the table scrolls sideways instead of cutting the last columns
+        ApplyColumns(cols, HeaderGrid);
         int rows = 0, items = 0;
         if (Table.ItemsPanelRoot is { } panel) foreach (var item in panel.Children) { items++; if (RowGridOf(item) is { } g) { ApplyColumns(cols, g); rows++; } }
         if (Environment.GetEnvironmentVariable("KVN_COLS_DEBUG") is { Length: > 0 } dbg) System.IO.File.AppendAllText(dbg, $"{DateTime.Now:HH:mm:ss.fff} ApplyAll: items {items}, row grids found {rows}, panel {(Table.ItemsPanelRoot is null ? "null" : "ok")}\n");
@@ -64,7 +65,7 @@ public partial class ServersPage : UserControl, IPage
     }
     public void Attach(MainVM vm)
     {
-        var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols); TableBox.MinWidth = 20 + 30 + cols.All.Sum(c => c.Stretch ? (c.Visible ? c.Width : 0) : c.Shown);
+        var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols);
         Table.ContainerContentChanging += (_, a) =>
         {
             if (RowGridOf(a.ItemContainer) is { } g) ApplyColumns(cols, g);

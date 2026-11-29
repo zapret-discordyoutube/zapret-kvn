@@ -170,7 +170,13 @@ public sealed class AddServerVM : Obs
 public sealed class SubVM : Obs
 {
     public string Name { get; set; } = "";
-    public string Url { get; set; } = "";
+    string _url = "";
+    public string Url { get => _url; set { if (Set(ref _url, value)) Raise(nameof(UrlProblem)); } }
+    public string UrlProblem => _url.Trim().Length == 0 ? "" : _url.Trim().Contains("://") ? "" : "Это не похоже на адрес подписки: он начинается с https://";
+    /// The device identifier some providers require (a refusal says «Провайдер требует идентификатор устройства (HWID)»): off by default, the permanent identifier of this installation is sent when it is on.
+    public bool SendHwid { get; set; }
+    /// 0 = the application's own request, 1 = Happ, 2 = INCY, 3 = v2rayTun.
+    public int ProfileIndex { get; set; }
 }
 
 public sealed class Settings : Obs

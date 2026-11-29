@@ -14,7 +14,7 @@ if ($cfg) {
 }
 $exe = Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 $env:KVN_COLS_DEBUG = "$out\debug.txt"; $env:KVN_SHOT_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
-foreach ($theme in "dark") {
+foreach ($theme in "dark","light") {
   $p = Start-Process $exe.FullName -ArgumentList "--shot", "$out\$theme", "--theme", $theme -PassThru
   if (-not $p.WaitForExit(120000)) { $p.Kill(); "timeout $theme" | Add-Content $log }
   "$theme exit=$($p.ExitCode) files=$((Get-ChildItem "$out\$theme" -Filter *.png -ErrorAction SilentlyContinue).Count)" | Add-Content $log

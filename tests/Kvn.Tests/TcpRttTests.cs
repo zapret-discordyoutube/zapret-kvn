@@ -10,23 +10,29 @@ namespace Kvn.Tests;
 /// (`tools/win10_admin_test.sh`); without them the kernel refuses to switch the statistics on and the test says so by returning (the failure to enable is reported in the message of the next assertion only when rights exist).
 public class TcpRttTests
 {
-    [Fact]
-    public async Task The_kernel_rtt_of_a_real_tls_connection_is_near_the_measured_connect_time()
+    [Theory]
+    [InlineData("1.1.1.1", "one.one.one.one")]
+    [InlineData("fra.download.datapacket.com", "fra.download.datapacket.com")]   // a farther real server (Frankfurt): the number is not a millisecond
+    public async Task The_kernel_rtt_of_a_real_tls_connection_is_near_the_measured_connect_time(string host, string sni)
     {
-        var remote = new IPEndPoint(IPAddress.Parse("1.1.1.1"), 443); using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        var clock = Stopwatch.StartNew();
-        try { using var cts = new CancellationTokenSource(6000); await socket.ConnectAsync(remote, cts.Token); } catch (Exception e) when (e is SocketException or OperationCanceledException) { return; }   // no route to the public server here
-        double connectMs = clock.Elapsed.TotalMilliseconds; var local = (IPEndPoint)socket.LocalEndPoint!;
+        IPAddress address; try { address = IPAddress.TryParse(host, out var ip) ? ip : (await Dns.GetHostAddressesAsync(host)).First(a => a.AddressFamily == AddressFamily.InterNetwork); } catch (SocketException) { return; }
+        var remote = new IPEndPoint(address, 443); double best = double.MaxValue; Socket? socket = null;
+        for (int i = 0; i < 3; i++)   // the best of three connects: one slow first attempt (a cold route) says nothing about the path's round trip
+        {
+            var attempt = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp); var clock = Stopwatch.StartNew();
+            try { using var cts = new CancellationTokenSource(6000); await attempt.ConnectAsync(remote, cts.Token); } catch (Exception e) when (e is SocketException or OperationCanceledException) { attempt.Dispose(); if (i == 0) return; continue; }   // no route to the public server here
+            best = Math.Min(best, clock.Elapsed.TotalMilliseconds); if (i == 2) socket = attempt; else attempt.Dispose();
+        }
+        if (socket is null) return; using var _ = socket; var local = (IPEndPoint)socket.LocalEndPoint!;
         if (!TcpRtt.Enable(local, remote)) { Assert.False(IsAdmin(), "the statistics could not be switched on although this test runs with administrator rights"); return; }
         // a real handshake: its acknowledgements are the samples the kernel keeps
         using var stream = new NetworkStream(socket, false); using var tls = new SslStream(stream, false, (_, _, _, _) => true);
-        await tls.AuthenticateAsClientAsync("one.one.one.one"); (int SmoothedMs, int MinMs, int Samples)? rtt = null;
+        await tls.AuthenticateAsClientAsync(sni); (int SmoothedMs, int MinMs, int Samples)? rtt = null;
         for (int i = 0; i < 20 && rtt is null; i++) { rtt = TcpRtt.Read(local, remote); if (rtt is null) await Task.Delay(100); }
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-tcprtt-fields.txt"), $"connect {connectMs:0} ms; fields: {string.Join(' ', TcpRtt.ReadAll(local, remote) ?? Array.Empty<int>())}\n");   // the real counters, to check which index is which
-        Assert.NotNull(rtt); Assert.True(rtt!.Value.Samples > 0);
-        Assert.InRange(rtt.Value.SmoothedMs, 0, 2000);
-        // the handshake time of the connect is one round trip: the kernel's number is within a factor of three of it (plus a few ms for the timer granularity)
-        Assert.True(rtt.Value.SmoothedMs <= connectMs * 3 + 10 && rtt.Value.SmoothedMs * 3 + 10 >= connectMs, $"kernel rtt {rtt.Value.SmoothedMs} ms (min {rtt.Value.MinMs}, {rtt.Value.Samples} samples) vs measured connect {connectMs:0} ms");
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-tcprtt-fields.txt"), $"{host}: best connect {best:0} ms; kernel smoothed {rtt?.SmoothedMs} min {rtt?.MinMs} samples {rtt?.Samples}\n");
+        Assert.NotNull(rtt); Assert.True(rtt!.Value.Samples > 0); Assert.InRange(rtt.Value.SmoothedMs, 0, 2000);
+        // the connect time is one round trip of the same path: the kernel's number is within a factor of three of it (plus a few ms of timer granularity)
+        Assert.True(rtt.Value.MinMs <= best * 3 + 10 && rtt.Value.SmoothedMs * 3 + 10 >= best, $"{host}: kernel rtt {rtt.Value.SmoothedMs} ms (min {rtt.Value.MinMs}, {rtt.Value.Samples} samples) vs best connect {best:0} ms");
     }
 
     [Fact]

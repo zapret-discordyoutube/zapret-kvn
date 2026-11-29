@@ -461,10 +461,10 @@ public sealed partial class MainWindow : Window
         _vm.Tour.Start(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-tour-intro.png"));
         for (int i = 0; i < 5; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-servers.png"));
         for (int i = 0; i < 2; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-connect.png")); _vm.Tour.Close(); await Task.Delay(300);
-        foreach (var (name, vm) in new (string, object)[] { ("dlg-addserver", new AddServerVM()), ("dlg-sub", new SubVM()), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking))) })
+        // the real full pages (heading, back arrow, fields and the buttons under them), as the person sees them
+        foreach (var (name, vm, title, ok) in new (string, object, string, string)[] { ("dlg-addserver", new AddServerVM(), "Добавить сервер", "Добавить"), ("dlg-sub", new SubVM { Url = "https://example.invalid/sub/abcdef" }, "Добавить подписку", "Добавить"), ("dlg-subsettings", new SubSettingsVM("0123456789abcdef0123456789abcdef") { Name = "Моя подписка", Url = "https://example.invalid/sub/abcdef", SendHwid = true, ProfileIndex = 1, Hwid = "short" }, "Параметры подписки", "Сохранить"), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking)), "Свои настройки маскировки", "Применить") })
         {
-            var card = new Border { Padding = new Thickness(28), Width = 560, Style = (Style)Application.Current.Resources["Card"], Child = DialogContent.For(vm), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-{name}.png"));
+            _ = ShowPage(title, DialogContent.For(vm), ok, "Отмена"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300);
         }
         File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
     }

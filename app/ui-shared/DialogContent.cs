@@ -11,6 +11,7 @@ public static class DialogContent
     {
         AddServerVM => new Dialogs.AddServerDialog { DataContext = vm },
         SubVM => new Dialogs.SubDialog { DataContext = vm },
+        SubSettingsVM => new Dialogs.SubSettingsDialog { DataContext = vm },
         PresetEditVM => new Dialogs.PresetDialog { DataContext = vm },
         StrategyPickVM => new Dialogs.StrategyDialog { DataContext = vm },
         SimpleRuleVM => new Dialogs.SimpleRuleDialog { DataContext = vm },

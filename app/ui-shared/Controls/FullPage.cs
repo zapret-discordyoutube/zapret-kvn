@@ -32,35 +32,31 @@ public sealed class FullPage : Grid
             if (!last) trail.Children.Add(new FontIcon { Glyph = "", FontSize = 10, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center });
         }
         header.Children.Add(trail);
-        var more = new Button { Content = new FontIcon { Glyph = "", FontSize = 16 }, Style = ghost, MinWidth = 36, MinHeight = 36, Padding = new Thickness(0) }; Grid.SetColumn(more, 2); ToolTipService.SetToolTip(more, "Ещё");
-        var menu = new MenuFlyout();
-        if (primary is not null) { var save = new MenuFlyoutItem { Text = primary, Icon = new FontIcon { Glyph = "" } }; save.Click += (_, _) => { if (onPrimary is null || onPrimary()) Close(true); }; menu.Items.Add(save); }
-        var closeItem = new MenuFlyoutItem { Text = closeText, Icon = new FontIcon { Glyph = "" } }; closeItem.Click += (_, _) => Close(false); menu.Items.Add(closeItem);
-        more.Flyout = menu; header.Children.Add(more); Children.Add(header);
+        // no «⋯» menu and no stretched bar at the bottom (owner 2026-11-29): a form carries its own buttons right under the fields; a wide page (a table, an editor) has compact buttons here, at the right of the header
+        bool wide = body.Tag as string == "wide" || (body as UserControl)?.Content is FrameworkElement { Tag: "wide" };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(actions, 2);
+        Button MakeOk() { var ok = new Button { Content = primary, Style = accent, Padding = new Thickness(22, 7, 22, 7), MinWidth = 150 }; ok.Click += (_, _) => { if (onPrimary is null || onPrimary()) Close(true); }; return ok; }
+        Button MakeCancel() { var cancel = new Button { Content = closeText, Padding = new Thickness(20, 7, 20, 7), MinWidth = 100 }; cancel.Click += (_, _) => Close(false); return cancel; }
+        if (wide) { if (primary is not null) actions.Children.Add(MakeOk()); actions.Children.Add(MakeCancel()); }
+        header.Children.Add(actions); Children.Add(header);
 
-        if (body.Tag as string == "wide" || (body as UserControl)?.Content is FrameworkElement { Tag: "wide" })
+        if (wide)
         {
             // a table or an editor: the whole width and height of the window; the body scrolls itself (a list virtualizes, an editor has its own scroll bars)
-            body.Margin = new Thickness(40, 8, 40, 14); Grid.SetRow(body, 1); Children.Add(body);
+            body.Margin = new Thickness(40, 8, 40, 14); Grid.SetRow(body, 1); Grid.SetRowSpan(body, 2); Children.Add(body);
         }
         else
         {
-            var wrap = new Grid { MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(40, 8, 40, 16) }; wrap.Children.Add(body);
-            var scroll = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(scroll, 1); Children.Add(scroll);
+            // a form: one centred column, the fields, and the buttons right under them (left-aligned, normal size)
+            var column = new StackPanel { MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 22, Margin = new Thickness(32, 14, 32, 40) };
+            body.HorizontalAlignment = HorizontalAlignment.Stretch; column.Children.Add(body);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            if (primary is not null) buttons.Children.Add(MakeOk()); buttons.Children.Add(MakeCancel()); column.Children.Add(buttons);
+            var scroll = new ScrollViewer { Content = column, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch }; Grid.SetRow(scroll, 1); Grid.SetRowSpan(scroll, 2); Children.Add(scroll);
         }
-
-        var footer = new Grid { Margin = new Thickness(24, 6, 24, 18), ColumnSpacing = 10, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 1000 }; Grid.SetRow(footer, 2);
-        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = primary is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) }); footer.ColumnDefinitions.Add(new ColumnDefinition { Width = primary is null ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
-        if (primary is not null)
-        {
-            var ok = new Button { Content = primary, Style = accent, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 220, Padding = new Thickness(24, 8, 24, 8) }; ok.Click += (_, _) => { if (onPrimary is null || onPrimary()) Close(true); };
-            footer.Children.Add(ok);
-        }
-        var cancel = new Button { Content = closeText, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 140, Padding = new Thickness(24, 8, 24, 8) }; Grid.SetColumn(cancel, primary is null ? 0 : 1); cancel.Click += (_, _) => Close(false); footer.Children.Add(cancel);
-        Children.Add(footer);
 
         KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Close(false); } };
-        Loaded += (_, _) => Focus(FocusState.Programmatic);
+        Loaded += (_, _) => Focus(FocusState.Pointer);   // Esc works from here; a keyboard-style focus would draw a box round the first button (the back arrow)
     }
 }
 #endif

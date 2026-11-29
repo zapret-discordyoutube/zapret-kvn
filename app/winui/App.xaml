@@ -2,6 +2,8 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/></ResourceDictionary.MergedDictionaries>
+    <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
+    <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
     <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/></Style>
     <Style x:Key="RowCard" TargetType="Border" BasedOn="{StaticResource Card}"><Setter Property="Padding" Value="16,12"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="MinHeight" Value="62"/></Style>
     <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
@@ -57,9 +59,9 @@
 
     <!-- series toggle for the chart: a coloured dot (BorderBrush = series colour); dimmed when off -->
     <Style x:Key="SeriesToggle" TargetType="ToggleButton">
-      <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="14,0,16,0"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+      <Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="14,0,16,0"/><Setter Property="BorderThickness" Value="0"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
-        <Grid x:Name="Root" Opacity="0.55"><Border x:Name="Face" CornerRadius="8" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
+        <Grid x:Name="Root" Opacity="0.7"><Border x:Name="Face" CornerRadius="8" Background="#12808080"/>   <!-- no outline: a soft plate, the series colour fills it when the series is on (owner 2026-11-29: no frames) -->
           <Border x:Name="Tint" CornerRadius="8" Background="{TemplateBinding BorderBrush}" Opacity="0"/>
           <Border x:Name="Hover" CornerRadius="8" Background="#18808080" Opacity="0"/>
           <StackPanel Orientation="Horizontal" Padding="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="9">

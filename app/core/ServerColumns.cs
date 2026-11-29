@@ -23,8 +23,8 @@ public sealed class ColumnState : Obs
 public sealed class ServerColumns
 {
     public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "speed", "port", "transport", "sni", "city", "group", "services" };
-    public ColumnState Country { get; } = new("country", "Страна", 62, true, 56);
-    public ColumnState Name { get; } = new("name", "Название", 220, true, 200, stretch: true);
+    public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
+    public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
     public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 70);
     public ColumnState Core { get; } = new("core", "Ядро", 78, true, 56);
     public ColumnState Address { get; } = new("address", "Адрес", 170, true, 90);
@@ -52,7 +52,8 @@ public sealed class ServerColumns
         try
         {
             var map = JsonSerializer.Deserialize<Dictionary<string, Entry>>(json); if (map is null) return;
-            foreach (var (key, e) in map) if (Find(key) is { } c) { c.Width = e.w; c.Visible = key == "name" || e.v; }
+            foreach (var (key, e) in map) if (Find(key) is { } c) { if (!(key == "country" && e.w == 62) && !(key == "name" && e.w is 220 or 180)) c.Width = e.w;   // the widths of the first design (62 and 220) were defaults, not a choice: they take the new narrower ones
+             c.Visible = key == "name" || e.v; }
         }
         catch (JsonException) { }
     }

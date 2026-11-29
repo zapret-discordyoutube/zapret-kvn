@@ -98,7 +98,9 @@ public sealed class Library
     public static string IdOf(ImportedNode n) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{n.Scheme}|{n.Server}|{n.Port}|{n.Link}"))).ToLowerInvariant()[..12];
     static string NewId(string seed) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed + Guid.NewGuid()))).ToLowerInvariant()[..10];
 
-    static SubscriptionRequest RequestOf(StoredSubscription s, bool force) => new(s.Url, s.ClientProfile, s.UserAgent, s.SendHwid, s.Hwid, s.Etag, s.LastModified, force || s.ParserRevision != ParserRevision);
+    /// The permanent HWID of this installation, used when a subscription sends one and has none of its own (set by the app from the data folder).
+    public Func<string>? DefaultHwid { get; set; }
+    SubscriptionRequest RequestOf(StoredSubscription s, bool force) => new(s.Url, s.ClientProfile, s.UserAgent, s.SendHwid, s.Hwid.Trim().Length > 0 ? s.Hwid : DefaultHwid?.Invoke() ?? "", s.Etag, s.LastModified, force || s.ParserRevision != ParserRevision);
 
     /// Adds a subscription: it is fetched first, and a link that does not work is never stored. The exception: nothing reached the server and the VPN is
     /// off, so the answer is not final: the subscription is kept without servers and loads through the VPN as soon as there is one.

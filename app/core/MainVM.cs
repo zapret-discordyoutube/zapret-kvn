@@ -76,7 +76,7 @@ public sealed class MainVM : Obs
         _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
-        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
+        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); _lib.DefaultHwid = () => Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -476,6 +476,28 @@ public sealed class MainVM : Obs
     });
     public Cmd CopySubscriptionAddressCmd => new(() => { if (SelectedSub is { } s && _lib.State.Subscriptions.FirstOrDefault(x => x.Id == s.Id) is { } sub) { CopyRequested?.Invoke(sub.Url); ShowToast("Адрес подписки скопирован"); } });
     public Cmd SubDetailsCmd => Cmd.Async(async () => { if (SelectedSub is { } s) await ShowSubscriptionDetails(s); });
+    public Cmd SubSettingsCmd => Cmd.Async(async () => { if (SelectedSub is { } s) await EditSubscriptionAsync(s.Id); });
+
+    /// The settings of one subscription as a page of real fields; on «Сохранить» they are written to the library, and the subscription is refreshed with them when the person asks (a refusal for a missing HWID is fixed by exactly this).
+    public async Task EditSubscriptionAsync(string id)
+    {
+        if (Dialogs is null) return; var sub = _lib.State.Subscriptions.FirstOrDefault(x => x.Id == id); if (sub is null) return;
+        var vm = new SubSettingsVM(Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory))
+        {
+            Name = sub.Name, Url = sub.Url, AutoUpdate = sub.AutoUpdate, SendHwid = sub.SendHwid, Hwid = sub.Hwid, UserAgent = sub.UserAgent,
+            ProfileIndex = Math.Max(0, Array.IndexOf(SubSettingsVM.Profiles, sub.ClientProfile)), IntervalIndex = Math.Max(0, Array.IndexOf(SubSettingsVM.IntervalHours, sub.UserIntervalHours)),
+        };
+        if (!await Dialogs.Edit("Параметры подписки · " + sub.Name, vm, "Сохранить")) return;
+        if (!vm.CanSave) { ShowToast("Адрес подписки не заполнен или неверен: параметры не сохранены"); return; }
+        _lib.Edit(id, s =>
+        {
+            s.Name = vm.Name.Trim().Length > 0 ? vm.Name.Trim() : s.Name; s.Url = vm.Url.Trim(); s.AutoUpdate = vm.AutoUpdate; s.SendHwid = vm.SendHwid; s.Hwid = vm.Hwid.Trim(); s.UserAgent = vm.UserAgent.Trim();
+            s.ClientProfile = SubSettingsVM.Profiles[vm.ProfileIndex]; s.UserIntervalHours = SubSettingsVM.IntervalHours[vm.IntervalIndex]; s.BackoffUntil = null; s.FailureCount = 0;
+        });
+        SyncFromLibrary(); ShowToast("Параметры подписки сохранены. Обновляю её с ними…", "Обновить сейчас", () => _ = UpdateSubById(id));
+        _ = UpdateSubById(id);
+    }
+    async Task UpdateSubById(string id) { var item = Subs.FirstOrDefault(x => x.Id == id); if (item is null) return; try { SubBusy = true; await UpdateSub(item); } catch (Exception e) when (e is not OperationCanceledException) { ShowToast("Не удалось обновить подписку: " + e.Message); } finally { SubBusy = false; } }
     public async Task ShowServerDetails(ServerItem s)
     {
         if (Dialogs is null) return; var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); var sub = stored is null || stored.SubscriptionId.Length == 0 ? null : _lib.State.Subscriptions.FirstOrDefault(x => x.Id == stored.SubscriptionId);
@@ -545,8 +567,22 @@ public sealed class MainVM : Obs
         SubBusy = true; ShowToast("Загружаю подписку…");
         try
         {
-            var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort); SyncFromLibrary(); int n = _lib.State.Servers.Count(x => x.SubscriptionId == s.Id);
+            var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort, configure: sub => { sub.SendHwid = vm.SendHwid; if (vm.ProfileIndex > 0) sub.ClientProfile = SubSettingsVM.Profiles[Math.Clamp(vm.ProfileIndex, 1, 3)]; }); SyncFromLibrary(); int n = _lib.State.Servers.Count(x => x.SubscriptionId == s.Id);
             ShowToast(n > 0 ? $"Подписка «{s.Name}»: серверов {n}" : $"Подписка сохранена, но не загружена. {(s.LastError.Length > 0 ? s.LastError + ". " : "")}Включите Zapret (вкладка «Zapret») или VPN и нажмите «Обновить»: она загрузится сама, когда появится путь");
+        }
+        catch (SubscriptionFetchException e) when (e.Message.Contains("HWID", StringComparison.Ordinal) && !vm.SendHwid)
+        {   // the provider wants a device identifier: say so and offer to repeat the same request with one, instead of sending the person to a settings page of a subscription that was never saved
+            ShowToast(e.Message, "Повторить с HWID", () => { vm.SendHwid = true; _ = AddSubscriptionRetry(vm); });
+        }
+        catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
+    }
+    async Task AddSubscriptionRetry(SubVM vm)
+    {
+        SubBusy = true; ShowToast("Загружаю подписку с идентификатором устройства…");
+        try
+        {
+            var s = await _lib.AddSubscriptionAsync(vm.Name, vm.Url, TunnelProxyPort, configure: sub => { sub.SendHwid = true; if (vm.ProfileIndex > 0) sub.ClientProfile = SubSettingsVM.Profiles[Math.Clamp(vm.ProfileIndex, 1, 3)]; }); SyncFromLibrary();
+            ShowToast($"Подписка «{s.Name}»: серверов {_lib.State.Servers.Count(x => x.SubscriptionId == s.Id)}");
         }
         catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
     }
