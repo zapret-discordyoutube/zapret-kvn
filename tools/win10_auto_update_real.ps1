@@ -19,7 +19,11 @@ try {
   if (-not $staged) { L "NOT staged within $WaitSeconds s; journal: $(if (Test-Path "$root\update\journal.json") { (Get-Content "$root\update\journal.json" -Raw) -replace '\s+', ' ' } else { 'none' })" }
   $log = Get-ChildItem "$root\data\logs" -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($log) { L "app log lines about the update:"; Get-Content $log.FullName | Where-Object { $_ -match 'update' } | Select-Object -First 8 | ForEach-Object { L "  $_" } }
-  L "app still running (window not closed, not restarted by itself): $([bool](Get-Process ZapretKVN -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$root\app\ZapretKVN.exe" }))"
+  foreach ($w in 0, 15) { if ($w) { Start-Sleep $w }; $ps = @(Get-Process ZapretKVN -ErrorAction SilentlyContinue); L "processes named ZapretKVN after +$w s: $($ps.Count); " + (($ps | ForEach-Object { "$($_.Id) $($_.Path) responding=$($_.Responding)" }) -join ' | ') }
+  L "app still running from the package root: $([bool](Get-Process ZapretKVN -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$root\app\ZapretKVN.exe" }))"
+  Get-ChildItem "$root\data\logs" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { L "log file: $($_.FullName) $($_.Length) bytes" }
+  $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $t0 } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'ZapretKVN' } | Select-Object -First 3
+  foreach ($e in $ev) { L "event: $($e.TimeCreated.ToString('T')) $($e.ProviderName) $(($e.Message -split "`n")[0])" }
   # the next start of the user: close the app, start the launcher, it swaps and starts the new version
   Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
   Start-Process "$root\ZapretKVN.exe"; Start-Sleep 20

@@ -15,7 +15,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
-        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => a()), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
         foreach (var n in Kvn.Ui.Nav.Items)
         {
             var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
@@ -268,6 +268,14 @@ public sealed partial class MainWindow : Window
         // a click on a notification closes it (they used to pile up over the buttons under them); a click on its own button does the button's job and is not a dismissal
         ToastStack.Tapped += (s, e) => { var item = OwnerOf(e.OriginalSource); if (item is not null && e.OriginalSource is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) item.Dismiss(); };
         Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+    }
+
+    /// Everything the view model posts to the window runs here: an exception in one callback is written to the journal and to the app-error queue and the window carries on,
+    /// instead of escaping into the message loop (that ends the whole app with a stowed exception and no trace).
+    void Guarded(Action a)
+    {
+        try { a(); }
+        catch (Exception e) { try { Kvn.Services.Reports.AppErrors.NoteCrash(e); _vm?.Log("ERROR", "app", "ошибка в обработчике окна: " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); } catch (Exception) { } }
     }
 
     async Task ShootAll(string dir)

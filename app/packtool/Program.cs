@@ -39,9 +39,9 @@ if (args.Length >= 3 && args[0] == "stage-feed")
     Directory.CreateDirectory(Path.Combine(root, AppSwap.UpdateDir));
     await ReleaseRoutes.RunAsync(TimeSpan.FromMinutes(10), agent, 0, async http =>
     {
-        using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75)); var over = false;
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { WorkDirectory = Path.Combine(root, AppSwap.UpdateDir, "peer-work") };
-        await fetcher.StageAsync(plan, offer.Manifest, offer.Signed.UrlOf(offer.Manifest.Pack!.Name), app, AppSwap.StagePath(root), new Progress<double>(p => { stall.CancelAfter(TimeSpan.FromSeconds(75)); ((IProgress<double>)progress).Report(p); }), stall.Token); return 0;
+        await fetcher.StageAsync(plan, offer.Manifest, offer.Signed.UrlOf(offer.Manifest.Pack!.Name), app, AppSwap.StagePath(root), new Progress<double>(p => { if (!over) { try { stall.CancelAfter(TimeSpan.FromSeconds(75)); } catch (ObjectDisposedException) { } } ((IProgress<double>)progress).Report(p); }), stall.Token); over = true; stall.Dispose(); return 0;
     }, T);
     AppSwap.MarkStaged(root, offer.Manifest.Version); T($"staged {offer.Manifest.Version}"); return 0;
 }

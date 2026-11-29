@@ -67,8 +67,12 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
             // A download that makes no progress for 75 s is a dead one (a blocked host looks exactly like that): it is cut and, with a tunnel up, tried again through it.
             await NetAsync(TimeSpan.FromMinutes(10), async http =>
             {
-                using var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75));
-                await _files.StageAsync(signed, plan, http, near, new Progress<double>(p => { stall.CancelAfter(TimeSpan.FromSeconds(75)); _post(() => Progress = p); }), stall.Token); return 0;
+                // `Progress<T>` hands its reports to the UI thread LATER: the last one arrives after the download is over, so the watchdog must never be touched once it is gone
+                var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75)); var over = false;
+                void Alive() { if (over) return; try { stall.CancelAfter(TimeSpan.FromSeconds(75)); } catch (ObjectDisposedException) { } }
+                try { await _files.StageAsync(signed, plan, http, near, new Progress<double>(p => { Alive(); _post(() => Progress = p); }), stall.Token); }
+                finally { over = true; stall.Dispose(); }
+                return 0;
             });
             _log($"update {offer.Version}: staged by files, {FormatMb(plan.FetchBytes)} downloaded");
             if (restart) { _post(() => { Status = "Новая версия собрана и проверена по подписанному списку, перезапускаю…"; _files.RequestRestart(); _exit(); }); return; }
@@ -100,7 +104,7 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
             if (plan is { UseInstaller: false }) await InstallCoreAsync(offer, plan, false);
             else _post(() => _toast($"Доступна версия {offer.Version}: откройте «Обновления»"));   // a whole installer is not downloaded behind the person's back
         }
-        catch (Exception e) { _post(() => Fail(e)); }
+        catch (Exception e) { _post(() => { _log("update (background): " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); Fail(e); }); }
         finally { _auto = false; }
     }
 
