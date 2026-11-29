@@ -28,6 +28,8 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     /// With the WARP entry hop on, every connection to our server must enter through WARP so the provider never sees the server address. A probe starts its own temporary core that dials the server directly, outside the live tunnel,
     /// so it would show that address: until it can enter through the hop it is not made, and this is said instead (owner decision 2026-11-25; port of `network/entry_hop.py`). The probe of the ACTIVE proxy runs inside the live core and is unaffected.
     public static bool WarpEntryActive { get; set; }
+    /// «IPv6 first» for the temporary cores of the checks: the setting is on and the network has IPv6. The answer is kept for 30 s (the network is looked at no more often).
+    public Func<bool> Ipv6First { get; set; } = () => false;
     public const string WarpRefusal = "Замер сервера идёт мимо входа через WARP и показал бы адрес сервера провайдеру. Выключите вход через WARP, чтобы замерить";
     public const string ProbeHost = "www.gstatic.com", ProbePath = "/generate_204";
     public const int WarmRequests = 2;
@@ -54,7 +56,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
     // ---- a core's own config for one server ----
-    static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    public static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false)
     {
         var outbound = XrayOutbound.ApplyBrowserFingerprint(XrayOutbound.Normalize((JsonObject)node.Outbound.DeepClone())); outbound["tag"] = "proxy";
         var config = new JsonObject
@@ -66,16 +68,20 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         if (!addresses.Contains(host))
         {
             // The server's address comes from Xray's built-in DNS hosts, not from the system.
-            config["dns"] = new JsonObject { ["hosts"] = new JsonObject { [host] = new JsonArray(FirstFamily(addresses).Select(a => (JsonNode?)a).ToArray()) } };
+            // Without a race `UseIP` picks an address at random from both families: on a network without IPv6 half of the checks of a server with an AAAA went nowhere.
+            // So one family, and with «IPv6 first» Xray's own race (happyEyeballs).
+            bool dual = addresses.Select(a => a.Contains(':')).Distinct().Count() > 1, race = ipv6First && dual;
+            config["dns"] = new JsonObject { ["hosts"] = new JsonObject { [host] = new JsonArray((race ? addresses.ToList() : FirstFamily(addresses)).Select(a => (JsonNode?)a).ToArray()) } };
             var stream = outbound["streamSettings"] as JsonObject ?? new JsonObject(); outbound["streamSettings"] = stream;
             var sockopt = stream["sockopt"] as JsonObject ?? new JsonObject(); stream["sockopt"] = sockopt; sockopt["domainStrategy"] = "UseIP";
+            if (race) sockopt["happyEyeballs"] = new JsonObject { ["prioritizeIPv6"] = addresses[0].Contains(':'), ["tryDelayMs"] = 250, ["interleave"] = 1, ["maxConcurrentTry"] = 2 };
         }
         return config;
     }
 
     static List<string> FirstFamily(IReadOnlyList<string> addresses) { var f = addresses.Count > 0 && addresses[0].Contains(':'); var same = addresses.Where(a => a.Contains(':') == f).ToList(); return same.Count > 0 ? same : addresses.ToList(); }
 
-    static JsonObject SingboxConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    public static JsonObject SingboxConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false)
     {
         var config = new JsonObject
         {
@@ -87,19 +93,20 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         if (!addresses.Contains(host))
         {
             config["dns"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["type"] = "hosts", ["tag"] = "probe-hosts", ["predefined"] = new JsonObject { [host] = new JsonArray(addresses.Select(a => (JsonNode?)a).ToArray()) } }) };
-            ((JsonObject)config["route"]!)["default_domain_resolver"] = "probe-hosts";
+            // The same sing-box race as the connection's: IPv6, 300 ms later IPv4.
+            ((JsonObject)config["route"]!)["default_domain_resolver"] = ipv6First && addresses.Count > 0 && addresses[0].Contains(':') ? new JsonObject { ["server"] = "probe-hosts", ["strategy"] = "prefer_ipv6" } : "probe-hosts";
         }
         return config;
     }
 
-    static JsonObject HysteriaConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses)
+    public static JsonObject HysteriaConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false)
     {
         var config = Kvn.Runtime.HysteriaConfig.BuildUriClientConfig(node.Link.Trim(), node.Outbound, "127.0.0.1", port, "", "");
         config.Remove("socks5"); config["http"] = new JsonObject { ["listen"] = $"127.0.0.1:{port}" };
         if (!addresses.Contains(host))
         {
             // One pinned address, no fallback: IPv6 only if it already worked with this name.
-            var address = ServerFamily.OrderAddresses(host, addresses, ipv6First: false, ServerFamily.Memory, provenOnly: true).First();
+            var address = ServerFamily.OrderAddresses(host, addresses, ipv6First, ServerFamily.Memory, provenOnly: true).First();
             var tls = config["tls"] as JsonObject ?? new JsonObject(); config["tls"] = tls; tls.TryAdd("sni", host); config["server"] = ServerFamily.ReplaceServerHost(config["server"]!.ToString(), address);
         }
         return config;
@@ -216,7 +223,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     {
         var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
-        List<string> addresses;
+        List<string> addresses; bool v6 = Ipv6First();
         if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself
         else if (IPAddress.TryParse(host, out var literal)) addresses = new() { literal.ToString() };
         else
@@ -224,7 +231,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             try
             {
                 var r = await dns.ResolveAsync(host, ct: ct, allowSystem: false);   // the system resolver is never asked for the name of a server
-                addresses = ServerFamily.OrderAddresses(host, r.Addresses.OrderBy(a => a.Contains(':')).ThenBy(a => a, StringComparer.Ordinal), ipv6First: false, ServerFamily.Memory).ToList();
+                addresses = ServerFamily.OrderAddresses(host, r.Addresses.OrderBy(a => a.Contains(':')).ThenBy(a => a, StringComparer.Ordinal), v6, ServerFamily.Memory).ToList();
                 if (addresses.Count == 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "адрес сервера не узнать без открытого DNS");
             }
             catch (BootstrapNameNotFoundException) { return new ProbeResult(ProbeResult.NoAnswer, Reason: NameMissing); }
@@ -236,11 +243,11 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             switch (node.Core)
             {
                 case ProtocolCore.Xray:
-                    exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
+                    exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses, v6); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
                 case ProtocolCore.Hysteria:
-                    exe = PrepareCopy(bundle.Hysteria, Path.Combine(speedTestDirectory, "hysteria-speedtest.exe")); config = HysteriaConfig(node, port, host, addresses); args = new[] { "--disable-update-check", "--log-level", "error", "client", "--config" }; break;
+                    exe = PrepareCopy(bundle.Hysteria, Path.Combine(speedTestDirectory, "hysteria-speedtest.exe")); config = HysteriaConfig(node, port, host, addresses, v6); args = new[] { "--disable-update-check", "--log-level", "error", "client", "--config" }; break;
                 default:
-                    exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses); args = new[] { "run", "--disable-color", "-c" }; break;
+                    exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses, v6); args = new[] { "run", "--disable-color", "-c" }; break;
             }
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidCastException or NotPortedException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "конфиг ядра не собрать: " + e.Message); }

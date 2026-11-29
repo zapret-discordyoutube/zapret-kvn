@@ -222,7 +222,30 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Timing of the stop, written straight from the worker thread (the UI queue may be blocked while the app exits).
     public Action<string>? Trace { get; set; }
 
-    void Set(LinkState s) { State = s; StateChanged?.Invoke(s); }
+    void Set(LinkState s) { if (s != LinkState.On) SetFamily(null); State = s; StateChanged?.Invoke(s); }
+
+    /// Over which address family the connection to the server runs (4 or 6), read from what the OS shows once connected; null = unknown or not connected.
+    public int? Family { get; private set; }
+    public event Action<int?>? FamilyChanged;
+    void SetFamily(int? family) { if (Family == family) return; Family = family; FamilyChanged?.Invoke(family); }
+
+    /// The first connections of a fresh session may not be in the table yet: ask at 3 and 12 s and take the first answer, then the family does not change under the connection.
+    async Task ObserveFamilyAsync(StoredServer server, int? pinned, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var wait in new[] { 3, 9 })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait), ct); if (State != LinkState.On || !ReferenceEquals(Current, server)) return;
+                if (await ConnectionFamily.ObserveAsync(server.Server, pinned, Dns, ct) is { } family) {
+                    // Remembered for the ping and the next start; IPv4 only when «IPv6 first» is on, so that a setting that was off does not leave an «IPv4 worked» note
+                    // behind that would hold IPv6 back for half an hour once it is turned on.
+                    if (family == 6 || ServerIpv6First) ServerFamily.Memory.Succeeded(server.Server, family);
+                    SetFamily(family); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"К серверу по {ConnectionFamily.Label(family)}")); return; }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
 
     /// A previous run may have died with the system proxy on: put it back before anything else.
     public void RecoverFromCrash() => _proxy.Restore();
@@ -281,7 +304,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, Ipv6First = v6 };
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
@@ -298,6 +321,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
                     Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
                 if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }

@@ -121,7 +121,7 @@ public sealed class MainVM : Obs
         Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected());
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
-        var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns); var gate = new ProbeGate();
+        var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value }; var gate = new ProbeGate();
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate);
         _speed = new SpeedService(probe, gate);
         _speed.Measured += o => _post(() => OnSpeedMeasured(o));
@@ -137,6 +137,7 @@ public sealed class MainVM : Obs
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.CurrentChanged += _ => _post(ApplyActive);
+        _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));
         _conn.Progress += (share, text) => _post(() => { var t = All.FirstOrDefault(x => x.IsTarget) ?? CurrentServer; if (t is not null) { t.ConnectProgress = share; t.ConnectStage = text; } ConnectStageText = text; });
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
@@ -513,7 +514,9 @@ public sealed class MainVM : Obs
     public string StateKey => _state.ToString().ToLowerInvariant();
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
     public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
-    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}", _ => "Закрываю соединения" };
+    /// «по IPv6» / «по IPv4»: the family of the connection to the server as the OS shows it; empty while unknown.
+    public string FamilyText => ConnectionFamily.Label(_conn.Family) is { Length: > 0 } f ? "по " + f : "";
+    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", _ => "Подождите…" };
     public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }

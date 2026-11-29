@@ -290,38 +290,74 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// the internet, which proves the key is accepted and the path works (a bare listener proves neither).
     async Task StartNaiveAsync(JsonObject sc, CancellationToken ct)
     {
-        var config = (JsonObject)sc["config"]!.DeepClone(); config.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
+        var baseConfig = (JsonObject)sc["config"]!.DeepClone(); baseConfig.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
         int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
-        // The server's address from the trusted DoH goes to naive as `host-resolver-rules` (Chromium's `MAP name ip` keeps the SNI and the certificate check);
-        // without a trusted answer, or for an IPv6-only server, naive resolves the name itself.
-        if (dns is not null && sc["server_host"]?.ToString() is { Length: > 0 } serverHost && !System.Net.IPAddress.TryParse(serverHost, out _))
+        string serverHost = sc["server_host"]?.ToString() ?? ""; AddressPin? pin = null; string? retryAddress = null; (string Host, string Address)? failedFamily = null;
+        PinnedFamily = null;
+        while (true)
         {
+            var config = (JsonObject)baseConfig.DeepClone();
+            // The server's address from the trusted DoH goes to naive as `host-resolver-rules` (Chromium's `MAP name ip` keeps the SNI and the certificate check);
+            // without a trusted answer, or for an IPv6-only server with «IPv6 first» off, naive resolves the name itself. With «IPv6 first» the IPv6 address goes
+            // first (unless the memory says this name answered over IPv4 or not over IPv6) and a silent IPv6 is left for IPv4 after `Ipv6FamilyWindow`.
+            pin = await PinNaiveAddressAsync(serverHost, retryAddress, ct);
+            if (pin is not null)
+            {
+                config["host-resolver-rules"] = $"MAP {pin.Host} {(pin.IsV6 ? $"[{pin.Address}]" : pin.Address)}";
+                Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({pin.Source}), {(pin.IsV6 ? "IPv6" : "IPv4")}");
+            }
+            var cfg = Write("naive.json", config); ManagedProcess proc;
             try
             {
-                var resolved = await dns.ResolveAsync(serverHost, ct: ct);
-                var v4 = resolved.Source != "system" ? ServerFamily.OrderAddresses(serverHost, resolved.Addresses, ipv6First: false, ServerFamily.Memory).FirstOrDefault(a => !a.Contains(':')) : null;
-                if (v4 is not null) { config["host-resolver-rules"] = $"MAP {serverHost} {v4}"; Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), IPv4"); }
+                proc = Launch("naive", bundle.Naive, cfg);
+                await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
             }
-            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { }
+            finally { try { File.Delete(cfg); } catch (IOException) { } }
+            string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
+            var errors = new Dictionary<string, string>(); var started = DateTime.UtcNow; var deadline = started + NaiveReadyWait; int turn = 0; bool retry = false;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
+                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
+                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                if (outcome is null)
+                {
+                    // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
+                    // so a wrong key never marks IPv6 as dead.
+                    if (pin is not null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    return;
+                }
+                errors[host] = outcome;
+                // The next probe would start after the 1 s pause: give up on this family when that is past the window.
+                if (fallback is not null && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                await Task.Delay(1000, ct);
+            }
+            if (!retry) throw new SessionException("TunnelNotReady", "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+            failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
+            Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
+            await Discard(proc);
         }
-        var cfg = Write("naive.json", config); ManagedProcess proc;
+    }
+
+    /// The trusted address naive is pinned to for this attempt, or null (nothing pinned: the name is left for naive to resolve).
+    async Task<AddressPin?> PinNaiveAddressAsync(string serverHost, string? retryAddress, CancellationToken ct)
+    {
+        if (dns is null || serverHost.Length == 0 || System.Net.IPAddress.TryParse(serverHost, out _)) return null;
         try
         {
-            proc = Launch("naive", bundle.Naive, cfg);
-            await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
+            var resolved = await dns.ResolveAsync(serverHost, ct: ct); if (resolved.Source == "system") return null;
+            var pin = ServerFamily.Pin(serverHost, resolved.Addresses, Ipv6First, retryAddress, ServerFamily.Memory);
+            return pin is null ? null : pin with { Source = resolved.Source };
         }
-        finally { try { File.Delete(cfg); } catch (IOException) { } }
-        var errors = new Dictionary<string, string>(); var deadline = DateTime.UtcNow + NaiveReadyWait; int turn = 0;
-        while (DateTime.UtcNow < deadline)
-        {
-            if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
-            var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
-            var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
-            if (outcome is null) return;
-            errors[host] = outcome; await Task.Delay(1000, ct);
-        }
-        throw new SessionException("TunnelNotReady", "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return null; }
     }
+
+    /// «IPv6 first»: the trusted IPv6 address is pinned first and a server that does not answer over it in this long is tried over IPv4 (the Hysteria2 helper uses the same window).
+    public static readonly TimeSpan Ipv6FamilyWindow = TimeSpan.FromSeconds(4);
+    /// The network has IPv6 and the setting is on: the app's own pinned addresses (Naive, Hysteria, Amnezia) try IPv6 first, like the cores' own race.
+    public bool Ipv6First { get; init; }
+    /// The family (4 or 6) of the address the connection to the server is pinned to, or null when the app did not pin one.
+    public int? PinnedFamily { get; private set; }
 
     /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
     public static readonly TimeSpan AmneziaHandshakeWait = TimeSpan.FromSeconds(12);
@@ -334,8 +370,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         const int session = 1, target = 1;
         // Peer names become addresses before the core starts: the core would ask the physical adapter's plain DNS, which providers intercept and spoof.
         // The trusted path first (DoH by IP, then the system resolver, then the remembered address); a name that stays unresolved is left to the core.
-        string? firstV4 = null;
-        foreach (var peer in (payload["endpoint"]?["peers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+        string? firstV4 = null, raceHost = null; PinnedFamily = null;
+        var peers = (payload["endpoint"]?["peers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+        // The race of the first handshake over both families (the helper's `race_address`) only for a single peer, like the helper itself checks.
+        bool race = Ipv6First && peers.Count == 1;
+        foreach (var peer in peers)
         {
             var host = peer["address"]?.ToString()?.Trim() ?? ""; if (host.Length == 0) continue;
             if (!System.Net.IPAddress.TryParse(host, out var literal))
@@ -345,8 +384,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(8));
                     IEnumerable<string> found = dns is not null ? (await dns.ResolveAsync(host, ct: dnsCts.Token)).Addresses
                         : (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).Select(a => a.ToString());
-                    var ordered = ServerFamily.OrderAddresses(host, found, ipv6First: false, ServerFamily.Memory).ToList();
+                    var ordered = ServerFamily.OrderAddresses(host, found, race, ServerFamily.Memory).ToList();
                     if (ordered.Count == 0) continue; peer["address"] = ordered[0]; literal = System.Net.IPAddress.Parse(ordered[0]);
+                    if (race && ServerFamily.OtherFamily(ordered, ordered[0]) is { } other) { peer["race_address"] = other; raceHost = host; if (firstV4 is null && !other.Contains(':')) firstV4 = other; }
                 }
                 catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { continue; }
             }
@@ -367,6 +407,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             switch (e.Kind)
             {
                 case AmneziaEventKind.RelayReady: relayReady.TrySetResult(); break;
+                case AmneziaEventKind.AddressFamily:
+                {
+                    int answered = e.Json is not null && e.Json.TryGetPropertyValue("family", out var fv) && fv is JsonValue fval && fval.TryGetValue<int>(out var fam) ? fam : 0;
+                    if (answered is not (4 or 6)) break;
+                    PinnedFamily = answered; Emit("log", $"[amnezia][stage=address_family] сервер ответил по {(answered == 6 ? "IPv6" : "IPv4")}, оставлено на этот сеанс");
+                    if (raceHost is not null) ServerFamily.Memory.Succeeded(raceHost, answered); break;
+                }
                 case AmneziaEventKind.Stats: if (AmneziaEventReader.HandshakeDone(e)) handshake.TrySetResult(); break;
                 case AmneziaEventKind.Fatal or AmneziaEventKind.HandshakeFailed: failed.TrySetResult($"[stage={e.Stage}] {e.Raw}"); break;
             }
