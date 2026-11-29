@@ -30,6 +30,8 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     public static bool WarpEntryActive { get; set; }
     /// «IPv6 first» for the temporary cores of the checks: the setting is on and the network has IPv6. The answer is kept for 30 s (the network is looked at no more often).
     public Func<bool> Ipv6First { get; set; } = () => false;
+    /// «Только IPv4» (4) / «Только IPv6» (6) from the settings, or null: the temporary core of a check dials ONLY that family, so a check says whether THAT path works (no second attempt that lets the core pick another family).
+    public Func<int?> StrictFamily { get; set; } = () => null;
     public const string WarpRefusal = "Замер сервера идёт мимо входа через WARP и показал бы адрес сервера провайдеру. Выключите вход через WARP, чтобы замерить";
     public const string ProbeHost = "www.gstatic.com", ProbePath = "/generate_204";
     public const int WarmRequests = 2;
@@ -136,6 +138,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default)
     {
         var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct);
+        if (StrictFamily() is not null) return first;   // a strict family has no «second attempt where the core resolves the name itself»
         if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
         var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct);
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
@@ -223,7 +226,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     {
         var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
-        List<string> addresses; bool v6 = Ipv6First();
+        List<string> addresses; bool v6 = Ipv6First(); int? strict = StrictFamily();
         if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself
         else if (IPAddress.TryParse(host, out var literal)) addresses = new() { literal.ToString() };
         else
@@ -236,6 +239,12 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             }
             catch (BootstrapNameNotFoundException) { return new ProbeResult(ProbeResult.NoAnswer, Reason: NameMissing); }
             catch (IOException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "адрес сервера не узнать без открытого DNS"); }
+        }
+        if (strict is { } sf)
+        {
+            if (!useTrustedAddress) return new ProbeResult(ProbeResult.Unmeasured, Reason: $"Только IPv{sf}: без закреплённого адреса семейство не удержать");
+            addresses = addresses.Where(a => IPAddress.TryParse(a, out var ip) && (ip.AddressFamily == AddressFamily.InterNetworkV6 ? 6 : 4) == sf).ToList();
+            if (addresses.Count == 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: $"Только IPv{sf}: у сервера нет адреса IPv{sf}");
         }
         int port = FreePort(); string exe; string[] args; JsonObject config; string cwd = bundle.Directory; Dictionary<string, string>? env = null;
         try

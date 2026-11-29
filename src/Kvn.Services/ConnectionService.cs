@@ -34,6 +34,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ShareLan { get; set; }
     /// "IPv6 to the VPN server first": used only when the setting is on AND the network itself has IPv6 (else an attempt would only lose time).
     public bool ServerIpv6First { get; set; } = true;
+    /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
+    public string StrictFamily { get; set; } = "";
     /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
     public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
     public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
@@ -251,7 +253,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (await ConnectionFamily.ObserveAsync(server.Server, pinned, Dns, ct) is { } family) {
                     // Remembered for the ping and the next start; IPv4 only when «IPv6 first» is on, so that a setting that was off does not leave an «IPv4 worked» note
                     // behind that would hold IPv6 back for half an hour once it is turned on.
-                    if (family == 6 || ServerIpv6First) ServerFamily.Memory.Succeeded(server.Server, family);
+                    if (StrictFamily.Length == 0 && (family == 6 || ServerIpv6First)) ServerFamily.Memory.Succeeded(server.Server, family);   // a strict choice is never written into the memory the automatic mode reads
                     SetFamily(family); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"К серверу по {ConnectionFamily.Label(family)}")); return; }
             }
         }
@@ -289,9 +291,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 Stage(0.18, "Обход и маскировка готовы");
                 var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort) };
-                bool v6 = ServerIpv6First && UplinkIpv6.Has();
+                string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
+                if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
-                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6);
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
                 {
@@ -302,7 +305,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var assigned = new Dictionary<string, SlotAssigned?>();
                     foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
                     bool helpersAllowed = mode == TunnelMode.Tun || _warpActive is not { Length: > 0 };
-                    slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable);
+                    slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable, strict);
                     var reasons = assignments.Where(a => a.Reason.Length > 0).ToDictionary(a => a.SlotId, a => a.Reason);
                     slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
                     foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
@@ -315,7 +318,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, Ipv6First = v6 };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();

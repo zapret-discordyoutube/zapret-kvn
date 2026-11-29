@@ -42,6 +42,7 @@ public sealed class MainVM : Obs
         Stats = new TrafficStats(_paths.DataDirectory, persist);
         Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); Tracing.Mark("настройки прочитаны");
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
+        Columns.Load(Cfg.ServerColumns); Columns.Changed += () => Cfg.ServerColumns = Columns.Save();
         if (persist)
         {   // the measuring journal (docs/design/logging-v2.md): operations name themselves and their time; the lines come from any thread, so they go through queues the window drains four times a second
             Tracing.Detailed = Cfg.DetailedLog;
@@ -56,7 +57,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
-            if (e.PropertyName == nameof(Settings.ServerIpv6First) && _conn is not null) _conn.ServerIpv6First = Cfg.ServerIpv6First;
+            if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName == nameof(Settings.SystemProxy) && _conn is not null) _conn.SystemProxyEnabled = Cfg.SystemProxy;
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
@@ -64,7 +65,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerIpv6First, ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
@@ -128,7 +129,7 @@ public sealed class MainVM : Obs
         Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected());
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
-        var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value }; var gate = new ProbeGate();
+        var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate);
         _speed = new SpeedService(probe, gate);
         _speed.Measured += o => _post(() => OnSpeedMeasured(o));
@@ -169,11 +170,12 @@ public sealed class MainVM : Obs
         PingAllCmd = Cmd.Async(async () =>
         {
             if (_pinger.Busy) { _pinger.Cancel(); ShowToast("Проверка остановлена"); return; }
+            if (_multi.Count > 1) { PingManyCmd.Execute(null); return; }   // several servers selected: the button checks THOSE
             var targets = _lib.State.Servers.ToList(); if (targets.Count == 0) return;
             if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по одному, с паузой 10–20 секунд между серверами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
             _pinger.Request(targets);
         });
-        SpeedAllCmd = Cmd.Async(() => SpeedAsync(null), e => ShowToast("Ошибка: " + e.Message));
+        SpeedAllCmd = Cmd.Async(() => SpeedAsync(_multi.Count > 1 ? _multi.Select(r => r.Server!).ToList() : null), e => ShowToast("Ошибка: " + e.Message));
         SpeedSelectedCmd = Cmd.Async(() => SpeedAsync(Selected is null ? null : new[] { Selected }), e => ShowToast("Ошибка: " + e.Message));
         FavoriteCmd = new Cmd(() => { if (Selected != null) { Selected.Favorite = !Selected.Favorite; _lib.SetFavorite(Selected.StoredId, Selected.Favorite); Rebuild(); } });
         DeleteCmd = new Cmd(() =>
@@ -428,7 +430,48 @@ public sealed class MainVM : Obs
 
     // ---------- connection ----------
     // ---------- the big details window (right-click menu, «⋯» button) ----------
+    /// The columns of the server table: width, shown or not; remembered in the settings.
+    public ServerColumns Columns { get; } = new();
+
+    // ---- several servers selected at once (Shift / Ctrl + click) ----
+    IReadOnlyList<ServerRow> _multi = Array.Empty<ServerRow>();
+    public IReadOnlyList<ServerRow> SelectedRows => _multi;
+    public int MultiCount => _multi.Count;
+    /// The page tells which rows are selected now (headers of groups are not servers and are left out).
+    public void SetSelectedRows(IEnumerable<ServerRow> rows) { _multi = rows.Where(r => !r.IsHeader && r.Server is not null).ToList(); Raise(nameof(MultiCount), nameof(PingAllText), nameof(SpeedAllText), nameof(MultiHint)); }
+    public string MultiHint => _multi.Count > 1 ? $"Выбрано серверов: {_multi.Count}" : "";
+    List<StoredServer> MultiStored() => _multi.Select(r => _lib.State.Servers.FirstOrDefault(x => x.Id == r.Server!.StoredId)).Where(x => x is not null).Select(x => x!).ToList();
+    public Cmd PingManyCmd => new(() => { var t = MultiStored(); if (t.Count == 0) return; _pinger.Request(t); ShowToast($"Проверяю задержку выбранных серверов: {t.Count}"); });
+    public Cmd SpeedManyCmd => Cmd.Async(() => SpeedAsync(_multi.Select(r => r.Server!).ToList()), e => ShowToast("Ошибка: " + e.Message));
+    public Cmd FavoriteManyCmd => new(() =>
+    {
+        var items = _multi.Select(r => r.Server!).ToList(); if (items.Count == 0) return; bool set = items.Any(i => !i.Favorite);   // any not a favourite yet: all become favourites; all already: all are removed
+        foreach (var i in items) { i.Favorite = set; _lib.SetFavorite(i.StoredId, set); } Rebuild(); ShowToast(set ? $"В избранное: {items.Count}" : $"Убрано из избранного: {items.Count}");
+    });
+    public Cmd CopyLinksManyCmd => new(() => { var links = _multi.Select(r => r.Server!.Link).Where(l => !string.IsNullOrEmpty(l)).ToList(); if (links.Count == 0) return; CopyRequested?.Invoke(string.Join("\n", links)); ShowToast($"Скопировано ссылок: {links.Count}"); });
+    public Cmd DeleteManyCmd => Cmd.Async(async () =>
+    {
+        var items = _multi.Select(r => r.Server!).ToList(); if (items.Count == 0) return;
+        var own = items.Where(i => i.Manual && !(State != ConnState.Off && i == CurrentServer)).ToList(); int skipped = items.Count - own.Count;
+        if (own.Count == 0) { ShowToast("Серверы подписок приходят с сервера подписки: удалите подписку целиком. Подключённый сервер сначала отключите"); return; }
+        if (Dialogs is not null && !await Dialogs.Confirm($"Удалить выбранные серверы ({own.Count})?", skipped > 0 ? $"Серверы подписок и подключённый сервер не удаляются: пропущено {skipped}." : "Это нельзя отменить.", "Удалить")) return;
+        foreach (var i in own) { _lib.RemoveServer(i.StoredId); All.Remove(i); } Selected = null; SelectedRow = null; _multi = Array.Empty<ServerRow>(); Rebuild(); ShowToast($"Удалено серверов: {own.Count}");
+    });
+
     public Cmd DetailsCmd => Cmd.Async(async () => { if (Selected is { } s) await ShowServerDetails(s); });
+    /// «Проверка пути»: for the chosen server, per address family, a real TCP connection and a real TLS handshake with the server's own name, outside the tunnel. The answer names the exact address and a plain verdict for each family,
+    /// so a filtered IPv4 («данные не пришли») and a passing IPv6 can be told apart, and the text can be pasted to whoever helps.
+    public Cmd PathCheckCmd => Cmd.Async(async () =>
+    {
+        if (Selected is not { } s || _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId) is not { } st) return;
+        if (State == ConnState.On && Cfg.Tun) { ShowToast("Проверка пути идёт мимо туннеля, а при включённом TUN её пакеты вошли бы в него. Отключитесь и повторите"); return; }
+        ShowToast($"Проверяю путь до «{s.Name}»…"); var started = DateTime.UtcNow;
+        var results = await PathProbe.RunAsync(st.Server, st.Port > 0 ? st.Port : 443, _conn.Dns);
+        foreach (var r in results) Log(r.Passes ? "INFO" : "WARN", "путь", $"«{s.Name}»: {r.Line}");
+        var rows = results.Select(r => new KV(r.Family == 0 ? "Адрес" : $"IPv{r.Family}" + (r.Address.Length > 0 ? " · " + r.Address : ""), r.Verdict + (r.Ms is { } ms ? $" ({ms} мс)" : "") + (r.Detail.Length > 0 ? " — " + r.Detail : ""))).ToList();
+        var copy = $"Проверка пути {started:HH:mm:ss} UTC, {(Cfg.Tun ? "TUN" : "прокси")}, VPN {(State == ConnState.On ? "включён" : "выключен")}\n" + string.Join("\n", results.Select(r => r.Line));
+        if (Dialogs is not null) await Dialogs.Details(new DetailsVM("Проверка пути · " + s.Name, new[] { new DetailsGroup("Результат по семействам адреса", rows) }, "Копировать результат", copy));
+    });
     public Cmd CopySubscriptionAddressCmd => new(() => { if (SelectedSub is { } s && _lib.State.Subscriptions.FirstOrDefault(x => x.Id == s.Id) is { } sub) { CopyRequested?.Invoke(sub.Url); ShowToast("Адрес подписки скопирован"); } });
     public Cmd SubDetailsCmd => Cmd.Async(async () => { if (SelectedSub is { } s) await ShowSubscriptionDetails(s); });
     public async Task ShowServerDetails(ServerItem s)
@@ -549,7 +592,7 @@ public sealed class MainVM : Obs
     public string PingNowText => _state == ConnState.On ? $"{_ping} мс" : "—";
     public double[] DownSeries { get; } = new double[90]; public double[] UpSeries { get; } = new double[90];
     public Cmd ConnectCmd { get; } public Cmd PingAllCmd { get; }
-    int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : "Пинг всех";
+    int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : _multi.Count > 1 ? $"Пинг выбранных ({_multi.Count})" : "Пинг всех";
     /// One server answered (or did not): the row shows it. A server that could not be measured keeps its earlier value, only the log tells why.
     void OnPingMeasured(PingOutcome o)
     {
@@ -561,7 +604,7 @@ public sealed class MainVM : Obs
     }
     // ---- speed test: one server at a time through its own temporary core, random order, a pause between servers ----
     int _speedDone, _speedTotal; bool _speeding; readonly List<string> _speedSkipped = new();
-    public string SpeedAllText => _speeding ? $"Остановить ({_speedDone} из {_speedTotal})" : "Тест скорости";
+    public string SpeedAllText => _speeding ? $"Остановить ({_speedDone} из {_speedTotal})" : _multi.Count > 1 ? $"Тест выбранных ({_multi.Count})" : "Тест скорости";
     public Cmd SpeedAllCmd { get; private set; } = null!; public Cmd SpeedSelectedCmd { get; private set; } = null!;
     void OnSpeedMeasured(SpeedOutcome o)
     {

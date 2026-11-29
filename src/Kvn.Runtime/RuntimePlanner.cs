@@ -21,16 +21,16 @@ public static class RuntimePlanner
 
     /// `shareLan`: the local SOCKS/HTTP ports listen on all addresses (devices of the home network use them), otherwise on loopback only.
     /// `ipv6First`: the VPN server is dialled over IPv6 first when the network has it (the cores race the families themselves).
-    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false)
+    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First);
+        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
     }
 
-    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false)
+    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First);
+        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
     }
 
     static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash) => new()
@@ -49,7 +49,7 @@ public static class RuntimePlanner
         return null;
     }
 
-    static JsonObject PlanRuntimeOutbound(SingboxDocument doc, JsonObject runtime, PlanNode? node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false)
+    static JsonObject PlanRuntimeOutbound(SingboxDocument doc, JsonObject runtime, PlanNode? node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false, string? strictFamily = null)
     {
         var outbounds = runtime["outbounds"] as JsonArray;
         if (outbounds != null && outbounds.Any(i => i is JsonObject o && o["type"]?.ToString() == "wireguard")) throw new ArgumentException("WireGuard в outbounds устарел; используйте клиентский endpoint в endpoints. Возврат к native WG отключён.");
@@ -62,9 +62,9 @@ public static class RuntimePlanner
         {
             ProtocolCore.Hysteria => PlanHysteriaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
             ProtocolCore.Amnezia => PlanAmneziaSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool, ipv6First),
+            ProtocolCore.Xray => PlanHybrid(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily),
             ProtocolCore.Naive => PlanNaiveSidecar(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath),
-            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, ipv6First, pool),
+            _ => PlanNativeSingbox(doc, runtime, proxyIndex.Value, node, sel, clash, env, sourcePath, ipv6First, pool, strictFamily),
         };
     }
 
@@ -89,7 +89,7 @@ public static class RuntimePlanner
     public const string ProviderTag = "__app_nodes", OutboundPrefix = "node_";
     static string SingboxOutboundTag(string nodeId) => OutboundPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nodeId))).ToLowerInvariant()[..20];
 
-    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, bool ipv6First = false, IReadOnlyList<PlanNode>? pool = null)
+    static JsonObject PlanNativeSingbox(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, bool ipv6First = false, IReadOnlyList<PlanNode>? pool = null, string? strictFamily = null)
     {
         var native = SingboxOutbound.Build(node, "proxy");
         // The servers of the pool that sing-box itself owns go to a provider file (`__app_nodes`): `proxy` becomes a selector over it, and another server of the pool is one Clash API `select`, no restart.
@@ -100,7 +100,7 @@ public static class RuntimePlanner
             var tag = SingboxOutboundTag(pooled.Id); JsonObject pooledOutbound;
             try { pooledOutbound = SingboxOutbound.Build(pooled, tag); } catch (ArgumentException) { continue; }
             selectorTags[pooled.Id] = $"{ProviderTag}/{tag}"; providerOutbounds.Add(pooledOutbound);
-            EnsureProxyServerBootstrapContract(runtime, pooledOutbound, pooled.Server, ipv6First, env);
+            EnsureProxyServerBootstrapContract(runtime, pooledOutbound, pooled.Server, ipv6First, env, strictFamily);
         }
         if (selectorTags.ContainsKey(node.Id) && providerOutbounds.Count > 0)
         {
@@ -113,19 +113,21 @@ public static class RuntimePlanner
             return pooledPlan;
         }
         ((JsonArray)runtime["outbounds"]!)[proxyIndex] = native;
-        EnsureProxyServerBootstrapContract(runtime, native, node.Server, ipv6First, env);
+        EnsureProxyServerBootstrapContract(runtime, native, node.Server, ipv6First, env, strictFamily);
         DnsContract.Validate(runtime);
         return NewPlan("native_singbox", doc, sourcePath, runtime, true, true, sel, clash);
     }
 
-    public static void EnsureProxyServerBootstrapContract(JsonObject payload, JsonObject proxyOutbound, string preferredServer, bool ipv6First, IPlanEnvironment env)
+    public static void EnsureProxyServerBootstrapContract(JsonObject payload, JsonObject proxyOutbound, string preferredServer, bool ipv6First, IPlanEnvironment env, string? strictFamily = null)
     {
         var server = (string.IsNullOrEmpty(preferredServer) ? proxyOutbound["server"]?.ToString() ?? "" : preferredServer).Trim(); bool endpoint = false;
         if (server.Length == 0 && proxyOutbound["peers"] is JsonArray peers && peers.Count > 0 && peers[0] is JsonObject p0) { server = (p0["address"]?.ToString() ?? "").Trim(); endpoint = true; }
         if (server.Length == 0 || XrayOutbound.LooksLikeIp(server, out _)) return;
         // A domain proxy server must resolve through bootstrap-dns, or proxy-dns could recurse into the proxy outbound before the tunnel is ready.
         var resolver = ServerBootstrapResolver(payload, server, env);
-        if (ipv6First && !endpoint) proxyOutbound["domain_resolver"] = new JsonObject { ["server"] = resolver, ["strategy"] = "prefer_ipv6" }; else proxyOutbound["domain_resolver"] = resolver;
+        // `strictFamily` ("ipv4_only" / "ipv6_only"): the owner's «only IPv4» / «only IPv6» choice — the core may use no other family for the server's name, so a failure is the failure of THAT family and never hidden by a fallback.
+        if (strictFamily is not null && !endpoint) proxyOutbound["domain_resolver"] = new JsonObject { ["server"] = resolver, ["strategy"] = strictFamily };
+        else if (ipv6First && !endpoint) proxyOutbound["domain_resolver"] = new JsonObject { ["server"] = resolver, ["strategy"] = "prefer_ipv6" }; else proxyOutbound["domain_resolver"] = resolver;
         var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(payload, "route"), "rules");
         var direct = new JsonObject { ["domain"] = Arr(server), ["action"] = "route", ["outbound"] = "direct" };
         for (int i = 0; i < rules.Count; i++)
@@ -192,7 +194,7 @@ public static class RuntimePlanner
     static JsonArray Arr(params string[] v) => new(v.Select(x => (JsonNode?)x).ToArray());
 
     /// `_plan_hybrid_runtime`: VLESS/VMess/Trojan on the native Xray core behind two loopback relays, dialled through a protect inbound.
-    static JsonObject PlanHybrid(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false)
+    static JsonObject PlanHybrid(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool, bool ipv6First = false, string? strictFamily = null)
     {
         int relayPort, protectPort, apiPort;
         try
@@ -210,7 +212,7 @@ public static class RuntimePlanner
             ReplaceOrAppendTagged(outbounds, tag, new JsonObject { ["type"] = "socks", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost, ["tag"] = tag });
         ReplaceOrAppendTagged(SingboxContracts.EnsureArray(runtime, "inbounds"), ProtectInboundTag, new JsonObject { ["type"] = "shadowsocks", ["tag"] = ProtectInboundTag, ["listen"] = ProxyHost, ["listen_port"] = protectPort, ["method"] = SsProtectMethod, ["password"] = protectPassword });
         EnsureHybridProtectRoute(runtime);
-        EnsureHybridServerBootstrap(runtime, new[] { node.Server }.Concat((pool ?? Array.Empty<PlanNode>()).Select(p => p.Server)), ipv6First, env);
+        EnsureHybridServerBootstrap(runtime, new[] { node.Server }.Concat((pool ?? Array.Empty<PlanNode>()).Select(p => p.Server)), ipv6First, env, strictFamily);
         DnsContract.Validate(runtime);
         var (sidecarConfig, tags, desyncTargets) = BuildXraySidecarConfig(node, pool, apiPort, relayPort, user, password, protectPort, protectPassword);
         EnsureHybridDesyncRoutes(runtime, desyncTargets, env);
@@ -293,7 +295,7 @@ public static class RuntimePlanner
         return NodeBootstrapTag;
     }
 
-    static void EnsureHybridServerBootstrap(JsonObject payload, IEnumerable<string> servers, bool ipv6First, IPlanEnvironment env)
+    static void EnsureHybridServerBootstrap(JsonObject payload, IEnumerable<string> servers, bool ipv6First, IPlanEnvironment env, string? strictFamily = null)
     {
         var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(payload, "route"), "rules");
         for (int i = rules.Count - 1; i >= 0; i--) if (rules[i] is JsonObject r && r["action"]?.ToString() == "resolve" && IsProtectOnly(r)) rules.RemoveAt(i);
@@ -307,11 +309,13 @@ public static class RuntimePlanner
         var position = ProtectRuleIndex(rules); var generated = new List<JsonNode?>();
         foreach (var (resolver, domains) in byResolver)
         {
-            if (ipv6First) generated.Add(new JsonObject { ["inbound"] = Arr(ProtectInboundTag), ["network"] = Arr("tcp"), ["domain"] = Arr(domains.ToArray()), ["action"] = "resolve", ["server"] = resolver, ["strategy"] = "prefer_ipv6" });
+            // strict («only IPv4» / «only IPv6»): the name of the server is resolved to that family only, for TCP and for UDP alike
+            if (strictFamily is not null) generated.Add(new JsonObject { ["inbound"] = Arr(ProtectInboundTag), ["network"] = Arr("tcp"), ["domain"] = Arr(domains.ToArray()), ["action"] = "resolve", ["server"] = resolver, ["strategy"] = strictFamily });
+            else if (ipv6First) generated.Add(new JsonObject { ["inbound"] = Arr(ProtectInboundTag), ["network"] = Arr("tcp"), ["domain"] = Arr(domains.ToArray()), ["action"] = "resolve", ["server"] = resolver, ["strategy"] = "prefer_ipv6" });
             if (resolver == NodeBootstrapTag)
             {
-                var rule = new JsonObject { ["inbound"] = Arr(ProtectInboundTag) }; if (ipv6First) rule["network"] = Arr("udp");
-                rule["domain"] = Arr(domains.ToArray()); rule["action"] = "resolve"; rule["server"] = NodeBootstrapTag; generated.Add(rule);
+                var rule = new JsonObject { ["inbound"] = Arr(ProtectInboundTag) }; if (ipv6First || strictFamily is not null) rule["network"] = Arr("udp");
+                rule["domain"] = Arr(domains.ToArray()); rule["action"] = "resolve"; rule["server"] = NodeBootstrapTag; if (strictFamily is not null) rule["strategy"] = strictFamily; generated.Add(rule);
             }
         }
         for (int i = 0; i < generated.Count; i++) rules.Insert(position + i, generated[i]);

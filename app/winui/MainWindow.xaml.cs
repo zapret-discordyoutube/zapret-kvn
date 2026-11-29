@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
             var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
             // the tabs of a section are its nested items in the side menu (the tab row on top is gone)
             if (n.Tabs is { Length: > 1 }) foreach (var tab in n.Tabs) item.MenuItems.Add(new NavigationViewItem { Content = tab.Title, Tag = n.Key + "/" + tab.Key });
-            (n.Footer ? NavView.FooterMenuItems : NavView.MenuItems).Add(item);
+            NavView.MenuItems.Add(item);   // one list for every section: the footer area of the NavigationView is a small scroll box of its own, and «Настройки» opened there showed two of its items behind a scrollbar although the pane had plenty of room
         }
         NavView.SelectionChanged += (_, e) =>
         {
@@ -166,6 +166,8 @@ public sealed partial class MainWindow : Window
         TitleLogo.Tapped += (_, _) => Anim.Spin(TitleLogo);
         foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
+        // the shortcut hints of the accelerators of the window (they showed «Alt+Left» in a pop-up over whatever the pointer rested on) are off: the controls carry normal Russian tooltips instead
+        Root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(BackBtn, "Назад (Alt + ←)");
         var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
         var esc = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };   // Esc closes the open folder of the server list (not while a text box or a popup has the key)
         esc.Invoked += (_, e) =>

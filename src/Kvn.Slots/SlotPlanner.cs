@@ -14,7 +14,7 @@ public static class SlotPlanner
     public const string ProviderTag = "__app_nodes";
 
     /// Edits `plan` in place (its runtime config) and returns one plan per slot selector; `plan["slot_plans"]` carries them as JSON for the log.
-    public static List<SlotRuntimePlan> Attach(JsonObject plan, IReadOnlyDictionary<string, SlotAssigned?> assignments, string? mainNodeId, bool ipv6First, bool helpersAllowed, IPlanEnvironment env, Func<ProtocolCore, string, string> helperExecutable)
+    public static List<SlotRuntimePlan> Attach(JsonObject plan, IReadOnlyDictionary<string, SlotAssigned?> assignments, string? mainNodeId, bool ipv6First, bool helpersAllowed, IPlanEnvironment env, Func<ProtocolCore, string, string> helperExecutable, string? strictFamily = null)
     {
         var config = (JsonObject)plan["singbox_config"]!; var plans = new List<SlotRuntimePlan>();
         if (SlotRuntime.SlotSelectorIds(config).Count == 0) { plan["slot_plans"] = new JsonArray(); return plans; }
@@ -25,7 +25,7 @@ public static class SlotPlanner
         var servers = assignments.ToDictionary(kv => kv.Key, kv => kv.Value is null ? null : new SlotServer(kv.Value.Node, tag =>
         {
             var outbound = SingboxOutbound.Build(kv.Value.Plan, tag);
-            RuntimePlanner.EnsureProxyServerBootstrapContract(config, outbound, kv.Value.Plan.Server, ipv6First, env);
+            RuntimePlanner.EnsureProxyServerBootstrapContract(config, outbound, kv.Value.Plan.Server, ipv6First, env, strictFamily);
             return outbound;
         }));
         plans = SlotRuntime.Plan(config, servers, mainNodeId, providerTags, ProviderTag, Allocate, prefix => env.LoopbackCredentials(prefix, 24), helpersAllowed);

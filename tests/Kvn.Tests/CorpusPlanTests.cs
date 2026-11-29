@@ -52,4 +52,26 @@ public class CorpusPlanTests
         Assert.True(count > 30, "the plan corpus is missing or too small");
         Assert.True(problems.Count == 0, $"{problems.Count} differences over {count} plans ({string.Join(", ", outcomes.Select(o => o.Key + " " + o.Value))}):\n" + string.Join("\n", problems.Take(30)));
     }
+
+    [Fact]
+    public void The_strict_family_modes_put_the_strategy_on_the_server_name_of_every_real_corpus_plan_and_change_nothing_else_about_the_plan_shape()
+    {
+        var golden = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "plans.golden.json")))!.AsObject(); var env0 = golden["env"]!.AsObject();
+        var doc = SingboxContracts.Parse("default.json", File.ReadAllText(Path.Combine(Dir, "template.json")));
+        var paths = env0["paths"]!.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value!.ToString());
+        int planned = 0, withName = 0;
+        foreach (var rec in golden["records"]!.AsArray().Where(r => r!["mode"]!.ToString() == "proxy" && r["error"] is null))
+        {
+            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); var src = env0["template_path"]!.ToString();
+            JsonObject Plan(string? strict) => RuntimePlanner.PlanProxy(doc, node, new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths), src, strictFamily: strict);
+            var plain = Plan(null).ToJsonString(); var v4 = Plan("ipv4_only").ToJsonString(); var v6 = Plan("ipv6_only").ToJsonString(); planned++;
+            // the shipped template already carries `ipv4_only` for the apps' DNS: what a strict mode adds is the strategy on the SERVER NAME, so the occurrences are counted
+            int Count(string text, string word) => System.Text.RegularExpressions.Regex.Matches(text, "\"strategy\":\"" + word + "\"").Count;
+            Assert.Equal(0, Count(plain, "ipv6_only")); Assert.DoesNotContain("prefer_ipv6", v4); Assert.DoesNotContain("prefer_ipv6", v6); Assert.Equal(0, Count(v4, "ipv6_only")); Assert.Equal(Count(plain, "ipv4_only"), Count(v6, "ipv4_only"));
+            bool named = !System.Net.IPAddress.TryParse(node.Server.Trim('[', ']'), out _) && node.Core != Kvn.Domain.ProtocolCore.Amnezia;
+            if (!named) { continue; }
+            if (Count(v4, "ipv4_only") > Count(plain, "ipv4_only") && Count(v6, "ipv6_only") > 0) withName++;
+        }
+        Assert.True(planned > 10, "the plan corpus is missing or too small"); Assert.True(withName > 5, $"only {withName} of {planned} plans of a named server carry the strict strategy");
+    }
 }

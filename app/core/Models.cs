@@ -190,6 +190,8 @@ public sealed class Settings : Obs
     /// The detailed journal (every slow operation with its time, connection stages, window stalls): on by default in Dev builds, off in the stable one (it costs a little at every step); a person can turn it on for support.
     bool _detailedLog = Kvn.Services.Updates.UpdateSettings.Channel == "dev";
     public bool DetailedLog { get => _detailedLog; set { if (Set(ref _detailedLog, value)) Kvn.Domain.Tracing.Detailed = value; } }
+    /// The columns of the server table (width and shown-or-not of each), as `ServerColumns.Save` writes them.
+    string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
     public bool Notifications { get => _notif; set => Set(ref _notif, value); }
@@ -225,7 +227,12 @@ public sealed class Settings : Obs
     /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
     public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
-    public bool ServerIpv6First { get => _v6; set => Set(ref _v6, value); }
+    public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
+    /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.
+    /// A file from before this setting has none: it is derived from the old switch (off meant «IPv4», which is what the person wanted when turning it off).
+    string? _familyMode;
+    public string ServerFamilyMode { get => _familyMode ?? (_v6 ? "auto" : "v4"); set { var v = value is "v4" or "v6" ? value : "auto"; if (Set(ref _familyMode, v)) { Raise(nameof(ServerFamilyIndex)); if (_v6 != (v == "auto")) { _v6 = v == "auto"; Raise(nameof(ServerIpv6First)); } } } }
+    [System.Text.Json.Serialization.JsonIgnore] public int ServerFamilyIndex { get => ServerFamilyMode switch { "v4" => 1, "v6" => 2, _ => 0 }; set => ServerFamilyMode = value switch { 1 => "v4", 2 => "v6", _ => "auto" }; }
     // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
     string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;
     /// The preset winws2 runs for sites when Zapret is switched on.

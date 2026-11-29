@@ -272,7 +272,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         try
         {
             var resolved = await dns.ResolveAsync(host, ct: ct); if (resolved.Source == "system" || resolved.Addresses.Count == 0) return config;
-            var address = ServerFamily.OrderAddresses(host, resolved.Addresses, ipv6First: false, ServerFamily.Memory).First();
+            var address = ServerFamily.OrderAddresses(host, OfStrictFamily(host, resolved.Addresses), ipv6First: StrictFamily == 6, ServerFamily.Memory).First();
             var pinned = (JsonObject)config.DeepClone(); var tls = pinned["tls"] as JsonObject ?? new JsonObject(); pinned["tls"] = tls; tls.TryAdd("sni", host);
             pinned["server"] = ServerFamily.ReplaceServerHost(server, address);
             Emit("log", $"[hysteria][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), {(address.Contains(':') ? "IPv6" : "IPv4")}"); return pinned;
@@ -324,7 +324,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 {
                     // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
                     // so a wrong key never marks IPv6 as dead.
-                    if (pin is not null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    if (pin is not null) { if (StrictFamily is null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); } PinnedFamily = pin.IsV6 ? 6 : 4; }
                     return;
                 }
                 errors[host] = outcome;
@@ -332,7 +332,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 if (fallback is not null && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
                 await Task.Delay(1000, ct);
             }
-            if (!retry) throw new SessionException("TunnelNotReady", "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+            if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
             failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
             Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
             await Discard(proc);
@@ -342,11 +342,12 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// The trusted address naive is pinned to for this attempt, or null (nothing pinned: the name is left for naive to resolve).
     async Task<AddressPin?> PinNaiveAddressAsync(string serverHost, string? retryAddress, CancellationToken ct)
     {
-        if (dns is null || serverHost.Length == 0 || System.Net.IPAddress.TryParse(serverHost, out _)) return null;
+        if (dns is null || serverHost.Length == 0 || System.Net.IPAddress.TryParse(serverHost, out _)) return null;   // an address given as a literal needs no pin (a strict family with a literal of the other family is checked by the caller's plan)
         try
         {
-            var resolved = await dns.ResolveAsync(serverHost, ct: ct); if (resolved.Source == "system") return null;
-            var pin = ServerFamily.Pin(serverHost, resolved.Addresses, Ipv6First, retryAddress, ServerFamily.Memory);
+            var resolved = await dns.ResolveAsync(serverHost, ct: ct);
+            if (resolved.Source == "system") { if (StrictFamily is { } sf) throw new SessionException("FamilyUnavailable", $"Только IPv{sf}: адрес сервера не удалось узнать через доверенный DNS, а без него семейство не закрепить", Array.Empty<string>()); return null; }
+            var pin = ServerFamily.Pin(serverHost, OfStrictFamily(serverHost, resolved.Addresses), Ipv6First || StrictFamily == 6, retryAddress, ServerFamily.Memory);
             return pin is null ? null : pin with { Source = resolved.Source };
         }
         catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return null; }
@@ -356,6 +357,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public static readonly TimeSpan Ipv6FamilyWindow = TimeSpan.FromSeconds(4);
     /// The network has IPv6 and the setting is on: the app's own pinned addresses (Naive, Hysteria, Amnezia) try IPv6 first, like the cores' own race.
     public bool Ipv6First { get; init; }
+    /// «Только IPv4» (4) / «Только IPv6» (6): the app-pinned helpers (Naive, Hysteria, Amnezia) get an address of THAT family only, never the other one, and a server with no such address is refused with a plain message. No fallback, no write to the family memory.
+    public int? StrictFamily { get; init; }
+    /// The addresses of the strict family (all of them when not strict); a server that has none is a refusal that names the family.
+    IEnumerable<string> OfStrictFamily(string host, IEnumerable<string> addresses)
+    {
+        if (StrictFamily is not { } f) return addresses;
+        var list = addresses.Where(a => System.Net.IPAddress.TryParse(a, out var ip) && (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 6 : 4) == f).ToList();
+        if (list.Count == 0) throw new SessionException("FamilyUnavailable", $"Только IPv{f}: у сервера нет адреса IPv{f} ({(f == 6 ? "в DNS нет записи AAAA" : "в DNS нет записи A")}), подключиться по другому семейству в этом режиме нельзя", Array.Empty<string>());
+        return list;
+    }
     /// The family (4 or 6) of the address the connection to the server is pinned to, or null when the app did not pin one.
     public int? PinnedFamily { get; private set; }
 
@@ -384,7 +395,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(8));
                     IEnumerable<string> found = dns is not null ? (await dns.ResolveAsync(host, ct: dnsCts.Token)).Addresses
                         : (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).Select(a => a.ToString());
-                    var ordered = ServerFamily.OrderAddresses(host, found, race, ServerFamily.Memory).ToList();
+                    var ordered = ServerFamily.OrderAddresses(host, OfStrictFamily(host, found), race || StrictFamily == 6, ServerFamily.Memory).ToList();
                     if (ordered.Count == 0) continue; peer["address"] = ordered[0]; literal = System.Net.IPAddress.Parse(ordered[0]);
                     if (race && ServerFamily.OtherFamily(ordered, ordered[0]) is { } other) { peer["race_address"] = other; raceHost = host; if (firstV4 is null && !other.Contains(':')) firstV4 = other; }
                 }

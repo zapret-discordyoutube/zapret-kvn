@@ -50,8 +50,8 @@
             </DataTemplate></GridView.ItemTemplate>
           </GridView>
         </StackPanel>
-        <Grid Grid.Row="1" Margin="16,12,16,8">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="76"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+        <Grid x:Name="HeaderGrid" Grid.Row="1" Margin="16,12,16,8" Background="Transparent" ToolTipService.ToolTip="Правый щелчок — выбрать столбцы. Граница столбца — потянуть, чтобы изменить ширину">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="76"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="" Style="{StaticResource Muted}"/>
           <Button Grid.Column="1" Style="{StaticResource TextBlockButtonStyle}" Command="{Binding SortCmd}" CommandParameter="country" Padding="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Страна" Style="{StaticResource Muted}"/><TextBlock Text="{Binding MarkCountry}" Style="{StaticResource Muted}" Margin="4,0,0,0"/></StackPanel></Button>
           <Button Grid.Column="2" Style="{StaticResource TextBlockButtonStyle}" Command="{Binding SortCmd}" CommandParameter="name" Padding="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Название" Style="{StaticResource Muted}"/><TextBlock Text="{Binding MarkName}" Style="{StaticResource Muted}" Margin="4,0,0,0"/></StackPanel></Button>
@@ -60,8 +60,14 @@
           <TextBlock Grid.Column="5" Text="Адрес" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
           <Button Grid.Column="6" Style="{StaticResource TextBlockButtonStyle}" Command="{Binding SortCmd}" CommandParameter="ping" Padding="0" HorizontalAlignment="Right"><StackPanel Orientation="Horizontal"><TextBlock Text="Пинг" Style="{StaticResource Muted}"/><TextBlock Text="{Binding MarkPing}" Style="{StaticResource Muted}" Margin="4,0,0,0"/></StackPanel></Button>
           <TextBlock Grid.Column="7" Text="Скорость" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="8" Text="Порт" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Column="9" Text="Транспорт" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Column="10" Text="SNI" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Column="11" Text="Город" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Column="12" Text="Группа" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Column="13" Text="Что открывается" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </Grid>
-        <ListView x:Name="Table" Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Single">
+        <ListView x:Name="Table" Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Extended">
           <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="MinHeight" Value="32"/><Setter Property="Padding" Value="16,0,16,0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
           <ListView.ItemTemplate><DataTemplate>
             <Grid Height="32">
@@ -71,11 +77,11 @@
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
-              <Grid Visibility="{Binding NotHeader, Converter={StaticResource Vis}}" Margin="{Binding Depth, Converter={StaticResource IndentConv}}" ctl:RowFx.State="{Binding Server.RowState}" ctl:RowFx.Progress="{Binding Server.ConnectProgress}" ToolTipService.ToolTip="{Binding Server.ConnectStage}">
+              <Grid Tag="rowgrid" Visibility="{Binding NotHeader, Converter={StaticResource Vis}}" Margin="{Binding Depth, Converter={StaticResource IndentConv}}" ctl:RowFx.State="{Binding Server.RowState}" ctl:RowFx.Progress="{Binding Server.ConnectProgress}" ToolTipService.ToolTip="{Binding Server.ConnectStage}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="76"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
-                <Border Tag="wash" Grid.ColumnSpan="8" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
-                <Border Tag="underline" Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
-                <Border Tag="bar" Grid.ColumnSpan="8" Width="4" HorizontalAlignment="Left" CornerRadius="0" Margin="-16,0,0,0" Background="{Binding Server.RowState, Converter={StaticResource RowBarBrush}}"/>
+                <Border Tag="wash" Grid.ColumnSpan="14" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
+                <Border Tag="underline" Grid.ColumnSpan="14" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
+                <Border Tag="bar" Grid.ColumnSpan="14" Width="4" HorizontalAlignment="Left" CornerRadius="0" Margin="-16,0,0,0" Background="{Binding Server.RowState, Converter={StaticResource RowBarBrush}}"/>
                 <Button Command="{Binding DataContext.ToggleFavoriteCmd, ElementName=Table}" CommandParameter="{Binding Server}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="28" MinHeight="28" Width="28" Height="28" HorizontalAlignment="Left" ToolTipService.ToolTip="В избранное / убрать из избранного"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Server.Star}" Foreground="{Binding Server.Favorite, Converter={StaticResource StarBrush}}" FontSize="16"/></Button>
                 <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTipService.ToolTip="{Binding Server.Country}"><Border Width="28" Height="20" CornerRadius="3" Background="#22808080"><TextBlock Text="{Binding Server.Country}" Style="{StaticResource Muted}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border Width="28" Height="20" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080"><Image Source="{Binding Server.Country, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border></Grid>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="{Binding Server.CurrentMark}" Foreground="#2EC27E" Margin="0,0,6,0"/><TextBlock Text="{Binding Server.Name}" TextTrimming="CharacterEllipsis"/></StackPanel>
@@ -84,6 +90,12 @@
                 <TextBlock Grid.Column="5" Text="{Binding Server.Address}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Binding Server.PingKind, Converter={StaticResource PingBrush}}" Margin="0,0,8,0"/><TextBlock Text="{Binding Server.PingText}" FontWeight="SemiBold" Foreground="{Binding Server.PingKind, Converter={StaticResource PingBrush}}"/></StackPanel>
                 <TextBlock Grid.Column="7" Text="{Binding Server.SpeedText}" FontWeight="SemiBold" Foreground="{Binding Server.SpeedKind, Converter={StaticResource PingBrush}}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="8" Text="{Binding Server.Port}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="9" Text="{Binding Server.Transport}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="10" Text="{Binding Server.Sni}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="11" Text="{Binding Server.City}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="12" Text="{Binding Server.Group}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Grid.Column="13" Text="{Binding Server.ServicesText}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
               </Grid>
             </Grid>
           </DataTemplate></ListView.ItemTemplate>
