@@ -12,11 +12,28 @@ sealed class ColumnGrip : Microsoft.UI.Xaml.Controls.Grid
 public partial class ServersPage : UserControl, IPage
 {
     public bool FullBleed => true;
+    /// Measurement only (tools/win10_biglist.ps1): how much time the row handler of this page took and for how many rows.
+    public static long RowHandlerTicks; public static int RowHandlerCalls, RowsRealized;
     public ServersPage() { InitializeComponent(); }
 
     // ---- the columns: width and visibility of each, written into the header and into every row ----
+    /// The cells of the optional columns are made only for the columns that are shown (a row of a big list used to carry six hidden ones, and every row of every rebuild paid for them).
+    static readonly (string Key, string Path, bool Mono)[] OptionalCells = { ("port", "Server.Port", false), ("transport", "Server.Transport", false), ("sni", "Server.Sni", true), ("city", "Server.City", false), ("group", "Server.Group", false), ("services", "Server.ServicesText", false) };
+    static void EnsureCells(ServerColumns cols, Grid row)
+    {
+        foreach (var (key, path, mono) in OptionalCells)
+        {
+            if (cols.Find(key) is not { Visible: true } c) continue; string tag = "cell:" + key;
+            bool exists = false; foreach (var child in row.Children) if (child is FrameworkElement f && f.Tag as string == tag) { exists = true; break; }
+            if (exists) continue;
+            var cell = new TextBlock { Tag = tag, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources[mono ? "Mono" : "Muted"] };
+            if (mono) cell.Opacity = 0.75; else cell.FontSize = 13;
+            cell.SetBinding(TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding { Path = new PropertyPath(path) }); Grid.SetColumn(cell, At(cols, c) + 1); row.Children.Add(cell);
+        }
+    }
     static void ApplyColumns(ServerColumns cols, Grid g)
     {
+        if (g.Tag as string == "rowgrid") EnsureCells(cols, g);
         var all = cols.All; if (g.ColumnDefinitions.Count < all.Count + 1) return;
         for (int i = 0; i < all.Count; i++)
         {
@@ -91,8 +108,10 @@ public partial class ServersPage : UserControl, IPage
         var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols);
         Table.ContainerContentChanging += (_, a) =>
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); RowHandlerCalls++; if (a.Phase == 0 && !a.InRecycleQueue) RowsRealized++;
             if (RowGridOf(a.ItemContainer) is { } g) ApplyColumns(cols, g);
-            if (a.Phase == 0) a.RegisterUpdateCallback((_, a2) => { if (RowGridOf(a2.ItemContainer) is { } g2) ApplyColumns(cols, g2); });   // the template of a row is not always built yet in the first phase
+            if (a.Phase == 0) a.RegisterUpdateCallback((_, a2) => { long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); if (RowGridOf(a2.ItemContainer) is { } g2) ApplyColumns(cols, g2); RowHandlerTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t1; });   // the template of a row is not always built yet in the first phase
+            RowHandlerTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         };
         bool applyQueued = false;   // one drag step sets many widths: the table is written once per turn of the dispatcher
         cols.Changed += () => { if (applyQueued) return; applyQueued = true; DispatcherQueue.TryEnqueue(() => { applyQueued = false; ApplyAll(cols); }); };

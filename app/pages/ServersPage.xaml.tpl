@@ -1,4 +1,4 @@
-<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
+<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls" xmlns:core="using:Kvn.Core">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <StackPanel Grid.Row="0" Spacing="0">
@@ -77,34 +77,25 @@
         <Rectangle Grid.Row="1" Height="1" Fill="#22808080" VerticalAlignment="Bottom" Margin="0" IsHitTestVisible="False"/>
         <ListView x:Name="Table" Grid.Row="2" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionMode="Extended">
           <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="8,0,8,0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></ListView.ItemContainerStyle>
-          <ListView.ItemTemplate><DataTemplate>
+          <ListView.ItemTemplate><DataTemplate x:DataType="core:ServerRow">
             <Grid Height="30">
-              <Border CornerRadius="6" Margin="0,1" Background="#1E808080" Visibility="{Vis NotHeader}" IsHitTestVisible="False"/>
-              <Grid Visibility="{Vis IsHeader}" Margin="8,0"><Grid Margin="{Brush IndentConv Depth}">
+              <Border CornerRadius="6" Margin="0,1" Background="#1E808080" Visibility="{XVisT NotHeader}" IsHitTestVisible="False"/>
+              <Grid Visibility="{XVisT IsHeader}" Margin="8,0"><Grid Margin="{XBrushT IndentConv Depth}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Button Command="{Binding ToggleCmd}" Background="Transparent" BorderThickness="0" Padding="2,4"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Chevron}" FontSize="12"/></Button>
-                <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
+                <Button Command="{XT ToggleCmd}" Background="Transparent" BorderThickness="0" Padding="2,4"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{XB Chevron}" FontSize="12"/></Button>
+                <TextBlock Grid.Column="1" Text="{XT Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{XT Count}" Style="{StaticResource Muted}"/></Border>
               </Grid></Grid>
-              <Grid Tag="rowgrid" Margin="8,0" Visibility="{Vis NotHeader}" ctl:RowFx.State="{Binding Server.RowState}" ctl:RowFx.Progress="{Binding Server.ConnectProgress}" ToolTipService.ToolTip="{Binding Server.ConnectStage}">
+              <Grid Tag="rowgrid" Margin="8,0" Visibility="{XVisT NotHeader}" ctl:RowFx.State="{XB Server.RowState}" ctl:RowFx.Progress="{XB Server.ConnectProgress}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="48"/><ColumnDefinition Width="*" MinWidth="140"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
-                <Border Tag="wash" Grid.ColumnSpan="14" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
-                <Border Tag="underline" Grid.ColumnSpan="14" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
-                <Border Tag="bar" Grid.ColumnSpan="14" Width="4" HorizontalAlignment="Left" CornerRadius="0" Margin="-8,0,0,0" Background="{Brush RowBarBrush Server.RowState}"/>
-                <Button Command="{Binding DataContext.ToggleFavoriteCmd, ElementName=Table}" CommandParameter="{Binding Server}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="24" MinHeight="24" Width="24" Height="24" HorizontalAlignment="Left" ToolTipService.ToolTip="В избранное / убрать из избранного"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{Binding Server.Star}" Foreground="{Brush StarBrush Server.Favorite}" FontSize="16"/></Button>
-                <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left" ToolTipService.ToolTip="{Binding Server.Country}"><Border Width="22" Height="15" CornerRadius="3" Background="#22808080"><TextBlock Text="{Binding Server.Country}" Style="{StaticResource Muted}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border Width="22" Height="15" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080"><Image Source="{Brush FlagImage Server.Country}" Stretch="UniformToFill"/></Border></Grid>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="{Binding Server.CurrentMark}" Foreground="#2EC27E" Margin="0,0,6,0"/><TextBlock Text="{Binding Server.Name}" TextTrimming="CharacterEllipsis"/></StackPanel>
-                <Border Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" HorizontalAlignment="Left"><TextBlock Text="{Binding Server.Proto}" Style="{StaticResource Muted}"/></Border>
-                <TextBlock Grid.Column="4" Text="{Binding Server.Core}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="5" Text="{Binding Server.Address}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Brush PingBrush Server.PingKind}" Margin="0,0,8,0"/><TextBlock Text="{Binding Server.PingText}" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.PingKind}"/></StackPanel>
-                <TextBlock Grid.Column="7" Text="{Binding Server.SpeedText}" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.SpeedKind}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="8" Text="{Binding Server.Port}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="9" Text="{Binding Server.Transport}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="10" Text="{Binding Server.Sni}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="11" Text="{Binding Server.City}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="12" Text="{Binding Server.Group}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Visibility="Collapsed" Margin="14,0,0,0" Grid.Column="13" Text="{Binding Server.ServicesText}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Button Command="{XB Server.ToggleCmd}" Style="{StaticResource StarButton}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="В избранное / убрать из избранного"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{XB Server.Star}" Foreground="{XBrush StarBrush Server.Favorite}" FontSize="16"/></Button>
+                <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left"><Border Width="22" Height="15" CornerRadius="3" Background="#22808080"><TextBlock Text="{XT Server.Country}" Style="{StaticResource Muted}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><Border Width="22" Height="15" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080"><Image Source="{XBrushT FlagImage Server.Country}" Stretch="UniformToFill"/></Border></Grid>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="{XB Server.CurrentMark}" Foreground="#2EC27E" Margin="0,0,6,0"/><TextBlock Text="{XT Server.Name}" TextTrimming="CharacterEllipsis"/></StackPanel>
+                <Border Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" HorizontalAlignment="Left"><TextBlock Text="{XT Server.Proto}" Style="{StaticResource Muted}"/></Border>
+                <TextBlock Grid.Column="4" Text="{XT Server.Core}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="5" Text="{XT Server.Address}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{XBrush PingBrush Server.PingKind}" Margin="0,0,8,0"/><TextBlock Text="{XB Server.PingText}" FontWeight="SemiBold" Foreground="{XBrush PingBrush Server.PingKind}"/></StackPanel>
+                <TextBlock Grid.Column="7" Text="{XB Server.SpeedText}" FontWeight="SemiBold" Foreground="{XBrush PingBrush Server.SpeedKind}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
               </Grid>
             </Grid>
           </DataTemplate></ListView.ItemTemplate>

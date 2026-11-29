@@ -51,6 +51,10 @@ def convert(fw, s, cls):
     s = re.sub(r'<Icon\b([^>]*?)/>', lambda m: icon(fw, attrs(m.group(1))), s)
     s = re.sub(r'<Toggle\b([^>]*?)/>', lambda m: toggle(fw, attrs(m.group(1))), s)
     s = re.sub(r'\{\{R:(\w+)\}\}', (lambda m: '{ThemeResource %s}' % m.group(1)) if fw == 'winui' else (lambda m: '{DynamicResource %s}' % m.group(1)), s)
+    # compiled bindings (x:Bind) for the row template of a big list: reflection-free, ONE-TIME for what never changes in a row. XB/XT = one-way/one-time value, XVis/XVisT = visibility, XBrush/XBrushT = through a converter.
+    s = re.sub(r'\{XB ([\w.]+)\}', r'{x:Bind \1, Mode=OneWay}', s); s = re.sub(r'\{XT ([\w.]+)\}', r'{x:Bind \1, Mode=OneTime}', s)
+    s = re.sub(r'\{XVis ([\w.]+)\}', r'{x:Bind \1, Mode=OneWay, Converter={StaticResource Vis}}', s); s = re.sub(r'\{XVisT ([\w.]+)\}', r'{x:Bind \1, Mode=OneTime, Converter={StaticResource Vis}}', s)
+    s = re.sub(r'\{XBrush (\w+) ([\w.]+)\}', r'{x:Bind \2, Mode=OneWay, Converter={StaticResource \1}}', s); s = re.sub(r'\{XBrushT (\w+) ([\w.]+)\}', r'{x:Bind \2, Mode=OneTime, Converter={StaticResource \1}}', s)
     s = re.sub(r'\{Vis ([\w.]+)\}', r'{Binding \1, Converter={StaticResource Vis}}', s)
     s = re.sub(r'\{NotVis ([\w.]+)\}', r'{Binding \1, Converter={StaticResource Vis}, ConverterParameter=not}', s)
     s = re.sub(r'\{Txt ([\w.]+)\}', r'{Binding \1, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}', s)

@@ -389,6 +389,44 @@ public sealed partial class MainWindow : Window
             { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connected.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_BIGLIST") is { Length: > 0 } bigText && int.TryParse(bigText, out var bigCount))
+        {   // how long the real server page takes to open and to react with this many servers (names of the owner's state from the corpus, distinct addresses); every phase is timed to «the UI is idle again»
+            var log = Path.Combine(dir, "biglist.log"); Directory.CreateDirectory(dir);
+            async Task<double> UntilIdle(Action act)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew(); var idle = new TaskCompletionSource(); act();
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()); await idle.Task; return clock.Elapsed.TotalMilliseconds;
+            }
+            void Note(string what, double ms) => File.AppendAllText(log, $"{bigCount} servers, {what}: {ms:0} ms\n");
+            var names = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("KVN_BIGLIST_NAMES")!)).RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).Where(n => n.Trim().Length > 0).ToList();
+            string[] protos = { "VLESS WS", "VLESS gRPC", "VLESS Reality", "Hysteria2", "AmneziaWG", "VMess" }, countries = { "de", "nl", "fi", "ru", "pl", "us", "se", "gb" };
+            Open("dashboard"); await Task.Delay(1200);
+            _vm.All.Clear(); _vm.All.AddRange(Enumerable.Range(0, bigCount).Select(i => new Kvn.Core.ServerItem { Id = i, Name = names[i % names.Count], Country = countries[i % countries.Length], Group = "Подписка " + (i % 4), Proto = protos[i % protos.Length], Core = i % 6 == 3 ? "Hysteria" : "Xray", Address = "h" + i + ".example", Ping = i % 5 == 0 ? 0 : 20 + i % 300 }));
+            Note("the view-model builds the rows (group by country + type)", await UntilIdle(() => _vm.Cfg.GroupBy = "country+type")); Note("rows in the list", _vm.Rows.Count);
+            Note("open the page the first time, until idle", await UntilIdle(() => Open("servers/list")));
+            File.AppendAllText(log, $"{bigCount} servers, ROW HANDLER of the page after the first open: {Kvn.Ui.Pages.ServersPage.RowHandlerTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} ms in {Kvn.Ui.Pages.ServersPage.RowHandlerCalls} calls, {Kvn.Ui.Pages.ServersPage.RowsRealized} rows realized\n");
+            await Task.Delay(800);
+            if (true)
+            { var variantDir = Environment.GetEnvironmentVariable("KVN_ROW_VARIANTS") ?? "";   // which part of the row makes it slow: every variant of the real row template, the same reset (a search and its clearing) three times
+                ListView? FindTable(DependencyObject? o) { if (o is null) return null; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ListView lv && lv.Name == "Table") return lv; if (FindTable(c) is { } r) return r; } return null; }
+                var table = FindTable(Host.Content as DependencyObject);
+                async Task<double> ResetAverage() { double sum = 0; for (int k = 0; k < 5; k++) { sum += await UntilIdle(() => _vm.Search = "vless"); sum += await UntilIdle(() => _vm.Search = ""); await Task.Delay(200); } return sum / 10; }
+                async Task Warm() { for (int k = 0; k < 3; k++) { await UntilIdle(() => _vm.Search = "vless"); await UntilIdle(() => _vm.Search = ""); await Task.Delay(200); } }
+                await Warm(); File.AppendAllText(log, $"{bigCount} servers, SHIPPED template (the page's own), warm: {await ResetAverage():0} ms per reset\n");
+                foreach (var file in variantDir.Length == 0 ? Array.Empty<string>() : Directory.GetFiles(variantDir, "*.xaml").OrderBy(f => f).ToArray())
+                {
+                    if (table is null) { File.AppendAllText(log, "no table found\n"); break; }
+                    table.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(File.ReadAllText(file)); await Task.Delay(600);
+                    await Warm(); File.AppendAllText(log, $"{bigCount} servers, VARIANT {Path.GetFileNameWithoutExtension(file)}: {await ResetAverage():0} ms per reset\n");
+                }
+            }
+            Note("go to the dashboard and back to the page, until idle", await UntilIdle(() => Open("dashboard")) + await UntilIdle(() => Open("servers/list")));
+            await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-biglist.png"));
+            Note("one keystroke in the search box (\"vless\"), until idle", await UntilIdle(() => _vm.Search = "vless")); Note("search cleared, until idle", await UntilIdle(() => _vm.Search = ""));
+            Note("expand/collapse all, until idle", await UntilIdle(() => _vm.CollapseAllCmd.Execute(null)) + await UntilIdle(() => _vm.ExpandAllCmd.Execute(null)));
+            Note("scroll to the end of the list, until idle", await UntilIdle(() => { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, sv.ScrollableHeight, null, true); }));
+            File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")
         {   // the rows of the server list through a real connection and a real switch: off, connecting, connected (green, in its own place), switching (amber + line), switched
             Open("servers/list"); await Task.Delay(1500); var firstRows = _vm.Rows.Where(r => r.Server != null).Take(8).ToList();
@@ -469,6 +507,12 @@ public sealed partial class MainWindow : Window
             _ = ShowPage(title, DialogContent.For(vm), ok, "Отмена"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300);
         }
         File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
+    }
+    static ScrollViewer? FindScroll(DependencyObject? o)
+    {
+        if (o is null) return null;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ScrollViewer sv && sv.ScrollableHeight > 1) return sv; if (FindScroll(c) is { } r) return r; }
+        return null;
     }
     /// Screenshot runs: scroll the page that is open to its end (what is under the fold is also part of the picture).
     async Task ScrollPageToEnd()

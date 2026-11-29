@@ -36,6 +36,7 @@ public sealed class MainVM : Obs
     public static string DataDir => AppPaths.Discover().DataDirectory;
     public MainVM(Action<Action> post, bool persist = true)
     {
+        ServerItem.FavoriteToggler = s => ToggleFavoriteCmd.Execute(s);
         _post = post; _persist = persist; _paths = AppPaths.Discover();
         // A screenshot run (persist=false) must never touch the user's real data.
         // (KVN_SHOT_DATA: a prepared copy of real data to photograph; it is only read.)

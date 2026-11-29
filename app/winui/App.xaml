@@ -22,6 +22,9 @@
     <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}"><Setter Property="MinHeight" Value="34"/><Setter Property="CornerRadius" Value="8"/></Style>
 
     <!-- icon-only button for "..." menus and close -->
+    <!-- the star of a row: nothing but its content (a ghost button has two borders and states, and every row of a big list has one) -->
+    <Style x:Key="StarButton" TargetType="Button"><Setter Property="Padding" Value="0"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Grid Background="Transparent"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="GhostButton" TargetType="Button">
       <Setter Property="MinWidth" Value="34"/><Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="8"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">

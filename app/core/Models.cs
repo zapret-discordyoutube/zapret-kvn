@@ -32,6 +32,9 @@ public sealed class ServerItem : Obs
     public string Name { get => _name; set { _name = value; _providerServer = ""; } }
     /// The provider's own name of the server, read from `Name` once (the grouping and the sort ask for it on every rebuild).
     public string ProviderServer => _providerServer.Length > 0 ? _providerServer : _providerServer = Kvn.Services.ServerNaming.Parse(_name).Server;
+    /// The star of the row: a command that belongs to the item itself, so the row needs no binding to the page's view-model. The view-model sets what it does once (`FavoriteToggler`).
+    public static Action<ServerItem>? FavoriteToggler;
+    Cmd? _toggle; public Cmd ToggleCmd => _toggle ??= new Cmd(() => FavoriteToggler?.Invoke(this));
     public string Country { get; set; } = "";
     public string City { get; set; } = "";
     public string Group { get; set; } = "";

@@ -475,7 +475,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     }
 
     /// One real request through the running tunnel (the "ping" of the connected server).
-    public Task<TimeSpan> ProbeAsync(CancellationToken ct = default) => (_session ?? throw new InvalidOperationException("Не подключено")).ProbeAsync(ct: ct);
+    public Task<TimeSpan> ProbeAsync(CancellationToken ct = default, TimeSpan? timeout = null) => (_session ?? throw new InvalidOperationException("Не подключено")).ProbeAsync(timeout: timeout, ct: ct);
 
     public async ValueTask DisposeAsync() { await DisconnectAsync(); }
 }
