@@ -204,6 +204,13 @@ class NaiveManager(QObject):
             server_family.MEMORY.failed(*self._family_failed)
         server_family.MEMORY.succeeded(host, address)
 
+    @property
+    def pinned_family(self) -> int | None:
+        """Семейство адреса, на который закреплено соединение с сервером (4/6), иначе ``None``."""
+        if self._family_pin is None:
+            return None
+        return 6 if ":" in self._family_pin[1] else 4
+
     def _ipv6_fallback_address(self) -> str | None:
         """The IPv4 of the same server, when this attempt pinned IPv6 and there is something to fall back to."""
         if self._family_pin is None or self._family_retry_address is not None:
