@@ -18,14 +18,17 @@ public abstract class Obs : INotifyPropertyChanged
 public sealed class Cmd : ICommand
 {
     readonly Action<object?> _run; readonly Func<object?, bool>? _can;
-    public Cmd(Action run) { _run = _ => run(); }
-    public Cmd(Action<object?> run, Func<object?, bool>? can = null) { _run = run; _can = can; }
-    public static Cmd Async(Func<Task> f, Action<Exception>? onError = null) =>
-        new(_ => { _ = Run(f, onError); });
+    readonly string _what;
+    /// `what` is filled by the compiler with the source text of the lambda: it names the command in the journal («команда: () => ConnectSelected()») when it is slow or the window freezes in it.
+    public Cmd(Action run, [System.Runtime.CompilerServices.CallerArgumentExpression("run")] string? what = null) { _run = _ => run(); _what = Short(what); }
+    public Cmd(Action<object?> run, Func<object?, bool>? can = null, [System.Runtime.CompilerServices.CallerArgumentExpression("run")] string? what = null) { _run = run; _can = can; _what = Short(what); }
+    public static Cmd Async(Func<Task> f, Action<Exception>? onError = null, [System.Runtime.CompilerServices.CallerArgumentExpression("f")] string? what = null) =>
+        new(_ => { _ = Run(f, onError); }, null, what);
+    static string Short(string? s) { s = System.Text.RegularExpressions.Regex.Replace(s ?? "?", @"\s+", " ").Trim(); return s.Length > 70 ? s[..70] + "…" : s; }
     static async Task Run(Func<Task> f, Action<Exception>? onError) { try { await f(); } catch (Exception e) { onError?.Invoke(e); } }
     public event EventHandler? CanExecuteChanged;
     public bool CanExecute(object? p) => _can?.Invoke(p) ?? true;
-    public void Execute(object? p) => _run(p);
+    public void Execute(object? p) { using var _ = Kvn.Domain.Tracing.Begin("команда", _what); _run(p); }
     public void Raise() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 

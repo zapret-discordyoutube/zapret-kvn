@@ -69,7 +69,7 @@ public sealed class UpdateVM : Obs
     }
 
     public double ProgressPercent => _progress * 100; public string ProgressText => _busy && _progress > 0 ? $"{_progress * 100:0}%" : "";
-    void RaiseState() { Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText), nameof(ShowInstall)); PickFunny(false); }
+    void RaiseState() { Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText), nameof(ShowInstall), nameof(IconHint)); PickFunny(false); }
     /// How the update will travel: by files (how much instead of how much) or by the installer.
     public string PlanLine { get => _planLine; private set => Set(ref _planLine, value); }
     public FileUpdater Files => _files;
@@ -178,6 +178,9 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
         var fresh = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); try { Directory.CreateDirectory(_dataDir); File.WriteAllText(own, fresh); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } return fresh;
     }
     bool _auto, _staged, _failed; string _stagedVersion = ""; Timer? _autoTimer;
+    /// The big round icon of the page is the one button: it checks, installs the offered version or restarts into the staged one, depending on what the page says now.
+    public Cmd IconCmd => new(() => { if (_staged) RestartNowCmd.Execute(null); else if (ShowInstall) InstallCmd.Execute(null); else CheckCmd.Execute(null); });
+    public string IconHint => _staged ? "Перезапустить и обновить" : ShowInstall ? "Установить обновление" : "Проверить обновления";
     public bool Staged => _staged; public Cmd RestartNowCmd => new(() => { _files.RequestRestart(); _exit(); });
 
     public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }

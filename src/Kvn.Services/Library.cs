@@ -149,16 +149,16 @@ public sealed class Library
     public async Task<UpdateOutcome> UpdateSubscriptionAsync(string id, int proxyPort = 0, FetchMode mode = FetchMode.Auto, bool force = false, CancellationToken ct = default)
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
-        FetchResult result;
-        try { result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
+        FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
+        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
             lock (_gate) MarkFailure(sub, e.Message, retry); Save(); throw;
         }
         UpdateOutcome outcome;
-        lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
-        Save(); return outcome;
+        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
+        using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save(); return outcome;
     }
 
     UpdateOutcome NotModified(StoredSubscription sub, FetchResult r)

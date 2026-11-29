@@ -39,7 +39,9 @@ public static class PackageInventory
         if (!Directory.Exists(directory)) return result;
         // the biggest files first: they decide how long the scan takes, so they must not start last
         var files = new DirectoryInfo(directory).EnumerateFiles("*", SearchOption.AllDirectories).OrderByDescending(f => f.Length).ToList();
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, file =>
+        // A background check must not take the machine: a quarter of the cores (at least one, at most three) — the first scan after an update reads ~500 MB, and on all cores it was a visible burst of CPU a minute after the start
+        int cores = Math.Clamp(Environment.ProcessorCount / 4, 1, 3); using var span = Kvn.Domain.Tracing.Timed("обновление", $"сверка файлов программы ({files.Count} файлов, {files.Sum(f => f.Length) / 1048576} МБ, потоков {cores})", detailMs: 0, slowMs: 20000);
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = cores }, file =>
         {
             try
             {

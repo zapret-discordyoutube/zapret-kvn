@@ -187,6 +187,9 @@ public sealed class Settings : Obs
     public int ProxyHttpPort { get => _httpPort; set => Set(ref _httpPort, Math.Clamp(value, 1024, 65535)); }
     /// `#RRGGBB`; used when `AccentFollowsSystem` is off.
     public string AccentHex { get => _accentHex; set => Set(ref _accentHex, value); }
+    /// The detailed journal (every slow operation with its time, connection stages, window stalls): on by default in Dev builds, off in the stable one (it costs a little at every step); a person can turn it on for support.
+    bool _detailedLog = Kvn.Services.Updates.UpdateSettings.Channel == "dev";
+    public bool DetailedLog { get => _detailedLog; set { if (Set(ref _detailedLog, value)) Kvn.Domain.Tracing.Detailed = value; } }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
     public bool Notifications { get => _notif; set => Set(ref _notif, value); }

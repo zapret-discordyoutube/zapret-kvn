@@ -25,6 +25,14 @@ public sealed class ConnectionScene : UserControl
     const double LiveLevel = 0.25;
     /// Frames drawn since the start (the journal prints the difference once a minute).
     public static long FramesDrawn;
+    // What drawing costs, for the minute summary of the journal: frames, the sum and the worst time of one frame (stopwatch ticks), and how many of them were the busy 'lively' kind.
+    static long _frameTicks, _worstTicks, _livelyFrames; static readonly object StatsGate = new();
+    public static string? TakeFrameSummary(long framesBefore, out long framesNow)
+    {
+        framesNow = Interlocked.Read(ref FramesDrawn); long n = framesNow - framesBefore, ticks, worst, lively; lock (StatsGate) { ticks = _frameTicks; worst = _worstTicks; lively = _livelyFrames; _frameTicks = _worstTicks = _livelyFrames = 0; }
+        if (n <= 0) return null; double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        return $"рисование картинки подключения: {n} кадров за минуту (из них «живых», при трафике или наведении: {lively}), в среднем {ticks * f / n:0.##} мс на кадр, самый долгий {worst * f:0.#} мс, всего {ticks * f:0} мс = {ticks * f / 600:0.#} % одного ядра";
+    }
     const double D = 168, R = D / 2 - 4, BadgeR = 28, SceneH = D + 36;
     const double BreathS = 3.2, SpinS = 1.15, PulseS = 1.5, BurstS = 1.1, LevelCap = 125_000_000, LevelFloor = 2.0, LoadFrom = 0.38;
     static readonly (double orbit, double period, double phase, double dot)[] Sats = { (0.92, 9.0, 0, 3.2), (0.92, 9.0, Math.PI, 2.4), (0.64, 5.5, Math.PI / 2, 2.2) };
@@ -239,8 +247,8 @@ public sealed class ConnectionScene : UserControl
         if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
         double now = _clock.Elapsed.TotalSeconds;
         // 58 frames a second only while something needs it (traffic, the pointer, connecting, the connect burst); a calm connected picture (slow orbits and a breathing glow) is 20 frames: the owner's idle CPU measurement on 2026-11-29 showed 30 % of a core at 30 frames
-        bool lively = _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? 1.0 / 58 : _state == "on" ? (_vm is { WindowActive: false } || !GpuInfo.Hardware ? 1.0 / (GpuInfo.Hardware ? 5 : 6) : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
-        if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; Frame(false);
+        bool lively = _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? (_vm is { WindowActive: false } ? 1.0 / 10 : 1.0 / 30) : _state == "on" ? (_vm is { WindowActive: false } || !GpuInfo.Hardware ? 1.0 / (GpuInfo.Hardware ? 5 : 6) : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
+        if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; long ft0 = System.Diagnostics.Stopwatch.GetTimestamp(); Frame(false); long ft = System.Diagnostics.Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
         // a calm connected picture (no traffic, no pointer) is handed to the compositor for good: the orbits, the breathing glow and the pulse ring run there (on the GPU when there is one) and the app draws no frame at all
         if (_running && Calm(now)) { if (_calmSince < 0) _calmSince = now; else if (now - _calmSince > 1.5) { _calmSince = -1; StartLoops(now); Stop(); } } else _calmSince = -1;
     }

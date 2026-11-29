@@ -286,18 +286,21 @@ public sealed partial class MainWindow : Window
         // a click on a notification closes it (they used to pile up over the buttons under them); a click on its own button does the button's job and is not a dismissal
         ToastStack.Tapped += (s, e) => { var item = OwnerOf(e.OriginalSource); if (item is not null && e.OriginalSource is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) item.Dismiss(); };
         Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-        StartPerfLog();
+        StartPerfLog(); Kvn.Domain.Tracing.Ready("окно построено");
+        Activated += FirstActivated;
     }
+    bool _firstActivated; void FirstActivated(object s, Microsoft.UI.Xaml.WindowActivatedEventArgs e) { if (_firstActivated) return; _firstActivated = true; Kvn.Domain.Tracing.Ready("окно показано и получило фокус"); }
 
     // One line a minute in the journal: how much CPU the app itself used, in what state the window and the connection were, and which graphics adapter the picture runs on. It lets a person (or a report) say what the
     // app costs on THEIR machine without any tool: the same numbers as Task Manager, taken over a minute (the first measurement of 2026-11-29 showed 27 % of a core on a machine without a GPU).
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new();
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new(); Kvn.Core.UiWatchdog? _watchdog; long _perfSceneFrames; (int, int, int, TimeSpan) _perfGc; Dictionary<int, TimeSpan> _perfKids = new();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     void StartPerfLog()
     {
         if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();
         using (var p0 = System.Diagnostics.Process.GetCurrentProcess()) _perfCpu = p0.TotalProcessorTime; _perfAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
+        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
         _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
         _perfTimer.Tick += (_, _) =>
         {
@@ -310,6 +313,19 @@ public sealed partial class MainWindow : Window
                 double uiPct = 0, topPct = 0, restPct = 0; int topId = 0; var now2 = new Dictionary<int, double>();
                 foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; } else restPct += d; }
                 _perfThreads = now2;
+                // where the rest goes: the garbage collector, memory, how the window answered (the watchdog), and — in the detailed journal — what each core process used
+                var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
+                _vm.Log("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
+                _perfGc = gc;
+                if (Kvn.Domain.Tracing.Detailed)
+                {
+                    var kids = new List<string>(); var seen = new Dictionary<int, TimeSpan>();
+                    foreach (var name in new[] { "sing-box", "xray", "hysteria", "naive", "zapret-amnezia", "winws2" })
+                        foreach (var kp in System.Diagnostics.Process.GetProcessesByName(name)) using (kp) { try { var t = kp.TotalProcessorTime; seen[kp.Id] = t; double d = _perfKids.TryGetValue(kp.Id, out var before) ? (t - before).TotalSeconds / Math.Max(1, wall) * 100 : 0; kids.Add($"{name} {d:0.#} %"); } catch (Exception) { } }
+                    _perfKids = seen; if (kids.Count > 0) _vm.Log("INFO", "perf", "ядра (доля одного ядра за минуту): " + string.Join(", ", kids));
+                }
+                if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) _vm.Log("INFO", "perf", polls);
+                if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) _vm.Log("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
                 _vm.Log("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
                 _vm.Log("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {_vm.StateKey}; страница: {_key}; кадров анимации подключения за минуту: {Kvn.Ui.Controls.ConnectionScene.FramesDrawn - _perfFrames}"); _perfFrames = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
             }
@@ -320,8 +336,11 @@ public sealed partial class MainWindow : Window
 
     /// Everything the view model posts to the window runs here: an exception in one callback is written to the journal and to the app-error queue and the window carries on,
     /// instead of escaping into the message loop (that ends the whole app with a stowed exception and no trace).
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, string> CallbackNames = new();
+    static string NameOf(Action a) => CallbackNames.GetOrAdd(a.Method, m => { var t = m.DeclaringType; while (t?.DeclaringType is not null && t.Name.StartsWith('<')) t = t.DeclaringType; return $"{t?.Name}.{m.Name}"; });
     void Guarded(Action a)
     {
+        using var span = Kvn.Domain.Tracing.Begin("окно", NameOf(a), detailMs: 30);   // what the window thread runs for the view model: a slow one names itself, and so does the one a stall finds it in
         try { a(); }
         catch (Exception e) { try { Kvn.Services.Reports.AppErrors.NoteCrash(e); _vm?.Log("ERROR", "app", "ошибка в обработчике окна: " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); } catch (Exception) { } }
     }

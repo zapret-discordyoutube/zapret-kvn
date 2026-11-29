@@ -1,12 +1,10 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
-    <PageHeader Title="Обновления" Sub="Подписанные выпуски: каждый файл сверяется со списком, подписанным ключом проекта">
-      <Button Style="{StaticResource PrimaryButton}" Command="{Binding Updates.CheckCmd}" IsEnabled="{Binding Updates.Idle}" Padding="18,6"><StackPanel Orientation="Horizontal"><Icon Glyph="E895" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Проверить"/></StackPanel></Button>
-    </PageHeader>
+    <PageHeader Title="Обновления" Sub="Подписанные выпуски: каждый файл сверяется со списком, подписанным ключом проекта"/>
     <Border x:Name="CardHero" Style="{StaticResource Card}" Padding="24" Margin="0,0,0,14">
       <Grid ColumnSpacing="22">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Border Width="68" Height="68" CornerRadius="34" Background="#22808080" VerticalAlignment="Top"><FontIcon x:Name="StateIcon" Glyph="{Binding Updates.StateGlyph}" FontSize="30" Foreground="{Brush DiagBrush Updates.StateColor}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/></Border>
+        <Button x:Name="StateButton" Command="{Binding Updates.IconCmd}" IsEnabled="{Binding Updates.Idle}" Width="68" Height="68" CornerRadius="34" Background="#22808080" BorderThickness="0" Padding="0" VerticalAlignment="Top" ToolTipService.ToolTip="{Binding Updates.IconHint}" AutomationProperties.Name="{Binding Updates.IconHint}"><FontIcon x:Name="StateIcon" Glyph="{Binding Updates.StateGlyph}" FontSize="30" Foreground="{Brush DiagBrush Updates.StateColor}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/></Button>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <TextBlock Text="{Binding Updates.Status}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
           <TextBlock x:Name="FunnyText" Text="{Binding Updates.FunnyLine}" FontSize="15" FontStyle="Italic" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,2" MinHeight="22"/>

@@ -111,6 +111,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                 await _gate.Turn.WaitAsync(ct);
                 try
                 {
+                    using var span = Kvn.Domain.Tracing.Timed("пинг", $"замер «{target.Node.Name}» ({(target.SessionPort > 0 ? "через соединение" : "своё временное ядро")})", detailMs: 100, slowMs: 8000);
                     result = target.SessionPort > 0
                         ? await TrySession(target.SessionPort, ct) ?? await probe.ProbeNodeAsync(target.Node, ct: ct)
                         : await probe.ProbeNodeAsync(target.Node, ct: ct);

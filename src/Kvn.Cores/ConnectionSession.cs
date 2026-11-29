@@ -449,10 +449,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var sing = Launch("sing-box", bundle.SingBox, "run", "-c", configPath, "-D", bundle.Directory);
             try
             {
+                using (Kvn.Domain.Tracing.Timed("подключение", "sing-box: ждём порты и API", detailMs: 0, slowMs: 8000)) {
                 await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
                 await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
                 if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
-                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct);
+                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct); }
                 return;
             }
             catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException && attempt < attempts && !ct.IsCancellationRequested)
@@ -485,6 +486,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     async Task TearDownAsync()
     {
+        using var teardown = Kvn.Domain.Tracing.Timed("подключение", "остановка ядер", detailMs: 0, slowMs: 3000);
         _watchCts?.Cancel();
         ManagedProcess[] helpers; lock (_helpers) { helpers = _helpers.ToArray(); _helpers.Clear(); }
         ManagedProcess[] cores; lock (_cores) cores = _cores.ToArray();

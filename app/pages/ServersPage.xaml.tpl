@@ -51,7 +51,7 @@
           </GridView>
         </StackPanel>
         <Grid Grid.Row="1" Margin="16,12,16,8">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="76"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
           <TextBlock Grid.Column="0" Text="" Style="{StaticResource Muted}"/>
           <Button Grid.Column="1" Style="{StaticResource TextBlockButtonStyle}" Command="{Binding SortCmd}" CommandParameter="country" Padding="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Страна" Style="{StaticResource Muted}"/><TextBlock Text="{Binding MarkCountry}" Style="{StaticResource Muted}" Margin="4,0,0,0"/></StackPanel></Button>
           <Button Grid.Column="2" Style="{StaticResource TextBlockButtonStyle}" Command="{Binding SortCmd}" CommandParameter="name" Padding="0"><StackPanel Orientation="Horizontal"><TextBlock Text="Название" Style="{StaticResource Muted}"/><TextBlock Text="{Binding MarkName}" Style="{StaticResource Muted}" Margin="4,0,0,0"/></StackPanel></Button>
@@ -72,7 +72,7 @@
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
               <Grid Visibility="{Vis NotHeader}" Margin="{Brush IndentConv Depth}" ctl:RowFx.State="{Binding Server.RowState}" ctl:RowFx.Progress="{Binding Server.ConnectProgress}" ToolTipService.ToolTip="{Binding Server.ConnectStage}">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="76"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                 <Border Tag="wash" Grid.ColumnSpan="8" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
                 <Border Tag="underline" Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" CornerRadius="0" Opacity="0" IsHitTestVisible="False"/>
                 <Border Tag="bar" Grid.ColumnSpan="8" Width="4" HorizontalAlignment="Left" CornerRadius="0" Margin="-16,0,0,0" Background="{Brush RowBarBrush Server.RowState}"/>

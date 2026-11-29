@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 using Kvn.Cores;
+using Kvn.Domain;
 using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Masking;
@@ -39,8 +40,14 @@ public sealed class MainVM : Obs
         // (KVN_SHOT_DATA: a prepared copy of real data to photograph; it is only read.)
         if (!persist) _paths = new AppPaths(_paths.AppDirectory, Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 } sd ? sd : Path.Combine(Path.GetTempPath(), "kvn-shot-" + Environment.ProcessId));
         Stats = new TrafficStats(_paths.DataDirectory, persist);
-        _cfgPath = _paths.SettingsFile; Cfg = LoadSettings();
+        Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); Tracing.Mark("настройки прочитаны");
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
+        if (persist)
+        {   // the measuring journal (docs/design/logging-v2.md): operations name themselves and their time; the lines come from any thread, so they go through queues the window drains four times a second
+            Tracing.Detailed = Cfg.DetailedLog;
+            Tracing.Sink = (level, area, text) => { var at = DateTime.Now; var line = new LogLine { Time = at.ToString("HH:mm:ss"), Level = level, Source = area, Text = text }; _fileQueue.Enqueue((at, line)); if (_traceQueue.Count < 2000) _traceQueue.Enqueue(line); };
+            _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
+        }
         if (Cfg.OpenFolder.Length > 0) _trail.AddRange(Cfg.OpenFolder.Split('\n', StringSplitOptions.RemoveEmptyEntries));   // the folder that was open at the last exit
         Cfg.PropertyChanged += (_, e) =>
         {
@@ -68,7 +75,7 @@ public sealed class MainVM : Obs
         _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
-        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService);
+        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -133,7 +140,7 @@ public sealed class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (text, seconds, dead) => _smart.OnConnections(text, seconds, dead);
+        _conn.ConnectionsRead += (root, seconds, dead) => _smart.OnConnections(root, seconds, dead);
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.CurrentChanged += _ => _post(ApplyActive);
@@ -201,15 +208,16 @@ public sealed class MainVM : Obs
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { ShowToast("Не удалось сохранить диагностику: " + e.Message); }
         });
         ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
-        SyncFromLibrary(); RefreshLogs(); RefreshTop();
+        using (Tracing.Begin("запуск", "список серверов в таблицу")) SyncFromLibrary(); RefreshLogs(); RefreshTop(); Tracing.Mark("таблица серверов построена");
         Log("INFO", "app", $"Zapret KVN {Version} запущен"); foreach (var note in _startupNotes) Log("INFO", "routing", note); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
         _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
         if (persist)
         {
-            _sched.Start(); ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) ApplyLanFirewall();
+            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
             _ = Task.Run(() => _zapret.Manager.KillOrphans());   // winws2 left over by a crashed run of this installation
             if (Cfg.ZapretAutostart && _zapret.Available && Cfg.ZapretPreset.Length > 0) _ = Task.Run(async () => { try { await _zapret.StartSitesAsync(Cfg.ZapretPreset); } catch (ZapretException e) { _post(() => Log("ERROR", "zapret", e.Message)); } });
         }   // the path of the cores may have changed (a moved folder): the rule is by program
+        Tracing.Mark("модель окна готова");
     }
 
     /// The JSON Schema of the pinned sing-box core, shipped next to the app (`schema/singbox-schema.json`): the structured routing pages follow it exactly. Null when it is missing.
@@ -959,9 +967,12 @@ public sealed class MainVM : Obs
     bool Passes(LogLine l) { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; return Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase)); }
 
     /// On the window thread, four times a second: the new lines go to the list, the list keeps the last `LogWindow`, and the lines wait in the file queue for the writer.
+    readonly System.Collections.Concurrent.ConcurrentQueue<LogLine> _traceQueue = new();
     void FlushLogs()
     {
         FlushFile();
+        while (_traceQueue.TryDequeue(out var traced)) { _logs.Add(traced); if (!_logPause && Passes(traced)) _pendingVisible.Add(traced); }
+        if (_logs.Count > 600) _logs.RemoveRange(0, 100);
         if (_pendingVisible.Count == 0) return;
         var batch = _pendingVisible.ToList(); _pendingVisible.Clear();
         if (batch.Count >= LogWindow) { _visible.Clear(); foreach (var l in batch.TakeLast(LogWindow)) _visible.Add(l); return; }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kvn.Cores;
 using Kvn.Masking;
@@ -44,7 +45,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public event Action<LinkState>? StateChanged;
     /// The REAL stages of a connection attempt, from the start to the end: a share 0..1 that never goes back within an attempt, and the words for the stage (the row of the server, the dashboard and the tray show them).
     public event Action<double, string>? Progress; double _stageShare;
-    void Stage(double share, string text) { if (share > _stageShare) _stageShare = share; Progress?.Invoke(_stageShare, text); }
+    readonly System.Diagnostics.Stopwatch _attemptWatch = new();
+    void Stage(double share, string text) { if (share > _stageShare) _stageShare = share; long at = _attemptWatch.ElapsedMilliseconds; Kvn.Domain.Tracing.Detail("подключение", () => $"{at} мс от начала попытки: {text} ({_stageShare:P0})"); Progress?.Invoke(_stageShare, text); }
     public event Action<SessionEvent>? Log;
     public event Action<TrafficSample>? Traffic;
     /// The tunnel ended by itself (a core died): the reason, already cleaned up.
@@ -175,7 +177,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Dead YouTube cache clusters the player still repeats requests to (the tracker reads the same list of connections as the per-program traffic): true when the YouTube slot took the event, so the main server is left alone. Null: no slot logic.
     public Func<IReadOnlyList<string>, bool>? SlotTakesDeadClusters { get; set; }
     /// Every reading of the connections of the running tunnel (the raw Clash API answer, seconds since the connect) with the dead clusters that the slot did NOT take (null = none): the smart check feeds on it.
-    public event Action<string, double, IReadOnlyList<string>?>? ConnectionsRead;
+    public event Action<JsonElement, double, IReadOnlyList<string>?>? ConnectionsRead;
     DeadVideoClusterTracker? _clusters;
 
     static string ClusterEventLine(ClusterEvent e) => e.Kind switch
@@ -186,14 +188,23 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     };
 
     /// One reading of the Clash API connections: the tracker of dead YouTube clusters, then everyone who reads the connections.
-    void ObserveClusters(string text, double seconds, CancellationToken ct)
+    void ObserveClusters(JsonElement root, double seconds, CancellationToken ct)
     {
         var tracker = _clusters; if (tracker is null) return;
-        var connections = text.Contains("googlevideo", StringComparison.Ordinal) && JsonNode.Parse(text) is JsonObject root && root["connections"] is JsonArray list ? list.ToList() : new List<JsonNode?>();
+        // Only the connections of a YouTube video host become tree nodes (the tracker looks at no other, so the result is the same as with the whole list): a list of thousands of connections used to be built as a node tree every two seconds
+        var connections = new List<JsonNode?>();
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("connections", out var all) && all.ValueKind == JsonValueKind.Array)
+            foreach (var c in all.EnumerateArray()) if (MentionsVideoHost(c)) connections.Add(JsonNode.Parse(c.GetRawText()));
         foreach (var e in tracker.Observe(seconds, connections)) Log?.Invoke(new SessionEvent(DateTime.Now, "youtube", ClusterEventLine(e)));
         var active = tracker.ActiveDead(seconds); IReadOnlyList<string>? open = active.Count == 0 ? null : active;
         if (open is not null && SlotTakesDeadClusters is { } takes && takes(open)) open = null;   // with the YouTube slot ticked the slot moves, not the main server
-        ConnectionsRead?.Invoke(text, seconds, open);
+        ConnectionsRead?.Invoke(root, seconds, open);
+    }
+    static bool MentionsVideoHost(JsonElement connection)
+    {
+        if (connection.ValueKind != JsonValueKind.Object || !connection.TryGetProperty("metadata", out var meta) || meta.ValueKind != JsonValueKind.Object) return false;
+        foreach (var key in new[] { "host", "sniffHost" }) if (meta.TryGetProperty(key, out var h) && h.ValueKind == JsonValueKind.String && h.GetString() is { } s && s.Contains("googlevideo", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
     public IReadOnlyList<SlotRuntimePlan> SlotPlans { get; private set; } = Array.Empty<SlotRuntimePlan>();
     /// The nodes the running slots may be moved to (by server id).
@@ -256,7 +267,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         try
         {
             if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
-            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct); _stageShare = 0; Stage(0.04, "Готовлю подключение"); Log?.Invoke(new SessionEvent(DateTime.Now, "start", $"Подключаюсь к серверу «{server.Name}» ({server.Server}), попытка {_attemptNumber + 1}"));   // the NAME next to the address (the file journal masks the address): an archive is readable without guessing
+            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct); _stageShare = 0; _attemptWatch.Restart(); Stage(0.04, "Готовлю подключение"); Log?.Invoke(new SessionEvent(DateTime.Now, "start", $"Подключаюсь к серверу «{server.Name}» ({server.Server}), попытка {_attemptNumber + 1}"));   // the NAME next to the address (the file journal masks the address): an archive is readable without guessing
             var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber); AttemptStarted?.Invoke(attemptNumber);
             ConnectionSession? session = null;
             try
@@ -318,7 +329,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     _clusters = new DeadVideoClusterTracker();
                     _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; if (!Bisect.Contains('T')) _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
                     History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
-                    var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
+                    var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (root, seconds) => ObserveClusters(root, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }

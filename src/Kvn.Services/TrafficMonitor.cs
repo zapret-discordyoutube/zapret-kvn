@@ -46,17 +46,39 @@ public static class ClashApi
 /// the history needs the bytes of a connection before it closes and disappears, so a sample at the moment the page is opened would miss them.
 public static class ProcessTrafficMonitor
 {
+    // What a poll costs, summed for the minute summary of the journal («что греет процессор»): counts and stopwatch ticks, written by the poll thread, taken by the window.
+    static long _polls, _bytes, _connections, _fetch, _parse, _collect, _consumers, _worst; static readonly object Gate = new();
+    static void Note(int bytes, int connections, long fetch, long parse, long collect, long consumers)
+    { lock (Gate) { _polls++; _bytes += bytes; _connections += connections; _fetch += fetch; _parse += parse; _collect += collect; _consumers += consumers; long total = parse + collect + consumers; if (total > _worst) _worst = total; } }
+    /// The polls since the last call: how many, the average size of the answer and the number of connections in it, and the time THIS PROCESS spent per poll on reading the answer, parsing it, summing it up and in the other readers of it (all in ms), plus the worst poll. Null when none.
+    public static string? TakeSummary()
+    {
+        long polls, bytes, conns, fetch, parse, collect, consumers, worst; lock (Gate) { polls = _polls; bytes = _bytes; conns = _connections; fetch = _fetch; parse = _parse; collect = _collect; consumers = _consumers; worst = _worst; _polls = _bytes = _connections = _fetch = _parse = _collect = _consumers = _worst = 0; }
+        if (polls == 0) return null; double ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / polls;
+        return $"опрос списка соединений ядром: {polls} раз за минуту, ответ в среднем {bytes / polls / 1024} КБ ({conns / polls} соединений); на опрос уходит: получение {ms(fetch):0.#} мс (в основном ожидание), разбор {ms(parse):0.#} мс, сбор по программам {ms(collect):0.#} мс, прочие читатели {ms(consumers):0.#} мс; самый тяжёлый опрос {worst * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} мс";
+    }
+
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
     public const int SaveEvery = 15;   // iterations: every 30 seconds
-    /// `onConnections`: the list of connections of the same reading, for the other readers of it (the dead-cluster tracker of the YouTube slot): one request serves all of them.
-    public static async Task RunAsync(int clashApiPort, ProcessTrafficCollector collector, Action<List<ProcessTrafficSnapshot>> onStats, Action onSave, CancellationToken ct, Action<string, double>? onConnections = null)
+    /// `onConnections`: the root of the connections list of the same reading, already parsed, for the other readers of it (the dead-cluster tracker of the YouTube slot, the smart switch): one request and ONE parse serve all of them (they must not keep the element past the call).
+    public static async Task RunAsync(int clashApiPort, ProcessTrafficCollector collector, Action<List<ProcessTrafficSnapshot>> onStats, Action onSave, CancellationToken ct, Action<JsonElement, double>? onConnections = null)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); int n = 0; collector.Reset();
         while (!ct.IsCancellationRequested)
         {
             try { await Task.Delay(Interval, ct); } catch (OperationCanceledException) { return; }
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var text = await ClashApi.ConnectionsTextAsync(clashApiPort, ct); if (text is null) continue;
-            try { using var doc = JsonDocument.Parse(text); onStats(collector.Collect(doc.RootElement, clock.Elapsed.TotalSeconds)); onConnections?.Invoke(text, clock.Elapsed.TotalSeconds); } catch (JsonException) { continue; }
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp(), t2, t3, t4;
+            try
+            {
+                using var doc = JsonDocument.Parse(text); t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                var stats = collector.Collect(doc.RootElement, clock.Elapsed.TotalSeconds); t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+                onStats(stats); onConnections?.Invoke(doc.RootElement, clock.Elapsed.TotalSeconds); t4 = System.Diagnostics.Stopwatch.GetTimestamp();
+                int conns = doc.RootElement.TryGetProperty("connections", out var cs) && cs.ValueKind == JsonValueKind.Array ? cs.GetArrayLength() : 0;
+                Note(text.Length, conns, t1 - t0, t2 - t1, t3 - t2, t4 - t3);
+            }
+            catch (JsonException) { continue; }
             if (++n % SaveEvery == 0) onSave();
         }
     }

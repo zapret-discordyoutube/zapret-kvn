@@ -33,15 +33,12 @@ public sealed class SmartSwitchService : ISmartHost, IDisposable
     }
 
     /// The reading of the Clash API connections (every 2 s): the demand and the dead clusters go to the smart check. `deadClusters` already went past the YouTube slot, which takes the event when it is ticked.
-    public void OnConnections(string text, double seconds, IReadOnlyList<string>? deadClusters)
+    /// `root` is the already parsed answer of the Clash API (the reading is shared, see `ProcessTrafficMonitor`); it is used only during this call.
+    public void OnConnections(JsonElement root, double seconds, IReadOnlyList<string>? deadClusters)
     {
         (int, double, int)? demand = null;
-        try
-        {
-            using var doc = JsonDocument.Parse(text); double elapsed = Math.Max(0.001, seconds - _lastTick); _lastTick = seconds;
-            if (doc.RootElement.TryGetProperty("connections", out var list)) { var d = ProxyDemand.Clash(list, _previous, elapsed); demand = (d.Active, d.DownBps, d.Growing); }
-        }
-        catch (JsonException) { }
+        double elapsed = Math.Max(0.001, seconds - _lastTick); _lastTick = seconds;
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("connections", out var list)) { var d = ProxyDemand.Clash(list, _previous, elapsed); demand = (d.Active, d.DownBps, d.Growing); }
         var down = _downBps; var now = Now;
         _post(() => Smart.Check(down, now, trafficValid: true, demand, deadClusters is { Count: > 0 } ? deadClusters : null));
     }
