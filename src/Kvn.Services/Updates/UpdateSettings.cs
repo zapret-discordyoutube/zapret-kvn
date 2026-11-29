@@ -7,11 +7,13 @@ public static class UpdateSettings
 {
     public const string Product = "zapret-kvn-next", Channel = "dev";
     public const string FeedUrl = "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=10";
+    /// The pointer files of a channel (docs/design/update-system-v2.md): raw files of the branch `update-channels` of the repository on Forgejo and on its GitHub mirror, both asked at once; the newest valid pointer wins.
+    public static readonly IReadOnlyList<string> PointerSources = new[] { "https://git.zapret.moe/zapretkvn/zapret-kvn/raw/branch/update-channels/", "https://raw.githubusercontent.com/zapret-discordyoutube/zapret-kvn/update-channels/" };
     public static readonly IReadOnlyDictionary<string, byte[]> TrustedKeys = new Dictionary<string, byte[]>
     {
         ["kvn-2026a"] = Convert.FromBase64String("StnbabfKxv5ppg6qVBBMfJKY2j0LqG+IMtjRq3uYihE="), ["kvn-reserve-1"] = Convert.FromBase64String("m+YPRcb0w92jeopD6BjPj6TvsAh97GdAwBytFcZOrIM="),
     };
-    static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase) { "api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com" };
+    static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase) { "api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "github-releases.githubusercontent.com", "raw.githubusercontent.com", "git.zapret.moe" };
     /// Files of a release come over HTTPS from GitHub only; the signed list, not the address, decides what is believed.
     public static bool IsTrustedUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && Hosts.Contains(u.Host);
 
