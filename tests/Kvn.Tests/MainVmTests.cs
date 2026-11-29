@@ -163,6 +163,12 @@ public class PasteFlowTests
             var first = vm.Cards[0]; vm.OpenGroupCmd.Execute(first); Assert.Equal(2, vm.Crumbs.Count); Assert.Equal(first.Title, vm.Crumbs[1].Title); Assert.True(vm.Crumbs[1].IsLast);
             Assert.True(vm.HasCards); Assert.Equal(first.Count, vm.Cards.Sum(c => c.Count));   // the protocol folders of that country
             vm.OpenGroupCmd.Execute(vm.Cards[0]); Assert.False(vm.HasCards); Assert.NotEmpty(vm.Rows); Assert.All(vm.Rows, r => Assert.False(r.IsHeader)); Assert.Equal(3, vm.Crumbs.Count);   // the last folder holds the servers
+            // Esc / the back button: GoUp closes the innermost open folder, the open folders are remembered in the settings, and the toolbar switch is the same setting as the list mode
+            Assert.True(vm.InFolder); Assert.Equal(2, vm.Cfg.OpenFolder.Split('\n').Length); Assert.True(vm.GoUp()); Assert.Equal(2, vm.Crumbs.Count); Assert.Single(vm.Cfg.OpenFolder.Split('\n'));
+            var restored = System.Text.Json.JsonSerializer.Deserialize<Settings>(System.Text.Json.JsonSerializer.Serialize(vm.Cfg))!; Assert.Equal(vm.Cfg.OpenFolder, restored.OpenFolder);
+            Assert.True(vm.GoUp()); Assert.False(vm.InFolder); Assert.False(vm.GoUp()); Assert.Equal("", vm.Cfg.OpenFolder);
+            vm.Cfg.FoldersOn = false; Assert.Equal("tree", vm.Cfg.ListMode); vm.Cfg.FoldersOn = true; Assert.Equal("pages", vm.Cfg.ListMode); Assert.True(vm.HasCards);
+            vm.OpenGroupCmd.Execute(vm.Cards[0]); vm.OpenGroupCmd.Execute(vm.Cards[0]);
             vm.GoCrumbCmd.Execute(vm.Crumbs[1]); Assert.Equal(2, vm.Crumbs.Count); Assert.True(vm.HasCards); vm.UpCmd.Execute(null); Assert.Single(vm.Crumbs); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
             vm.CountryFilter = vm.All[0].Country; Assert.True(vm.HasChips); Assert.Single(vm.Chips); Assert.Single(vm.Cards); vm.Chips[0].Clear.Execute(null); Assert.False(vm.HasChips); Assert.Equal(total, vm.Cards.Sum(c => c.Count));
             vm.Cfg.ListMode = "tree"; Assert.False(vm.HasCards); Assert.Equal(total, vm.Rows.Count(r => !r.IsHeader));

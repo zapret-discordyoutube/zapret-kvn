@@ -6,7 +6,10 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBox Text="{Txt Search}" Hint="Поиск по серверам" MinWidth="180" ToolTipService.ToolTip="Ищет по имени, провайдеру, протоколу и адресу"/>
       <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Margin="8,0,0,0" Width="160"/>
-      <Button x:Name="ViewBtn" Grid.Column="2" Margin="8,0,0,0" Padding="12,0" ToolTipService.ToolTip="Группировка, сортировка и фильтры"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E71D" Size="14"/><TextBlock Text="Вид"/></StackPanel></Button>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" Spacing="4">
+        <Button x:Name="ViewBtn" Padding="12,0" ToolTipService.ToolTip="Группировка, сортировка и фильтры"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E71D" Size="14"/><TextBlock Text="Вид"/></StackPanel></Button>
+        <ToggleButton Style="{StaticResource ChipToggle}" IsChecked="{Binding Cfg.FoldersOn, Mode=TwoWay}" ToolTipService.ToolTip="Папки: открывать группы по одной"><Icon Glyph="E8B7" Size="14"/></ToggleButton>
+      </StackPanel>
       <ToggleButton Grid.Column="3" Style="{StaticResource ChipToggle}" Content="★" IsChecked="{Binding FavOnly, Mode=TwoWay}" Margin="8,0,0,0" ToolTipService.ToolTip="Только избранные"/>
       <Button Grid.Column="4" Command="{Binding PingAllCmd}" Content="{Binding PingAllText}" Margin="8,0,0,0" Padding="14,0"/>
       <Button Grid.Column="5" Command="{Binding SpeedAllCmd}" Content="{Binding SpeedAllText}" Margin="8,0,0,0" Padding="14,0"/>

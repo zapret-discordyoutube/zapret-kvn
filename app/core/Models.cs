@@ -200,7 +200,12 @@ public sealed class Settings : Obs
     [System.Text.Json.Serialization.JsonIgnore] public string ProxyTileState => _tun ? "" : "on"; [System.Text.Json.Serialization.JsonIgnore] public string TunTileState => _tun ? "on" : "";
     string _groupBy = "source", _sortBy = "ping", _listMode = "tree"; bool _groupSmart = true;
     /// How the server list is shown: "tree" (one table with nested groups) or "pages" (folders: cards of the groups, a click opens the group, a path of crumbs leads back).
-    public string ListMode { get => _listMode; set { if (Set(ref _listMode, value == "pages" ? "pages" : "tree")) Raise(nameof(IsPages), nameof(IsTree)); } }
+    public string ListMode { get => _listMode; set { if (Set(ref _listMode, value == "pages" ? "pages" : "tree")) Raise(nameof(IsPages), nameof(IsTree), nameof(FoldersOn)); } }
+    /// Folder view switch of the toolbar: on = «pages».
+    [System.Text.Json.Serialization.JsonIgnore] public bool FoldersOn { get => _listMode == "pages"; set => ListMode = value ? "pages" : "tree"; }
+    string _openFolder = "";
+    /// The folders that are open in the folder view (paths joined by a line break, outermost first): remembered between runs.
+    public string OpenFolder { get => _openFolder; set => Set(ref _openFolder, value ?? ""); }
     [System.Text.Json.Serialization.JsonIgnore] public bool IsPages => _listMode == "pages"; [System.Text.Json.Serialization.JsonIgnore] public bool IsTree => _listMode != "pages";
     /// The levels of the server list, in the order the user chose (`country+type`; empty = no groups): subscription, country, server, protocol, core. See `Kvn.Services.Servers.GroupLevels`.
     public string GroupBy { get => _groupBy; set => Set(ref _groupBy, value ?? ""); }

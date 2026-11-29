@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
         _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); if (e.PropertyName is nameof(Settings.AccentFollowsSystem) or nameof(Settings.AccentHex)) ApplyAccent(); };
         if (!_vm.Cfg.AccentFollowsSystem) Root.Loaded += (_, _) => ApplyAccent();
+        _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
@@ -160,6 +161,8 @@ public sealed partial class MainWindow : Window
         foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
+        var esc = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };   // Esc closes the open folder of the server list (not while a text box or a popup has the key)
+        esc.Invoked += (_, e) => { if (_page != null || _vm.ChartOpen || _key != "servers" || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or PasswordBox or AutoSuggestBox) return; if (_vm.GoUp()) e.Handled = true; }; Root.KeyboardAccelerators.Add(esc);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
     }
@@ -183,10 +186,11 @@ public sealed partial class MainWindow : Window
     {
         if (_page != null) { _page.Close(false); return; }
         if (_vm.ChartOpen) { _vm.CloseChartCmd.Execute(null); return; }
+        if (_key == "servers" && _vm.GoUp()) return;   // an open folder of the server list closes first
         if (_back.Count == 0) return;
         _goingBack = true; try { Open(_back.Pop()); } finally { _goingBack = false; UpdateBack(); }
     }
-    void UpdateBack() => BackBtn.IsEnabled = _page != null || _vm.ChartOpen || _back.Count > 0;
+    void UpdateBack() => BackBtn.IsEnabled = _page != null || _vm.ChartOpen || _back.Count > 0 || (_key == "servers" && _vm.InFolder);
     void ToggleFullScreen()
     {
         var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;

@@ -41,6 +41,7 @@ public sealed class MainVM : Obs
         Stats = new TrafficStats(_paths.DataDirectory, persist);
         _cfgPath = _paths.SettingsFile; Cfg = LoadSettings();
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
+        if (Cfg.OpenFolder.Length > 0) _trail.AddRange(Cfg.OpenFolder.Split('\n', StringSplitOptions.RemoveEmptyEntries));   // the folder that was open at the last exit
         Cfg.PropertyChanged += (_, e) =>
         {
             SaveSettings(); if (e.PropertyName == nameof(Settings.ListMode)) _trail.Clear();
@@ -722,6 +723,9 @@ public sealed class MainVM : Obs
     /// A click on a crumb goes back to that folder («Все серверы» = the top).
     public Cmd GoCrumbCmd => new(p => { if (p is Crumb c) { int at = c.Path.Length == 0 ? -1 : _trail.IndexOf(c.Path); _trail.RemoveRange(at + 1, _trail.Count - at - 1); Rebuild(); } });
     public Cmd UpCmd => new(() => { if (_trail.Count > 0) { _trail.RemoveAt(_trail.Count - 1); Rebuild(); } });
+    /// A folder is open (Esc and the back button close it first).
+    public bool InFolder => Cfg.IsPages && _trail.Count > 0;
+    public bool GoUp() { if (!InFolder) return false; _trail.RemoveAt(_trail.Count - 1); Rebuild(); return true; }
     // ---- the filters that are on, as chips above the list ----
     public ObservableCollection<FilterChip> Chips { get; } = new(); public bool HasChips => Chips.Count > 0;
     void RefreshChips()
@@ -786,8 +790,9 @@ public sealed class MainVM : Obs
         {
             // folders: the rows are the servers of the folder that is open, the cards are its sub-folders; a folder that no longer exists (a filter removed it) closes
             var node = root; var crumbs = new List<Crumb> { new("Все серверы", "", false) };
-            for (int t = 0; t < _trail.Count; t++) { var next = node.Children.FirstOrDefault(c => c.Path == _trail[t]); if (next is null) { _trail.RemoveRange(t, _trail.Count - t); break; } node = next; crumbs.Add(new(next.Level == GroupLevel.Country ? CountryNames.Title(next.Value == "—" ? "" : next.Value) : next.Value.Length > 0 ? next.Value : "Без значения", next.Path, false)); }
+            for (int t = 0; t < _trail.Count; t++) { var next = node.Children.FirstOrDefault(c => c.Path == _trail[t]); if (next is null) { if (All.Count > 0) _trail.RemoveRange(t, _trail.Count - t); break; } node = next; crumbs.Add(new(next.Level == GroupLevel.Country ? CountryNames.Title(next.Value == "—" ? "" : next.Value) : next.Value.Length > 0 ? next.Value : "Без значения", next.Path, false)); }
             crumbs[^1] = crumbs[^1] with { IsLast = true };
+            Cfg.OpenFolder = string.Join("\n", _trail);
             string Title(GroupNode<ServerItem> n) => n.Level == GroupLevel.Country ? CountryNames.Title(n.Value == "—" ? "" : n.Value) : n.Value.Length > 0 ? n.Value : "Без значения";
             IEnumerable<ServerItem> Leaves(GroupNode<ServerItem> n) => n.Items.Concat(n.Children.SelectMany(Leaves));
             var cards = node.Children.Select(c =>
