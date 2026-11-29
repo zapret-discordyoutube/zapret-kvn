@@ -48,6 +48,56 @@ def entry_key(host: str | None) -> str | None:
     return labels[1] if len(labels) >= 3 else value
 
 
+#: Start fallback (owner decision 2026-11-29, "Yes, fall back to another entry"): a line that answers nothing at a
+#: connect is left after START_READY_SEC (instead of the 25 s tunnel check) when another line can be tried, and the
+#: connect goes on with the next candidate: other entry first, back-off 1/5/10 min, at most START_FALLBACK_LINES lines
+#: for one connect request (the selected one included), the same limit as Android's StartupFallbackPolicy.
+START_READY_SEC = 5.0
+START_FALLBACK_LINES = 3
+
+
+def start_fallback_possible(controller) -> bool:
+    """True when a failed connect may go on with another line."""
+
+    settings = controller.state.settings
+    if not settings.auto_switch_enabled or not getattr(settings, "auto_reconnect_enabled", True):
+        return False
+    if len(controller.state.nodes) < 2:
+        return False
+    return int(getattr(controller, "_start_fallback_tries", 0) or 0) < START_FALLBACK_LINES - 1
+
+
+def start_ready_timeout(controller) -> float | None:
+    """The shortened tunnel check of the selected line, or None (the full check) when no other line can be tried."""
+
+    if not start_fallback_possible(controller):
+        return None
+    return START_READY_SEC if get_next_node_for_auto_switch(controller) is not None else None
+
+
+def start_fallback_after_failure(controller) -> bool:
+    """The selected line failed at a connect: take the next line and connect again. True when a new attempt was started."""
+
+    if not start_fallback_possible(controller):
+        controller._start_fallback_tries = 0
+        return False
+    failed = getattr(controller, "selected_node", None)
+    next_node = get_next_node_for_auto_switch(controller)
+    if failed is None or next_node is None:
+        controller._start_fallback_tries = 0
+        return False
+    pause = note_line_failure(controller, failed, time.monotonic())
+    controller._start_fallback_tries = int(getattr(controller, "_start_fallback_tries", 0) or 0) + 1
+    controller._log(
+        f"[start-fallback] {failed.name} answered nothing, out for {pause:.0f}s → connecting to {next_node.name} "
+        f"(line {controller._start_fallback_tries + 1} of {START_FALLBACK_LINES})"
+    )
+    controller.status.emit("warning", f"Сервер «{failed.name}» не отвечает, подключаюсь к «{next_node.name}»")
+    controller._desired_connected = True
+    controller.set_selected_node(next_node.id, source=SelectionSource.AUTO_SWITCH)
+    return True
+
+
 def note_line_failure(controller, node, now: float) -> float:
     """Record that ``node`` was left as silent; returns how long it stays out of the candidate list."""
 

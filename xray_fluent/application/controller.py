@@ -83,6 +83,8 @@ from .nodes import (
 from .selection_source import SelectionSource
 from .auto_switch_service import (
     begin_auto_switch_warmup,
+    start_fallback_after_failure,
+    start_ready_timeout,
     transport_kind_for_node,
 )
 from .smart_switch_service import (
@@ -2280,6 +2282,8 @@ class AppController(QObject):
             return False
         generation = self._transition_generation
         manager.server_ipv6_first = self._server_ipv6_first()
+        # Only a connect (nothing is serving yet) leaves a silent line early; a hot switch keeps the full check.
+        manager.ready_timeout_seconds = None if self.connected else start_ready_timeout(self)
         return (yield from manager.start_steps(
             sidecar.config, sidecar.relay_port,
             relay_username=sidecar.relay_username, relay_password=sidecar.relay_password,
@@ -3384,6 +3388,7 @@ class AppController(QObject):
         superseded = runner.cancelled or (
             generation is not None and generation != self._transition_generation
         )
+        start_fallback = False
         try:
             if runner.error is not None:
                 self._log(f"[transition] failed with error: {runner.error!r}")
@@ -3395,11 +3400,17 @@ class AppController(QObject):
                 if ok:
                     self._blocked_transition_signature = ""
                     self._retry_connect_on_network = False
+                    self._start_fallback_tries = 0
                 else:
                     self._blocked_transition_signature = self._transition_signature(
                         self._runtime_selected_node()
                     )
                     self._publish_transition_failure()
+                    # A connect on a line that answered nothing goes on with another line (start fallback, 2026-11-29).
+                    start_fallback = (
+                        action == "connect" and bool(self._desired_connected) and not self.connected
+                        and self._selected_line_answered_nothing()
+                    )
                     # Подключение не удалось, пока сети ещё не было (старт Windows,
                     # Wi-Fi не поднялся): появится адрес — одна повторная попытка.
                     self._retry_connect_on_network = bool(self._desired_connected) and not self.connected
@@ -3450,6 +3461,14 @@ class AppController(QObject):
                     # rule has nothing left to protect.
                     self.bypass.release()
                 self.transition_state_changed.emit(False, "")
+            if start_fallback:
+                QTimer.singleShot(0, lambda: start_fallback_after_failure(self))
+
+    def _selected_line_answered_nothing(self) -> bool:
+        """The failed connect ended in the naive tunnel check: the server took the connection and no request got through."""
+
+        failure = getattr(self.naive, "last_failure", None)
+        return isinstance(failure, tuple) and len(failure) == 2 and failure[0] == "tunnel_readiness"
 
     def _report_transition_attempt(self, action: str, runner: TransitionRunner, superseded: bool) -> None:
         """One connection report per finished connect/switch to a server of the service.

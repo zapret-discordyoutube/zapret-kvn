@@ -239,6 +239,7 @@ def set_selected_node(controller: AppController, node_id: str, *, source: Select
         # (для переключения при отказе); умное переключение при низкой
         # скорости держит ручной выбор SMART_SWITCH_MANUAL_HOLD_SEC.
         controller._reset_auto_switch_state(reset_cooldown=True, reset_cycle=True)
+        controller._start_fallback_tries = 0
         controller._auto_switch_manual_hold = True
         note_manual_selection(controller)
     if outcome is SelectionRequest.PENDING:

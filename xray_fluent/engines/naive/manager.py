@@ -64,6 +64,8 @@ class NaiveManager(QObject):
         self._process.finished.connect(self._finished)
         self._process.errorOccurred.connect(self._process_error)
         self._running = False
+        # The controller shortens the first tunnel check (seconds) when another line can be tried (start fallback).
+        self.ready_timeout_seconds: float | None = None
         self._expected = False
         self._failed = False
         self._buffer = b""
@@ -284,7 +286,7 @@ class NaiveManager(QObject):
         passed without a working request, instead of waiting out the whole timeout."""
 
         started = time.monotonic()
-        deadline = started + READY_TIMEOUT_SECONDS
+        deadline = started + (self.ready_timeout_seconds or READY_TIMEOUT_SECONDS)
         errors: dict[str, str] = {}
 
         def attempt(endpoint) -> str | None:
