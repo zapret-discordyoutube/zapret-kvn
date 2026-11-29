@@ -75,7 +75,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
             {
                 if (_waiters.TryGetValue(t.Endpoint, out var list)) list.Add(t.Id); else { _waiters[t.Endpoint] = new() { t.Id }; leaders.Add(t); }
             }
-        foreach (var t in leaders.OrderBy(_ => Random.Shared.Next())) _queue.Writer.TryWrite(t);
+        foreach (var t in ProbeOrder.Spread(leaders, t => t.Endpoint.Split('|')[0])) _queue.Writer.TryWrite(t);   // random, and two servers of one entry never in a row
         lock (_lock) { _total += fresh.Count; }
         Progress?.Invoke(_done, _total, false);
         lock (_lock) _worker ??= Task.Run(() => RunAsync(_cts.Token));

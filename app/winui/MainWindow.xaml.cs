@@ -164,7 +164,9 @@ public sealed partial class MainWindow : Window
                 _vm.Log("INFO", "ui", $"нажатие мыши {pt.X:0},{pt.Y:0}: {string.Join(" > ", hits)}");
             }), true);
         TitleLogo.Tapped += (_, _) => Anim.Spin(TitleLogo);
-        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
+        // the version in the title bar: opens «Обновления» and starts the check at once
+        VersionChip.Tapped += (_, e) => { e.Handled = true; Open("updates"); if (_vm.Updates.CheckCmd.CanExecute(null)) _vm.Updates.CheckCmd.Execute(null); };
+        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         // the shortcut hints of the accelerators of the window (they showed «Alt+Left» in a pop-up over whatever the pointer rested on) are off: the controls carry normal Russian tooltips instead
         Root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(BackBtn, "Назад (Alt + ←)");
@@ -188,7 +190,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (Root.XamlRoot is not { } xr) return; double scale = xr.RasterizationScale; var rects = new List<Windows.Graphics.RectInt32>();
-            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, BackBtn, StatusBtn, SearchBox })
+            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip })
             {
                 if (el.ActualWidth <= 0) continue; var b = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
                 rects.Add(new Windows.Graphics.RectInt32((int)(b.X * scale), (int)(b.Y * scale), (int)Math.Ceiling(b.Width * scale), (int)Math.Ceiling(b.Height * scale)));
@@ -313,34 +315,40 @@ public sealed partial class MainWindow : Window
         _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
         _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
         _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
+        // The summary is gathered off the window thread: reading the threads and the other processes of the machine took about 0.3 s, and the watchdog caught it as a freeze of the window once a minute. Only what belongs to the window is read here.
         _perfTimer.Tick += (_, _) =>
         {
+            string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
+            string stateKey = _vm.StateKey, pageKey = _key; long drawnNow = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
+            _ = Task.Run(() =>
+            {
             try
             {
                 using var p = System.Diagnostics.Process.GetCurrentProcess(); var cpu = p.TotalProcessorTime; long now = System.Diagnostics.Stopwatch.GetTimestamp(); double wall = (now - _perfAt) / (double)System.Diagnostics.Stopwatch.Frequency;
                 double pct = wall > 1 ? (cpu - _perfCpu).TotalSeconds / wall * 100 : 0; _perfCpu = cpu; _perfAt = now;
-                string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
+
                 // who spends it: the interface thread, the busiest other thread (by its system id) and the rest — a CPU number alone cannot say where it goes
                 double uiPct = 0, topPct = 0, restPct = 0; int topId = 0; var now2 = new Dictionary<int, double>();
                 foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; } else restPct += d; }
                 _perfThreads = now2;
                 // where the rest goes: the garbage collector, memory, how the window answered (the watchdog), and — in the detailed journal — what each core process used
                 var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
-                _vm.Log("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
                 _perfGc = gc;
                 if (Kvn.Domain.Tracing.Detailed)
                 {
                     var kids = new List<string>(); var seen = new Dictionary<int, TimeSpan>();
                     foreach (var name in new[] { "sing-box", "xray", "hysteria", "naive", "zapret-amnezia", "winws2" })
                         foreach (var kp in System.Diagnostics.Process.GetProcessesByName(name)) using (kp) { try { var t = kp.TotalProcessorTime; seen[kp.Id] = t; double d = _perfKids.TryGetValue(kp.Id, out var before) ? (t - before).TotalSeconds / Math.Max(1, wall) * 100 : 0; kids.Add($"{name} {d:0.#} %"); } catch (Exception) { } }
-                    _perfKids = seen; if (kids.Count > 0) _vm.Log("INFO", "perf", "ядра (доля одного ядра за минуту): " + string.Join(", ", kids));
+                    _perfKids = seen; if (kids.Count > 0) Kvn.Domain.Tracing.Write("INFO", "perf", "ядра (доля одного ядра за минуту): " + string.Join(", ", kids));
                 }
-                if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) _vm.Log("INFO", "perf", polls);
-                if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) _vm.Log("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
-                _vm.Log("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
-                _vm.Log("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {_vm.StateKey}; страница: {_key}; кадров анимации подключения за минуту: {Kvn.Ui.Controls.ConnectionScene.FramesDrawn - _perfFrames}"); _perfFrames = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
+                if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) Kvn.Domain.Tracing.Write("INFO", "perf", polls);
+                if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) Kvn.Domain.Tracing.Write("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}"); _perfFrames = drawnNow;
             }
             catch (Exception) { }
+            });
         };
         _perfTimer.Start();
     }
@@ -414,6 +422,8 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.GroupBy = "country+type"; _vm.Cfg.GroupSmart = true; _vm.Cfg.ListMode = "pages"; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-folders.png"));
         if (_vm.Cards.Count > 0) { _vm.OpenGroupCmd.Execute(_vm.Cards[0]); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-folders-open.png")); }
         _vm.CountryFilter = _vm.All.Count > 0 ? _vm.All[0].Country : ""; _vm.Cfg.ListMode = "tree"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-chips.png")); _vm.ClearFiltersCmd.Execute(null);
+        // the columns the person can choose: a narrower Protocol, Port / Transport / SNI shown, Address hidden
+        Open("servers/list"); await Task.Delay(500); _vm.Columns.Load("{\"proto\":{\"w\":96,\"v\":true},\"port\":{\"w\":70,\"v\":true},\"transport\":{\"w\":100,\"v\":true},\"sni\":{\"w\":190,\"v\":true},\"address\":{\"w\":150,\"v\":false}}"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-columns.png")); _vm.Columns.Reset();
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400);

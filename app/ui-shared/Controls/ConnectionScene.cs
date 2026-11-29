@@ -115,7 +115,7 @@ public sealed class ConnectionScene : UserControl
     }
     void SetFlag(string cc) { var img = Kvn.Ui.FlagImageConverter.For(cc); _flagImg.Source = img; _flagBox.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed; _glyphR.Visibility = img != null ? Visibility.Collapsed : Visibility.Visible; }
     void SetState(string s)
-    {
+    { using var _span = Kvn.Domain.Tracing.Begin("картинка", "SetState", detailMs: 15);
         if (s == _state) return;
         if (s == "on" && _state != "on") _burstAt = _clock.Elapsed.TotalSeconds; else if (s != "on") _burstAt = -10;
         _state = s; _tgt = StateColor(); Kick();
@@ -142,7 +142,7 @@ public sealed class ConnectionScene : UserControl
     Point Right => new(_w - Math.Max(56, Math.Min(_w * 0.14, 150)), SceneH / 2 - 6);
     static Point Bez(Point p0, Point p1, Point p2, Point p3, double t) { double u = 1 - t; return new(u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X, u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y); }
     void Layout(double w)
-    {
+    { using var _span = Kvn.Domain.Tracing.Begin("картинка", "Layout", detailMs: 15);
         if (w < 50) return; if (_loopsOn) StopLoops(); _w = w; double h = SceneH, cx = w / 2, cy = h / 2; var l = Left; var r = Right;
         Place(_bgGlow, cx, cy, h * 2.2 / 2, h / 2);
         // dot grid with a vignette towards the edges (4 opacity tiers)
@@ -206,7 +206,7 @@ public sealed class ConnectionScene : UserControl
     bool Calm(double now) => GpuInfo.Hardware && _state == "on" && _level <= LiveLevel && !_hover && !_pressed && now - _burstAt > BurstS + 0.1 && _w >= 50;
     /// Satellites, glow and pulse ring as looping compositor animations that continue exactly where the time-based code left them (same formulas, same clock), so nothing jumps when the app takes over again.
     void StartLoops(double now)
-    {
+    { using var _span = Kvn.Domain.Tracing.Begin("картинка", "StartLoops", detailMs: 15);
         if (_loopsOn || _w < 50) return; _loopsOn = true;
         var comp = ElementCompositionPreview.GetElementVisual(_c).Compositor; var lin = comp.CreateLinearEasingFunction(); double cx = _w / 2, cy = SceneH / 2; const int N = 48;
         for (int i = 0; i < 3; i++)
@@ -232,7 +232,7 @@ public sealed class ConnectionScene : UserControl
         }
     }
     void StopLoops()
-    {
+    { using var _span = Kvn.Domain.Tracing.Begin("картинка", "StopLoops", detailMs: 15);
         if (!_loopsOn) return; _loopsOn = false;
         foreach (var (v, prop, el) in _loops) { v.StopAnimation(prop); if (prop == "Opacity") v.Opacity = (float)el.Opacity; else if (prop == "Scale") v.Scale = Vector3.One; }
         _loops.Clear();
@@ -243,7 +243,7 @@ public sealed class ConnectionScene : UserControl
     // 30 frames a second while the picture is calm, 60 only while real traffic makes the flow worth it.
     double _lastDraw;
     void OnFrame(object? s, object e)
-    {
+    { using var _span = Kvn.Domain.Tracing.Begin("картинка", "кадр", detailMs: 12);
         if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
         double now = _clock.Elapsed.TotalSeconds;
         // 58 frames a second only while something needs it (traffic, the pointer, connecting, the connect burst); a calm connected picture (slow orbits and a breathing glow) is 20 frames: the owner's idle CPU measurement on 2026-11-29 showed 30 % of a core at 30 frames

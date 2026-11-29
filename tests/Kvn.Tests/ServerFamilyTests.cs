@@ -107,3 +107,29 @@ public class ProbeFamilyConfigTests
         setting = false; has = true; now += TimeSpan.FromMinutes(5); Assert.False(gate.Value()); Assert.Equal(2, asked);   // off: the network is not even looked at
     }
 }
+
+/// The order of a sweep on the REAL entries of the owner's naive list (their real host names from the test subscription): random, every server exactly once, and no two servers of one entry in a row while another entry waits.
+public class ProbeOrderTests
+{
+    [RealDataFact]
+    public void A_sweep_of_the_real_naive_servers_has_every_server_once_and_never_two_of_one_entry_in_a_row()
+    {
+        var hosts = RealData.ImportAll().Select(x => x.node.Server).Where(h => h.Count(c => c == '.') >= 3).Distinct().ToList();   // names like id.entry.zone.tld
+        if (hosts.Count < 6) return;   // this subscription has no such names
+        for (int seed = 0; seed < 50; seed++)
+        {
+            var order = Kvn.Services.ProbeOrder.Spread(hosts, h => h, new Random(seed));
+            Assert.Equal(hosts.OrderBy(h => h), order.OrderBy(h => h)); var entries = order.Select(Kvn.Services.ProbeOrder.EntryOf).ToList();
+            int streaks = 0; for (int i = 1; i < entries.Count; i++) if (entries[i] == entries[i - 1]) streaks++;
+            int biggest = entries.GroupBy(e => e).Max(g => g.Count());
+            if (biggest * 2 <= entries.Count) Assert.True(streaks == 0, $"seed {seed}: {streaks} neighbours of one entry although no entry holds more than half of the servers");   // only an entry with over half of all servers cannot be kept apart
+        }
+        Assert.NotEqual(string.Join(",", Kvn.Services.ProbeOrder.Spread(hosts, h => h, new Random(1))), string.Join(",", Kvn.Services.ProbeOrder.Spread(hosts, h => h, new Random(2))));   // it is random
+    }
+
+    [Fact]
+    public void The_entry_of_a_host_is_its_second_label_and_an_address_is_its_own_entry()
+    {
+        Assert.Equal("timentry", Kvn.Services.ProbeOrder.EntryOf("r457.timentry.lines.example")); Assert.Equal("1.1.1.1", Kvn.Services.ProbeOrder.EntryOf("1.1.1.1")); Assert.Equal("localhost", Kvn.Services.ProbeOrder.EntryOf("localhost"));
+    }
+}

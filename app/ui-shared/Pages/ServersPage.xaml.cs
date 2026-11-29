@@ -32,8 +32,10 @@ public partial class ServersPage : UserControl, IPage
     static Grid? RowGridOf(DependencyObject? container) => (container as ListViewItem)?.ContentTemplateRoot is Grid root ? root.Children.OfType<Grid>().FirstOrDefault(g => g.Tag as string == "rowgrid") : null;
     void ApplyAll(ServerColumns cols)
     {
-        ApplyColumns(cols, HeaderGrid);
-        if (Table.ItemsPanelRoot is { } panel) foreach (var item in panel.Children) if (RowGridOf(item) is { } g) ApplyColumns(cols, g);
+        ApplyColumns(cols, HeaderGrid); TableBox.MinWidth = 20 + 30 + cols.All.Sum(c => c.Stretch ? (c.Visible ? c.Width : 0) : c.Shown);   // wider than the window: the table scrolls sideways instead of cutting the last columns
+        int rows = 0, items = 0;
+        if (Table.ItemsPanelRoot is { } panel) foreach (var item in panel.Children) { items++; if (RowGridOf(item) is { } g) { ApplyColumns(cols, g); rows++; } }
+        if (Environment.GetEnvironmentVariable("KVN_COLS_DEBUG") is { Length: > 0 } dbg) System.IO.File.AppendAllText(dbg, $"{DateTime.Now:HH:mm:ss.fff} ApplyAll: items {items}, row grids found {rows}, panel {(Table.ItemsPanelRoot is null ? "null" : "ok")}\n");
     }
     void BuildGrips(ServerColumns cols)
     {
@@ -62,8 +64,12 @@ public partial class ServersPage : UserControl, IPage
     }
     public void Attach(MainVM vm)
     {
-        var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols);
-        Table.ContainerContentChanging += (_, a) => { if (a.Phase == 0 && RowGridOf(a.ItemContainer) is { } g) ApplyColumns(cols, g); };
+        var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols); TableBox.MinWidth = 20 + 30 + cols.All.Sum(c => c.Stretch ? (c.Visible ? c.Width : 0) : c.Shown);
+        Table.ContainerContentChanging += (_, a) =>
+        {
+            if (RowGridOf(a.ItemContainer) is { } g) ApplyColumns(cols, g);
+            if (a.Phase == 0) a.RegisterUpdateCallback((_, a2) => { if (RowGridOf(a2.ItemContainer) is { } g2) ApplyColumns(cols, g2); });   // the template of a row is not always built yet in the first phase
+        };
         cols.Changed += () => DispatcherQueue.TryEnqueue(() => ApplyAll(cols));
         HeaderGrid.RightTapped += (_, e) => { ShowColumnsMenu(vm, e.GetPosition(HeaderGrid)); e.Handled = true; };
         Table.SelectionChanged += (_, _) => vm.SetSelectedRows(Table.SelectedItems.OfType<ServerRow>());

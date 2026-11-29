@@ -21,6 +21,10 @@ public sealed class StoredServer
     /// Id of the subscription it came from; empty for a hand-added link.
     public string SubscriptionId { get; set; } = "";
     public bool Favorite { get; set; }
+    /// The last measured latency (ms; 9999 = no answer; 0 = never measured), the last speed (MB/s; negative = no answer; 0 = never) and when: kept so that a restart, a reconnect or a subscription refresh does not empty the table of what was measured.
+    public int PingMs { get; set; }
+    public double SpeedMbps { get; set; }
+    public DateTime? MeasuredAt { get; set; }
     public JsonObject Outbound => (JsonObject)JsonNode.Parse(OutboundJson)!;
     public ImportedNode ToImported() => new(Name, Scheme, Server, Port, Link, Outbound, Group);
 }
@@ -200,7 +204,7 @@ public sealed class Library
             }
             used.Add(match.Id); var before = NameOf(match); bool renamedByUser = match.Name.Length > 0 && match.Name != before;
             if (match.Id == State.SelectedServerId && (SubscriptionPayload.CanonicalOutbound(match.Outbound) != SubscriptionPayload.CanonicalOutbound(incoming.Outbound) || SubscriptionPayload.FingerprintOf(match.Link) != fingerprint)) selectedChanged = true;
-            reconciled.Add(new StoredServer { Id = match.Id, Name = renamedByUser ? match.Name : incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id, Favorite = match.Favorite });
+            reconciled.Add(new StoredServer { Id = match.Id, Name = renamedByUser ? match.Name : incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id, Favorite = match.Favorite, PingMs = match.PingMs, SpeedMbps = match.SpeedMbps, MeasuredAt = match.MeasuredAt });
             updated++;
         }
         var removed = old.Where(s => !used.Contains(s.Id)).ToList(); bool selectedRemoved = selectedBefore is not null && removed.Any(s => s.Id == selectedBefore.Id);
@@ -253,4 +257,16 @@ public sealed class Library
     /// Settings of a subscription the user may change (profile, interval, auto-update, HWID).
     public void Edit(string id, Action<StoredSubscription> change) { lock (_gate) { var s = State.Subscriptions.FirstOrDefault(x => x.Id == id); if (s is null) return; change(s); } Save(); }
     void Save() { lock (_gate) _store.Save(State); Changed?.Invoke(); }
+
+    /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
+    public void SetMeasured(string id, int? pingMs, double? speedMbps)
+    {
+        lock (_gate)
+        {
+            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
+            if (pingMs is { } p) s.PingMs = p; if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
+            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+        }
+    }
+    Timer? _saveTimer;
 }

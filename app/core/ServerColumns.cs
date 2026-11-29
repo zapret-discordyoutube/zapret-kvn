@@ -23,7 +23,7 @@ public sealed class ColumnState : Obs
 public sealed class ServerColumns
 {
     public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "speed", "port", "transport", "sni", "city", "group", "services" };
-    public ColumnState Country { get; } = new("country", "Страна", 76, true, 60);
+    public ColumnState Country { get; } = new("country", "Страна", 62, true, 56);
     public ColumnState Name { get; } = new("name", "Название", 220, true, 200, stretch: true);
     public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 70);
     public ColumnState Core { get; } = new("core", "Ядро", 78, true, 56);

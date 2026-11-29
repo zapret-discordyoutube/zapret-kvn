@@ -70,9 +70,9 @@ public sealed class RowBarBrushConverter : ConverterBase
 public sealed class IndentConverter : ConverterBase
 {
 #if !WPF
-    public override object Conv(object? v, object? p) => new Thickness(v is int d ? Math.Max(0, d) * 22 : 0, 0, 0, 0);
+    public override object Conv(object? v, object? p) => new Thickness(v is int d ? Math.Max(0, d) * 14 : 0, 0, 0, 0);
 #else
-    public override object Conv(object? v, object? p) => new System.Windows.Thickness(v is int d ? Math.Max(0, d) * 22 : 0, 0, 0, 0);
+    public override object Conv(object? v, object? p) => new System.Windows.Thickness(v is int d ? Math.Max(0, d) * 14 : 0, 0, 0, 0);
 #endif
 }
 /// The background of a mode tile: a tint of the app's accent colour when it is the chosen mode, a quiet grey otherwise.
