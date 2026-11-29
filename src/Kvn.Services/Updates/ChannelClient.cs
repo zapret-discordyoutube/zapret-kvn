@@ -81,8 +81,10 @@ public sealed class ChannelClient(HttpClient http, string product, string channe
     public static UpdateOffer? OfferOf(ChannelCheck check, Func<string, bool> isTrustedUrl)
     {
         if (!check.HasUpdate) return null; var signed = check.Signed!; var manifest = signed.Manifest;
-        if (manifest.Installer is null) throw new ManifestException("в подписанном списке выпуска нет архива", "format");
-        var url = signed.UrlOf(manifest.Installer.Name); if (!isTrustedUrl(url)) throw new UpdateException("адрес установщика не из списка доверенных", "url");
+        // A LIGHT release (the file pack and the signed list, no installer: a Dev build that only updates what is installed) has no installer address: the update goes by files, and the installer fallback is simply never chosen
+        // (`UpdatePlan.Make` takes it only when the list has one). A list with neither a pack nor an installer holds nothing to install.
+        if (manifest.Installer is null && manifest.Pack is null) throw new ManifestException("в подписанном списке выпуска нет ни архива файлов, ни установщика", "format");
+        var url = ""; if (manifest.Installer is { } installer) { url = signed.UrlOf(installer.Name); if (!isTrustedUrl(url)) throw new UpdateException("адрес установщика не из списка доверенных", "url"); }
         return new UpdateOffer(manifest.Version, check.Notes, manifest, url, signed);
     }
 }

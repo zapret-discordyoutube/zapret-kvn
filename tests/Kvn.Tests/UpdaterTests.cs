@@ -263,10 +263,10 @@ public class MarkdownLiteTests
         {
             var text = File.ReadAllText(file); var blocks = Kvn.Services.MarkdownLite.Parse(text); var lines = text.Replace("\r\n", "\n").Split('\n');
             Assert.Equal(lines.Count(l => l.StartsWith('#')), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Heading));
-            Assert.Equal(lines.Count(l => l.StartsWith("- ")), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Bullet));
+            Assert.Equal(lines.Count(l => l.TrimStart().StartsWith("- ")), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Bullet));   // an indented sub-bullet is a bullet too (Dev 21 notes have three)
             foreach (var b in blocks) { Assert.DoesNotContain("**", b.PlainText); Assert.DoesNotContain("`", b.PlainText); Assert.False(b.PlainText.StartsWith('#'), Path.GetFileName(file) + ": " + b.PlainText); }
             string Norm(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
-            var original = Norm(System.Text.RegularExpressions.Regex.Replace(text.Replace("**", "").Replace("`", ""), @"(?m)^(#+ |- )", ""));
+            var original = Norm(System.Text.RegularExpressions.Regex.Replace(text.Replace("**", "").Replace("`", ""), @"(?m)^\s*(#+ |- )", ""));
             Assert.Equal(original, Norm(string.Join(" ", blocks.Select(b => b.PlainText))));
             anyBold |= blocks.Any(b => b.Spans.Any(sp => sp.Style == Kvn.Services.MdStyle.Bold));
         }

@@ -189,15 +189,17 @@ def main() -> int:
         die("the key file is not the key the list names")
     (folder / "update-manifest.json.sig").write_text(signature, encoding="ascii")
     if not args.pointer_only:
-        for entry in (manifest["pack"], manifest["installer"]):
+        installer = manifest.get("installer")   # a LIGHT release (clients from Dev 23 on) has the file pack and the signed list only
+        for entry in [manifest["pack"]] + ([installer] if installer else []):
             if (folder / entry["name"]).stat().st_size != entry["size"]:
                 die(f"{entry['name']} does not match the size in the list")
-        if hashlib.sha256((folder / manifest["installer"]["name"]).read_bytes()).hexdigest() != manifest["installer"]["sha256"]:
+        if installer and hashlib.sha256((folder / installer["name"]).read_bytes()).hexdigest() != installer["sha256"]:
             die("the installer does not match the hash in the list")
     notes_copy = folder / "release-notes.md"
     shutil.copyfile(args.notes, notes_copy)
-    names = {"update-manifest.json", "update-manifest.json.sig", "release-notes.md", manifest["pack"]["name"], manifest["installer"]["name"]}
+    names = {"update-manifest.json", "update-manifest.json.sig", "release-notes.md", manifest["pack"]["name"]} | ({manifest["installer"]["name"]} if manifest.get("installer") else set())
     names |= {p.name for p in folder.glob("ZapretKVN-*-portable-win-x64.zip")} | ({"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()})
+    print("light release (no installer): the files of the pack and the signed list only" if not manifest.get("installer") else "full release (with the installer)")
     hosts = [Host(n) for n in args.hosts.split(",")]
     issued = int(time.time())
     pointer_raw = build_pointer(args.channel, version, [h.download_base(args.tag) for h in hosts], args.withdrawn, args.rollout, issued, args.key_id, notes_copy)
@@ -213,16 +215,15 @@ def main() -> int:
 
     prerelease = args.channel == "dev"
     body = args.notes.read_text(encoding="utf-8")
-    holding: list[Host] = []
-    for host in hosts:
+    def publish_host(host: Host) -> bool:
         if args.pointer_only:   # the files are already there: check them, publish nothing new
             try:
                 for name in sorted(names):
                     public_size(host.download_base(args.tag) + urllib.parse.quote(name))
-                holding.append(host)
+                return True
             except Exception as exc:
                 print(f"{host.name}: the release is not reachable ({exc}); left out of the pointer")
-            continue
+                return False
         try:
             target = head_of_pointer_branch(host) or host.call("GET", f"/repos/{host.repo}")["default_branch"]
             release = host.call("POST", f"/repos/{host.repo}/releases", {"tag_name": args.tag, "target_commitish": target, "name": f"{version} ({'Dev' if prerelease else 'stable'})", "body": body, "draft": True, "prerelease": prerelease})
@@ -235,10 +236,17 @@ def main() -> int:
                 got = public_size(host.download_base(args.tag) + urllib.parse.quote(name))
                 if got != want:
                     raise RuntimeError(f"{host.name}: public {name} is {got} bytes, expected {want}")
-            holding.append(host)
             print(f"{host.name}: published and every asset is reachable at its public address")
+            return True
         except Exception as exc:   # a host that cannot take the files is left out of the pointer, never half-listed
             print(f"{host.name}: NOT published ({exc})")
+            return False
+
+    # both hosts take the files AT THE SAME TIME (the upload to one host used to wait for the other); the pointer comes only after every host has answered
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(hosts)) as pool:
+        done = list(pool.map(publish_host, hosts))
+    holding: list[Host] = [h for h, ok in zip(hosts, done) if ok]
     if not holding:
         print("FAILED: no host holds the release; no pointer pushed")
         return 3

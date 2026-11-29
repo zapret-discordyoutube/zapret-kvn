@@ -1,7 +1,8 @@
 #!/bin/sh
 # One command for a Dev release, from the committed tree to a published, proven build (the steps were separate commands, each waiting for the previous one and for me):
 #   sync -> fast tests (+ an optional extra filter) -> pack on win10 -> copy the 5 files to CT 201 -> publish both hosts -> remove the copy -> self-update proof of PREVIOUS -> THIS in the background (log /tmp/release-VERSION.proof.log)
-# Usage: [SKIP_TESTS=1] tools/release_dev.sh 0.9.0-dev22 [extra xunit filter for the area that changed]   (needs docs/release/devNN-notes.md, a clean commit of what is to be released)
+# Usage: [SKIP_TESTS=1] [LIGHT=1] tools/release_dev.sh 0.9.0-dev22 [extra xunit filter for the area that changed]
+#   LIGHT=1: a light release (the pack and the signed list only, no installer and no portable zip: a quarter of the upload); only when every client in use already reads such a list (Dev 23 and later)   (needs docs/release/devNN-notes.md, a clean commit of what is to be released)
 set -e
 cd "$(dirname "$0")/.."
 VER="$1"; EXTRA="$2"; [ -n "$VER" ] || { echo "usage: release_dev.sh 0.9.0-devNN [extra filter]"; exit 2; }
@@ -17,11 +18,12 @@ if grep -q "\[FAIL\]" "$LOG.tests"; then echo "FAILED tests:"; grep "\[FAIL\]" "
 else step "sync only (SKIP_TESTS: the suite of this exact commit was run just now)"; sh tools/sync_win10.sh >/dev/null 2>&1; fi
 if [ -n "$EXTRA" ]; then sh tools/win10_test.sh "$EXTRA" > "$LOG.extra" 2>&1 || true; grep -E "Всего|Пройдено|Не пройдено" "$LOG.extra" | sort -u; grep -q "\[FAIL\]" "$LOG.extra" && { echo "FAILED (extra filter)"; grep "\[FAIL\]" "$LOG.extra" | sort -u; exit 3; }; fi
 step "pack on win10"
-ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\tools\\win10_pack.ps1 -Version $VER" > "$LOG.pack" 2>&1
+ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\tools\\win10_pack.ps1 -Version $VER ${LIGHT:+-Light}" > "$LOG.pack" 2>&1
 ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f cp866 -t utf-8 | grep -q "^.* OK$" || { echo "PACK FAILED"; ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' | iconv -f cp866 -t utf-8 | grep -i "FAILED\|error CS" | head -5; exit 4; }
 step "copy the files"
 DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
-for f in "package-$ASM.pack" update-manifest.json SHA256SUMS.txt "ZapretKVN-$VER-portable-win-x64.zip" "ZapretKVN-Setup-$VER.exe"; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
+FILES="package-$ASM.pack update-manifest.json"; [ -n "$LIGHT" ] || FILES="$FILES SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe"
+for f in $FILES; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
 step "publish"
 python3 tools/publish_release.py --channel dev --tag "v$VER" --dir "$DIR" --notes "$NOTES" | tail -6
 rm -rf "$DIR"

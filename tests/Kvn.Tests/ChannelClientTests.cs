@@ -80,4 +80,15 @@ public class ChannelClientTests
         var h = new Hosts(); Pointer(h, Forgejo, "channel-dev12"); var check = await Client(h).CheckAsync(new[] { Forgejo }, "0.9.0.12", 0, "install-a");
         Assert.Equal(PointerVerdict.UpToDate, check.Verdict); Assert.False(check.HasUpdate); Assert.Equal(2, h.Asked.Count);   // dev.json and its signature, nothing else
     }
+
+    [Fact]
+    public async Task A_light_release_without_an_installer_is_offered_and_updates_by_files_only()
+    {
+        // the signed list of Dev 12 with its installer entry removed and signed again with the real key (a light release is made exactly so): the pack is there, the installer is not
+        var h = new Hosts(); Pointer(h, Forgejo, "channel-dev12light"); Release(h, Dev12Github, "release-dev12light.manifest.real");
+        var check = await Client(h).CheckAsync(Sources, "0.9.0.11", 0, "install-a"); Assert.True(check.HasUpdate); Assert.Null(check.Signed!.Manifest.Installer); Assert.NotNull(check.Signed.Manifest.Pack);
+        var offer = ChannelClient.OfferOf(check, UpdateSettings.IsTrustedUrl)!; Assert.Equal("0.9.0.12", offer.Version); Assert.Equal("", offer.InstallerUrl);
+        // even a total change of every file never falls back to an installer that does not exist
+        var plan = UpdatePlan.Make(offer.Manifest, new Dictionary<string, InstalledFile>()); Assert.False(plan.UseInstaller); Assert.True(plan.Fetch.Count > 0);
+    }
 }

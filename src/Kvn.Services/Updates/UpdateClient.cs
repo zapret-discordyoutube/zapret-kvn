@@ -89,9 +89,12 @@ public sealed class UpdateClient(HttpClient http, string product, string channel
     public async Task<UpdateOffer?> CheckAsync(string feedUrl, string installed, CancellationToken ct = default)
     {
         var signed = await FetchSignedAsync(feedUrl, installed, false, ct); if (signed is null) return null; var manifest = signed.Manifest;
-        if (manifest.Installer is null) throw new ManifestException("в подписанном списке выпуска нет архива", "format");
-        var installerUrl = signed.UrlOf(manifest.Installer.Name); if (installerUrl.Length == 0) throw new UpdateException("в выпуске нет установщика, названного в списке", "feed");
-        if (!_trusted(installerUrl)) throw new UpdateException("адрес установщика не из списка доверенных", "url");
+        if (manifest.Installer is null && manifest.Pack is null) throw new ManifestException("в подписанном списке выпуска нет ни архива файлов, ни установщика", "format");
+        var installerUrl = ""; if (manifest.Installer is { } installer)   // a light release has no installer: the update goes by files
+        {
+            installerUrl = signed.UrlOf(installer.Name); if (installerUrl.Length == 0) throw new UpdateException("в выпуске нет установщика, названного в списке", "feed");
+            if (!_trusted(installerUrl)) throw new UpdateException("адрес установщика не из списка доверенных", "url");
+        }
         return new UpdateOffer(manifest.Version, signed.Release["body"]?.ToString() ?? "", manifest, installerUrl, signed);
     }
 
