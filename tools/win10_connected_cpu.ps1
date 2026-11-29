@@ -9,26 +9,22 @@ $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"; Set-
 $env:KVN_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class W { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }
+public static class W { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
 '@
 function Cpu { $r = @{}; foreach ($n in 'ZapretKVN', 'xray', 'sing-box', 'hysteria', 'zapret-amnezia', 'naive') { $ps = @(Get-Process $n -ErrorAction SilentlyContinue); if ($ps.Count) { $r[$n] = [math]::Round(($ps | Measure-Object CPU -Sum).Sum, 2) } }; $r }
 function Window($secs, $label) {
   $a = Cpu; Start-Sleep $secs; $b = Cpu; $parts = foreach ($k in $b.Keys) { $d = $b[$k] - $(if ($a.ContainsKey($k)) { $a[$k] } else { 0 }); "$k $([math]::Round($d, 2)) s CPU ($([math]::Round(100 * $d / $secs, 2)) % of one core)" }
   L "$label over $secs s: $($parts -join '; ')"
 }
-$p = Start-Process $exe -PassThru
-try {
-  Start-Sleep 30
-  $proxy = (Get-ItemProperty $key).ProxyEnable; L "after 30 s: system proxy enable=$proxy; processes: $((Cpu).Keys -join ', ')"
-  if ($proxy -ne 1) { L "NOT CONNECTED: the numbers below are not the connected state" }
-  Add-Type -AssemblyName UIAutomationClient
-  $A = [Windows.Automation.AutomationElement]; $win = $A::FromHandle($p.MainWindowHandle)
-  $items = @($win.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem))) | Where-Object { $pat = $null; $_.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pat) -and $_.Current.BoundingRectangle.X -lt 300 })
-  L "sidebar items: $(($items | ForEach-Object { $_.Current.Name }) -join ' | ')"
-  foreach ($it in $items) { $name = $it.Current.Name; if ($name -eq '') { continue }; try { $it.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch { continue }; Start-Sleep 3; Window 15 "page '$name'" }
-  Window 40 "window shown, connected"
-  [W]::ShowWindow($p.MainWindowHandle, 6) | Out-Null; Start-Sleep 5
-  Window 40 "window minimized, connected"
-} catch { L "ERROR: $_" }
-finally { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { $p.Kill() }; Set-ItemProperty $key ProxyEnable 0 }
+$variants = if ($env:KVN_VARIANTS) { $env:KVN_VARIANTS -split ',' } else { @('') }
+foreach ($v in $variants) {
+  $env:KVN_SCENE_BISECT = $v; Set-ItemProperty $key ProxyEnable 0
+  $p = Start-Process $exe -PassThru
+  try {
+    Start-Sleep 30
+    $proxy = (Get-ItemProperty $key).ProxyEnable; L "variant '$v': system proxy enable=$proxy; processes: $((Cpu).Keys -join ', ')"
+    L "foreground window is the app: $([W]::GetForegroundWindow() -eq $p.MainWindowHandle)"; foreach ($k in 1..2) { Window 40 "window $k, app not focused unless said above" }; [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep 2; L "foreground window is the app now: $([W]::GetForegroundWindow() -eq $p.MainWindowHandle)"; foreach ($k in 1..2) { Window 40 "window $k, app focused" }
+  } catch { L "ERROR: $_" }
+  finally { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { $p.Kill() }; Set-ItemProperty $key ProxyEnable 0; Start-Sleep 3 }
+}
 L "CPUDONE"

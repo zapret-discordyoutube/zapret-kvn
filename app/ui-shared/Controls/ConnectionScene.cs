@@ -47,6 +47,8 @@ public sealed class ConnectionScene : UserControl
     readonly Ellipse[] _satHalo = new Ellipse[3], _satDot = new Ellipse[3];
     readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
     readonly SolidColorBrush _stateBrush = new(), _mutedBrush = new(), _textBrush = new(), _upBrush = new(), _downBrush = new();
+    // one brush object per use, its colour changed in place: a frame must not allocate brushes (it ran 30-58 times a second for as long as the VPN was up)
+    readonly SolidColorBrush _hotBrush = new(), _coreBrush = new(), _ringBrush = new(), _badgeFill = new(), _partDown = new(), _partUp = new(), _burstBrush = new(), _discFill = new(), _discStroke = new(), _iconBrush = new();
 
     public ConnectionScene()
     {
@@ -62,7 +64,7 @@ public sealed class ConnectionScene : UserControl
         foreach (var lane in Lanes) for (int i = 0; i < lane.count; i++)
             { var h = new Ellipse(); var k = new Ellipse(); _c.Children.Add(h); _c.Children.Add(k); _parts.Add((h, k, lane.down, i, lane.count, lane.offset)); }
         for (int i = 0; i < _probe.Length; i++) { _probe[i] = new Ellipse(); _c.Children.Add(_probe[i]); }
-        _pulse.StrokeThickness = 1.5; _c.Children.Add(_pulse);
+        _pulse.StrokeThickness = 1.5; _pulse.RenderTransform = _pulseScale; _pulse.RenderTransformOrigin = new Point(0.5, 0.5); _c.Children.Add(_pulse);
         foreach (var b in _burst) { b.StrokeThickness = 2; _c.Children.Add(b); }
         // orb
         _orbGlow.Fill = new RadialGradientBrush { GradientStops = { _ogA, _ogB } }; _c.Children.Add(_orbGlow);
@@ -163,8 +165,18 @@ public sealed class ConnectionScene : UserControl
         var g = new PathGeometry(); g.Figures.Add(f); _iconArc.Data = g; _iconArc.StrokeThickness = _iconLine.StrokeThickness = Math.Max(2, disc * 0.085);
         var f2 = new PathFigure { StartPoint = new Point(0, -r * 1.18) }; f2.Segments.Add(new LineSegment { Point = new Point(0, -r * 0.05) }); var g2 = new PathGeometry(); g2.Figures.Add(f2); _iconLine.Data = g2;
     }
-    static void Place(FrameworkElement e, double x, double y, double r) => Place(e, x, y, r, r);
-    static void Place(FrameworkElement e, double x, double y, double rx, double ry) { e.Width = rx * 2; e.Height = ry * 2; Canvas.SetLeft(e, x - rx); Canvas.SetTop(e, y - ry); }
+    void Place(FrameworkElement e, double x, double y, double r) => Place(e, x, y, r, r);
+    // An element is moved with its composition TRANSLATION, not with Canvas.Left/Top: a layout property makes the canvas measure and arrange again for every one of the ~60 elements on every frame (that was ~11 ms of
+    // UI-thread time per frame, 22 % of a core at 20 frames), a translation only changes the visual. The size is written only when it really changes.
+    readonly HashSet<FrameworkElement> _translated = new(); readonly ScaleTransform _pulseScale = new();
+    // layout position, written only when it changes (an element that also has a scale transform: a translation and a centre point cannot be used together)
+    static void PlaceFixed(FrameworkElement e, double x, double y, double r) { double d = r * 2; if (e.Width != d) e.Width = d; if (e.Height != d) e.Height = d; if (Canvas.GetLeft(e) != x - r) Canvas.SetLeft(e, x - r); if (Canvas.GetTop(e) != y - r) Canvas.SetTop(e, y - r); }
+    void Place(FrameworkElement e, double x, double y, double rx, double ry)
+    {
+        double w = rx * 2, h = ry * 2; if (e.Width != w) e.Width = w; if (e.Height != h) e.Height = h;
+        if (_translated.Add(e)) { Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(e, true); Canvas.SetLeft(e, 0); Canvas.SetTop(e, 0); }
+        e.Translation = new System.Numerics.Vector3((float)(x - rx), (float)(y - ry), 0);
+    }
 
     // ---- input ----
     bool InButton(Point p) => Math.Sqrt(Math.Pow(p.X - _w / 2, 2) + Math.Pow(p.Y - SceneH / 2, 2)) <= R * 0.62;
@@ -182,10 +194,18 @@ public sealed class ConnectionScene : UserControl
     void OnFrame(object? s, object e)
     {
         if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
-        double now = _clock.Elapsed.TotalSeconds, interval = _level > 0.05 || _pressed || _hover ? 1.0 / 58 : 1.0 / 30;
+        double now = _clock.Elapsed.TotalSeconds;
+        // 58 frames a second only while something needs it (traffic, the pointer, connecting, the connect burst); a calm connected picture (slow orbits and a breathing glow) is 20 frames: the owner's idle CPU measurement on 2026-11-29 showed 30 % of a core at 30 frames
+        bool lively = _level > 0.05 || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? 1.0 / 58 : _state == "on" ? (_vm is { WindowActive: false } ? 1.0 / 5 : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
         if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; Frame(false);
     }
     static double TrafficLevel(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
+    // Every write in a frame goes through these: assigning the value a property already has still makes the framework redraw what depends on it (a gradient over a 370 x 170 ellipse every frame), so a write happens only when the value changes.
+    static void SetC(SolidColorBrush b, Color c) { if (b.Color != c) b.Color = c; }
+    static void SetC(GradientStop g, Color c) { if (g.Color != c) g.Color = c; }
+    static void SetO(UIElement e, double v) { if (e.Opacity != v) e.Opacity = v; }
+    static void SetV(UIElement e, Visibility v) { if (e.Visibility != v) e.Visibility = v; }
+    static void SetT(Shape e, double v) { if (e.StrokeThickness != v) e.StrokeThickness = v; }
     void Frame(bool force)
     {
         if (_w < 50) return; double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now;
@@ -193,59 +213,61 @@ public sealed class ConnectionScene : UserControl
         bool on = _state == "on", conn = _state is "connecting" or "stopping";
         double bps = on && _vm != null ? Math.Max(_vm.DownValue, _vm.UpValue) * 125_000 : 0; _level += (TrafficLevel(bps) - _level) * Math.Min(1, dt * 2.5);
         _phDown = (_phDown + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.DownValue * 125_000 ?? 0)))) % 1; _phUp = (_phUp + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.UpValue * 125_000 ?? 0)))) % 1;
-        double load = Math.Clamp((_level - LoadFrom) / (1 - LoadFrom), 0, 1); _stateBrush.Color = _cur; double cx = _w / 2, cy = SceneH / 2;
+        double load = Math.Clamp((_level - LoadFrom) / (1 - LoadFrom), 0, 1); SetC(_stateBrush, _cur); double cx = _w / 2, cy = SceneH / 2;
         // background glow
-        _bgA.Color = A(_cur, on || conn ? 50 : 20); _bgB.Color = A(_cur, on || conn ? 18 : 7); _bgC.Color = A(_cur, 0);
+        SetC(_bgA, A(_cur, on || conn ? 50 : 20)); SetC(_bgB, A(_cur, on || conn ? 18 : 7)); SetC(_bgC, A(_cur, 0));
         // tunnel
-        _dash.Visibility = on ? Visibility.Collapsed : Visibility.Visible; _wide.Visibility = _core.Visibility = _hot.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        _dash.Opacity = conn ? 0.55 : 0.4;
+        SetV(_dash, on ? Visibility.Collapsed : Visibility.Visible); { var vis = on ? Visibility.Visible : Visibility.Collapsed; SetV(_wide, vis); SetV(_core, vis); SetV(_hot, vis); }
+        SetO(_dash, conn ? 0.55 : 0.4);
         if (on)
         {
             var hot = Mix(_cur, Color.FromArgb(255, 255, 255, 255), 0.35); var white = Color.FromArgb(255, 255, 255, 255); var core = load < 0.6 ? Mix(_cur, hot, load / 0.6) : Mix(hot, white, (load - 0.6) / 0.4 * 0.7);
-            _wide.StrokeThickness = 12 + 18 * load; _wide.Opacity = (34 + 70 * load) / 255; _hot.Stroke = new SolidColorBrush(hot); _hot.StrokeThickness = 6 + 8 * load; _hot.Opacity = load > 0.05 ? 60 * load / 255 : 0;
-            _core.Stroke = new SolidColorBrush(core); _core.StrokeThickness = 2.4 + 4.6 * load; _core.Opacity = Math.Min(1, (150 + 100 * load) / 255);
+            SetT(_wide, 12 + 18 * load); SetO(_wide, (34 + 70 * load) / 255); SetC(_hotBrush, hot); _hot.Stroke = _hotBrush; SetT(_hot, 6 + 8 * load); SetO(_hot, load > 0.05 ? 60 * load / 255 : 0);
+            SetC(_coreBrush, core); _core.Stroke = _coreBrush; SetT(_core, 2.4 + 4.6 * load); SetO(_core, Math.Min(1, (150 + 100 * load) / 255));
         }
         // badges
-        var ring = on ? Green : _mutedBrush.Color; _badgeR.Stroke = new SolidColorBrush(A(ring, on ? 170 : 90)); _badgeL.Stroke = _badgeR.Stroke; _badgeL.Fill = _badgeR.Fill = new SolidColorBrush(A(_textBrush.Color, 10));
+        var ring = on ? Green : _mutedBrush.Color; SetC(_ringBrush, A(ring, on ? 170 : 90)); _badgeR.Stroke = _badgeL.Stroke = _ringBrush; SetC(_badgeFill, A(_textBrush.Color, 10)); _badgeL.Fill = _badgeR.Fill = _badgeFill;
         // particles along the tunnel
-        double hide = D * 0.44; var sc = new Point(cx, cy);
+        double hide = D * 0.44; var sc = new Point(cx, cy); SetC(_partDown, _downBrush.Color); SetC(_partUp, Green);
         foreach (var (halo, dot, down, i, n, off) in _parts)
         {
-            if (!on || _samples.Length == 0) { halo.Opacity = dot.Opacity = 0; continue; }
+            if (!on || _samples.Length == 0) { SetO(halo, 0); SetO(dot, 0); continue; }
             double t = ((down ? _phDown : _phUp) + off + (double)i / n) % 1; if (down) t = 1 - t; var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
             double fade = Math.Min(1, Math.Min(t * 8, (1 - t) * 8)); if (Math.Sqrt(Math.Pow(p.X - sc.X, 2) + Math.Pow(p.Y - sc.Y, 2)) < hide) fade *= 0.55;
-            double dy = down ? -3.2 : 3.2, grow = 1 + 0.6 * load; var col = down ? _downBrush.Color : Green;
-            halo.Fill = new SolidColorBrush(col); dot.Fill = halo.Fill; halo.Opacity = 60 * fade / 255; dot.Opacity = 235 * fade / 255; Place(halo, p.X, p.Y + dy, 5.5 * grow); Place(dot, p.X, p.Y + dy, 2.3 * grow);
+            double dy = down ? -3.2 : 3.2, grow = 1 + 0.6 * load; var pb = down ? _partDown : _partUp;
+            halo.Fill = pb; dot.Fill = pb; SetO(halo, 60 * fade / 255); SetO(dot, 235 * fade / 255); Place(halo, p.X, p.Y + dy, 5.5 * grow); Place(dot, p.X, p.Y + dy, 2.3 * grow);
         }
         // probe while connecting
         for (int i = 0; i < _probe.Length; i++)
         {
-            if (!conn || _samples.Length == 0) { _probe[i].Opacity = 0; continue; }
-            double t = (now / PulseS) % 1 - i * 0.018; if (t < 0) { _probe[i].Opacity = 0; continue; } double fade = Math.Pow(1 - i / 10.0, 1.5); var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
-            _probe[i].Fill = _stateBrush; _probe[i].Opacity = 230 * fade / 255; Place(_probe[i], p.X, p.Y, 3.2 * (1 - i / 14.0));
+            if (!conn || _samples.Length == 0) { SetO(_probe[i], 0); continue; }
+            double t = (now / PulseS) % 1 - i * 0.018; if (t < 0) { SetO(_probe[i], 0); continue; } double fade = Math.Pow(1 - i / 10.0, 1.5); var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
+            _probe[i].Fill = _stateBrush; SetO(_probe[i], 230 * fade / 255); Place(_probe[i], p.X, p.Y, 3.2 * (1 - i / 14.0));
         }
         // server pulse
-        if (on) { double ph = (now / (PulseS * 2)) % 1; var rp = Right; Place(_pulse, rp.X, rp.Y, BadgeR * (1 + 0.45 * ph)); _pulse.Opacity = 120 * (1 - ph) / 255; } else _pulse.Opacity = 0;
+        // the pulse ring has ONE size and is scaled by the compositor: resizing a shape every frame makes the app rasterise it again every frame
+        if (on) { double ph = (now / (PulseS * 2)) % 1, rmax = BadgeR * 1.45; var rp = Right; PlaceFixed(_pulse, rp.X, rp.Y, rmax); double k = (1 + 0.45 * ph) / 1.45; _pulseScale.ScaleX = _pulseScale.ScaleY = k; SetO(_pulse, 120 * (1 - ph) / 255); } else SetO(_pulse, 0);
         // connect burst
         double bp = (now - _burstAt) / BurstS;
         for (int k = 0; k < 2; k++)
         {
-            if (bp < 0 || bp > 1) { _burst[k].Opacity = 0; continue; }
-            double ease = 1 - Math.Pow(1 - bp, 3), delay = k == 0 ? 0 : 0.18, local = Math.Clamp((ease - delay) / (1 - delay), 0, 1); if (local <= 0) { _burst[k].Opacity = 0; continue; }
-            double rad = D * 0.4 + local * _w * 0.32; _burst[k].Stroke = new SolidColorBrush(Green); _burst[k].StrokeThickness = k == 0 ? 3 : 1.6; _burst[k].Opacity = 200 * (1 - local) / 255; Place(_burst[k], cx, cy, rad, Math.Min(rad * 0.62, SceneH / 2 - 2));
+            if (bp < 0 || bp > 1) { SetO(_burst[k], 0); continue; }
+            double ease = 1 - Math.Pow(1 - bp, 3), delay = k == 0 ? 0 : 0.18, local = Math.Clamp((ease - delay) / (1 - delay), 0, 1); if (local <= 0) { SetO(_burst[k], 0); continue; }
+            double rad = D * 0.4 + local * _w * 0.32; SetC(_burstBrush, Green); _burst[k].Stroke = _burstBrush; _burst[k].StrokeThickness = k == 0 ? 3 : 1.6; SetO(_burst[k], 200 * (1 - local) / 255); Place(_burst[k], cx, cy, rad, Math.Min(rad * 0.62, SceneH / 2 - 2));
         }
         // orb: glow, track, ring, comet, satellites, disc, icon
         double breath = 0.5 + 0.5 * Math.Sin(2 * Math.PI * now / BreathS); double ga = on ? 55 + 45 * breath : conn ? 40 : 18;
-        _ogA.Color = A(_cur, ga); _ogB.Color = A(_cur, 0); _track.Opacity = 55.0 / 255; _ring.Opacity = on ? 1 : 0;
-        _comet.Visibility = conn ? Visibility.Visible : Visibility.Collapsed; if (conn) { _cometRot.Angle = 360 * ((now / SpinS) % 1); for (int i = 0; i < 6; i++) { _arcs[i].Stroke = _stateBrush; _arcs[i].Opacity = Math.Pow(1 - i / 6.0, 1.6); } }
+        // the glow's gradient keeps its strongest alpha and the breathing is the element's OPACITY (compositor): a gradient that changes every frame is rasterised again every frame
+        SetC(_ogA, A(_cur, 100)); SetC(_ogB, A(_cur, 0)); SetO(_orbGlow, ga / 100.0); SetO(_track, 55.0 / 255); SetO(_ring, on ? 1 : 0);
+        SetV(_comet, conn ? Visibility.Visible : Visibility.Collapsed); if (conn) { _cometRot.Angle = 360 * ((now / SpinS) % 1); for (int i = 0; i < 6; i++) { _arcs[i].Stroke = _stateBrush; SetO(_arcs[i], Math.Pow(1 - i / 6.0, 1.6)); } }
         for (int i = 0; i < 3; i++)
         {
-            if (!on) { _satHalo[i].Opacity = _satDot[i].Opacity = 0; continue; }
+            if (!on) { SetO(_satHalo[i], 0); SetO(_satDot[i], 0); continue; }
             var (orbit, period, phase, dot) = Sats[i]; double ang = phase + 2 * Math.PI * now / period; double x = cx + Math.Cos(ang) * R * orbit, y = cy + Math.Sin(ang) * R * orbit;
-            _satHalo[i].Fill = _stateBrush; _satDot[i].Fill = _stateBrush; _satHalo[i].Opacity = 60.0 / 255; _satDot[i].Opacity = 1; Place(_satHalo[i], x, y, dot * 2.2); Place(_satDot[i], x, y, dot);
+            _satHalo[i].Fill = _stateBrush; _satDot[i].Fill = _stateBrush; SetO(_satHalo[i], 60.0 / 255); SetO(_satDot[i], 1); Place(_satHalo[i], x, y, dot * 2.2); Place(_satDot[i], x, y, dot);
         }
-        double disc = R * (_pressed ? 0.47 : 0.5); Place(_disc, cx, cy, disc); _disc.Fill = new SolidColorBrush(A(_cur, _hover ? 60 : 34)); _disc.Opacity = 1; _disc.Stroke = new SolidColorBrush(A(_cur, 150));
-        var iconCol = _state == "off" ? _textBrush.Color : _cur; _iconArc.Stroke = _iconLine.Stroke = new SolidColorBrush(iconCol);
+        double disc = R * (_pressed ? 0.47 : 0.5); Place(_disc, cx, cy, disc); SetC(_discFill, A(_cur, _hover ? 60 : 34)); _disc.Fill = _discFill; SetO(_disc, 1); SetC(_discStroke, A(_cur, 150)); _disc.Stroke = _discStroke;
+        var iconCol = _state == "off" ? _textBrush.Color : _cur; SetC(_iconBrush, iconCol); _iconArc.Stroke = _iconLine.Stroke = _iconBrush;
         if (!force && settled && _state == "off" && bp > 1 && !_hover && !_pressed) Stop();
     }
 }
