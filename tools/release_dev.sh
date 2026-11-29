@@ -19,7 +19,7 @@ else step "sync only (SKIP_TESTS: the suite of this exact commit was run just no
 if [ -n "$EXTRA" ]; then sh tools/win10_test.sh "$EXTRA" > "$LOG.extra" 2>&1 || true; grep -E "Всего|Пройдено|Не пройдено" "$LOG.extra" | sort -u; grep -q "\[FAIL\]" "$LOG.extra" && { echo "FAILED (extra filter)"; grep "\[FAIL\]" "$LOG.extra" | sort -u; exit 3; }; fi
 step "pack on win10"
 ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\tools\\win10_pack.ps1 -Version $VER ${LIGHT:+-Light}" > "$LOG.pack" 2>&1
-ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f cp866 -t utf-8 | grep -q "^.* OK$" || { echo "PACK FAILED"; ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' | iconv -f cp866 -t utf-8 | grep -i "FAILED\|error CS" | head -5; exit 4; }
+ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f cp866 -t utf-8 -c | tr -d "\r" | grep -q "^.* OK$" || { echo "PACK FAILED"; ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' | iconv -f cp866 -t utf-8 | grep -i "FAILED\|error CS" | head -5; exit 4; }
 step "copy the files"
 DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
 FILES="package-$ASM.pack update-manifest.json"; [ -n "$LIGHT" ] || FILES="$FILES SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe"
