@@ -37,6 +37,14 @@ public sealed class TrayMenuWindow : Window
         Hide();
     }
 
+    /// Screenshot runs only: where the menu lands for a click at `cursor`, and whether it is wholly inside the work area (the screen without the taskbar).
+    public async Task<string> PlacementAsync(System.Drawing.Point cursor)
+    {
+        ShowAt(cursor); await Task.Delay(500); var r = AppWindow.Position; var sz = AppWindow.Size; var work = DisplayArea.GetFromPoint(new PointInt32(cursor.X, cursor.Y), DisplayAreaFallback.Nearest).WorkArea; Hide();
+        bool inside = r.X >= work.X && r.Y >= work.Y && r.X + sz.Width <= work.X + work.Width && r.Y + sz.Height <= work.Y + work.Height;
+        return $"click at {cursor.X},{cursor.Y}: window {r.X},{r.Y} {sz.Width}x{sz.Height}, work area {work.X},{work.Y} {work.Width}x{work.Height}: inside={inside}";
+    }
+
     public void Hide() { try { AppWindow.Hide(); } catch (Exception) { } }
 
     /// Show the menu next to the icon: above the point when the taskbar is at the bottom, below it otherwise, always inside the screen.
@@ -46,16 +54,17 @@ public sealed class TrayMenuWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); double scale = Math.Max(96, GetDpiForWindow(hwnd)) / 96.0;
         _list.Measure(new Windows.Foundation.Size(WidthDip, double.PositiveInfinity)); int w = (int)(WidthDip * scale), h = (int)((_list.DesiredSize.Height + 16) * scale);
         var work = DisplayArea.GetFromPoint(new PointInt32(cursor.X, cursor.Y), DisplayAreaFallback.Nearest).WorkArea;
-        int x = Math.Clamp(cursor.X - w / 2, work.X + 8, Math.Max(work.X + 8, work.X + work.Width - w - 8));
-        int y = cursor.Y - h - 10 >= work.Y ? cursor.Y - h - 10 : Math.Min(cursor.Y + 10, work.Y + work.Height - h - 8);
-        AppWindow.MoveAndResize(new RectInt32(x, y, w, h)); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd);
+        // The work area is the screen WITHOUT the taskbar: the menu is always placed inside it, so it can never slide under the taskbar (the icon is IN the taskbar, so «above the cursor» alone put the bottom edge behind it).
+        (int X, int Y) Where(int height) => (Math.Clamp(cursor.X - w / 2, work.X + 8, Math.Max(work.X + 8, work.X + work.Width - w - 8)), Math.Clamp(cursor.Y - height - 10, work.Y + 8, Math.Max(work.Y + 8, work.Y + work.Height - height - 8)));
+        var (x, y) = Where(h);
+        AppWindow.MoveAndResize(new RectInt32(x, y, w, Math.Min(h, work.Height - 16))); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd);
         // The first measure above is only a guess (the buttons have no template before they are shown): once the real layout exists, fit the window to it, keeping it inside the screen.
         void Fit(object? _, object __)
         {
             _list.LayoutUpdated -= Fit; if (_list.ActualHeight < 10) return;
             int real = (int)((_list.ActualHeight + 16) * scale); if (Math.Abs(real - h) < 3) return;
-            int top = cursor.Y - real - 10 >= work.Y ? cursor.Y - real - 10 : Math.Min(cursor.Y + 10, work.Y + work.Height - real - 8);
-            AppWindow.MoveAndResize(new RectInt32(x, Math.Max(work.Y, top), w, Math.Min(real, work.Height)));
+            var (fx, fy) = Where(real);
+            AppWindow.MoveAndResize(new RectInt32(fx, fy, w, Math.Min(real, work.Height - 16)));
         }
         _list.LayoutUpdated += Fit;
     }

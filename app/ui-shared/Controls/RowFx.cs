@@ -20,12 +20,22 @@ public static class RowFx
     }
     static readonly DependencyProperty OwnerProperty = DependencyProperty.RegisterAttached("Owner", typeof(object), typeof(RowFx), new PropertyMetadata(null));
 
+    static readonly DependencyProperty FitHookedProperty = DependencyProperty.RegisterAttached("FitHooked", typeof(bool), typeof(RowFx), new PropertyMetadata(false));
+    /// The tint, the line and the bar reach the WHOLE width of the list item, edge to edge and square: the row's content is inset by the item's padding (16) and by the group indent, and the tint used to stop at that inset with rounded ends.
+    static void Fit(Grid row)
+    {
+        double left = -(row.Margin.Left + 16);
+        if (Part(row, "wash") is { } wash) wash.Margin = new Thickness(left, 0, -16, 0);
+        if (Part(row, "underline") is { } line) line.Margin = new Thickness(left, 0, -16, 0);
+        if (Part(row, "bar") is { } bar) bar.Margin = new Thickness(left, 0, 0, 0);
+        if (!(bool)row.GetValue(FitHookedProperty)) { row.SetValue(FitHookedProperty, true); row.RegisterPropertyChangedCallback(FrameworkElement.MarginProperty, (_, _) => Fit(row)); }
+    }
     static FrameworkElement? Part(Grid g, string tag) { foreach (var c in g.Children) if (c is FrameworkElement f && (f.Tag as string) == tag) return f; return null; }
 
     static void OnState(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Grid row || Part(row, "wash") is not Border wash || Part(row, "underline") is not Border line) return;
-        var state = (string)e.NewValue; var server = (row.DataContext as Kvn.Core.ServerRow)?.Server; var same = server is not null && ReferenceEquals(row.GetValue(OwnerProperty), server); row.SetValue(OwnerProperty, server);
+        Fit(row); var state = (string)e.NewValue; var server = (row.DataContext as Kvn.Core.ServerRow)?.Server; var same = server is not null && ReferenceEquals(row.GetValue(OwnerProperty), server); row.SetValue(OwnerProperty, server);
         var brush = state.Length > 0 ? new RowBarBrushConverter().Conv(state, null) as Brush : null;
         if (state.Length > 0) { wash.Background = new RowBrushConverter().Conv(state, null) as Brush; line.Background = brush; }
         var scale = line.RenderTransform as ScaleTransform ?? new ScaleTransform(); line.RenderTransform = scale; line.RenderTransformOrigin = new Windows.Foundation.Point(0, 0.5);

@@ -328,6 +328,11 @@ public sealed partial class MainWindow : Window
         {
             await Task.Delay(1500);
             { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-off.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); var da = Microsoft.UI.Windowing.DisplayArea.Primary; var wa = da.WorkArea; var ob = da.OuterBounds;
+              var lines = new List<string> { $"screen {ob.Width}x{ob.Height}, work area {wa.X},{wa.Y} {wa.Width}x{wa.Height} (taskbar takes the rest)" };
+              foreach (var pt in new[] { new System.Drawing.Point(wa.X + wa.Width - 120, wa.Y + wa.Height + Math.Max(4, (ob.Height - wa.Height) / 2)), new System.Drawing.Point(wa.X + wa.Width - 120, wa.Y + wa.Height + 2), new System.Drawing.Point(wa.X + 10, wa.Y + wa.Height + 6), new System.Drawing.Point(wa.X + wa.Width / 2, wa.Y - 4), new System.Drawing.Point(wa.X + wa.Width + 4, wa.Y + wa.Height / 2), new System.Drawing.Point(wa.X - 2, wa.Y + 40) })
+                  lines.Add(await tm.PlacementAsync(pt));
+              File.WriteAllLines(Path.Combine(dir, $"{theme}-tray-placement.txt"), lines); tm.Close(); }
             _vm.ConnectCmd.Execute(null); await Task.Delay(700);
             { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connecting.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
             await Task.Delay(5000);
