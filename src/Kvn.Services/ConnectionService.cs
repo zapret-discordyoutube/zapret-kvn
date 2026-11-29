@@ -71,6 +71,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// A new connect attempt began (its number): the notice of the previous failure leaves the screen.
     public event Action<int>? AttemptStarted;
     int _attemptNumber;
+    /// TEST AID for the CPU measurements (KVN_PERF_BISECT, never set in a normal run): T = no traffic stream, P = no per-program traffic polling.
+    static readonly string Bisect = Environment.GetEnvironmentVariable("KVN_PERF_BISECT") ?? "";
     /// Core error lines of the whole run, for the support archive.
     public Kvn.Cores.RuntimeErrors.Journal ErrorJournal { get; } = new();
     /// Test seam: how the direct routes reach the API (null: the real ones). A test makes them fail like a provider that resets the request; the registration through the VPN stays real.
@@ -291,9 +293,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
                     _clusters = new DeadVideoClusterTracker();
-                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
+                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; if (!Bisect.Contains('T')) _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
                     History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
-                    var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
+                    var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;

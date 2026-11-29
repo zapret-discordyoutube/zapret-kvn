@@ -233,7 +233,7 @@ public sealed partial class MainWindow : Window
         var key = on ? "on" : busy ? "busy" : "off";
         if (key == _chipState) return;
         bool first = _chipState.Length == 0; _chipState = key;
-        if (key == "off") Anim.Stop(StatusDot, "Opacity", 1); else Anim.Run(StatusDot, "Opacity", 1, 0.3, busy ? 600 : 1500, loop: true, reverse: true);
+        if (key != "busy") Anim.Stop(StatusDot, "Opacity", 1); else Anim.Run(StatusDot, "Opacity", 1, 0.3, 600, loop: true, reverse: true);   // only a connection in progress pulses: an endless animation keeps the window drawing at the screen's refresh rate for as long as the VPN is up
         if (!first && StatusChip.RenderTransform is ScaleTransform st) { Anim.Run(st, "ScaleX", 1, 1.1, 170, reverse: true); Anim.Run(st, "ScaleY", 1, 1.1, 170, reverse: true); }
     }
 
@@ -291,10 +291,11 @@ public sealed partial class MainWindow : Window
 
     // One line a minute in the journal: how much CPU the app itself used, in what state the window and the connection were, and which graphics adapter the picture runs on. It lets a person (or a report) say what the
     // app costs on THEIR machine without any tool: the same numbers as Task Manager, taken over a minute (the first measurement of 2026-11-29 showed 27 % of a core on a machine without a GPU).
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     void StartPerfLog()
     {
-        if (!_vm.Persist) return;
+        if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();
         using (var p0 = System.Diagnostics.Process.GetCurrentProcess()) _perfCpu = p0.TotalProcessorTime; _perfAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
         _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
@@ -305,6 +306,11 @@ public sealed partial class MainWindow : Window
                 using var p = System.Diagnostics.Process.GetCurrentProcess(); var cpu = p.TotalProcessorTime; long now = System.Diagnostics.Stopwatch.GetTimestamp(); double wall = (now - _perfAt) / (double)System.Diagnostics.Stopwatch.Frequency;
                 double pct = wall > 1 ? (cpu - _perfCpu).TotalSeconds / wall * 100 : 0; _perfCpu = cpu; _perfAt = now;
                 string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
+                // who spends it: the interface thread, the busiest other thread (by its system id) and the rest — a CPU number alone cannot say where it goes
+                double uiPct = 0, topPct = 0, restPct = 0; int topId = 0; var now2 = new Dictionary<int, double>();
+                foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; } else restPct += d; }
+                _perfThreads = now2;
+                _vm.Log("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
                 _vm.Log("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {_vm.StateKey}; страница: {_key}; кадров анимации подключения за минуту: {Kvn.Ui.Controls.ConnectionScene.FramesDrawn - _perfFrames}"); _perfFrames = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
             }
             catch (Exception) { }
