@@ -8,7 +8,7 @@
       <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Margin="8,0,0,0" Width="160"/>
       <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" Spacing="4">
         <Button x:Name="ViewBtn" Padding="12,0" ToolTipService.ToolTip="Группировка, сортировка и фильтры"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E71D" Size="14"/><TextBlock Text="Вид"/></StackPanel></Button>
-        <ToggleButton Style="{StaticResource ChipToggle}" IsChecked="{Binding Cfg.FoldersOn, Mode=TwoWay}" ToolTipService.ToolTip="Папки: открывать группы по одной"><Icon Glyph="E8B7" Size="14"/></ToggleButton>
+        <ToggleButton x:Name="FoldersBtn" Style="{StaticResource ChipToggle}" IsChecked="{Binding Cfg.FoldersOn, Mode=TwoWay}" AutomationProperties.Name="Папки" AutomationProperties.HelpText="Открывать группы серверов по одной, как папки" ToolTipService.ToolTip="Папки: открывать группы по одной"><Icon Glyph="E8B7" Size="14"/></ToggleButton>
       </StackPanel>
       <ToggleButton Grid.Column="3" Style="{StaticResource ChipToggle}" Content="★" IsChecked="{Binding FavOnly, Mode=TwoWay}" Margin="8,0,0,0" ToolTipService.ToolTip="Только избранные"/>
       <Button Grid.Column="4" Command="{Binding PingAllCmd}" Content="{Binding PingAllText}" Margin="8,0,0,0" Padding="14,0"/>

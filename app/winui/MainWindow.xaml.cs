@@ -162,7 +162,15 @@ public sealed partial class MainWindow : Window
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
         var esc = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };   // Esc closes the open folder of the server list (not while a text box or a popup has the key)
-        esc.Invoked += (_, e) => { if (_page != null || _vm.ChartOpen || _key != "servers" || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox or PasswordBox or AutoSuggestBox) return; if (_vm.GoUp()) e.Handled = true; }; Root.KeyboardAccelerators.Add(esc);
+        esc.Invoked += (_, e) =>
+        {
+            // A hover tip is a popup too, but it never owns the key: only a real popup (a menu, a flyout, a drop-down list) does
+            var open = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Where(p => p.Child is not Microsoft.UI.Xaml.Controls.ToolTip).ToList();
+            var focus = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot);
+            _vm.Log("INFO", "ui", $"Esc: page={_page != null} chart={_vm.ChartOpen} key={_key} popups={string.Join(",", open.Select(p => p.Child?.GetType().Name))} focus={focus?.GetType().Name} inFolder={_vm.InFolder}");
+            if (_page != null || _vm.ChartOpen || _key != "servers" || open.Count > 0 || focus is TextBox or PasswordBox or AutoSuggestBox) return;
+            if (_vm.GoUp()) e.Handled = true;
+        }; Root.KeyboardAccelerators.Add(esc);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
     }
