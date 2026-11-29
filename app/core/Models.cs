@@ -46,6 +46,9 @@ public sealed class ServerItem : Obs
     bool _target;
     public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark), nameof(RowState)); } }
     /// The server the VPN is being connected to right now (the moment of a switch).
+    double _connProgress; string _connStage = "";
+    /// While this server is being connected to: how far the real attempt has come (0..1) and what it is doing now. The underline of its row grows with it and never goes back.
+    public double ConnectProgress { get => _connProgress; set => Set(ref _connProgress, value); } public string ConnectStage { get => _connStage; set => Set(ref _connStage, value); }
     public bool IsTarget { get => _target; set { if (Set(ref _target, value)) Raise(nameof(RowState)); } }
     /// "current" (connected), "target" (connecting) or "": what the colour of the row says.
     public string RowState => _cur ? "current" : _target ? "target" : "";

@@ -34,6 +34,12 @@ public sealed partial class MainWindow : Window
             }
             Go(parts[0], t);
         };
+        // A section with sub-pages is OPEN whenever the person is inside it, and a click on its name opens it (it never closes it): the sub-pages must always be one click away (owner, 2026-11-29).
+        NavigationViewItem? SectionOf(object? sel) => sel is not NavigationViewItem it ? null : NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(x => ReferenceEquals(x, it) || x.MenuItems.Contains(it));
+        void KeepSectionOpen() { if (SectionOf(NavView.SelectedItem) is { } sec && sec.MenuItems.Count > 0 && !sec.IsExpanded) sec.IsExpanded = true; }
+        NavView.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(KeepSectionOpen);
+        NavView.ItemInvoked += (_, e) => { if (e.InvokedItemContainer is NavigationViewItem inv && inv.MenuItems.Count > 0 && !((string)inv.Tag).Contains('/')) { inv.IsExpanded = true; DispatcherQueue.TryEnqueue(() => inv.IsExpanded = true); } };
+        NavView.Collapsed += (_, e) => { if (e.CollapsedItemContainer is NavigationViewItem closed && ReferenceEquals(SectionOf(NavView.SelectedItem), closed)) DispatcherQueue.TryEnqueue(() => closed.IsExpanded = true); };
         SetupSearch();
         ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bool win11 = Environment.OSVersion.Version.Build >= 22000;
@@ -318,6 +324,29 @@ public sealed partial class MainWindow : Window
     {
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_TRAY") == "1")
+        {
+            await Task.Delay(1500);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-off.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            _vm.ConnectCmd.Execute(null); await Task.Delay(700);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connecting.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            await Task.Delay(5000);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connected.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")
+        {   // the rows of the server list through a real connection and a real switch: off, connecting, connected (green, in its own place), switching (amber + line), switched
+            Open("servers/list"); await Task.Delay(1500); var firstRows = _vm.Rows.Where(r => r.Server != null).Take(8).ToList();
+            async Task Shot(string name, int wait) { await Task.Delay(wait); await Save(Path.Combine(dir, $"{theme}-rows-{name}.png")); File.AppendAllText(Path.Combine(dir, "rows.log"), $"{name}: state={_vm.State} current={_vm.CurrentServer?.Name} flags={string.Join(",", _vm.All.Where(x => x.IsCurrent || x.IsTarget).Select(x => (x.IsCurrent ? "green:" : "amber:") + x.Name + ":" + x.ConnectProgress.ToString("0.00")))}\n"); }
+            await Shot("1-off", 0);
+            _vm.SelectedRow = firstRows[2]; _vm.ConnectSelectedCmd.Execute(null); await Shot("2-connecting", 250); await Shot("3-connecting-later", 500);
+            for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            await Shot("4-connected", 600);
+            _vm.SelectedRow = firstRows[4]; _vm.ConnectSelectedCmd.Execute(null); await Shot("5-switching", 150);
+            for (int i = 0; i < 40 && !(_vm.State == Kvn.Core.ConnState.On && _vm.All.Any(x => x.IsCurrent && x.Name == firstRows[4].Server!.Name)); i++) await Task.Delay(250);
+            await Shot("6-switched", 500);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
         {
             Open("updates"); await Task.Delay(1200);

@@ -21,7 +21,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
     ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
     public LinkState State { get; private set; } = LinkState.Off;
-    public StoredServer? Current { get; private set; }
+    /// The server the running link (or the attempt) belongs to: THE source of truth for which row is highlighted. Every change is announced.
+    public StoredServer? Current { get => _current; private set { _current = value; CurrentChanged?.Invoke(value); } } StoredServer? _current;
+    public event Action<StoredServer?>? CurrentChanged;
     public TunnelMode Mode { get; private set; }
     public int HttpPort => _session?.HttpPort ?? 0;
     /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
@@ -40,6 +42,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The person's switch «Системный прокси Windows»: off = the proxy ports still listen for programs that are set up by hand, but Windows' own proxy setting is not touched.
     public bool SystemProxyEnabled { get; set; } = true;
     public event Action<LinkState>? StateChanged;
+    /// The REAL stages of a connection attempt, from the start to the end: a share 0..1 that never goes back within an attempt, and the words for the stage (the row of the server, the dashboard and the tray show them).
+    public event Action<double, string>? Progress; double _stageShare;
+    void Stage(double share, string text) { if (share > _stageShare) _stageShare = share; Progress?.Invoke(_stageShare, text); }
     public event Action<SessionEvent>? Log;
     public event Action<TrafficSample>? Traffic;
     /// The tunnel ended by itself (a core died): the reason, already cleaned up.
@@ -226,12 +231,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         try
         {
             if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
-            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct); _stageShare = 0; Stage(0.04, "Готовлю подключение"); Log?.Invoke(new SessionEvent(DateTime.Now, "start", $"Подключаюсь к серверу «{server.Name}» ({server.Server}), попытка {_attemptNumber + 1}"));   // the NAME next to the address (the file journal masks the address): an archive is readable without guessing
             var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber); AttemptStarted?.Invoke(attemptNumber);
             ConnectionSession? session = null;
             try
             {
-                _warpActive = await PrepareWarpAsync(_connectCts.Token);
+                _warpActive = await PrepareWarpAsync(_connectCts.Token); Stage(0.10, "Читаю настройки и шаблон");
                 paths.EnsureTemplate();
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var bundle = new CoreBundle(paths.CoreDirectory);
@@ -246,6 +251,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     if (!zapret.Available) { if (zapret.Required(node)) throw new ZapretException("Не найден winws2.exe: обход Zapret для этого сервера включён, поэтому VPN не запускается"); }
                     else await zapret.PrepareAsync(node, _connectCts.Token);
                 }
+                Stage(0.18, "Обход и маскировка готовы");
                 var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort) };
                 bool v6 = ServerIpv6First && UplinkIpv6.Has();
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
@@ -265,7 +271,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
                     foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
                 }
-                SlotPlans = slotPlans;
+                SlotPlans = slotPlans; Stage(0.34, "План подключения собран");
                 if (_warpActive is { Length: > 0 } warpDir)
                 {
                     var profile = Path.Combine(warpDir, WarpDelivery.AccountFile);
@@ -274,13 +280,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 else _hop = null;
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal };
-                session.Event += OnSessionEvent;
-                await session.StartAsync(plan, _connectCts.Token);
+                session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
+                await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
-                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) _proxy.Enable("127.0.0.1", session.HttpPort);
+                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); _proxy.Enable("127.0.0.1", session.HttpPort); }
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
@@ -289,7 +295,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
                     var collector = new ProcessTrafficCollector(); _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (text, seconds) => ObserveClusters(text, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
-                Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
                     Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
                 if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }
@@ -309,6 +315,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     void OnSessionEvent(SessionEvent e)
     {
         Log?.Invoke(e);
+        if (State == LinkState.Connecting) { if (e.Kind == "start") Stage(Math.Min(0.76, _stageShare + 0.12), e.Text); else if (e.Kind == "connected") Stage(0.80, "Соединение поднято, проверяю связь"); }
         if (_hop is { } hop && e.Kind == "log")
         {
             if (hop.Timeline(e.Text, _hopClock.Elapsed.TotalSeconds) is { } step) Log?.Invoke(new SessionEvent(DateTime.Now, "warp", "[warp-entry] " + step));

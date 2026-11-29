@@ -24,6 +24,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
         if (Root is null) throw new UpdateException("копия программы лежит не в папке пакета", "layout"); var manifest = signed.Manifest;
         var packUrl = signed.UrlOf(manifest.Pack?.Name ?? ""); if (packUrl.Length == 0) throw new UpdateException("в выпуске нет архива файлов, названного в списке", "feed");
         var stage = AppSwap.StagePath(Root); Directory.CreateDirectory(Path.Combine(Root, AppSwap.UpdateDir));
+        AppSwap.InvalidateStaged(Root);   // from here on nothing is «staged» until the whole folder has been built and verified
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { Neighbours = neighbours ?? Array.Empty<Neighbour>(), WorkDirectory = Path.Combine(Root, AppSwap.UpdateDir, "peer-work") };
         await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, stage, progress, ct);
         File.WriteAllBytes(NextPath, signed.Raw); File.WriteAllText(NextPath + ".sig", signed.Signature);   // becomes the list the sharing serves once the new version has started

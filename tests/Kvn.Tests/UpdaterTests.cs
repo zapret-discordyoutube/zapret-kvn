@@ -174,6 +174,33 @@ public class UpdaterTests : IDisposable
         finally { FreeLibrary(module); }
     }
 
+    /// The owner's PC, 2026-11-29: a second staging failed halfway, the journal still said «staged» over a folder with 101 of 929 files, the launcher swapped it in and there was no program: «Не найдена папка app рядом с ZapretKVN.exe».
+    [RealPackagesFact]
+    public async Task A_staging_that_fails_halfway_leaves_nothing_staged_and_a_partial_folder_is_never_swapped_in()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var oldFiles = Files(app); var (dir, _) = Release.Value; var plan = UpdatePlan.Make(manifest, oldFiles);
+        // what the app does first when it stages again, then a download whose bytes are wrong halfway
+        AppSwap.InvalidateStaged(root); Assert.Equal("idle", AppSwap.Read(root)!.Phase); Assert.False(File.Exists(AppSwap.CompletePath(root)));
+        var victim = plan.Fetch.OrderByDescending(f => f.ZSize).First();
+        using (var hacked = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)) { FlipAt = victim.Offset + victim.ZSize / 2 })
+            await Assert.ThrowsAsync<UpdateException>(() => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, hacked.Url, app, AppSwap.StagePath(root)));
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.True(File.Exists(Path.Combine(app, "ZapretKVN.exe"))); Assert.Equal(oldFiles.Count, Files(app).Count);
+        // and even if a journal says «staged» over a folder that is not whole (the old behaviour), the swap refuses it and the working app stays
+        var (root2, manifest2) = await RootWithStage(); File.Delete(Path.Combine(AppSwap.StagePath(root2), "ZapretKVN.exe")); var before = Files(AppSwap.AppPath(root2)).Count;
+        Assert.Equal(SwapOutcome.Failed, AppSwap.Resolve(root2)); Assert.True(File.Exists(Path.Combine(AppSwap.AppPath(root2), "ZapretKVN.exe"))); Assert.Equal(before, Files(AppSwap.AppPath(root2)).Count); Assert.False(Directory.Exists(AppSwap.StagePath(root2)));
+        var (root3, _) = await RootWithStage(); File.Delete(AppSwap.CompletePath(root3));   // no «verified whole» marker: not swapped either
+        Assert.Equal(SwapOutcome.Failed, AppSwap.Resolve(root3)); Assert.True(File.Exists(Path.Combine(AppSwap.AppPath(root3), "ZapretKVN.exe")));
+    }
+
+    [RealPackagesFact]
+    public async Task An_app_folder_without_the_program_brings_the_previous_version_back_at_once()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(AppSwap.AppPath(root)); Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(AppSwap.Repair(root));   // a good app: nothing to repair
+        File.Delete(Path.Combine(AppSwap.AppPath(root), "ZapretKVN.exe"));   // the broken swap of the field report
+        Assert.True(AppSwap.Repair(root)); var back = Files(AppSwap.AppPath(root)); Assert.Equal(oldFiles.Count, back.Count); Assert.All(oldFiles, kv => Assert.Equal(kv.Value.Sha256, back[kv.Key].Sha256));
+        Assert.True(AppSwap.IsBad(root, manifest.Version));
+    }
+
     [RealPackagesFact]
     public async Task A_build_that_never_confirms_itself_is_rolled_back_to_the_previous_folder_and_not_offered_again()
     {
@@ -379,7 +406,7 @@ public class PackCacheTests : IDisposable
 public class ApplyAtLoginTests : IDisposable
 {
     readonly string _root = Path.Combine(Path.GetTempPath(), "kvn-login-" + Guid.NewGuid().ToString("N")[..8]);
-    public ApplyAtLoginTests() { Directory.CreateDirectory(AppSwap.AppPath(_root)); Directory.CreateDirectory(AppSwap.StagePath(_root)); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "a.txt"), "new"); }
+    public ApplyAtLoginTests() { Directory.CreateDirectory(AppSwap.AppPath(_root)); Directory.CreateDirectory(AppSwap.StagePath(_root)); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "a.txt"), "new"); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "ZapretKVN.exe"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "ZapretKVN.exe"), "new"); }
     public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
 
     [Fact]

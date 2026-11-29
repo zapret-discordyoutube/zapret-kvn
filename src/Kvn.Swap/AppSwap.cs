@@ -14,9 +14,11 @@ public enum SwapOutcome { Nothing, Swapped, StillRunning, Launch, Confirmed, Rol
 public static class AppSwap
 {
     public const string App = "app", Prev = "app.prev", Bad = "app.bad", UpdateDir = "update", StageDir = "stage", JournalName = "journal.json", OkName = "ok", LauncherName = "ZapretKVN.exe";
-    public const int MaxUnconfirmedStarts = 3; public const string ApplyAtLogin = "login";
+    public const int MaxUnconfirmedStarts = 3; public const string CompleteName = "stage.complete"; public const string ApplyAtLogin = "login";
 
     public static string AppPath(string root) => Path.Combine(root, App);
+    /// Written only when the staged folder has been built AND verified against the signed list: the version it holds. A staged folder without it, or with another version, is never swapped in.
+    public static string CompletePath(string root) => Path.Combine(root, UpdateDir, CompleteName);
     public static string StagePath(string root) => Path.Combine(root, UpdateDir, StageDir);
     static string JournalPath(string root) => Path.Combine(root, UpdateDir, JournalName);
     static string OkPath(string root) => Path.Combine(root, UpdateDir, OkName);
@@ -50,12 +52,30 @@ public static class AppSwap
     }
 
     /// The new folder is built and verified in `update\stage`: record it so the launcher swaps it in.
-    public static void MarkStaged(string root, string version, string applyAt = "") { var old = Read(root); Write(root, new SwapJournal("staged", version, 0, old?.BadVersion ?? "", applyAt)); try { File.Delete(OkPath(root)); } catch (IOException) { } }
+    public static void MarkStaged(string root, string version, string applyAt = "") { Directory.CreateDirectory(Path.Combine(root, UpdateDir)); File.WriteAllText(CompletePath(root), version, new UTF8Encoding(false)); var old = Read(root); Write(root, new SwapJournal("staged", version, 0, old?.BadVersion ?? "", applyAt)); try { File.Delete(OkPath(root)); } catch (IOException) { } }
 
     /// The running app says it is healthy (it reached its window and stayed up): the swap is confirmed for the next launcher start.
     public static void WriteOk(string root, string version) { Directory.CreateDirectory(Path.Combine(root, UpdateDir)); File.WriteAllText(OkPath(root), version, new UTF8Encoding(false)); }
 
     public static bool IsBad(string root, string version) => Read(root) is { } j && j.BadVersion.Length > 0 && j.BadVersion == version;
+
+    /// A new staging begins: whatever was staged before is no longer a complete folder (it is about to be deleted and rebuilt), so the claim «staged» is withdrawn FIRST. Found on the owner's PC (2026-11-29): a second staging failed halfway, the journal still said
+    /// «staged» over a folder with 101 of 929 files, the launcher swapped it in and the app had no ZapretKVN.exe.
+    public static void InvalidateStaged(string root)
+    {
+        try { File.Delete(CompletePath(root)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (Read(root) is { Phase: "staged" } j) Write(root, j with { Phase = "idle" });
+    }
+
+    /// The app folder has no program in it (a swap that went wrong, or files lost): bring the previous generation back at once instead of waiting for three failed starts. True when a working folder is there afterwards.
+    public static bool Repair(string root)
+    {
+        string exe = Path.Combine(AppPath(root), LauncherNameOfApp);
+        if (File.Exists(exe)) return true;
+        var prevExe = Path.Combine(root, Prev, LauncherNameOfApp); if (!File.Exists(prevExe)) return false;
+        var j = Read(root) ?? new SwapJournal("swapped", ""); Rollback(root, j); return File.Exists(exe);
+    }
+    const string LauncherNameOfApp = "ZapretKVN.exe";
 
     /// Called by the launcher before it starts the app. Never throws for a busy folder: that is `StillRunning` (the caller may wait and ask again).
     public static SwapOutcome Resolve(string root, bool loginStart = true)
@@ -79,10 +99,14 @@ public static class AppSwap
     {
         string app = AppPath(root), prev = Path.Combine(root, Prev), stage = StagePath(root);
         if (!Directory.Exists(stage) || !Directory.Exists(app)) { Write(root, j with { Phase = "failed" }); return SwapOutcome.Failed; }
+        // only a folder that was verified whole may replace the working one: the marker names this version and the program is in it
+        string marker = ""; try { marker = File.ReadAllText(CompletePath(root)).Trim(); } catch (IOException) { }
+        if (marker != j.Version || !File.Exists(Path.Combine(stage, LauncherNameOfApp))) { Write(root, j with { Phase = "failed" }); TryDelete(stage); return SwapOutcome.Failed; }
         if (!TryDelete(prev)) return SwapOutcome.StillRunning;
         try { Directory.Move(app, prev); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SwapOutcome.StillRunning; }   // a folder with a running exe cannot be renamed: that is the check
         try { Directory.Move(stage, app); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { try { Directory.Move(prev, app); } catch (Exception) { } Write(root, j with { Phase = "failed" }); return SwapOutcome.Failed; }
+        try { File.Delete(CompletePath(root)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Write(root, j with { Phase = "swapped", Attempts = 0 }); return SwapOutcome.Swapped;
     }
 

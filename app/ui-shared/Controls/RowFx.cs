@@ -9,6 +9,15 @@ public static class RowFx
     public static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached("State", typeof(string), typeof(RowFx), new PropertyMetadata("", OnState));
     public static string GetState(DependencyObject o) => (string)o.GetValue(StateProperty);
     public static void SetState(DependencyObject o, string v) => o.SetValue(StateProperty, v);
+    /// The real progress of the connection attempt of the server in this row (0..1): the underline is that long, it only grows during the attempt.
+    public static readonly DependencyProperty ProgressProperty = DependencyProperty.RegisterAttached("Progress", typeof(double), typeof(RowFx), new PropertyMetadata(0.0, OnProgress));
+    public static double GetProgress(DependencyObject o) => (double)o.GetValue(ProgressProperty);
+    public static void SetProgress(DependencyObject o, double v) => o.SetValue(ProgressProperty, v);
+    static void OnProgress(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not Grid row || GetState(row) != "target" || Part(row, "underline") is not Border line || line.RenderTransform is not ScaleTransform scale) return;
+        double to = Math.Clamp((double)e.NewValue, 0.03, 1); if (to > scale.ScaleX) Anim.Run(scale, "ScaleX", scale.ScaleX, to, 420);
+    }
     static readonly DependencyProperty OwnerProperty = DependencyProperty.RegisterAttached("Owner", typeof(object), typeof(RowFx), new PropertyMetadata(null));
 
     static FrameworkElement? Part(Grid g, string tag) { foreach (var c in g.Children) if (c is FrameworkElement f && (f.Tag as string) == tag) return f; return null; }
@@ -24,13 +33,13 @@ public static class RowFx
         switch (state)
         {
             case "target":   // the amber tint fades in, the line sweeps along the row until the connection is up
-                Anim.Run(wash, "Opacity", 0, 1, 260); line.Opacity = 1; Anim.Run(scale, "ScaleX", 0, 1, 1100, 0, true);
+                Anim.Run(wash, "Opacity", 0, 1, 260); line.Opacity = 1; scale.ScaleX = 0; Anim.Run(scale, "ScaleX", 0, Math.Clamp(GetProgress(row), 0.03, 1), 420);
                 break;
             case "current":  // the tint turns green, the line finishes its way and melts away
                 Anim.Run(wash, "Opacity", wash.Opacity < 0.5 ? 0 : 0.35, 1, 380); Anim.Stop(scale, "ScaleX", scale.ScaleX); Anim.Run(scale, "ScaleX", scale.ScaleX, 1, 240); line.Opacity = 1; Anim.Run(line, "Opacity", 1, 0, 700, 260);
                 break;
             default:         // another server took over (or the VPN went off): the tint fades out, the line stops
-                Anim.Run(wash, "Opacity", wash.Opacity, 0, 320); Anim.Stop(scale, "ScaleX", 0); line.Opacity = 0;
+                Anim.Run(wash, "Opacity", wash.Opacity, 0, 320); Anim.Run(line, "Opacity", line.Opacity, 0, 500);   // the attempt ended without a connection: the line melts away where it stopped, it does not run back
                 break;
         }
     }

@@ -11,7 +11,15 @@ public partial class ServersPage : UserControl, IPage
     {
         Table.DoubleTapped += (_, _) => { if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };
         // Enter on the selected server switches to it, like a double click (arrows move the selection, as in any list)
-        Table.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter && vm.Selected != null) { e.Handled = true; vm.ConnectSelectedCmd.Execute(null); } };
+        // handledEventsToo: the list item takes Enter for itself (it marks the key handled), so a plain KeyDown handler never saw it. The row that has the keyboard focus is the one to switch to, even if the selection did not follow the arrow keys.
+        Table.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter) return;
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Table.XamlRoot) as ListViewItem; var row = focused?.Content as ServerRow ?? vm.SelectedRow;
+            if (row is null) return; e.Handled = true;
+            if (row.IsHeader) { row.ToggleCmd?.Execute(null); return; }
+            if (row.Server is null) return; vm.SelectedRow = row; vm.ConnectSelectedCmd.Execute(null);
+        }), true);
         Table.RightTapped += (_, e) =>
         {
             if ((e.OriginalSource as FrameworkElement)?.DataContext is not ServerRow { IsHeader: false } row) return; vm.SelectedRow = row;

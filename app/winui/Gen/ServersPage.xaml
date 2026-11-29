@@ -71,7 +71,7 @@
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Count}" Style="{StaticResource Muted}"/></Border>
               </Grid>
-              <Grid Visibility="{Binding NotHeader, Converter={StaticResource Vis}}" CornerRadius="6" Margin="{Binding Depth, Converter={StaticResource IndentConv}}" ctl:RowFx.State="{Binding Server.RowState}">
+              <Grid Visibility="{Binding NotHeader, Converter={StaticResource Vis}}" CornerRadius="6" Margin="{Binding Depth, Converter={StaticResource IndentConv}}" ctl:RowFx.State="{Binding Server.RowState}" ctl:RowFx.Progress="{Binding Server.ConnectProgress}" ToolTipService.ToolTip="{Binding Server.ConnectStage}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="52"/><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="128"/><ColumnDefinition Width="78"/><ColumnDefinition Width="170"/><ColumnDefinition Width="92"/><ColumnDefinition Width="104"/></Grid.ColumnDefinitions>
                 <Border Tag="wash" Grid.ColumnSpan="8" CornerRadius="6" Opacity="0" IsHitTestVisible="False"/>
                 <Border Tag="underline" Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="6,0,6,0" CornerRadius="1" Opacity="0" IsHitTestVisible="False"/>

@@ -440,9 +440,10 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         _watchCts?.Cancel();
         ManagedProcess[] helpers; lock (_helpers) { helpers = _helpers.ToArray(); _helpers.Clear(); }
-        foreach (var h in helpers) await h.DisposeAsync();   // the slots' helpers first: they have nothing to serve once the front is going
-        ManagedProcess[] cores; lock (_cores) cores = _cores.OrderBy(c => c.Name == "sing-box" ? 0 : 1).ToArray();   // the front first, then the sidecars (both start at once, so list order says nothing)
-        foreach (var c in cores) { c.CloseInput(); await c.DisposeAsync(); }   // closing stdin is the Amnezia helper's graceful stop
+        ManagedProcess[] cores; lock (_cores) cores = _cores.ToArray();
+        // Every process is killed at once and all of them are waited for together: one after another a stubborn one cost its whole wait before the next was even asked (8 s to stop Naive + sing-box on the owner's PC), and a switch of server pays that every time.
+        foreach (var c in cores) c.CloseInput();   // closing stdin is the Amnezia helper's graceful stop
+        await Task.WhenAll(helpers.Concat(cores).Select(c => c.DisposeAsync().AsTask()));
         lock (_cores) _cores.Clear(); _job?.Dispose(); _job = null;
         if (TunInterface is not null)
         {

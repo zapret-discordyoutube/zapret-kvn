@@ -18,6 +18,7 @@ static class Program
         try { ApplyUpdate(AppContext.BaseDirectory.TrimEnd('\\', '/'), args.Contains("--apply-update"), args.Contains("--apply-update") || args.Contains("--tray")); } catch (Exception) { }
         args = args.Where(a => a != "--apply-update").ToArray();
         var app = Path.Combine(AppContext.BaseDirectory, "app", "ZapretKVN.exe");
+        if (!File.Exists(app)) { try { Kvn.Swap.AppSwap.Repair(AppContext.BaseDirectory.TrimEnd('\\', '/')); } catch (Exception) { } }   // no program in app\: the previous version comes back at once
         if (!File.Exists(app)) { MessageBoxW(IntPtr.Zero, "Не найдена папка app рядом с ZapretKVN.exe.\nПереустановите программу или распакуйте архив целиком.", Caption, 0x10); return 1; }
         try
         {

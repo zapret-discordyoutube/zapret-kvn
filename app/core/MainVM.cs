@@ -73,7 +73,7 @@ public sealed class MainVM : Obs
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
         _sup.Log += l => _post(() => Log("INFO", "auto", l));
-        _sup.Switched += (to, why) => _post(() => { CurrentServer = All.FirstOrDefault(x => x.StoredId == to.Id) ?? CurrentServer; ShowToast("Переключено на «" + to.Name + "»"); });
+        _sup.Switched += (to, why) => _post(() => { ApplyActive(); ShowToast("Переключено на «" + to.Name + "»"); });
         _sup.GaveUp += why => _post(() => { Log("ERROR", "auto", why); ShowToast(why); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
@@ -136,12 +136,20 @@ public sealed class MainVM : Obs
         _conn.ConnectionsRead += (text, seconds, dead) => _smart.OnConnections(text, seconds, dead);
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
+        _conn.CurrentChanged += _ => _post(ApplyActive);
+        _conn.Progress += (share, text) => _post(() => { var t = All.FirstOrDefault(x => x.IsTarget) ?? CurrentServer; if (t is not null) { t.ConnectProgress = share; t.ConnectStage = text; } ConnectStageText = text; });
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => _fileQueue.Enqueue((DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s })); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
-        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected == null) return; _smart?.NoteManualSelection(); if (State == ConnState.On && _lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } target && Selected != CurrentServer) { try { await _sup.SwitchAsync(target, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); CurrentServer = Selected; _lib.Select(target.Id); return; } catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException) { Log("WARN", "core", "Переключение: " + e.Message); } } if (State != ConnState.Off) await Disconnect(); CurrentServer = Selected; await Connect(); });
+        ConnectSelectedCmd = Cmd.Async(async () =>
+        {
+            var row = Selected; if (row == null) return; _smart?.NoteManualSelection();
+            var target = _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId); if (target is null) return;
+            if (State == ConnState.On) { if (_conn.Current?.Id != target.Id) await SwitchToAsync(target, row); return; }   // already through it: nothing to do
+            if (State != ConnState.Off) await Disconnect(); CurrentServer = row; await Connect();
+        });
         PingSelectedCmd = Cmd.Async(async () =>
         {
             if (Selected == null) return;
@@ -183,12 +191,12 @@ public sealed class MainVM : Obs
         ClearLogCmd = new Cmd(() => { _logs.Clear(); RefreshLogs(); });
         SaveLogCmd = new Cmd(() =>
         {
-            try { Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, $"journal-{DateTime.Now:yyyyMMdd-HHmmss}.txt"); File.WriteAllLines(f, _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}")); CopyRequested?.Invoke(f); ShowToast("Журнал сохранён, путь скопирован: " + f); }
+            try { Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, $"journal-{DateTime.Now:yyyyMMdd-HHmmss}.txt"); File.WriteAllLines(f, _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}")); RevealInFolder(f); CopyRequested?.Invoke(f); ShowToast("Журнал сохранён, путь скопирован: " + f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowToast("Не удалось сохранить журнал: " + e.Message); }
         });
         SaveDiagnosticsCmd = new Cmd(() =>
         {
-            try { var f = ExportDiagnostics(); CopyRequested?.Invoke(f); ShowToast("Диагностика сохранена, путь скопирован: " + f); Log("INFO", "app", "Диагностика сохранена: " + f); }
+            try { var f = ExportDiagnostics(); CopyRequested?.Invoke(f); RevealInFolder(f); ShowToast("Диагностика сохранена и показана в папке; путь скопирован: " + f); Log("INFO", "app", "Диагностика сохранена: " + f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { ShowToast("Не удалось сохранить диагностику: " + e.Message); }
         });
         ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
@@ -503,7 +511,8 @@ public sealed class MainVM : Obs
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
     public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); } }
     public string StateKey => _state.ToString().ToLowerInvariant();
-    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
+    string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
+    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
     public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", _ => "Подождите…" };
@@ -589,22 +598,63 @@ public sealed class MainVM : Obs
     }
     async Task Disconnect() { await _sup.DisconnectAsync(); }
 
+    /// Open the folder with the file selected (the person saved something to send: they should not have to look for it). Not in a screenshot or test run.
+    void RevealInFolder(string file) { if (!_persist) return; try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { UseShellExecute = false, Arguments = "/select,\"" + file + "\"" }); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { } }
+
+    // ---- which row is the connected one: derived from the service, in ONE place ----
+    // The row of the server the link runs through is green, the row of the server being connected to (or switched to) is amber with its line. Both come from `_conn.Current` and the link state, never from flags that
+    // each command set by hand: a switch, a restart, a refreshed subscription (new ids) or a rebuilt list used to leave the VPN connected with no row lit (owner, 2026-11-29).
+    string? _switchingTo; int _switchSeq; (string Address, int Port, string Proto)? _activeSig;
+    void ApplyActive()
+    {
+        var stored = _conn.Current; var st = _conn.State; ServerItem? item = null;
+        if (stored is not null && st != LinkState.Off)
+        {
+            item = All.FirstOrDefault(x => x.StoredId == stored.Id);
+            if (item is null && _activeSig is { } sig) item = All.FirstOrDefault(x => x.Address == sig.Address && x.Port == sig.Port && x.Proto == sig.Proto);   // the id changed with a refresh: find it by what it is
+            if (item is not null) _activeSig = (item.Address, item.Port, item.Proto);
+        }
+        foreach (var o in All)
+        {
+            bool mine = item is not null && ReferenceEquals(o, item);
+            o.IsCurrent = mine && st == LinkState.On;
+            o.IsTarget = (mine && st == LinkState.Connecting) || (_switchingTo is not null && o.StoredId == _switchingTo && !(mine && st == LinkState.On));
+        }
+        if (item is not null) CurrentServer = item;
+        RefreshTop();
+    }
+
+    /// A manual switch while connected: hot when the core can (the same session, a moment), otherwise a restart on the new server; the row of the new server shows the real stages either way.
+    async Task SwitchToAsync(StoredServer target, ServerItem row)
+    {
+        int mine = ++_switchSeq; _switchingTo = target.Id; row.ConnectStage = "Переключаю на новый сервер"; row.ConnectProgress = 0.3; ApplyActive();
+        var mode = Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy;
+        try { await _sup.SwitchAsync(target, mode); if (mine == _switchSeq) { row.ConnectProgress = 1; _lib.Select(target.Id); } }
+        catch (OperationCanceledException) { Log("INFO", "core", "Переключение отменено: выбран другой сервер"); }   // a later choice took over: only the LAST one is carried out
+        catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException or CoreMissingException)
+        {   // the attempt on the new server itself failed (the supervisor already restarted onto it): that is the answer, a second try on the same server would only cost the same wait again
+            Log("ERROR", "core", e.Message); if (e is SessionException se) foreach (var l in se.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message);
+        }
+        finally { if (mine == _switchSeq) { _switchingTo = null; ApplyActive(); } }
+    }
+
     void OnLinkState(LinkState s)
     {
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         Raise(nameof(TrayTitle), nameof(TraySub));
-        foreach (var o in All.Where(o => o.IsTarget)) o.IsTarget = false; if (s == LinkState.Connecting && CurrentServer != null) CurrentServer.IsTarget = true;
+        if (s == LinkState.Connecting) { foreach (var o in All) { o.ConnectProgress = 0; o.ConnectStage = ""; } ConnectStageText = ""; } else ConnectStageText = "";
+        ApplyActive();   // which row is connected, which is being connected to: derived from the service, nowhere else
         if (s == LinkState.On)
         {
-            _since = DateTime.Now; _totDown = _totUp = 0; foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; if (CurrentServer != null) CurrentServer.IsCurrent = true; Rebuild();
+            _since = DateTime.Now; _totDown = _totUp = 0; Rebuild();
             Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); _ = MeasurePing();
             _ = _sched.RetryViaTunnelAsync();   // subscriptions that could not load while the VPN was off load now, through it
         }
         else if (s == LinkState.Off)
         {
-            foreach (var o in All.Where(o => o.IsCurrent)) o.IsCurrent = false; Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
-            Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); ShowToast("Отключено");
+            Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
+            Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
         }
     }
 
@@ -781,9 +831,7 @@ public sealed class MainVM : Obs
         var usedServers = new Dictionary<ServerItem, ServerRow>(); var usedHeaders = new Dictionary<string, ServerRow>();
         ServerRow RowOf(ServerItem x, int depth) { if (!_serverRows.TryGetValue(x, out var r)) r = new ServerRow { Server = x }; r.Depth = depth; usedServers[x] = r; return r; }
         ServerRow HeaderOf(string path, string title, int count, bool expanded, int depth, Action toggle) { if (!_headerRows.TryGetValue(path, out var h)) h = new ServerRow { IsHeader = true }; h.Title = title.Length > 0 ? title : "Без значения"; h.Count = count; h.Expanded = expanded; h.Depth = depth; h.ToggleCmd = new Cmd(toggle); usedHeaders[path] = h; return h; }
-        // the server the VPN is connected through goes first, under its own heading, and is not repeated in its group
-        var connected = State == ConnState.Off || Cfg.IsPages ? null : list.FirstOrDefault(x => x.IsCurrent);   // folders: the connected server stays in its own folder (the card shows a green dot)
-        if (connected is not null) { rows.Add(HeaderOf("pin", "Подключено", 1, true, 0, () => { })); rows.Add(RowOf(connected, 1)); list = list.Where(x => x != connected).ToList(); }
+        // the connected server stays in its own place of the list with the green tint and the dot (owner 2026-11-29: a separate «Подключено» folder was a duplicate of that and did not go away)
         // the groups: the levels the user chose, in their order; a collapsed group keeps its header only
         var root = ServerGrouping.Build(list, GroupLevels.Parse(Cfg.GroupBy), Cfg.GroupSmart, (s, l) => facts[s].Value(l)); _lastRoot = root;
         if (Cfg.IsPages)
@@ -811,10 +859,10 @@ public sealed class MainVM : Obs
         foreach (var (header, item, depth) in ServerGrouping.Flatten(root, _collapsed))
         {
             if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Level == GroupLevel.Country ? CountryNames.Title(header.Value == "—" ? "" : header.Value) : header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
-            else rows.Add(RowOf(item!, depth + (connected is not null ? 0 : 0)));
+            else rows.Add(RowOf(item!, depth));
         }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
-        SyncRows(rows); CountText = $"{list.Count + (connected is null ? 0 : 1)} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop(); RefreshChips();
+        SyncRows(rows); CountText = $"{list.Count} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop(); RefreshChips();
     }
     /// Make `Rows` equal `target` with the fewest changes: rows that stay are left alone (no reload, no flicker), a server that moves is moved, only new rows are inserted.
     void SyncRows(List<ServerRow> target)
@@ -837,7 +885,7 @@ public sealed class MainVM : Obs
     /// Switch to this server (the tray menu): select its row and connect.
     public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
     /// The two lines at the top of the tray menu.
-    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting => "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
     public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });
@@ -855,13 +903,13 @@ public sealed class MainVM : Obs
         foreach (var st in _lib.State.Servers)
         {
             var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); if (pings.TryGetValue(st.Id, out var p)) item.Ping = p;
-            if (st.Id == curId && State != ConnState.Off) item.IsCurrent = true; All.Add(item);
+            All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);
         // The list was rebuilt (a subscription refresh gives the servers new ids, or the server left the subscription) while the VPN runs through a server: find it again by what it is,
         // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».
         if (CurrentServer is null && prevCurrent is not null && State != ConnState.Off) CurrentServer = All.FirstOrDefault(s => s.Address == prevCurrent.Address && s.Port == prevCurrent.Port && s.Proto == prevCurrent.Proto) ?? prevCurrent;
-        if (CurrentServer != null && State != ConnState.Off) CurrentServer.IsCurrent = true;
+        ApplyActive();
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
