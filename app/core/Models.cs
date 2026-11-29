@@ -237,7 +237,11 @@ public sealed class Settings : Obs
     /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.
     /// A file from before this setting has none: it is derived from the old switch (off meant «IPv4», which is what the person wanted when turning it off).
     string? _familyMode;
-    public string ServerFamilyMode { get => _familyMode ?? (_v6 ? "auto" : "v4"); set { var v = value is "v4" or "v6" ? value : "auto"; if (Set(ref _familyMode, v)) { Raise(nameof(ServerFamilyIndex)); if (_v6 != (v == "auto")) { _v6 = v == "auto"; Raise(nameof(ServerIpv6First)); } } } }
+    public string ServerFamilyMode { get => _familyMode ?? (_v6 ? "auto" : "v4"); set { var v = value is "v4" or "v6" ? value : "auto"; if (Set(ref _familyMode, v)) { Raise(nameof(ServerFamilyIndex), nameof(Ipv6FirstOn)); if (_v6 != (v == "auto")) { _v6 = v == "auto"; Raise(nameof(ServerIpv6First)); } } } }
+    /// «IPv6 к серверу первым» as a plain switch (on by default; the same name and default as on Android): on is the mode "auto", off is "v4". The strict «Только IPv6» is only in the list below it.
+    [System.Text.Json.Serialization.JsonIgnore] public bool Ipv6FirstOn { get => ServerFamilyMode == "auto"; set => ServerFamilyMode = value ? "auto" : "v4"; }
+    /// «Только IPv4 для приложений» (on by default; the same name and default as on Android): the programs get no IPv6 addresses of sites. Off takes the template's `ipv4_only` DNS strategy out of the plan; the tunnel has both families either way.
+    bool _appsV4 = true; public bool AppsIpv4Only { get => _appsV4; set => Set(ref _appsV4, value); }
     [System.Text.Json.Serialization.JsonIgnore] public int ServerFamilyIndex { get => ServerFamilyMode switch { "v4" => 1, "v6" => 2, _ => 0 }; set => ServerFamilyMode = value switch { 1 => "v4", 2 => "v6", _ => "auto" }; }
     // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
     string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;

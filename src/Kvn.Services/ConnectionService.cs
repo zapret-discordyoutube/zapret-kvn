@@ -36,6 +36,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ServerIpv6First { get; set; } = true;
     /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
     public string StrictFamily { get; set; } = "";
+    /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
+    public bool AppsIpv4Only { get; set; } = true;
+    /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
+    public event Action<StoredServer, FamilyAdviceKind>? FamilyAdviceReady;
+    /// What the setting says now: "auto" (IPv6 first), "v4" (off, or strict IPv4) or "v6".
+    public string FamilyMode => StrictFamily.Length > 0 ? StrictFamily : ServerIpv6First ? "auto" : "v4";
     /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
     public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
     public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
@@ -294,7 +300,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
-                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict);
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, AppsIpv4Only) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, AppsIpv4Only);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
                 {
@@ -345,11 +351,26 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             catch (Exception attemptError)
             {
                 Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0));
+                if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
                 _session = null; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
             }
         }
         finally { _gate.Release(); }
+    }
+
+    /// After a failed attempt: does the server have an IPv6 address (asked over DoH, never plain DNS), and is the family setting or the network what stands in the way? Only then the person is told; the answer is a sentence, never a change of a setting.
+    async Task AdviseFamilyAsync(StoredServer server)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var resolved = await Dns.ResolveAsync(server.Server, TimeSpan.FromSeconds(3), cts.Token, allowSystem: false);
+            var kind = Kvn.Services.FamilyAdvice.Decide(FamilyMode, UplinkIpv6.Has(), Kvn.Services.FamilyAdvice.HasIpv6(resolved.Addresses));
+            Log?.Invoke(new SessionEvent(DateTime.Now, "log", kind == FamilyAdviceKind.None ? "[family] совет по семейству адреса: не нужен" : $"[family] совет по семейству адреса: {kind}"));
+            if (kind != FamilyAdviceKind.None) FamilyAdviceReady?.Invoke(server, kind);
+        }
+        catch (Exception e) when (e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) { }
     }
 
     void OnSessionEvent(SessionEvent e)

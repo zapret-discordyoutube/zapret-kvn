@@ -11,6 +11,10 @@
             <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="2"><TextBlock Text="{Binding StateText}" Style="{StaticResource Muted}" HorizontalAlignment="Center"/><TextBlock Text="{Binding Uptime}" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" Visibility="{Vis IsOn}"/></StackPanel>
             <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Сервер" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding ServerLine}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding PingNowText}" Style="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Right"/></StackPanel>
           </Grid>
+          <StackPanel Margin="36,0,36,22" Visibility="{Vis HasFamilyAdvice}" Spacing="8">
+            <TextBlock Text="{Binding FamilyAdviceText}" TextWrapping="Wrap"/>
+            <Button Content="{Binding EnableIpv6ButtonText}" Command="{Binding EnableIpv6FirstCmd}" Visibility="{Vis ShowEnableIpv6Button}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Padding="18,7"/>
+          </StackPanel>
           <StackPanel Margin="36,0,36,22" Visibility="{Vis HasDiagnosis}" Spacing="8">
             <TextBlock Text="{Binding DiagnosisText}" TextWrapping="Wrap"/>
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080"/>

@@ -21,16 +21,24 @@ public static class RuntimePlanner
 
     /// `shareLan`: the local SOCKS/HTTP ports listen on all addresses (devices of the home network use them), otherwise on loopback only.
     /// `ipv6First`: the VPN server is dialled over IPv6 first when the network has it (the cores race the families themselves).
-    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null)
+    public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
-        var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan);
+        var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan); ApplyAppsFamily(runtime, appsIpv4Only);
         return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
     }
 
-    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null)
+    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
-        var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env);
+        var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env); ApplyAppsFamily(runtime, appsIpv4Only);
         return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
+    }
+
+    /// «Только IPv4 для приложений» (on by default): what the programs are told. The template carries it as the DNS strategy `ipv4_only` (no AAAA answers), so ON leaves the template exactly as it is. OFF only takes that strategy out
+    /// (the tunnel already has both families), so the programs may choose IPv6; it never adds anything the template does not have, and a strategy the person wrote himself stays.
+    static void ApplyAppsFamily(JsonObject runtime, bool appsIpv4Only)
+    {
+        if (appsIpv4Only) return;
+        if (runtime["dns"] is JsonObject dns && string.Equals(dns["strategy"]?.ToString(), "ipv4_only", StringComparison.OrdinalIgnoreCase)) dns.Remove("strategy");
     }
 
     static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash) => new()

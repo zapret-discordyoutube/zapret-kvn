@@ -422,10 +422,11 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure();
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
+        Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
@@ -474,6 +475,12 @@ public sealed partial class MainWindow : Window
     {
         ScrollViewer? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ScrollViewer sv && sv.ScrollableHeight > 1) return sv; if (Find(c) is { } r) return r; } return null; }
         if (Host.Content is DependencyObject root && Find(root) is { } v) { v.ChangeView(null, v.ScrollableHeight, null, true); await Task.Delay(500); }
+    }
+    /// Screenshot runs: bring the line with this text into view (a row of a long page).
+    async Task ShowTextOnPage(string text)
+    {
+        TextBlock? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is TextBlock tb && tb.Text == text) return tb; if (Find(c) is { } r) return r; } return null; }
+        if (Host.Content is DependencyObject root && Find(root) is { } t) { t.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.35, AnimationDesired = false }); await Task.Delay(600); }
     }
     async Task Save(string path)
     {

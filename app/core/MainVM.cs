@@ -59,6 +59,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
+            if (e.PropertyName == nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsIpv4Only = Cfg.AppsIpv4Only;
             if (e.PropertyName == nameof(Settings.SystemProxy) && _conn is not null) _conn.SystemProxyEnabled = Cfg.SystemProxy;
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
@@ -66,7 +67,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsIpv4Only = Cfg.AppsIpv4Only, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
@@ -145,6 +146,7 @@ public sealed class MainVM : Obs
         _conn.ConnectionsRead += (root, seconds, dead) => _smart.OnConnections(root, seconds, dead);
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
+        _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
         _conn.CurrentChanged += _ => _post(ApplyActive);
         _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));
         _conn.Progress += (share, text) => _post(() => { var t = All.FirstOrDefault(x => x.IsTarget) ?? CurrentServer; if (t is not null) { t.ConnectProgress = share; t.ConnectStage = text; } ConnectStageText = text; });
@@ -588,6 +590,18 @@ public sealed class MainVM : Obs
         catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
     }
 
+    // ---------- the family advice: a connection over IPv4 failed and the setting or the network may be why (owner decision 2026-11-29; nothing changes unless the person presses the button) ----------
+    FamilyAdviceKind _familyAdvice;
+    void SetFamilyAdvice(FamilyAdviceKind kind) { if (_familyAdvice == kind) return; _familyAdvice = kind; Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button)); }
+    /// Screenshot runs only: the advice block drawn with the setting case (true) or cleared (false).
+    public void PreviewFamilyAdvice(bool on) => SetFamilyAdvice(on ? FamilyAdviceKind.SwitchOff : FamilyAdviceKind.None);
+    public bool HasFamilyAdvice => _familyAdvice != FamilyAdviceKind.None && _state == ConnState.Off;
+    public string FamilyAdviceText => HasFamilyAdvice ? FamilyAdvice.TextOf(_familyAdvice) ?? "" : "";
+    public bool ShowEnableIpv6Button => HasFamilyAdvice && _familyAdvice == FamilyAdviceKind.SwitchOff;
+    public string EnableIpv6ButtonText => FamilyAdvice.ButtonText;
+    /// The button of the advice: the setting is switched on BY THE PERSON (the journal says so), then the connection is tried again.
+    public Cmd EnableIpv6FirstCmd => new(() => { Cfg.ServerFamilyMode = "auto"; Log("INFO", "family", "«IPv6 к серверу первым» включено пользователем (кнопка под сообщением о сбое)"); SetFamilyAdvice(FamilyAdviceKind.None); ConnectSelectedCmd.Execute(null); });
+
     // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
     FailureReport? _failure;
     /// Screenshot runs only: the failure block of the dashboard (text, «Отправить отчёт», «Проверить соединение») drawn with a sample sentence, to see its layout.
@@ -604,7 +618,7 @@ public sealed class MainVM : Obs
     public Cmd SendReportCmd => Cmd.Async(async () => { await _reporter.ForceReport(); });
 
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
-    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); } }
+    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); } }
     public string StateKey => _state.ToString().ToLowerInvariant();
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
     public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
@@ -740,6 +754,7 @@ public sealed class MainVM : Obs
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         Raise(nameof(TrayTitle), nameof(TraySub));
+        if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);
         if (s == LinkState.Connecting) { foreach (var o in All) { o.ConnectProgress = 0; o.ConnectStage = ""; } ConnectStageText = ""; } else ConnectStageText = "";
         ApplyActive();   // which row is connected, which is being connected to: derived from the service, nowhere else
         if (s == LinkState.On)

@@ -74,4 +74,25 @@ public class CorpusPlanTests
         }
         Assert.True(planned > 10, "the plan corpus is missing or too small"); Assert.True(withName > 5, $"only {withName} of {planned} plans of a named server carry the strict strategy");
     }
+
+    [Fact]
+    public void Apps_ipv4_only_off_takes_exactly_the_ipv4_only_dns_strategy_out_of_every_real_corpus_plan_and_on_changes_nothing()
+    {
+        var golden = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "plans.golden.json")))!.AsObject(); var env0 = golden["env"]!.AsObject();
+        var doc = SingboxContracts.Parse("default.json", File.ReadAllText(Path.Combine(Dir, "template.json")));
+        var paths = env0["paths"]!.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value!.ToString()); int planned = 0;
+        foreach (var rec in golden["records"]!.AsArray().Where(r => r!["error"] is null))
+        {
+            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); var src = env0["template_path"]!.ToString(); bool tun = rec["mode"]!.ToString() == "tun";
+            IPlanEnvironment Env() => new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths);
+            JsonObject Plan(bool appsV4) => tun ? RuntimePlanner.PlanTun(doc, node, Env(), src, appsIpv4Only: appsV4) : RuntimePlanner.PlanProxy(doc, node, Env(), src, appsIpv4Only: appsV4);
+            var on = Plan(true); var off = Plan(false); planned++;
+            var onConfig = (JsonObject)on["singbox_config"]!; var offConfig = (JsonObject)off["singbox_config"]!;
+            Assert.Equal("ipv4_only", onConfig["dns"]!["strategy"]!.ToString());          // the shipped template carries it, ON leaves it
+            Assert.Null(offConfig["dns"]!["strategy"]);                                    // OFF takes it out
+            var expected = (JsonObject)onConfig.DeepClone(); ((JsonObject)expected["dns"]!).Remove("strategy");
+            Assert.True(JsonNode.DeepEquals(expected, offConfig), "OFF must change nothing but the DNS strategy");
+        }
+        Assert.True(planned > 30, "the plan corpus is missing or too small");
+    }
 }
