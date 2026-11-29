@@ -4,4 +4,4 @@
 # Usage: tools/win10_test_fast.sh   (prints the totals and every failure)
 set -e
 cd "$(dirname "$0")/.."
-KVN_WIN_BRIEF=1 sh tools/win10_test.sh "FullyQualifiedName!~RealCoreTests&FullyQualifiedName!~SupervisorTests&FullyQualifiedName!~PingTests&FullyQualifiedName!~ServicesTests&FullyQualifiedName!~HotSwitch&FullyQualifiedName!~Warp&FullyQualifiedName!~Amnezia&FullyQualifiedName!~LiveSession"
+KVN_WIN_BRIEF=1 sh tools/win10_test.sh "FullyQualifiedName!~RealCoreTests&FullyQualifiedName!~SupervisorTests&FullyQualifiedName!~PingTests&FullyQualifiedName!~ServicesTests&FullyQualifiedName!~HotSwitch&FullyQualifiedName!~Warp&FullyQualifiedName!~Amnezia&FullyQualifiedName!~LiveSession&FullyQualifiedName!~XrayPoolTests&FullyQualifiedName!~SlotsRuntimeTests&FullyQualifiedName!~RuntimeJournalTests&FullyQualifiedName!~SwitchTimingTests&FullyQualifiedName!~RouteCheckRealTests&FullyQualifiedName!~SharingInteropTests&FullyQualifiedName!~LanFirewallTests&FullyQualifiedName!~AutostartTests&FullyQualifiedName!~PrepareRealAppData&FullyQualifiedName!~ReportBridgeTests"

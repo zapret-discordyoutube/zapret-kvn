@@ -11,7 +11,7 @@ public class TracingTests
     sealed class Capture : IDisposable
     {
         public readonly ConcurrentQueue<(string Level, string Area, string Text)> Lines = new(); readonly Action<string, string, string>? _old; readonly bool _oldDetailed;
-        public Capture(bool detailed) { _old = Tracing.Sink; _oldDetailed = Tracing.Detailed; Tracing.Detailed = detailed; Tracing.Sink = (l, a, t) => Lines.Enqueue((l, a, t)); }
+        public Capture(bool detailed) { _old = Tracing.Sink; _oldDetailed = Tracing.Detailed; Tracing.Detailed = detailed; Tracing.Sink = (l, a, t) => { if (a is "тест" or "ui") Lines.Enqueue((l, a, t)); }; }   // only this test's own areas: a command of another test running in parallel writes to the same static sink too
         public void Dispose() { Tracing.Sink = _old; Tracing.Detailed = _oldDetailed; }
     }
 

@@ -203,7 +203,10 @@ public sealed class ConnectionScene : UserControl
     // ---- frames ----
     // ---- the calm picture on the compositor ----
     bool _loopsOn; double _calmSince = -1; readonly List<(Comp.Visual V, string Prop, FrameworkElement El)> _loops = new();
-    bool Calm(double now) => GpuInfo.Hardware && _state == "on" && _level <= LiveLevel && !_hover && !_pressed && now - _burstAt > BurstS + 0.1 && _w >= 50;
+    // The hand-over of the calm picture to compositor loops is OFF (owner 2026-11-29: satellites were seen drifting at the far right of the card on his GPU PC). Those loops were the one path that ran only with a real GPU, so it was never seen on the test machine, and the
+    // picture the loops left behind could differ from the one the frame code draws (an animated value outliving the loop that made it). One path for everyone: the frame code draws the picture, at a few frames a second when nothing moves; measured on the owner's PC a frame
+    // costs 0.1-0.2 ms, so the calm picture is a fraction of a percent of a core and the loops saved nothing worth the risk. `StartLoops/StopLoops` stay in the file for a future composition rewrite that can be checked on a GPU.
+    bool Calm(double now) => false;
     /// Satellites, glow and pulse ring as looping compositor animations that continue exactly where the time-based code left them (same formulas, same clock), so nothing jumps when the app takes over again.
     void StartLoops(double now)
     { using var _span = Kvn.Domain.Tracing.Begin("картинка", "StartLoops", detailMs: 15);
@@ -237,8 +240,30 @@ public sealed class ConnectionScene : UserControl
         foreach (var (v, prop, el) in _loops) { v.StopAnimation(prop); if (prop == "Opacity") v.Opacity = (float)el.Opacity; else if (prop == "Scale") v.Scale = Vector3.One; }
         _loops.Clear();
     }
-    void Kick() { if (_loopsOn) StopLoops(); if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
-    void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } }
+    // Two ways to be driven: `CompositionTarget.Rendering` (once per display frame, 58 frames a second at most) while something moves (traffic, the pointer, connecting, the connect burst), and a plain dispatcher TIMER (20 frames a second, 5 when another
+    // program has the focus) when the connected picture is calm. The Rendering event keeps the window producing frames at the screen's refresh rate for as long as it is subscribed (170 Hz on the owner's screen), which is what a calm picture must not do.
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _calmTimer; bool _timerMode;
+    void Kick() { if (_loopsOn) StopLoops(); if (_timerMode) { StopTimer(); _running = false; } if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
+    void StopTimer() { _calmTimer?.Stop(); _timerMode = false; }
+    void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } StopTimer(); }
+    void ToTimer(double interval)
+    {
+        if (!_running || _timerMode || DispatcherQueue is null) return;
+        CompositionTarget.Rendering -= OnFrame; _calmTimer ??= CreateCalmTimer(); _calmTimer.Interval = TimeSpan.FromSeconds(interval); _timerMode = true; _calmTimer.Start();
+    }
+    Microsoft.UI.Dispatching.DispatcherQueueTimer CreateCalmTimer() { var t = DispatcherQueue.CreateTimer(); t.IsRepeating = true; t.Tick += (_, _) => OnCalmTick(); return t; }
+    void OnCalmTick()
+    {
+        using var _span = Kvn.Domain.Tracing.Begin("картинка", "кадр (спокойный)", detailMs: 12);
+        if (!_timerMode) return; if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
+        double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now);
+        long ft0 = System.Diagnostics.Stopwatch.GetTimestamp(); Frame(false); long ft = System.Diagnostics.Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
+        if (!_running) return;   // the frame stopped the scene (the picture of a disconnected state has settled)
+        if (lively || _state != "on") { StopTimer(); CompositionTarget.Rendering += OnFrame; _lastS = now; }   // something moves again: back to the display-synchronised drive
+        else { double want = CalmInterval(); if (Math.Abs(_calmTimer!.Interval.TotalSeconds - want) > 0.001) _calmTimer.Interval = TimeSpan.FromSeconds(want); }
+    }
+    bool IsLively(double now) => _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1;
+    double CalmInterval() => _vm is { WindowActive: false } ? 1.0 / 5 : 1.0 / (GpuInfo.Hardware ? 20 : 6);
     // The scene used to be redrawn on every composition frame for as long as the VPN was connected (the owner saw 3 % CPU at idle). Now: no drawing at all while the window is hidden or minimised,
     // 30 frames a second while the picture is calm, 60 only while real traffic makes the flow worth it.
     double _lastDraw;
@@ -247,10 +272,10 @@ public sealed class ConnectionScene : UserControl
         if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
         double now = _clock.Elapsed.TotalSeconds;
         // 58 frames a second only while something needs it (traffic, the pointer, connecting, the connect burst); a calm connected picture (slow orbits and a breathing glow) is 20 frames: the owner's idle CPU measurement on 2026-11-29 showed 30 % of a core at 30 frames
-        bool lively = _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? (_vm is { WindowActive: false } ? 1.0 / 10 : 1.0 / 30) : _state == "on" ? (_vm is { WindowActive: false } || !GpuInfo.Hardware ? 1.0 / (GpuInfo.Hardware ? 5 : 6) : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
+        bool lively = IsLively(now); double interval = lively ? (_vm is { WindowActive: false } ? 1.0 / 10 : 1.0 / 30) : _state == "on" ? CalmInterval() : 1.0 / 30;
         if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; long ft0 = System.Diagnostics.Stopwatch.GetTimestamp(); Frame(false); long ft = System.Diagnostics.Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
-        // a calm connected picture (no traffic, no pointer) is handed to the compositor for good: the orbits, the breathing glow and the pulse ring run there (on the GPU when there is one) and the app draws no frame at all
-        if (_running && Calm(now)) { if (_calmSince < 0) _calmSince = now; else if (now - _calmSince > 1.5) { _calmSince = -1; StartLoops(now); Stop(); } } else _calmSince = -1;
+        // a calm connected picture (no traffic, no pointer, no burst) leaves the display-synchronised drive for the slow timer
+        if (_running && !lively && _state == "on" && now - _burstAt > BurstS + 0.1) ToTimer(CalmInterval());
     }
     static double TrafficLevel(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
     // Every write in a frame goes through these: assigning the value a property already has still makes the framework redraw what depends on it (a gradient over a 370 x 170 ellipse every frame), so a write happens only when the value changes.
