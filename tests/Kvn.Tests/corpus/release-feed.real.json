@@ -1,0 +1,387 @@
+[
+ {
+  "tag_name": "v0.9.0-dev10",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-29T00:33:45Z",
+  "published_at": "2026-11-29T00:34:12Z",
+  "target_commitish": "49e12b9937011d2f829bd3006074a0d6765d7784",
+  "assets": [
+   {
+    "name": "package-0.9.0.10.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/package-0.9.0.10.pack",
+    "size": 155380277
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/SHA256SUMS.txt",
+    "size": 209
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/update-manifest.json",
+    "size": 147140
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev10-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/ZapretKVN-0.9.0-dev10-portable-win-x64.zip",
+    "size": 213744943
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev10.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev10/ZapretKVN-Setup-0.9.0-dev10.exe",
+    "size": 263267874
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev9",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T23:54:03Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.9.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/package-0.9.0.9.pack",
+    "size": 155378003
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/update-manifest.json",
+    "size": 147137
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev9-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/ZapretKVN-0.9.0-dev9-portable-win-x64.zip",
+    "size": 213743288
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev9.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev9/ZapretKVN-Setup-0.9.0-dev9.exe",
+    "size": 263265824
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev8",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T22:42:19Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.8.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/package-0.9.0.8.pack",
+    "size": 155321036
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/update-manifest.json",
+    "size": 147137
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev8-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/ZapretKVN-0.9.0-dev8-portable-win-x64.zip",
+    "size": 213671096
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev8.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev8/ZapretKVN-Setup-0.9.0-dev8.exe",
+    "size": 263193632
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev7",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T21:43:33Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.7.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/package-0.9.0.7.pack",
+    "size": 155273154
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/update-manifest.json",
+    "size": 147136
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev7-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/ZapretKVN-0.9.0-dev7-portable-win-x64.zip",
+    "size": 213611476
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev7.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev7/ZapretKVN-Setup-0.9.0-dev7.exe",
+    "size": 263134240
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev6",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T20:49:24Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.6.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/package-0.9.0.6.pack",
+    "size": 150279557
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/update-manifest.json",
+    "size": 146975
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev6-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/ZapretKVN-0.9.0-dev6-portable-win-x64.zip",
+    "size": 207265531
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev6.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev6/ZapretKVN-Setup-0.9.0-dev6.exe",
+    "size": 256788512
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev5",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T19:55:46Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.5.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/package-0.9.0.5.pack",
+    "size": 142234829
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/update-manifest.json",
+    "size": 146375
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev5-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/ZapretKVN-0.9.0-dev5-portable-win-x64.zip",
+    "size": 196453478
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev5.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev5/ZapretKVN-Setup-0.9.0-dev5.exe",
+    "size": 245664288
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev4",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T19:13:49Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.4.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/package-0.9.0.4.pack",
+    "size": 142234512
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/update-manifest.json",
+    "size": 146375
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev4-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/ZapretKVN-0.9.0-dev4-portable-win-x64.zip",
+    "size": 196452518
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev4.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev4/ZapretKVN-Setup-0.9.0-dev4.exe",
+    "size": 245662240
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev3",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T17:48:56Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.3.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/package-0.9.0.3.pack",
+    "size": 141064980
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/update-manifest.json",
+    "size": 145147
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev3-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/ZapretKVN-0.9.0-dev3-portable-win-x64.zip",
+    "size": 194945205
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev3.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev3/ZapretKVN-Setup-0.9.0-dev3.exe",
+    "size": 244154912
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev2",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T16:38:48Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "package-0.9.0.2.pack",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/package-0.9.0.2.pack",
+    "size": 138863800
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "update-manifest.json",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/update-manifest.json",
+    "size": 103567
+   },
+   {
+    "name": "update-manifest.json.sig",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/update-manifest.json.sig",
+    "size": 88
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev2-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/ZapretKVN-0.9.0-dev2-portable-win-x64.zip",
+    "size": 192228883
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev2.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev2/ZapretKVN-Setup-0.9.0-dev2.exe",
+    "size": 241438752
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.9.0-dev1",
+  "draft": false,
+  "prerelease": true,
+  "created_at": "2026-11-28T07:09:37Z",
+  "published_at": "2026-11-28T07:09:50Z",
+  "target_commitish": "main",
+  "assets": [
+   {
+    "name": "SHA256SUMS.txt",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev1/SHA256SUMS.txt",
+    "size": 207
+   },
+   {
+    "name": "ZapretKVN-0.9.0-dev1-portable-win-x64.zip",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev1/ZapretKVN-0.9.0-dev1-portable-win-x64.zip",
+    "size": 189946895
+   },
+   {
+    "name": "ZapretKVN-Setup-0.9.0-dev1.exe",
+    "browser_download_url": "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev1/ZapretKVN-Setup-0.9.0-dev1.exe",
+    "size": 239156764
+   }
+  ]
+ }
+]

@@ -25,12 +25,25 @@ public sealed class UpdateClient(HttpClient http, string product, string channel
         return buffer.ToArray();
     }
 
+    /// The version a release tag names: `v0.9.0-dev10` is 0.9.0.10, `v0.9.0` is 0.9.0 with the highest fourth number (a stable release is newer than the Dev line of its number). Anything else is unknown.
+    public static Version? TagVersion(string? tag)
+    {
+        var t = (tag ?? "").Trim().TrimStart('v', 'V');
+        var dev = System.Text.RegularExpressions.Regex.Match(t, @"^(\d+)\.(\d+)\.(\d+)-dev(\d+)$"); if (dev.Success) return new Version(int.Parse(dev.Groups[1].Value), int.Parse(dev.Groups[2].Value), int.Parse(dev.Groups[3].Value), int.Parse(dev.Groups[4].Value));
+        var plain = System.Text.RegularExpressions.Regex.Match(t, @"^(\d+)\.(\d+)\.(\d+)$"); return plain.Success ? new Version(int.Parse(plain.Groups[1].Value), int.Parse(plain.Groups[2].Value), int.Parse(plain.Groups[3].Value), int.MaxValue) : null;
+    }
+
+    /// The release a client should look at: the highest VERSION among the published ones, not the first of the list. GitHub orders the list by the date of the commit a tag points at and breaks ties by the tag name as a string,
+    /// so «v0.9.0-dev10» once sat below «v0.9.0-dev9» and no installed build was offered it (2026-11-28). The tag only chooses which release to read; the signed list inside it still decides what is believed.
+    public static JsonObject? NewestRelease(JsonArray list) => list.OfType<JsonObject>().Where(r => r["draft"]?.GetValue<bool>() != true)
+        .Select((r, i) => (Release: r, Version: TagVersion(r["tag_name"]?.ToString()), Index: i)).OrderByDescending(x => x.Version is not null).ThenByDescending(x => x.Version).ThenBy(x => x.Index).Select(x => x.Release).FirstOrDefault();
+
     /// The newest release of the feed with its signed list read and verified (the signature over the BYTES): the raw list and the signature are kept so that they can be saved or handed to neighbours. Null when
     /// the list is not newer than `installed` (and `allowSame` is off): nothing newer is not an error.
     public async Task<SignedRelease?> FetchSignedAsync(string feedUrl, string installed, bool allowSame = false, CancellationToken ct = default)
     {
         // GitHub lists releases (pre-releases too) as an array, Forgejo "latest" is one object
-        JsonObject? release; try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? list.OfType<JsonObject>().FirstOrDefault() : feed as JsonObject; } catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера не разобрался", "feed"); }
+        JsonObject? release; try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? NewestRelease(list) : feed as JsonObject; } catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера не разобрался", "feed"); }
         if (release?["assets"] is not JsonArray assets) throw new UpdateException("в ответе сервера нет файлов выпуска", "feed");
         string UrlOf(string name) => assets.OfType<JsonObject>().Where(a => a["name"]?.ToString() == name).Select(a => a["browser_download_url"]?.ToString() ?? "").FirstOrDefault() ?? "";
         var manifestUrl = UrlOf(ReleaseManifest.ManifestName); var signatureUrl = UrlOf(ReleaseManifest.SignatureName);

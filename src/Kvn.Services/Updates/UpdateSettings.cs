@@ -6,7 +6,7 @@ namespace Kvn.Services.Updates;
 public static class UpdateSettings
 {
     public const string Product = "zapret-kvn-next", Channel = "dev";
-    public const string FeedUrl = "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=1";
+    public const string FeedUrl = "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=10";
     public static readonly IReadOnlyDictionary<string, byte[]> TrustedKeys = new Dictionary<string, byte[]>
     {
         ["kvn-2026a"] = Convert.FromBase64String("StnbabfKxv5ppg6qVBBMfJKY2j0LqG+IMtjRq3uYihE="), ["kvn-reserve-1"] = Convert.FromBase64String("m+YPRcb0w92jeopD6BjPj6TvsAh97GdAwBytFcZOrIM="),
