@@ -172,6 +172,7 @@ def main() -> int:
     parser.add_argument("--withdrawn", action="append", default=[])
     parser.add_argument("--key-id", default="kvn-2026a")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--pointer-only", action="store_true", help="re-issue the pointer of an already published release (rollout, withdrawn versions): the folder needs only update-manifest.json and release-notes.md is taken from --notes")
     args = parser.parse_args()
 
     dev_tag = "-dev" in args.tag
@@ -187,11 +188,12 @@ def main() -> int:
     if key_id != args.key_id:
         die("the key file is not the key the list names")
     (folder / "update-manifest.json.sig").write_text(signature, encoding="ascii")
-    for entry in (manifest["pack"], manifest["installer"]):
-        if (folder / entry["name"]).stat().st_size != entry["size"]:
-            die(f"{entry['name']} does not match the size in the list")
-    if hashlib.sha256((folder / manifest["installer"]["name"]).read_bytes()).hexdigest() != manifest["installer"]["sha256"]:
-        die("the installer does not match the hash in the list")
+    if not args.pointer_only:
+        for entry in (manifest["pack"], manifest["installer"]):
+            if (folder / entry["name"]).stat().st_size != entry["size"]:
+                die(f"{entry['name']} does not match the size in the list")
+        if hashlib.sha256((folder / manifest["installer"]["name"]).read_bytes()).hexdigest() != manifest["installer"]["sha256"]:
+            die("the installer does not match the hash in the list")
     notes_copy = folder / "release-notes.md"
     shutil.copyfile(args.notes, notes_copy)
     names = {"update-manifest.json", "update-manifest.json.sig", "release-notes.md", manifest["pack"]["name"], manifest["installer"]["name"]}
@@ -213,6 +215,14 @@ def main() -> int:
     body = args.notes.read_text(encoding="utf-8")
     holding: list[Host] = []
     for host in hosts:
+        if args.pointer_only:   # the files are already there: check them, publish nothing new
+            try:
+                for name in sorted(names):
+                    public_size(host.download_base(args.tag) + urllib.parse.quote(name))
+                holding.append(host)
+            except Exception as exc:
+                print(f"{host.name}: the release is not reachable ({exc}); left out of the pointer")
+            continue
         try:
             target = head_of_pointer_branch(host) or host.call("GET", f"/repos/{host.repo}")["default_branch"]
             release = host.call("POST", f"/repos/{host.repo}/releases", {"tag_name": args.tag, "target_commitish": target, "name": f"{version} ({'Dev' if prerelease else 'stable'})", "body": body, "draft": True, "prerelease": prerelease})
