@@ -351,6 +351,7 @@ class MetricsWorkerPingTargetTests(unittest.TestCase):
         from xray_fluent.application.auto_switch_service import AUTO_SWITCH_DEAD_LINK_SEC
 
         module, worker, _reads, confirms = self._watching(verdict=False)
+        worker._fresh_pending = False  # a settled line: the slower, ordinary suspicion window (the fresh one is in test_fast_failover)
         up, down = module.PING_UNANSWERED_UP_BPS * 2, 0.0
         now = 100.0
         while now < 100.0 + module.LINK_SUSPECT_SEC + 1:

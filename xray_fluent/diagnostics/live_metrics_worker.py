@@ -41,6 +41,10 @@ PING_TRAFFIC_BPS = 2048.0
 PING_UNANSWERED_UP_BPS = 512.0
 LINK_IDLE_DOWN_BPS = 1024.0
 LINK_SUSPECT_SEC = 10.0
+# A fresh line (just connected or switched to) that sends and gets nothing back is called silent after this many seconds
+# instead of LINK_SUSPECT_SEC (owner 2026-11-29: 5 s now, 3 s when the routes through Russia are gone), for FRESH_LINK_SEC.
+LINK_SUSPECT_FRESH_SEC = 5.0
+FRESH_LINK_SEC = 60.0
 LINK_CONFIRM_TIMEOUT_SEC = 6.0
 LINK_CONFIRM_COOLDOWN_SEC = 30.0
 LINK_CONFIRM_URL = "https://www.gstatic.com/generate_204"
@@ -140,6 +144,9 @@ class LiveMetricsWorker(QThread):
         self._unanswered_since = 0.0
         self._confirming = False
         self._confirmed_at = 0.0
+        # Fresh line: the window starts at the first observation, on the same clock as ``now`` of the loop.
+        self._fresh_pending = True
+        self._fresh_until = 0.0
         self._mode = mode
         self._clash_api_port = clash_api_port
         self._socks_port = socks_port
@@ -197,9 +204,15 @@ class LiveMetricsWorker(QThread):
         self._rtt_at = 0.0
         self._link_verdict = None
         self._unanswered_since = 0.0
+        self._fresh_pending = True
+        self._fresh_until = 0.0
 
     def _watch_link(self, now: float, down_bps: float | None, up_bps: float | None) -> None:
         """Задержка — из RTT ядра, вердикт о канале — только по сигналу."""
+
+        if self._fresh_pending:
+            self._fresh_pending = False
+            self._fresh_until = now + FRESH_LINK_SEC
 
         if now - self._last_ping_ts >= RTT_READ_INTERVAL_SEC or self._last_ping_ts <= 0.0:
             if self._ping_addresses is None:
@@ -225,7 +238,7 @@ class LiveMetricsWorker(QThread):
             self._unanswered_since = now
             return
         if (
-            now - self._unanswered_since < LINK_SUSPECT_SEC
+            now - self._unanswered_since < (LINK_SUSPECT_FRESH_SEC if now < self._fresh_until else LINK_SUSPECT_SEC)
             or self._confirming
             or (self._confirmed_at and now - self._confirmed_at < LINK_CONFIRM_COOLDOWN_SEC)
         ):

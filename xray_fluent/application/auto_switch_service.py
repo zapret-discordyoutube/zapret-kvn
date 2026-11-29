@@ -25,6 +25,44 @@ AUTO_SWITCH_UDP_WARMUP_SEC = 45.0
 # every ~3s once a ping fails or requests go unanswered.  This many seconds of
 # continuously failing pings with no payload traffic mean a TCP link is dead.
 AUTO_SWITCH_DEAD_LINK_SEC = 15.0
+# Fast failover (owner 2026-11-29): a line that was just connected or switched to and stays silent is left after the
+# metrics worker confirmed it (5 s of sending without an answer + one request through the tunnel), not after 15 more seconds of
+# dead pings, and the 20 s warm-up is cut to this. The deadline is 5 s now; 3 s once the routes through Russia are gone.
+AUTO_SWITCH_FRESH_SEC = 60.0
+AUTO_SWITCH_FRESH_WARMUP_SEC = 5.0
+AUTO_SWITCH_FRESH_DEAD_LINK_SEC = 0.0
+# A line that failed is not tried again for 1 minute, then 5, then 10 (never banned for good).
+AUTO_SWITCH_BACKOFF_SEC = (60.0, 300.0, 600.0)
+
+
+def entry_key(host: str | None) -> str | None:
+    """Which entry a line goes through: rows are named ``<id>.<entry>.<zone>`` so the second label is the entry, an IP or a
+    short name is its own entry. Lines of one entry fail together, so a replacement prefers another entry."""
+
+    value = str(host or "").strip().rstrip(".").lower()
+    if not value:
+        return None
+    if all(ch.isdigit() or ch in ".:[]" for ch in value):
+        return value
+    labels = value.split(".")
+    return labels[1] if len(labels) >= 3 else value
+
+
+def note_line_failure(controller, node, now: float) -> float:
+    """Record that ``node`` was left as silent; returns how long it stays out of the candidate list."""
+
+    book = getattr(controller, "_auto_switch_failures", None)
+    if book is None:
+        book = controller._auto_switch_failures = {}
+    strikes = book.get(node.id, (0, 0.0))[0] + 1
+    pause = AUTO_SWITCH_BACKOFF_SEC[min(strikes, len(AUTO_SWITCH_BACKOFF_SEC)) - 1]
+    book[node.id] = (strikes, now + pause)
+    return pause
+
+
+def line_in_backoff(controller, node_id: str, now: float) -> bool:
+    book = getattr(controller, "_auto_switch_failures", None) or {}
+    return book.get(node_id, (0, 0.0))[1] > now
 
 
 def transport_kind_for_node(node: Node | None) -> str:
@@ -63,6 +101,8 @@ def begin_auto_switch_warmup(controller: AppController, node: Node | None = None
     now = time.monotonic()
     warmup = AUTO_SWITCH_UDP_WARMUP_SEC if transport_kind_for_node(node) == "udp" else AUTO_SWITCH_WARMUP_SEC
     controller._auto_switch_warmup_until = now + warmup
+    controller._auto_switch_fresh_from = now + AUTO_SWITCH_FRESH_WARMUP_SEC
+    controller._auto_switch_fresh_until = now + AUTO_SWITCH_FRESH_SEC
     controller._auto_switch_health_node_id = getattr(node, "id", None)
     controller._auto_switch_link_down_since = 0.0
 
@@ -109,7 +149,12 @@ def check_auto_switch(
         return
 
     now = time.monotonic()
-    if now < float(getattr(controller, "_auto_switch_warmup_until", 0.0) or 0.0):
+    fresh = (
+        float(getattr(controller, "_auto_switch_fresh_from", 0.0) or 0.0)
+        <= now
+        < float(getattr(controller, "_auto_switch_fresh_until", 0.0) or 0.0)
+    )
+    if now < float(getattr(controller, "_auto_switch_warmup_until", 0.0) or 0.0) and not fresh:
         return
 
     # A failed stats/API read is not an idle sample: never let an
@@ -129,7 +174,7 @@ def check_auto_switch(
         controller._auto_switch_link_down_since = now
         return
     down_duration = now - controller._auto_switch_link_down_since
-    if down_duration < AUTO_SWITCH_DEAD_LINK_SEC:
+    if down_duration < (AUTO_SWITCH_FRESH_DEAD_LINK_SEC if fresh else AUTO_SWITCH_DEAD_LINK_SEC):
         return
     if now - controller._auto_switch_last_switch < settings.auto_switch_cooldown_sec:
         return
@@ -155,6 +200,10 @@ def _execute_auto_switch(controller: AppController, now: float, log_message: str
         controller._log("[auto-switch] no eligible node for current session")
         return
 
+    current = getattr(controller, "selected_node", None)
+    if current is not None:
+        pause = note_line_failure(controller, current, now)
+        controller._log(f"[auto-switch] {current.name} is out for {pause:.0f}s")
     controller._auto_switch_last_switch = now
     controller._auto_switch_cycle_attempts += 1
     controller._auto_switch_transitioning = True
@@ -173,27 +222,30 @@ def get_next_node_for_auto_switch(controller: AppController) -> Node | None:
     nodes = controller.state.nodes
     if not nodes:
         return None
+    now = time.monotonic()
+    current = next((node for node in nodes if node.id == current_id), None)
+    current_entry = entry_key(getattr(current, "server", None)) if current is not None else None
+    fresh_nodes = [node for node in nodes if node.id != current_id and not line_in_backoff(controller, node.id, now)]
 
-    candidates = [
-        node
-        for node in nodes
-        if node.id != current_id and node.is_alive is True and node.speed_mbps is not None and node.speed_mbps > 0
-    ]
-    if candidates:
-        return max(candidates, key=lambda node: node.speed_mbps)
+    def other_entry_first(items: list[Node]) -> list[Node]:
+        # Lines of the entry that just failed come last (still allowed when nothing else is left).
+        return sorted(items, key=lambda node: entry_key(getattr(node, "server", None)) == current_entry and current_entry is not None)
 
-    candidates = [node for node in nodes if node.id != current_id and node.is_alive is True]
+    candidates = [node for node in fresh_nodes if node.is_alive is True and node.speed_mbps is not None and node.speed_mbps > 0]
     if candidates:
-        return min(candidates, key=lambda node: node.ping_ms if node.ping_ms is not None else float("inf"))
+        best = other_entry_first(sorted(candidates, key=lambda node: -node.speed_mbps))
+        return best[0]
+
+    candidates = [node for node in fresh_nodes if node.is_alive is True]
+    if candidates:
+        ranked = sorted(candidates, key=lambda node: node.ping_ms if node.ping_ms is not None else float("inf"))
+        return other_entry_first(ranked)[0]
 
     current_idx: int | None = None
     for idx, node in enumerate(nodes):
         if node.id == current_id:
             current_idx = idx
             break
-    if current_idx is None:
-        return nodes[0]
-    next_idx = (current_idx + 1) % len(nodes)
-    if nodes[next_idx].id == current_id:
-        return None
-    return nodes[next_idx]
+    ordered = nodes if current_idx is None else nodes[current_idx + 1 :] + nodes[:current_idx]
+    ordered = [node for node in ordered if node.id != current_id and not line_in_backoff(controller, node.id, now)]
+    return other_entry_first(ordered)[0] if ordered else None
