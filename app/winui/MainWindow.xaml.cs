@@ -422,10 +422,11 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
-        Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png"));
+        Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
+        Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
         _vm.Cfg.GroupBy = "type+country"; _vm.Cfg.GroupSmart = false; await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-grouped-plain.png"));
@@ -467,6 +468,12 @@ public sealed partial class MainWindow : Window
             _ = ShowPage(title, DialogContent.For(vm), ok, "Отмена"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300);
         }
         File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
+    }
+    /// Screenshot runs: scroll the page that is open to its end (what is under the fold is also part of the picture).
+    async Task ScrollPageToEnd()
+    {
+        ScrollViewer? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ScrollViewer sv && sv.ScrollableHeight > 1) return sv; if (Find(c) is { } r) return r; } return null; }
+        if (Host.Content is DependencyObject root && Find(root) is { } v) { v.ChangeView(null, v.ScrollableHeight, null, true); await Task.Delay(500); }
     }
     async Task Save(string path)
     {

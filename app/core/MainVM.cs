@@ -590,6 +590,8 @@ public sealed class MainVM : Obs
 
     // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
     FailureReport? _failure;
+    /// Screenshot runs only: the failure block of the dashboard (text, «Отправить отчёт», «Проверить соединение») drawn with a sample sentence, to see its layout.
+    public void PreviewFailure() => SetFailure(new FailureReport(1, false, "Сервер не отвечает на порту 443: путь закрыт между вами и сервером.", null, SendStatus.Available));
     void SetFailure(FailureReport? f) { _failure = f; Raise(nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
     bool FailureShown => _failure is not null && _state == ConnState.Off;
     public string DiagnosisText => !FailureShown ? "" : _failure!.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "";

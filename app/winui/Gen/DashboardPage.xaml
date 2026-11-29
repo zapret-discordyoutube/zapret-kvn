@@ -13,8 +13,8 @@
           </Grid>
           <StackPanel Margin="36,0,36,22" Visibility="{Binding HasDiagnosis, Converter={StaticResource Vis}}" Spacing="8">
             <TextBlock Text="{Binding DiagnosisText}" TextWrapping="Wrap"/>
-            <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Binding ShowReportButton, Converter={StaticResource Vis}}" HorizontalAlignment="Left" Padding="18,7"/>
-            <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
+            <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Binding ShowReportButton, Converter={StaticResource Vis}}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080"/>
+            <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Binding HasReportNote, Converter={StaticResource Vis}}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
           </StackPanel>
         </StackPanel>
