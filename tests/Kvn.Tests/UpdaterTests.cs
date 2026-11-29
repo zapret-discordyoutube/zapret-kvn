@@ -350,3 +350,25 @@ public class PackCacheTests : IDisposable
         Assert.Equal(entry.Size, total); Assert.Equal(entry.Sha256, Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant());
     }
 }
+
+/// «При входе в Windows» (owner 2026-11-29): a staged update marked for the sign-in is applied only by the start the Windows sign-in makes, or by the app's own restart request. Any other start leaves it staged and starts the old build.
+public class ApplyAtLoginTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "kvn-login-" + Guid.NewGuid().ToString("N")[..8]);
+    public ApplyAtLoginTests() { Directory.CreateDirectory(AppSwap.AppPath(_root)); Directory.CreateDirectory(AppSwap.StagePath(_root)); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "a.txt"), "new"); }
+    public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
+
+    [Fact]
+    public void A_staged_update_for_the_sign_in_waits_for_the_autostart_start()
+    {
+        AppSwap.MarkStaged(_root, "0.9.0.13", AppSwap.ApplyAtLogin);
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(_root, loginStart: false)); Assert.Equal("old", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"))); Assert.Equal("staged", AppSwap.Read(_root)!.Phase); Assert.Equal(AppSwap.ApplyAtLogin, AppSwap.Read(_root)!.ApplyAt);
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(_root, loginStart: true)); Assert.Equal("new", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt")));
+    }
+
+    [Fact]
+    public void An_update_without_the_mark_is_applied_by_any_start()
+    {
+        AppSwap.MarkStaged(_root, "0.9.0.13"); Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(_root, loginStart: false)); Assert.Equal("new", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt")));
+    }
+}

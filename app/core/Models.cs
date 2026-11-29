@@ -251,6 +251,10 @@ public sealed class Settings : Obs
     bool _autoUpd = true;
     /// Check for updates by itself (a minute after the start, then every six hours) and stage a file-level update in the background.
     public bool AutoUpdate { get => _autoUpd; set => Set(ref _autoUpd, value); }
+    /// When a downloaded update is switched on (owner 2026-11-29): `next` at the next start (default), `now` restart as soon as it is ready, `login` only at the start made by the Windows sign-in, `check` only look, never download.
+    string _updateMode = "next";
+    public string UpdateMode { get => _updateMode; set { var v = value is "now" or "login" or "check" ? value : "next"; if (Set(ref _updateMode, v)) Raise(nameof(UpdateModeIndex)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public int UpdateModeIndex { get => _updateMode switch { "now" => 1, "login" => 2, "check" => 3, _ => 0 }; set => UpdateMode = value switch { 1 => "now", 2 => "login", 3 => "check", _ => "next" }; }
     public bool ShareUpdatesLan { get => _shareLan; set => Set(ref _shareLan, value); }
     public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
     Dictionary<string, string> _slotPins = new();

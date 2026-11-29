@@ -19,7 +19,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     public Kvn.Services.Sharing.HashCache HashCache { get; } = new(Path.Combine(dataDirectory, "runtime", "update-hashes.json"));
 
     /// Download the missing files (neighbours first when there are any), build and verify the new folder and tell the launcher about it. Throws `UpdateException` for a file that does not match the signed list; then nothing is staged.
-    public async Task StageAsync(SignedRelease signed, UpdatePlan plan, HttpClient http, IReadOnlyList<Neighbour>? neighbours = null, IProgress<double>? progress = null, CancellationToken ct = default)
+    public async Task StageAsync(SignedRelease signed, UpdatePlan plan, HttpClient http, IReadOnlyList<Neighbour>? neighbours = null, IProgress<double>? progress = null, CancellationToken ct = default, string applyAt = "")
     {
         if (Root is null) throw new UpdateException("копия программы лежит не в папке пакета", "layout"); var manifest = signed.Manifest;
         var packUrl = signed.UrlOf(manifest.Pack?.Name ?? ""); if (packUrl.Length == 0) throw new UpdateException("в выпуске нет архива файлов, названного в списке", "feed");
@@ -27,7 +27,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { Neighbours = neighbours ?? Array.Empty<Neighbour>(), WorkDirectory = Path.Combine(Root, AppSwap.UpdateDir, "peer-work") };
         await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, stage, progress, ct);
         File.WriteAllBytes(NextPath, signed.Raw); File.WriteAllText(NextPath + ".sig", signed.Signature);   // becomes the list the sharing serves once the new version has started
-        AppSwap.MarkStaged(Root, manifest.Version);
+        AppSwap.MarkStaged(Root, manifest.Version, applyAt);
     }
 
     /// The new version is staged: start the launcher, which waits for this process to end, swaps the folders and starts the new app. The caller exits right after.

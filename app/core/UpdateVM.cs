@@ -7,8 +7,8 @@ namespace Kvn.Core;
 public sealed class UpdateVM : Obs
 {
     readonly Kvn.Services.SubscriptionHttp _bypass = new(UpdateSettings.InstalledVersion());
-    readonly string _installDir; readonly FileUpdater _files; readonly Func<string, IReadOnlyList<Neighbour>> _neighbours; UpdatePlan? _plan; string _planLine = ""; readonly Action<string> _toast, _log; readonly Action<Action> _post; readonly Action _exit; UpdateOffer? _offer; string _status = "Проверка ещё не запускалась"; string _notes = ""; double _progress; bool _busy;
-    public UpdateVM(string installDir, string dataDir, Func<string, IReadOnlyList<Neighbour>> neighbours, Action<string> toast, Action<string> log, Action<Action> post, Action exit) { _installDir = installDir; _files = new FileUpdater(installDir, dataDir); _neighbours = neighbours; _toast = toast; _log = log; _post = post; _exit = exit; CheckCmd = Cmd.Async(CheckAsync, e => Fail(e)); InstallCmd = Cmd.Async(InstallAsync, e => Fail(e)); }
+    readonly string _installDir, _dataDir; readonly FileUpdater _files; readonly Func<string, IReadOnlyList<Neighbour>> _neighbours; UpdatePlan? _plan; string _planLine = ""; readonly Action<string> _toast, _log; readonly Action<Action> _post; readonly Action _exit; UpdateOffer? _offer; string _status = "Проверка ещё не запускалась"; string _notes = ""; double _progress; bool _busy;
+    public UpdateVM(string installDir, string dataDir, Func<string, IReadOnlyList<Neighbour>> neighbours, Action<string> toast, Action<string> log, Action<Action> post, Action exit) { _installDir = installDir; _dataDir = dataDir; _files = new FileUpdater(installDir, dataDir); _neighbours = neighbours; _toast = toast; _log = log; _post = post; _exit = exit; CheckCmd = Cmd.Async(CheckAsync, e => Fail(e)); InstallCmd = Cmd.Async(InstallAsync, e => Fail(e)); }
     public string CurrentVersion => UpdateSettings.InstalledVersion();
     public string Status { get => _status; private set { if (Set(ref _status, value)) RaiseState(); } } public string Notes { get => _notes; private set { if (Set(ref _notes, value)) Raise(nameof(HasNotes)); } } public bool HasNotes => _notes.Length > 0;
     public double Progress { get => _progress; private set { if (Set(ref _progress, value)) Raise(nameof(ProgressPercent), nameof(ProgressText)); } } public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { Raise(nameof(Idle)); RaiseState(); } } } public bool Idle => !_busy;
@@ -37,7 +37,7 @@ public sealed class UpdateVM : Obs
     async Task<(UpdateOffer? Offer, UpdatePlan? Plan)> CheckCoreAsync()
     {
         _failed = false; Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(Face)); Notes = "";
-        var offer = await NetAsync(TimeSpan.FromSeconds(40), http => new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, UpdateSettings.InstalledVersion()));
+        var offer = await FindOfferAsync();
         bool bad = offer is not null && _files.IsBad(offer.Version); if (bad) offer = null;
         UpdatePlan? plan = null; if (offer is not null && _files.Available) plan = await Task.Run(() => _files.Plan(offer.Manifest));
         _post(() =>
@@ -47,6 +47,25 @@ public sealed class UpdateVM : Obs
 PlanLine = plan is null ? (offer is null ? "" : "Обновление установщиком целиком") : plan.UseInstaller ? $"Обновление установщиком целиком ({plan.Reason})" : plan.Fetch.Count == 0 ? "Скачивать нечего: нужные файлы уже есть" : $"По файлам: {FormatMb(plan.FetchBytes)} вместо {FormatMb(offer!.Manifest.Installer?.Size ?? plan.PackBytes)}";
         });
         return (offer, plan);
+    }
+
+    /// The channel POINTER first (docs/design/update-system-v2.md: no release list, no API limit); the old list reader only while no pointer has been published or no source answers it.
+    async Task<UpdateOffer?> FindOfferAsync()
+    {
+        var state = UpdateState.Load(StatePath); var installed = UpdateSettings.InstalledVersion();
+        try
+        {
+            var check = await NetAsync(TimeSpan.FromSeconds(40), http => new ChannelClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.PointerSources, installed, state.LastIssued, InstallId()));
+            foreach (var problem in check.Problems) _log("update: pointer: " + problem);
+            if (check.Pointer is { } p && check.Verdict != PointerVerdict.OlderPointer) new UpdateState(p.Issued, p.Version, check.Verdict.ToString()).Save(StatePath);
+            if (check.Verdict == PointerVerdict.NotInRollout) _log($"update: {check.Pointer!.Version} is out, but this install is not in its share ({check.Pointer.Rollout} %) yet");
+            return ChannelClient.OfferOf(check, UpdateSettings.IsTrustedUrl);
+        }
+        catch (Exception e) when (e is UpdateNetworkException or HttpRequestException or UpdateException or ManifestException)
+        {
+            _log("update: no channel pointer (" + e.Message + "); reading the release list instead");
+            return await NetAsync(TimeSpan.FromSeconds(40), http => new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl).CheckAsync(UpdateSettings.FeedUrl, installed));
+        }
     }
 
     /// Screenshot runs only: shows the given release note (a real one, from a file) as if an update offered it.
@@ -70,7 +89,7 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
                 // `Progress<T>` hands its reports to the UI thread LATER: the last one arrives after the download is over, so the watchdog must never be touched once it is gone
                 var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75)); var over = false;
                 void Alive() { if (over) return; try { stall.CancelAfter(TimeSpan.FromSeconds(75)); } catch (ObjectDisposedException) { } }
-                try { await _files.StageAsync(signed, plan, http, near, new Progress<double>(p => { Alive(); _post(() => Progress = p); }), stall.Token); }
+                try { await _files.StageAsync(signed, plan, http, near, new Progress<double>(p => { Alive(); _post(() => Progress = p); }), stall.Token, restart ? "" : Mode() == "login" ? Kvn.Swap.AppSwap.ApplyAtLogin : ""); }
                 finally { over = true; stall.Dispose(); }
                 return 0;
             });
@@ -88,6 +107,17 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     /// The local HTTP port of the running connection, or 0: a network that blocks the release host directly is reached through the tunnel.
     public Func<int> ProxyPort { get; set; } = () => 0;
     public Func<bool> AutoEnabled { get; set; } = () => true;
+    /// `next` | `now` | `login` | `check` (Settings.UpdateMode): when a downloaded update is switched on, or "only look".
+    public Func<string> Mode { get; set; } = () => "next";
+    string StatePath => Path.Combine(_dataDir, "update-state.json");
+    /// The install id the client reports use (it decides the rollout share); a copy without one gets its own, kept in the update state folder.
+    string InstallId()
+    {
+        try { var v = File.ReadAllText(Path.Combine(_dataDir, "client-reports", "install-id")).Trim(); if (v.Length is >= 8 and <= 64) return v; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var own = Path.Combine(_dataDir, "update-install-id");
+        try { var v = File.ReadAllText(own).Trim(); if (v.Length >= 8) return v; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var fresh = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); try { Directory.CreateDirectory(_dataDir); File.WriteAllText(own, fresh); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } return fresh;
+    }
     bool _auto, _staged, _failed; string _stagedVersion = ""; Timer? _autoTimer;
     public bool Staged => _staged; public Cmd RestartNowCmd => new(() => { _files.RequestRestart(); _exit(); });
     /// A face for the state of the page: it follows the work, the way a person reacts while waiting.
@@ -101,7 +131,9 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
         try
         {
             var (offer, plan) = await CheckCoreAsync(); if (offer is null) return;
-            if (plan is { UseInstaller: false }) await InstallCoreAsync(offer, plan, false);
+            var mode = Mode();
+            if (mode == "check") _post(() => _toast($"Доступна версия {offer.Version}: откройте «Обновления»"));   // «Только проверять»: nothing is downloaded behind the person's back
+            else if (plan is { UseInstaller: false }) await InstallCoreAsync(offer, plan, mode == "now");
             else _post(() => _toast($"Доступна версия {offer.Version}: откройте «Обновления»"));   // a whole installer is not downloaded behind the person's back
         }
         catch (Exception e) { _post(() => { _log("update (background): " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); Fail(e); }); }

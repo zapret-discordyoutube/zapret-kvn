@@ -68,6 +68,13 @@ public class ChannelClientTests
     }
 
     [Fact]
+    public async Task A_channel_without_a_published_pointer_is_not_a_network_failure()
+    {
+        var h = new Hosts();   // every source answers 404, the way a repository without the branch does
+        var e = await Assert.ThrowsAsync<UpdateException>(() => Client(h).CheckAsync(Sources, "0.9.0.11", 0, "install-a")); Assert.Equal("nopointer", e.Code);
+    }
+
+    [Fact]
     public async Task An_up_to_date_install_asks_only_for_the_pointer()
     {
         var h = new Hosts(); Pointer(h, Forgejo, "channel-dev12"); var check = await Client(h).CheckAsync(new[] { Forgejo }, "0.9.0.12", 0, "install-a");

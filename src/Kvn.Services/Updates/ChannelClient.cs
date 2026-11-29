@@ -28,7 +28,7 @@ public sealed class ChannelClient(HttpClient http, string product, string channe
     /// `sourceBases` end with `/` and hold `<channel>.json` and `<channel>.json.sig`. A transport failure of EVERY source is rethrown as `HttpRequestException` so that the caller's route ladder tries the next route (VPN, bypass of a block).
     public async Task<ChannelCheck> CheckAsync(IReadOnlyList<string> sourceBases, string installed, long lastSeenIssued, string installId, CancellationToken ct = default)
     {
-        var problems = new List<string>();
+        var problems = new List<string>(); int missing = 0;
         async Task<ChannelPointer?> One(string baseUrl)
         {
             try
@@ -36,10 +36,11 @@ public sealed class ChannelClient(HttpClient http, string product, string channe
                 var raw = await GetAsync(baseUrl + channel + ".json", ChannelPointer.MaxBytes, ct); var sig = System.Text.Encoding.ASCII.GetString(await GetAsync(baseUrl + channel + ".json.sig", UpdateClient.MaxSignatureBytes, ct));
                 return ChannelPointer.LoadSigned(raw, sig, trustedKeys, product, channel);
             }
-            catch (Exception e) when (e is HttpRequestException or UpdateException or ManifestException or TaskCanceledException && !ct.IsCancellationRequested) { lock (problems) problems.Add($"{new Uri(baseUrl).Host}: {e.Message}"); return null; }
+            catch (Exception e) when (e is HttpRequestException or UpdateException or ManifestException or TaskCanceledException && !ct.IsCancellationRequested) { lock (problems) { problems.Add($"{new Uri(baseUrl).Host}: {e.Message}"); if (e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }) missing++; } return null; }
         }
         var answers = await Task.WhenAll(sourceBases.Select(One));
         var pointer = answers.Where(p => p is not null).OrderByDescending(p => p!.Issued).FirstOrDefault();
+        if (pointer is null && missing == sourceBases.Count) throw new UpdateException("указатель канала ещё не опубликован ни в одном источнике", "nopointer");   // every source answered «not found»: not a network failure, the other routes would say the same
         if (pointer is null) throw new HttpRequestException("ни один источник указателя канала не ответил: " + string.Join("; ", problems));
         var verdict = pointer.Decide(installed, lastSeenIssued, installId);
         if (verdict is not (PointerVerdict.Offer or PointerVerdict.MoveOffWithdrawn)) return new ChannelCheck(verdict, pointer, null, "", problems);

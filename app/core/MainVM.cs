@@ -106,7 +106,7 @@ public sealed class MainVM : Obs
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
         if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
-        Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; if (persist) Updates.StartAuto();
+        Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) Updates.StartAuto();
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);

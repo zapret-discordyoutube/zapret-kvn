@@ -4,7 +4,7 @@ namespace Kvn.Swap;
 
 /// Where the update stands, kept in `<root>\update\journal.json`. `Phase`: staged (a verified new `app` waits in `update\stage`), swapped (it is in place, not confirmed yet), confirmed, rolledback (it did not start, the previous one is back), failed (the swap itself could not be done and was undone).
 /// `BadVersion` is a version that was rolled back: the app does not offer it again.
-public sealed record SwapJournal(string Phase, string Version, int Attempts = 0, string BadVersion = "");
+public sealed record SwapJournal(string Phase, string Version, int Attempts = 0, string BadVersion = "", string ApplyAt = "");
 
 public enum SwapOutcome { Nothing, Swapped, StillRunning, Launch, Confirmed, RolledBack, Failed }
 
@@ -14,7 +14,7 @@ public enum SwapOutcome { Nothing, Swapped, StillRunning, Launch, Confirmed, Rol
 public static class AppSwap
 {
     public const string App = "app", Prev = "app.prev", Bad = "app.bad", UpdateDir = "update", StageDir = "stage", JournalName = "journal.json", OkName = "ok", LauncherName = "ZapretKVN.exe";
-    public const int MaxUnconfirmedStarts = 3;
+    public const int MaxUnconfirmedStarts = 3; public const string ApplyAtLogin = "login";
 
     public static string AppPath(string root) => Path.Combine(root, App);
     public static string StagePath(string root) => Path.Combine(root, UpdateDir, StageDir);
@@ -35,7 +35,7 @@ public static class AppSwap
             using var doc = JsonDocument.Parse(File.ReadAllText(JournalPath(root), Encoding.UTF8)); var o = doc.RootElement;
             string S(string n) => o.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             int attempts = o.TryGetProperty("attempts", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt32(out var n) ? n : 0;
-            return new SwapJournal(S("phase"), S("version"), attempts, S("bad_version"));
+            return new SwapJournal(S("phase"), S("version"), attempts, S("bad_version"), S("apply_at"));
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
@@ -45,12 +45,12 @@ public static class AppSwap
     {
         Directory.CreateDirectory(Path.Combine(root, UpdateDir)); var path = JournalPath(root); var tmp = path + ".tmp";
         using (var s = File.Create(tmp)) using (var w = new Utf8JsonWriter(s, new JsonWriterOptions { Indented = true }))
-        { w.WriteStartObject(); w.WriteString("phase", j.Phase); w.WriteString("version", j.Version); w.WriteNumber("attempts", j.Attempts); w.WriteString("bad_version", j.BadVersion); w.WriteEndObject(); }
+        { w.WriteStartObject(); w.WriteString("phase", j.Phase); w.WriteString("version", j.Version); w.WriteNumber("attempts", j.Attempts); w.WriteString("bad_version", j.BadVersion); w.WriteString("apply_at", j.ApplyAt); w.WriteEndObject(); }
         File.Move(tmp, path, true);
     }
 
     /// The new folder is built and verified in `update\stage`: record it so the launcher swaps it in.
-    public static void MarkStaged(string root, string version) { var old = Read(root); Write(root, new SwapJournal("staged", version, 0, old?.BadVersion ?? "")); try { File.Delete(OkPath(root)); } catch (IOException) { } }
+    public static void MarkStaged(string root, string version, string applyAt = "") { var old = Read(root); Write(root, new SwapJournal("staged", version, 0, old?.BadVersion ?? "", applyAt)); try { File.Delete(OkPath(root)); } catch (IOException) { } }
 
     /// The running app says it is healthy (it reached its window and stayed up): the swap is confirmed for the next launcher start.
     public static void WriteOk(string root, string version) { Directory.CreateDirectory(Path.Combine(root, UpdateDir)); File.WriteAllText(OkPath(root), version, new UTF8Encoding(false)); }
@@ -58,12 +58,12 @@ public static class AppSwap
     public static bool IsBad(string root, string version) => Read(root) is { } j && j.BadVersion.Length > 0 && j.BadVersion == version;
 
     /// Called by the launcher before it starts the app. Never throws for a busy folder: that is `StillRunning` (the caller may wait and ask again).
-    public static SwapOutcome Resolve(string root)
+    public static SwapOutcome Resolve(string root, bool loginStart = true)
     {
         var j = Read(root); if (j is null) return SwapOutcome.Nothing;
         switch (j.Phase)
         {
-            case "staged": return Swap(root, j);
+            case "staged": return j.ApplyAt == ApplyAtLogin && !loginStart ? SwapOutcome.Nothing : Swap(root, j);   // «при первой загрузке ПК»: only the start made by the sign-in (autostart) or by the app's own restart request applies it
             case "swapped":
             {
                 string ok = ""; try { ok = File.ReadAllText(OkPath(root)).Trim(); } catch (IOException) { }
