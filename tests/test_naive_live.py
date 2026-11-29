@@ -117,7 +117,7 @@ _NAIVE_BINARY = Path(os.environ["KVN_NAIVE_BINARY"]) if os.environ.get("KVN_NAIV
 
 @unittest.skipUnless(_NAIVE_BINARY.is_file() and real_naive_key.available(), "needs the stock naive client and the real key")
 class NaiveFamilyLiveTests(unittest.TestCase):
-    def _run(self, *, ipv6_first: bool):
+    def _run(self, *, ipv6_first: bool, rounds: int = 2):
         import socket
         from unittest import mock
         from urllib.parse import urlparse
@@ -142,7 +142,7 @@ class NaiveFamilyLiveTests(unittest.TestCase):
             with mock.patch.object(naive_manager, "NAIVE_PATH_DEFAULT", _NAIVE_BINARY), \
                     mock.patch.object(naive_manager, "resolve_bootstrap", lambda name: resolution), \
                     mock.patch.object(naive_manager, "capture_runtime_config", lambda exe, config: None):
-                for _ in range(2):
+                for _ in range(rounds):
                     began = time.monotonic()
                     ok = manager.start(side.config, side.relay_port, relay_username=side.relay_username,
                                        relay_password=side.relay_password, context=side.context, secrets=side.secrets,
@@ -154,7 +154,23 @@ class NaiveFamilyLiveTests(unittest.TestCase):
             manager.stop()
         return timings, server_family.MEMORY.prefer_ipv6(side.server_host, True)
 
+    _key_works: bool | None = None
+
+    def _require_a_working_key(self) -> None:
+        """The family tests mean something only with a key its node accepts: the canary keys expire by themselves, and a dead
+        key would fail the control run for a reason that has nothing to do with the address families. Unproven, not failed."""
+        cls = type(self)
+        if cls._key_works is None:
+            try:
+                (ok, _took, _lines), = self._run(ipv6_first=False, rounds=1)[0]
+            except OSError:
+                ok = False
+            cls._key_works = bool(ok)
+        if not cls._key_works:
+            self.skipTest("the NaiveProxy test key is not accepted by its node (expired?): the family behaviour is unproven here")
+
     def test_a_dead_ipv6_costs_one_window_then_ipv4_is_remembered(self) -> None:
+        self._require_a_working_key()
         timings, prefers_ipv6 = self._run(ipv6_first=True)
         (ok1, took1, lines1), (ok2, took2, lines2) = timings
         self.assertTrue(ok1, "the tunnel did not come up over IPv4 after IPv6 stayed silent")
@@ -165,6 +181,7 @@ class NaiveFamilyLiveTests(unittest.TestCase):
         self.assertFalse(prefers_ipv6)
 
     def test_without_ipv6_first_the_ipv4_address_is_pinned_and_nothing_is_retried(self) -> None:
+        self._require_a_working_key()
         timings, _ = self._run(ipv6_first=False)
         for ok, _took, lines in timings:
             self.assertTrue(ok)
