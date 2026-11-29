@@ -102,3 +102,21 @@ Rules shared by all modes:
 
 - Answered 2026-11-29: direction approved; rollout and `withdrawn` from the first version; existing repositories; three apply modes (above).
 - Still to ask, when the time comes: the explicit go and the plan for installed Python apps before the old code is removed from `zapret-kvn`; Authenticode signing of the setup (undecided, still blocks a smooth stable).
+
+## Measured on the owner's real PC (2026-11-29, read-only, through the panel PC line)
+
+Direct (no VPN, `curl.exe`, TLS to the real hosts), at 17:57 local:
+
+| host | result |
+|---|---|
+| `github.com` pages, `releases.atom` | works (TLS 0.16 s) |
+| `github.com/.../releases/download/...` | answers 302, then the redirect target fails |
+| `release-assets.githubusercontent.com`, `objects.githubusercontent.com`, `gist.githubusercontent.com`, `raw.githubusercontent.com` | TLS reset in about 0.1 s (blocked by name) |
+| `api.github.com` | TLS reset (this is why Dev 7 «Проверить» fails there) |
+| `git.zapret.moe` (pointer, files, API) | TLS reset |
+
+So on this network **every host of the pointer and of the release files is blocked directly**; only the GitHub HTML pages and the Atom feed answer. The only ways to the bytes are the VPN route and the bypass by name (trusted DoH + split ClientHello, proven so far only under a SIMULATED block). Consequences:
+
+1. The route ladder is not an extra: it is the only path on the owner's network. It must be proven on THIS network (real block), not only on the simulated one.
+2. The Atom feed on `github.com` is the one thing that always works directly: it names the tag. Keep it as the last-resort discovery (tag only; the signed list still has to arrive through a route).
+3. The owner's installed app is Dev 7 (0.9.0.7, `C:\Users\Admin\Downloads\Zapret KVN`): its update check uses `api.github.com`, which is blocked, so it can never update itself. It needs one manual install of a newer build.
