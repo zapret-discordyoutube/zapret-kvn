@@ -11,6 +11,9 @@ using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using WPath = Microsoft.UI.Xaml.Shapes.Path;
+using Comp = Microsoft.UI.Composition;
+using Microsoft.UI.Xaml.Hosting;
+using System.Numerics;
 namespace Kvn.Ui.Controls;
 
 /// "This PC <-> sphere <-> server": the tunnel the traffic flows through. Ported from the Python ConnectionScene and
@@ -18,6 +21,10 @@ namespace Kvn.Ui.Controls;
 /// satellites, server pulse, connect burst). Time based, and the frame callback unsubscribes itself at rest.
 public sealed class ConnectionScene : UserControl
 {
+    /// Traffic level (0..1, a log scale) from which the picture counts as busy: about 100 kB/s. Below it the picture is calm. The app's own background probes alone are a few kB/s and used to keep the picture at 58 frames a second for as long as the VPN was up.
+    const double LiveLevel = 0.25;
+    /// Frames drawn since the start (the journal prints the difference once a minute).
+    public static long FramesDrawn;
     const double D = 168, R = D / 2 - 4, BadgeR = 28, SceneH = D + 36;
     const double BreathS = 3.2, SpinS = 1.15, PulseS = 1.5, BurstS = 1.1, LevelCap = 125_000_000, LevelFloor = 2.0, LoadFrom = 0.38;
     static readonly (double orbit, double period, double phase, double dot)[] Sats = { (0.92, 9.0, 0, 3.2), (0.92, 9.0, Math.PI, 2.4), (0.64, 5.5, Math.PI / 2, 2.2) };
@@ -64,7 +71,7 @@ public sealed class ConnectionScene : UserControl
         foreach (var lane in Lanes) for (int i = 0; i < lane.count; i++)
             { var h = new Ellipse(); var k = new Ellipse(); _c.Children.Add(h); _c.Children.Add(k); _parts.Add((h, k, lane.down, i, lane.count, lane.offset)); }
         for (int i = 0; i < _probe.Length; i++) { _probe[i] = new Ellipse(); _c.Children.Add(_probe[i]); }
-        _pulse.StrokeThickness = 1.5; _pulse.RenderTransform = _pulseScale; _pulse.RenderTransformOrigin = new Point(0.5, 0.5); _c.Children.Add(_pulse);
+        _pulse.StrokeThickness = 1.5; _c.Children.Add(_pulse);
         foreach (var b in _burst) { b.StrokeThickness = 2; _c.Children.Add(b); }
         // orb
         _orbGlow.Fill = new RadialGradientBrush { GradientStops = { _ogA, _ogB } }; _c.Children.Add(_orbGlow);
@@ -85,7 +92,7 @@ public sealed class ConnectionScene : UserControl
         _cur = _tgt = Grey();
         SizeChanged += (_, e) => Layout(e.NewSize.Width);
         Loaded += (_, _) => { _loaded = true; Layout(ActualWidth); Recolor(); Kick(); };
-        Unloaded += (_, _) => { _loaded = false; Stop(); };
+        Unloaded += (_, _) => { _loaded = false; Stop(); StopLoops(); };
         ActualThemeChanged += (_, _) => { Recolor(); Layout(_w); Kick(); };
         PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; SetCursor(false); Kick(); };
         KeyDown += (_, e) => { if (e.Key is VirtualKey.Enter or VirtualKey.Space) { _vm?.ConnectCmd.Execute(null); e.Handled = true; } };
@@ -95,7 +102,7 @@ public sealed class ConnectionScene : UserControl
 
     public void Attach(MainVM vm)
     {
-        _vm = vm; vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) _capR.Text = vm.CurrentName; if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry); };
+        _vm = vm; vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор")); vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) _capR.Text = vm.CurrentName; if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry); if (_loopsOn && e.PropertyName is nameof(MainVM.DownValue) or nameof(MainVM.UpValue) && TrafficLevel(Math.Max(vm.DownValue, vm.UpValue) * 125_000) > LiveLevel * 1.2) Kick(); };
         _capR.Text = vm.CurrentName; SetFlag(vm.CurrentCountry); _state = vm.StateKey; _tgt = StateColor(); _cur = _tgt; Kick();
     }
     void SetFlag(string cc) { var img = Kvn.Ui.FlagImageConverter.For(cc); _flagImg.Source = img; _flagBox.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed; _glyphR.Visibility = img != null ? Visibility.Collapsed : Visibility.Visible; }
@@ -128,7 +135,7 @@ public sealed class ConnectionScene : UserControl
     static Point Bez(Point p0, Point p1, Point p2, Point p3, double t) { double u = 1 - t; return new(u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X, u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y); }
     void Layout(double w)
     {
-        if (w < 50) return; _w = w; double h = SceneH, cx = w / 2, cy = h / 2; var l = Left; var r = Right;
+        if (w < 50) return; if (_loopsOn) StopLoops(); _w = w; double h = SceneH, cx = w / 2, cy = h / 2; var l = Left; var r = Right;
         Place(_bgGlow, cx, cy, h * 2.2 / 2, h / 2);
         // dot grid with a vignette towards the edges (4 opacity tiers)
         var groups = new GeometryGroup[] { new(), new(), new(), new() };
@@ -168,7 +175,7 @@ public sealed class ConnectionScene : UserControl
     void Place(FrameworkElement e, double x, double y, double r) => Place(e, x, y, r, r);
     // An element is moved with its composition TRANSLATION, not with Canvas.Left/Top: a layout property makes the canvas measure and arrange again for every one of the ~60 elements on every frame (that was ~11 ms of
     // UI-thread time per frame, 22 % of a core at 20 frames), a translation only changes the visual. The size is written only when it really changes.
-    readonly HashSet<FrameworkElement> _translated = new(); readonly ScaleTransform _pulseScale = new();
+    readonly HashSet<FrameworkElement> _translated = new();
     // layout position, written only when it changes (an element that also has a scale transform: a translation and a centre point cannot be used together)
     static void PlaceFixed(FrameworkElement e, double x, double y, double r) { double d = r * 2; if (e.Width != d) e.Width = d; if (e.Height != d) e.Height = d; if (Canvas.GetLeft(e) != x - r) Canvas.SetLeft(e, x - r); if (Canvas.GetTop(e) != y - r) Canvas.SetTop(e, y - r); }
     void Place(FrameworkElement e, double x, double y, double rx, double ry)
@@ -186,7 +193,43 @@ public sealed class ConnectionScene : UserControl
     void OnUp(object s, PointerRoutedEventArgs e) { bool was = _pressed; _pressed = false; ReleasePointerCapture(e.Pointer); LayoutIcon(); if (was && InButton(e.GetCurrentPoint(this).Position)) _vm?.ConnectCmd.Execute(null); Kick(); }
 
     // ---- frames ----
-    void Kick() { if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
+    // ---- the calm picture on the compositor ----
+    bool _loopsOn; double _calmSince = -1; readonly List<(Comp.Visual V, string Prop, FrameworkElement El)> _loops = new();
+    bool Calm(double now) => GpuInfo.Hardware && _state == "on" && _level <= LiveLevel && !_hover && !_pressed && now - _burstAt > BurstS + 0.1 && _w >= 50;
+    /// Satellites, glow and pulse ring as looping compositor animations that continue exactly where the time-based code left them (same formulas, same clock), so nothing jumps when the app takes over again.
+    void StartLoops(double now)
+    {
+        if (_loopsOn || _w < 50) return; _loopsOn = true;
+        var comp = ElementCompositionPreview.GetElementVisual(_c).Compositor; var lin = comp.CreateLinearEasingFunction(); double cx = _w / 2, cy = SceneH / 2; const int N = 48;
+        for (int i = 0; i < 3; i++)
+        {
+            var (orbit, period, phase, dot) = Sats[i]; double a0 = phase + 2 * Math.PI * now / period;
+            foreach (var (el, rx) in new (FrameworkElement, double)[] { (_satHalo[i], dot * 2.2), (_satDot[i], dot) })
+            {
+                var v = ElementCompositionPreview.GetElementVisual(el); var a = comp.CreateVector3KeyFrameAnimation();
+                for (int k = 0; k <= N; k++) { double ang = a0 + 2 * Math.PI * k / N; a.InsertKeyFrame((float)k / N, new Vector3((float)(cx + Math.Cos(ang) * R * orbit - rx), (float)(cy + Math.Sin(ang) * R * orbit - rx), 0), lin); }
+                a.Duration = TimeSpan.FromSeconds(period); a.IterationBehavior = Comp.AnimationIterationBehavior.Forever; v.StartAnimation("Translation", a); _loops.Add((v, "Translation", el));
+            }
+        }
+        {
+            var v = ElementCompositionPreview.GetElementVisual(_orbGlow); var a = comp.CreateScalarKeyFrameAnimation();
+            for (int k = 0; k <= 16; k++) { double breath = 0.5 + 0.5 * Math.Sin(2 * Math.PI * (now + BreathS * k / 16) / BreathS); a.InsertKeyFrame(k / 16f, (float)((55 + 45 * breath) / 100), lin); }
+            a.Duration = TimeSpan.FromSeconds(BreathS); a.IterationBehavior = Comp.AnimationIterationBehavior.Forever; v.StartAnimation("Opacity", a); _loops.Add((v, "Opacity", _orbGlow));
+        }
+        {
+            double rmax = BadgeR * 1.45; var v = ElementCompositionPreview.GetElementVisual(_pulse); v.CenterPoint = new Vector3((float)rmax, (float)rmax, 0);
+            var sc = comp.CreateVector3KeyFrameAnimation(); sc.InsertKeyFrame(0, new Vector3(1 / 1.45f, 1 / 1.45f, 1), lin); sc.InsertKeyFrame(1, new Vector3(1, 1, 1), lin); sc.Duration = TimeSpan.FromSeconds(PulseS * 2); sc.IterationBehavior = Comp.AnimationIterationBehavior.Forever;
+            var op = comp.CreateScalarKeyFrameAnimation(); op.InsertKeyFrame(0, 120f / 255, lin); op.InsertKeyFrame(1, 0, lin); op.Duration = TimeSpan.FromSeconds(PulseS * 2); op.IterationBehavior = Comp.AnimationIterationBehavior.Forever;
+            v.StartAnimation("Scale", sc); v.StartAnimation("Opacity", op); _loops.Add((v, "Scale", _pulse)); _loops.Add((v, "Opacity", _pulse));
+        }
+    }
+    void StopLoops()
+    {
+        if (!_loopsOn) return; _loopsOn = false;
+        foreach (var (v, prop, el) in _loops) { v.StopAnimation(prop); if (prop == "Opacity") v.Opacity = (float)el.Opacity; else if (prop == "Scale") v.Scale = Vector3.One; }
+        _loops.Clear();
+    }
+    void Kick() { if (_loopsOn) StopLoops(); if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
     void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } }
     // The scene used to be redrawn on every composition frame for as long as the VPN was connected (the owner saw 3 % CPU at idle). Now: no drawing at all while the window is hidden or minimised,
     // 30 frames a second while the picture is calm, 60 only while real traffic makes the flow worth it.
@@ -196,8 +239,10 @@ public sealed class ConnectionScene : UserControl
         if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
         double now = _clock.Elapsed.TotalSeconds;
         // 58 frames a second only while something needs it (traffic, the pointer, connecting, the connect burst); a calm connected picture (slow orbits and a breathing glow) is 20 frames: the owner's idle CPU measurement on 2026-11-29 showed 30 % of a core at 30 frames
-        bool lively = _level > 0.05 || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? 1.0 / 58 : _state == "on" ? (_vm is { WindowActive: false } ? 1.0 / 5 : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
+        bool lively = _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1; double interval = lively ? 1.0 / 58 : _state == "on" ? (_vm is { WindowActive: false } || !GpuInfo.Hardware ? 1.0 / (GpuInfo.Hardware ? 5 : 6) : 1.0 / 20) : 1.0 / 30;   // a window that is visible but not the one in use (another program has the focus) moves at 5 frames
         if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; Frame(false);
+        // a calm connected picture (no traffic, no pointer) is handed to the compositor for good: the orbits, the breathing glow and the pulse ring run there (on the GPU when there is one) and the app draws no frame at all
+        if (_running && Calm(now)) { if (_calmSince < 0) _calmSince = now; else if (now - _calmSince > 1.5) { _calmSince = -1; StartLoops(now); Stop(); } } else _calmSince = -1;
     }
     static double TrafficLevel(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
     // Every write in a frame goes through these: assigning the value a property already has still makes the framework redraw what depends on it (a gradient over a 370 x 170 ellipse every frame), so a write happens only when the value changes.
@@ -208,7 +253,7 @@ public sealed class ConnectionScene : UserControl
     static void SetT(Shape e, double v) { if (e.StrokeThickness != v) e.StrokeThickness = v; }
     void Frame(bool force)
     {
-        if (_w < 50) return; double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now;
+        if (_w < 50) return; Interlocked.Increment(ref FramesDrawn); double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now;
         _cur = Mix(_cur, _tgt, Math.Min(1, dt * 7)); bool settled = Math.Abs(_cur.R - _tgt.R) + Math.Abs(_cur.G - _tgt.G) + Math.Abs(_cur.B - _tgt.B) < 6; if (settled) _cur = _tgt;
         bool on = _state == "on", conn = _state is "connecting" or "stopping";
         double bps = on && _vm != null ? Math.Max(_vm.DownValue, _vm.UpValue) * 125_000 : 0; _level += (TrafficLevel(bps) - _level) * Math.Min(1, dt * 2.5);
@@ -231,7 +276,7 @@ public sealed class ConnectionScene : UserControl
         double hide = D * 0.44; var sc = new Point(cx, cy); SetC(_partDown, _downBrush.Color); SetC(_partUp, Green);
         foreach (var (halo, dot, down, i, n, off) in _parts)
         {
-            if (!on || _samples.Length == 0) { SetO(halo, 0); SetO(dot, 0); continue; }
+            if (!on || _samples.Length == 0 || _level <= LiveLevel) { SetO(halo, 0); SetO(dot, 0); continue; }   // the flow shows only while traffic flows
             double t = ((down ? _phDown : _phUp) + off + (double)i / n) % 1; if (down) t = 1 - t; var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
             double fade = Math.Min(1, Math.Min(t * 8, (1 - t) * 8)); if (Math.Sqrt(Math.Pow(p.X - sc.X, 2) + Math.Pow(p.Y - sc.Y, 2)) < hide) fade *= 0.55;
             double dy = down ? -3.2 : 3.2, grow = 1 + 0.6 * load; var pb = down ? _partDown : _partUp;
@@ -246,7 +291,7 @@ public sealed class ConnectionScene : UserControl
         }
         // server pulse
         // the pulse ring has ONE size and is scaled by the compositor: resizing a shape every frame makes the app rasterise it again every frame
-        if (on) { double ph = (now / (PulseS * 2)) % 1, rmax = BadgeR * 1.45; var rp = Right; PlaceFixed(_pulse, rp.X, rp.Y, rmax); double k = (1 + 0.45 * ph) / 1.45; _pulseScale.ScaleX = _pulseScale.ScaleY = k; SetO(_pulse, 120 * (1 - ph) / 255); } else SetO(_pulse, 0);
+        if (on) { double ph = (now / (PulseS * 2)) % 1, rmax = BadgeR * 1.45; var rp = Right; PlaceFixed(_pulse, rp.X, rp.Y, rmax); double k = (1 + 0.45 * ph) / 1.45; var pv = ElementCompositionPreview.GetElementVisual(_pulse); pv.CenterPoint = new Vector3((float)rmax, (float)rmax, 0); pv.Scale = new Vector3((float)k, (float)k, 1); SetO(_pulse, 120 * (1 - ph) / 255); } else SetO(_pulse, 0);
         // connect burst
         double bp = (now - _burstAt) / BurstS;
         for (int k = 0; k < 2; k++)

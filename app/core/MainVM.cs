@@ -30,7 +30,7 @@ public sealed class MainVM : Obs
     public event Action<string>? Navigate;
     public Cmd GoCmd => new(p => Navigate?.Invoke((string)p!));
 
-    readonly bool _persist; public TrafficStats Stats { get; }
+    readonly bool _persist; public bool Persist => _persist; public TrafficStats Stats { get; }
     public static string DataDir => AppPaths.Discover().DataDirectory;
     public MainVM(Action<Action> post, bool persist = true)
     {
