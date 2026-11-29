@@ -1,4 +1,4 @@
-# The folder view of the server list on the real app and the real data (elevated: tools/win10_admin_ps1.sh): the toolbar switch, cards, open a folder, back button, Esc, the remembered folder after a restart.
+﻿# The folder view of the server list on the real app and the real data (elevated: tools/win10_admin_ps1.sh): the toolbar switch, cards, open a folder, back button, Esc, the remembered folder after a restart.
 # State is read through UI Automation (AutomationIds, patterns, button shapes) and from settings.json; mouse and key presses are injected with user32 as a real user would, and every step says whether the injected input reached the app.
 $out = "C:\Users\privacy\kvn-folder-log.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
@@ -59,5 +59,5 @@ try {
   $sw = FolderToggle; $sw.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 2; L "6. switch off: state $(ToggleState $sw), cards $((Cards).Count), back enabled $(BackEnabled)"
 } catch { L "ERROR: $_" }
 finally { if ($p -and -not $p.HasExited) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { $p.Kill() } } }
-if (Test-Path "$data\logs\app.log") { Get-Content "$data\logs\app.log" -Encoding UTF8 | Select-String 'ERROR|Unhandled|необработ' | Select-Object -First 5 | ForEach-Object { L ("  app.log: " + $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length))) } }
+if (Test-Path "$data\logs\app.log") { Get-Content "$data\logs\app.log" -Encoding UTF8 | Select-String 'ERROR|Unhandled' | Select-Object -First 5 | ForEach-Object { L ("  app.log: " + $_.Line.Substring(0, [Math]::Min(200, $_.Line.Length))) } }
 L "FOLDERDONE"
