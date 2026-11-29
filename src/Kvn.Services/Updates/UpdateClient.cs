@@ -38,14 +38,44 @@ public sealed class UpdateClient(HttpClient http, string product, string channel
     public static JsonObject? NewestRelease(JsonArray list) => list.OfType<JsonObject>().Where(r => r["draft"]?.GetValue<bool>() != true)
         .Select((r, i) => (Release: r, Version: TagVersion(r["tag_name"]?.ToString()), Index: i)).OrderByDescending(x => x.Version is not null).ThenByDescending(x => x.Version).ThenBy(x => x.Index).Select(x => x.Release).FirstOrDefault();
 
+    /// `https://api.github.com/repos/o/r/releases…` → `https://github.com/o/r/releases.atom`; null for any other feed.
+    public static string? AtomFeedOf(string feedUrl)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(feedUrl, @"^https://api\.github\.com/repos/([\w.-]+)/([\w.-]+)/releases(?:[/?#]|$)"); return m.Success ? $"https://github.com/{m.Groups[1].Value}/{m.Groups[2].Value}/releases.atom" : null;
+    }
+
+    /// The tags an Atom feed of GitHub releases names (the order of the feed is not trusted: the caller takes the highest version).
+    public static IReadOnlyList<string> AtomTags(string atom) => System.Text.RegularExpressions.Regex.Matches(atom, @"<id>tag:github\.com,2008:Repository/\d+/([^<\s]+)</id>").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
+
+    async Task<(JsonObject Release, string DownloadBase)> AtomReleaseAsync(string atomUrl, CancellationToken ct)
+    {
+        var tags = AtomTags(System.Text.Encoding.UTF8.GetString(await GetAsync(atomUrl, MaxFeedBytes, ct)));
+        var tag = tags.Select((t, i) => (Tag: t, Version: TagVersion(t), Index: i)).Where(x => x.Version is not null).OrderByDescending(x => x.Version).ThenBy(x => x.Index).Select(x => x.Tag).FirstOrDefault()
+            ?? throw new UpdateException("в ленте выпусков нет ни одной версии", "feed");
+        var baseUrl = atomUrl[..^"releases.atom".Length] + "releases/download/" + Uri.EscapeDataString(tag) + "/";
+        JsonObject Asset(string name) => new() { ["name"] = name, ["browser_download_url"] = baseUrl + Uri.EscapeDataString(name) };
+        return (new JsonObject { ["tag_name"] = tag, ["draft"] = false, ["body"] = "", ["assets"] = new JsonArray(Asset(ReleaseManifest.ManifestName), Asset(ReleaseManifest.SignatureName)) }, baseUrl);
+    }
+
     /// The newest release of the feed with its signed list read and verified (the signature over the BYTES): the raw list and the signature are kept so that they can be saved or handed to neighbours. Null when
     /// the list is not newer than `installed` (and `allowSame` is off): nothing newer is not an error.
     public async Task<SignedRelease?> FetchSignedAsync(string feedUrl, string installed, bool allowSame = false, CancellationToken ct = default)
     {
         // GitHub lists releases (pre-releases too) as an array, Forgejo "latest" is one object
-        JsonObject? release; try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? NewestRelease(list) : feed as JsonObject; } catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера не разобрался", "feed"); }
+        JsonObject? release; string? downloadBase = null;
+        try
+        {
+            try { var feed = JsonNode.Parse(await GetAsync(feedUrl, MaxFeedBytes, ct)); release = feed is JsonArray list ? NewestRelease(list) : feed as JsonObject; }
+            catch (HttpRequestException) when (AtomFeedOf(feedUrl) is { } atom)
+            {
+                // The GitHub API answers 60 requests an hour per address («403 rate limit exceeded» for many programs behind one address). The Atom feed of the same releases is not counted that way and the files are plain downloads:
+                // the tag is read from the feed, the signed list is fetched from the tag's download address, and the signature over its bytes decides what is believed, exactly as for the API.
+                (release, downloadBase) = await AtomReleaseAsync(atom, ct);
+            }
+        }
+        catch (System.Text.Json.JsonException) { throw new UpdateException("ответ сервера не разобрался", "feed"); }
         if (release?["assets"] is not JsonArray assets) throw new UpdateException("в ответе сервера нет файлов выпуска", "feed");
-        string UrlOf(string name) => assets.OfType<JsonObject>().Where(a => a["name"]?.ToString() == name).Select(a => a["browser_download_url"]?.ToString() ?? "").FirstOrDefault() ?? "";
+        string UrlOf(string name) => downloadBase is not null ? downloadBase + Uri.EscapeDataString(name) : assets.OfType<JsonObject>().Where(a => a["name"]?.ToString() == name).Select(a => a["browser_download_url"]?.ToString() ?? "").FirstOrDefault() ?? "";
         var manifestUrl = UrlOf(ReleaseManifest.ManifestName); var signatureUrl = UrlOf(ReleaseManifest.SignatureName);
         if (manifestUrl.Length == 0 || signatureUrl.Length == 0) throw new ManifestException("в выпуске нет подписанного списка", "nosig");
         var raw = await GetAsync(manifestUrl, ReleaseManifest.MaxManifestBytes, ct); var signature = System.Text.Encoding.ASCII.GetString(await GetAsync(signatureUrl, MaxSignatureBytes, ct));
