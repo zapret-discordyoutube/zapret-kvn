@@ -283,6 +283,57 @@ public class SupervisorTests
         await sup.DisconnectAsync(); await Task.Delay(4000, cts.Token); Assert.Equal(LinkState.Off, svc.State); Assert.False(sup.Desired);
     }
 
+    /// A real peer that accepts the TCP connection and never answers (a line like the owner's silent entry): nothing is simulated except that the line's address is this listener.
+    sealed class SilentListener : IDisposable
+    {
+        readonly System.Net.Sockets.TcpListener _l = new(System.Net.IPAddress.Loopback, 0); readonly List<System.Net.Sockets.TcpClient> _held = new(); readonly CancellationTokenSource _cts = new();
+        public int Port => ((System.Net.IPEndPoint)_l.LocalEndpoint).Port;
+        public SilentListener() { _l.Start(); _ = Task.Run(async () => { try { while (!_cts.IsCancellationRequested) { var c = await _l.AcceptTcpClientAsync(_cts.Token); lock (_held) _held.Add(c); } } catch (Exception) { } }); }
+        public void Dispose() { _cts.Cancel(); _l.Stop(); lock (_held) foreach (var c in _held) c.Dispose(); }
+    }
+
+    [RealCoreFact]
+    public async Task A_silent_fresh_line_is_left_within_seconds_for_another_line_even_when_the_person_chose_it()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-ff-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile); var real = lib.State.Servers.First(s => s.Scheme == "vless");
+        using var silent = new SilentListener(); var silentLink = System.Text.RegularExpressions.Regex.Replace(real.Link, @"@[^:/?#]+:\d+", $"@127.0.0.1:{silent.Port}"); Assert.NotEqual(real.Link, silentLink);
+        var silentServer = lib.AddLink(silentLink);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5) };
+        var log = new List<string>(); sup.Log += l => { lock (log) log.Add(l); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(150));
+        await sup.ConnectAsync(silentServer, TunnelMode.Proxy, ct: cts.Token);   // the person's own click: manual
+        Assert.Equal(LinkState.On, svc.State); Assert.Equal(silentServer.Id, svc.Current!.Id);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(60) && !(svc.State == LinkState.On && svc.Current?.Id != silentServer.Id)) await Task.Delay(300, cts.Token);
+        string[] lines; lock (log) lines = log.ToArray();
+        Assert.True(svc.State == LinkState.On && svc.Current?.Id != silentServer.Id, "the silent line was not left: " + string.Join(" | ", lines));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"the silent line was left only after {clock.Elapsed.TotalSeconds:0} s");   // 5 s fresh + the 5 s answer deadline + the switch, not 35 s
+        Assert.Contains(lines, l => l.Contains("линия молчит")); Assert.True(sup.Book.InBackoff(silentServer.Id, DateTime.UtcNow));
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"silent fresh line left after {clock.Elapsed.TotalSeconds:0.0} s\n"); await sup.DisconnectAsync();
+    }
+
+    [RealCoreFact]
+    public async Task A_connect_that_fails_goes_on_with_another_line_at_most_three_lines_per_click()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-sf-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile); var awg = lib.State.Servers.First(s => s.Scheme is "awg" or "wireguard" or "amnezia" || ConnectionSupervisor.IsUdp(s) && s.Scheme != "hysteria2" && s.Scheme != "hy2");
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5) };
+        var log = new List<string>(); sup.Log += l => { lock (log) log.Add(l); }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(170));
+        await sup.ConnectAsync(awg, TunnelMode.Proxy, ct: cts.Token);   // the real AmneziaWG node of the test person: when it does not come up the connect goes on, when it does the click simply works
+        Assert.Equal(LinkState.On, svc.State); string[] lines; lock (log) lines = log.ToArray();
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), (lines.Any(l => l.Contains("[start-fallback]")) ? "start fallback used: " + lines.First(l => l.Contains("[start-fallback]")) : "the first line came up, no fallback") + "\n");
+        if (svc.Current!.Id != awg.Id) { Assert.Contains(lines, l => l.Contains("[start-fallback]")); Assert.True(sup.Book.InBackoff(awg.Id, DateTime.UtcNow)); }
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token)); await sup.DisconnectAsync();
+    }
+
     [RealCoreFact]
     public async Task Two_quick_picks_leave_only_the_last_one_running_and_never_say_already_connected()
     {

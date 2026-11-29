@@ -20,6 +20,11 @@ public sealed class ConnectionSupervisor : IDisposable
     readonly SemaphoreSlim _busy = new(1, 1); readonly CancellationTokenSource _cts = new();
     bool _desired, _manualHold, _exhausted, _retryOnNetwork; int _attempts; DateTime _lastSwitch = DateTime.MinValue, _warmupUntil = DateTime.MinValue; DateTime? _linkDownSince; double _downBps;
     string _fingerprint = ""; TunnelMode _mode; StoredServer? _lastTarget;
+    /// What failed lately (out of the candidate list for 1, 5, then 10 minutes) and the fresh window of the line just connected (owner 2026-11-29, a port of the Python 0.8.143/0.8.144 fast failover).
+    readonly LineBook _book = new(); DateTime _freshFrom = DateTime.MinValue, _freshUntil = DateTime.MinValue; int _freshLeaves;
+    public LineBook Book => _book;
+    /// The probe period of a fresh line (the check is looked at often during its first minute); tests shorten it.
+    public TimeSpan FreshProbeEvery { get; set; } = TimeSpan.FromSeconds(1.5);
     /// Timings of the loops; tests shorten them.
     public TimeSpan NetworkPoll { get; set; } = TimeSpan.FromSeconds(5);
     public TimeSpan ProbeHealthy { get; set; } = TimeSpan.FromSeconds(10);
@@ -44,7 +49,32 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// The user asks for a connection. A manual choice resets the switching cycle and pins the server: automatic replacement of a dead server is off
     /// until the user switches the automatic switching off and on again (a server the user chose is not replaced behind their back).
+    /// A connect that fails because of THE LINE (a core that does not come up, a name that does not resolve) goes on with another line of another entry, at most three lines for one click (the same limit as Android):
+    /// the failed line is out for 1, 5, then 10 minutes. A failure that is not the line's (no cores found, the strict family unavailable, Zapret missing) is not retried.
     public async Task ConnectAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
+    {
+        for (int lines = 1; ; lines++)
+        {
+            try { await ConnectOnceAsync(server, mode, manual, ct); return; }
+            catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
+            {
+                List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
+                var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
+                var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
+                Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
+                Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+            }
+        }
+    }
+
+    bool StartFallbackPossible(Exception e, int lines)
+    {
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || lines >= LineFailover.StartFallbackLines) return false;
+        if (!(e is Kvn.Cores.SessionException { Kind: not "FamilyUnavailable" } || e is Kvn.Cores.BootstrapDnsException)) return false;
+        lock (_lib.State) return _lib.State.Servers.Count >= 2;
+    }
+
+    async Task ConnectOnceAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct)
     {
         if (manual) { ResetCycle(true); _manualHold = true; }
         _desired = true; _mode = mode; _lastTarget = server;
@@ -86,8 +116,9 @@ public sealed class ConnectionSupervisor : IDisposable
     /// Re-enabling the automatic switching releases the pin of a manually chosen server.
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 
-    void ResetCycle(bool cooldown) { _linkDownSince = null; _attempts = 0; _exhausted = false; if (cooldown) _lastSwitch = DateTime.MinValue; }
-    void BeginWarmup(StoredServer s) { _warmupUntil = DateTime.UtcNow + (IsUdp(s) ? UdpWarmup : Warmup); _linkDownSince = null; }
+    void ResetCycle(bool cooldown) { _linkDownSince = null; _attempts = 0; _freshLeaves = 0; _exhausted = false; if (cooldown) _lastSwitch = DateTime.MinValue; }
+    void BeginWarmup(StoredServer s) { var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + LineFailover.FreshWindow; _linkDownSince = null; }
+    bool InFresh(DateTime now) => now >= _freshFrom && now < _freshUntil;
 
     /// UDP/QUIC transports: a TCP reachability check says nothing about them, so it is never a dead-link verdict.
     public static bool IsUdp(StoredServer s)
@@ -98,17 +129,25 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     /// The next server to try: a measured-alive one with the best speed, then the best ping, then simply the next in the list.
-    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health)
+    /// With a `book` (the supervisor's own): a line that failed lately is not offered, and lines of ANOTHER entry than the current one come first (lines of one entry fail together); the same entry only when nothing else is left.
+    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book = null, DateTime? now = null)
     {
         if (servers.Count == 0) return null;
-        var others = servers.Where(s => s.Id != currentId).ToList();
+        var t = now ?? DateTime.UtcNow; var currentEntry = book is null ? null : LineFailover.EntryKey(servers.FirstOrDefault(s => s.Id == currentId)?.Server);
+        IEnumerable<StoredServer> OtherEntryFirst(IEnumerable<StoredServer> items) => currentEntry is null ? items : items.OrderBy(s => LineFailover.EntryKey(s.Server) == currentEntry);   // a stable sort: the order inside each group stays
+        var others = servers.Where(s => s.Id != currentId && book?.InBackoff(s.Id, t) != true).ToList();
         var alive = others.Where(s => health(s.Id)?.Alive == true).ToList();
-        var fast = alive.Where(s => health(s.Id)?.SpeedMbps is > 0).ToList();
-        if (fast.Count > 0) return fast.MaxBy(s => health(s.Id)!.SpeedMbps!.Value);
-        if (alive.Count > 0) return alive.MinBy(s => health(s.Id)?.PingMs ?? double.PositiveInfinity);
+        var fast = alive.Where(s => health(s.Id)?.SpeedMbps is > 0).OrderByDescending(s => health(s.Id)!.SpeedMbps!.Value).ToList();
+        if (fast.Count > 0) return OtherEntryFirst(fast).First();
+        if (alive.Count > 0) return OtherEntryFirst(alive.OrderBy(s => health(s.Id)?.PingMs ?? double.PositiveInfinity)).First();
         int at = -1; for (int i = 0; i < servers.Count; i++) if (servers[i].Id == currentId) { at = i; break; }
-        if (at < 0) return servers[0];
-        var next = servers[(at + 1) % servers.Count]; return next.Id == currentId ? null : next;
+        if (book is null)
+        {
+            if (at < 0) return servers[0];
+            var next = servers[(at + 1) % servers.Count]; return next.Id == currentId ? null : next;
+        }
+        var ordered = at < 0 ? servers.ToList() : servers.Skip(at + 1).Concat(servers.Take(at)).ToList();
+        return OtherEntryFirst(ordered.Where(s => s.Id != currentId && !book.InBackoff(s.Id, t))).FirstOrDefault();
     }
 
     // ---- a core died: the connection was torn down by ConnectionService, the user still wants one ----
@@ -131,14 +170,15 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { _busy.Release(); }
     });
 
-    async Task SwitchNextLocked(string reason)
+    async Task SwitchNextLocked(string reason, bool ignoreHold = false)
     {
         var s = _settings();
-        if (!s.AutoSwitch || !s.AutoReconnect || _manualHold) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
+        if (!s.AutoSwitch || !s.AutoReconnect || (_manualHold && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
-        var next = PickNext(servers, _lastTarget?.Id ?? "", _health); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
+        if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
+        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); _lastTarget = next;
@@ -163,22 +203,26 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     // ---- the link is alive but dead: probes through the tunnel fail and no payload flows ----
+    // A FRESH line (connected or switched to in the last minute, from its 5th second) that gives no answer to a request through the tunnel within 5 s and carries no payload is left at once: no 20 s warm-up, no 15 s of failing
+    // probes (owner 2026-11-29). It is left even when the person chose it (a line that answers nothing is not a choice worth keeping), to another entry, at most three lines per click. A settled line keeps the old rules.
     async Task ProbeLoopAsync(CancellationToken ct)
     {
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(_linkDownSince is null ? ProbeHealthy : ProbeFailing, ct);
-                if (!_desired || _conn.State != LinkState.On || DateTime.UtcNow < _warmupUntil || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
-                bool alive; try { await _conn.ProbeAsync(ct); alive = true; } catch (Exception e) when (e is not OperationCanceledException) { alive = false; }
-                if (alive || IsUdp(_lastTarget) || _downBps >= IdleBps) { _linkDownSince = null; continue; }
-                _linkDownSince ??= DateTime.UtcNow; var down = DateTime.UtcNow - _linkDownSince.Value;
-                var s = _settings(); if (down < DeadLink || !s.AutoSwitch || !s.AutoReconnect || _manualHold || _exhausted) continue;
-                if (DateTime.UtcNow - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
+                var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
+                var now = DateTime.UtcNow; bool fresh = InFresh(now);
+                if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
+                bool alive; try { await _conn.ProbeAsync(ct, fresh ? LineFailover.FreshAnswerDeadline : null); alive = true; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
+                if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps) { _linkDownSince = null; continue; }
+                now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
+                bool fast = fresh && _freshLeaves < LineFailover.StartFallbackLines - 1;
+                var s = _settings(); if (down < (fast ? LineFailover.FreshDeadLink : DeadLink) || !s.AutoSwitch || !s.AutoReconnect || (_manualHold && !fast) || _exhausted) continue;
+                if (!fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
                 _linkDownSince = null;
                 await _busy.WaitAsync(ct);
-                try { if (_desired && _conn.State == LinkState.On) await SwitchNextLocked($"активный сервер недоступен {down.TotalSeconds:0} с"); } finally { _busy.Release(); }
+                try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast); } } finally { _busy.Release(); }
             }
         }
         catch (OperationCanceledException) { }

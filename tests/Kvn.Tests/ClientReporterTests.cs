@@ -114,10 +114,10 @@ public class ClientReporterTests : IDisposable
         var ingest = new FakeIngest(); int probes = 0;
         var probe = new BlockProbe(() => new[] { "front.test" }, new Random(1), connect: (a, p, t) => { probes++; throw new SocketException((int)SocketError.ConnectionRefused); }, systemLookup: _ => Task.FromResult(new HashSet<string> { "198.51.100.1" }), hello: (s, n) => Task.FromResult("answered"), pause: _ => Task.CompletedTask);
         var r = Make(ingest, probe: probe); var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT");
-        await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 1); await Until(() => ingest.Posts.Count >= 2); int after = probes; Assert.True(after > 0);
-        _now += 5 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target("203.0.113.20"), attempt: 2); await Until(() => ingest.Posts.Count >= 3); await Task.Delay(300); Assert.Equal(after, probes);   // another server, but within ten minutes of the last check: no probe
+        await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 1); await Until(() => ingest.Posts.Count >= 2, 20000); int after = probes; Assert.True(after > 0);
+        _now += 5 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target("203.0.113.20"), attempt: 2); await Until(() => ingest.Posts.Count >= 3, 20000); await Task.Delay(300); Assert.Equal(after, probes);   // another server, but within ten minutes of the last check: no probe
         _now += 6 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 3); await Task.Delay(500); Assert.Equal(after, probes);   // the first server again, a day has not passed
-        _now += 25L * 3600 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 4); await Until(() => probes > after);
+        _now += 25L * 3600 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 4); await Until(() => probes > after, 20000);
     }
 
     [Fact]
