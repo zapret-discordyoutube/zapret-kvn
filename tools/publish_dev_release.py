@@ -16,6 +16,7 @@ import http.client
 import json
 import ssl
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -34,6 +35,38 @@ def api(method: str, url: str, token: str, body: dict | None = None) -> dict:
     with urllib.request.urlopen(request, timeout=60) as reply:
         raw = reply.read()
     return json.loads(raw) if raw else {}
+
+
+def fresh_commit(repo: str, tag: str, token: str) -> str:
+    """A new commit on main for this release, and its sha. GitHub orders releases by the DATE OF THE COMMIT the tag points at, not by the day the release was made: every release made from an
+    unchanged main ties, and a tie is broken by the tag NAME as a string (dev9 before dev10), so a client that asks for the newest release would never be offered dev10 or later. Found 2026-11-28 (Dev 10).
+    One line appended to RELEASES.md gives every release its own, later commit."""
+    import base64
+    from datetime import datetime, timezone
+    url = f"https://api.github.com/repos/{repo}/contents/RELEASES.md"
+    try:
+        current = api("GET", url + "?ref=main", token)
+        text, sha = base64.b64decode(current["content"]).decode("utf-8"), current["sha"]
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        text, sha = "# Releases\n", None
+    text += f"\n- {tag} {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')} UTC"
+    body = {"message": f"Release {tag}", "content": base64.b64encode(text.encode("utf-8")).decode("ascii"), "branch": "main"}
+    if sha:
+        body["sha"] = sha
+    return api("PUT", url, token, body)["commit"]["sha"]
+
+
+def newest_is(repo: str, tag: str, token: str) -> bool:
+    """The check a client makes: is this release the FIRST of the list it reads? (The list is cached for up to a minute: asked for a few minutes.)"""
+    import time
+    for _ in range(12):
+        first = api("GET", f"https://api.github.com/repos/{repo}/releases?per_page=1", token)
+        if first and first[0]["tag_name"] == tag:
+            return True
+        time.sleep(20)
+    return False
 
 
 def upload(release_id: int, path: Path, token: str, repo: str) -> dict:
@@ -89,8 +122,10 @@ def main() -> int:
     names |= {p.name for p in folder.glob("ZapretKVN-*-portable-win-x64.zip")} | {"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()}
 
     token = TOKEN_FILE.read_text().strip()
+    target = fresh_commit(args.repo, args.tag, token)
+    print("release commit", target[:10])
     release = api("POST", f"https://api.github.com/repos/{args.repo}/releases", token, {
-        "tag_name": args.tag, "name": args.tag.lstrip("v") + " (Dev)", "body": args.notes.read_text(encoding="utf-8"), "draft": True, "prerelease": True})
+        "target_commitish": target, "tag_name": args.tag, "name": args.tag.lstrip("v") + " (Dev)", "body": args.notes.read_text(encoding="utf-8"), "draft": True, "prerelease": True})
     print("draft release", release["id"])
     for name in sorted(names):
         path = folder / name
@@ -103,6 +138,10 @@ def main() -> int:
         return 0
     done = api("PATCH", f"https://api.github.com/repos/{args.repo}/releases/{release['id']}", token, {"draft": False, "prerelease": True})
     print("published", done["html_url"], "prerelease=", done["prerelease"])
+    if not newest_is(args.repo, args.tag, token):
+        print("FAILED: the release is not the first one of the list a client reads (ordering); do not announce it")
+        return 3
+    print("checked: a client reading the newest release gets", args.tag)
     return 0
 
 
