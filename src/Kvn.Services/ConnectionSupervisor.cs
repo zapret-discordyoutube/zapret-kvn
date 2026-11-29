@@ -53,12 +53,24 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     /// Move a running tunnel to another server: through the running front when both are servers of its pool (no restart, nothing else is touched), otherwise a full reconnect.
+    // Only the LAST pick of the person is carried out, and only one switch works at a time. Two quick clicks used to run two switches side by side: the second one reached `ConnectAsync` while the first had already
+    // brought a connection up, and the person got «Не удалось подключиться: Уже подключено» although the server was connected. Now a new pick cancels the running one (its connect stops and the cores are cleaned up) and waits its turn.
+    readonly SemaphoreSlim _switchGate = new(1, 1); readonly object _switchLock = new(); CancellationTokenSource? _switchCts; int _switchSeq;
     public async Task SwitchAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
     {
-        if (manual) { ResetCycle(true); _manualHold = true; }
-        _desired = true; _mode = mode; _lastTarget = server;
-        if (await _conn.TrySwitchAsync(server, ct)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
-        await _conn.DisconnectAsync(); await ConnectAsync(server, mode, false, ct);
+        int mine = Interlocked.Increment(ref _switchSeq); CancellationTokenSource mineCts;
+        lock (_switchLock) { _switchCts?.Cancel(); mineCts = _switchCts = CancellationTokenSource.CreateLinkedTokenSource(ct); }
+        await _switchGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (mine != Volatile.Read(ref _switchSeq) || mineCts.IsCancellationRequested) throw new OperationCanceledException("выбран другой сервер");   // a later pick took over before this one started
+            using var _ = Kvn.Domain.Tracing.Timed("подключение", $"переключение на «{server.Name}»", detailMs: 0, slowMs: 20000);
+            if (manual) { ResetCycle(true); _manualHold = true; }
+            _desired = true; _mode = mode; _lastTarget = server;
+            if (await _conn.TrySwitchAsync(server, mineCts.Token)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
+            await _conn.DisconnectAsync(); await ConnectAsync(server, mode, false, mineCts.Token);
+        }
+        finally { _switchGate.Release(); lock (_switchLock) { if (ReferenceEquals(_switchCts, mineCts)) _switchCts = null; } mineCts.Dispose(); }
     }
 
     public async Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; await _conn.DisconnectAsync(); }

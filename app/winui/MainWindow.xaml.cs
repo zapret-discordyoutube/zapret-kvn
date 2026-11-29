@@ -287,6 +287,15 @@ public sealed partial class MainWindow : Window
         ToastStack.Tapped += (s, e) => { var item = OwnerOf(e.OriginalSource); if (item is not null && e.OriginalSource is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) item.Dismiss(); };
         Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
         StartPerfLog(); Kvn.Domain.Tracing.Ready("окно построено");
+        if (_vm.Persist) _ = Task.Run(() =>
+        {   // another copy of the program already running (an old one that did not close, a second start): named in the journal so a «two copies» problem is visible at once
+            try
+            {
+                var others = System.Diagnostics.Process.GetProcessesByName("ZapretKVN").Where(x => x.Id != Environment.ProcessId).Select(x => { try { return $"№{x.Id} с {x.StartTime:HH:mm:ss}, {x.WorkingSet64 / 1048576} МБ"; } catch (Exception) { return $"№{x.Id}"; } }).ToList();
+                if (others.Count > 0) _vm.Log("WARN", "app", "Рядом уже работает другая копия программы: " + string.Join("; ", others));
+            }
+            catch (Exception) { }
+        });
         Activated += FirstActivated;
     }
     bool _firstActivated; void FirstActivated(object s, Microsoft.UI.Xaml.WindowActivatedEventArgs e) { if (_firstActivated) return; _firstActivated = true; Kvn.Domain.Tracing.Ready("окно показано и получило фокус"); }
@@ -336,6 +345,12 @@ public sealed partial class MainWindow : Window
 
     /// Everything the view model posts to the window runs here: an exception in one callback is written to the journal and to the app-error queue and the window carries on,
     /// instead of escaping into the message loop (that ends the whole app with a stowed exception and no trace).
+    /// Another start of the program found this copy running: show the window (also from the tray or when minimised) instead of starting a second program.
+    public void ShowFromSecondLaunch()
+    {
+        _vm?.Log("INFO", "app", "Повторный запуск программы: показываю окно уже работающей копии");
+        AppWindow.Show(); if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore(); Activate();
+    }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, string> CallbackNames = new();
     static string NameOf(Action a) => CallbackNames.GetOrAdd(a.Method, m => { var t = m.DeclaringType; while (t?.DeclaringType is not null && t.Name.StartsWith('<')) t = t.DeclaringType; return $"{t?.Name}.{m.Name}"; });
     void Guarded(Action a)

@@ -155,8 +155,10 @@ public sealed class MainVM : Obs
         {
             var row = Selected; if (row == null) return; _smart?.NoteManualSelection();
             var target = _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId); if (target is null) return;
-            if (State == ConnState.On) { if (_conn.Current?.Id != target.Id) await SwitchToAsync(target, row); return; }   // already through it: nothing to do
-            if (State != ConnState.Off) await Disconnect(); CurrentServer = row; await Connect();
+            // Any other server picked while a tunnel is up OR still being built: the running attempt is dropped at once and the new server is connected to right away, instead of waiting for the old attempt to give up
+            // (the supervisor cancels the connect in progress, cleans up its cores and starts the new one). The same server again: nothing to do.
+            if (State != ConnState.Off) { if (_conn.Current?.Id != target.Id) await SwitchToAsync(target, row); return; }
+            CurrentServer = row; await Connect();
         });
         PingSelectedCmd = Cmd.Async(async () =>
         {
@@ -679,7 +681,7 @@ public sealed class MainVM : Obs
     async Task MeasurePing()
     {
         if (_conn.State != LinkState.On || CurrentServer == null) return;
-        try { _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); CurrentServer.Ping = _ping; Raise(nameof(PingNowText)); RefreshTop(); }
+        try { await Task.Delay(1500); if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); CurrentServer.Ping = _ping; Raise(nameof(PingNowText)); RefreshTop(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
     }
 

@@ -34,6 +34,17 @@ public sealed class StateBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "on" => B.Green, "connecting" or "stopping" => B.Amber, _ => B.Grey };
 }
+/// The favourite star: a soft golden gradient (light top, deeper gold below) when it is set, a faint gold outline colour when it is not.
+public sealed class StarBrushConverter : ConverterBase
+{
+#if !WPF
+    static readonly Microsoft.UI.Xaml.Media.LinearGradientBrush Gold = new() { StartPoint = new Windows.Foundation.Point(0.5, 0), EndPoint = new Windows.Foundation.Point(0.5, 1), GradientStops = { new() { Color = Windows.UI.Color.FromArgb(255, 255, 226, 120), Offset = 0 }, new() { Color = Windows.UI.Color.FromArgb(255, 245, 176, 24), Offset = 1 } } };
+    static readonly SolidColorBrush Faint = new(Windows.UI.Color.FromArgb(150, 232, 176, 60));
+    public override object Conv(object? v, object? p) => v is true ? Gold : Faint;
+#else
+    public override object Conv(object? v, object? p) => v;
+#endif
+}
 public sealed class PingBrushConverter : ConverterBase
 {
     public override object Conv(object? v, object? p) => (v as string) switch { "good" => B.Green, "mid" => B.Amber, "bad" => B.Red, _ => B.Grey };

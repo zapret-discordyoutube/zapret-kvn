@@ -282,6 +282,26 @@ public class SupervisorTests
         // A deliberate disconnect is NOT undone.
         await sup.DisconnectAsync(); await Task.Delay(4000, cts.Token); Assert.Equal(LinkState.Off, svc.State); Assert.False(sup.Desired);
     }
+
+    [RealCoreFact]
+    public async Task Two_quick_picks_leave_only_the_last_one_running_and_never_say_already_connected()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-sup2-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile); var vless = lib.State.Servers.Where(s => s.Scheme == "vless").Take(2).ToList(); var hy = lib.State.Servers.First(s => s.Scheme == "hysteria2");
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5) };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+        await sup.ConnectAsync(vless[1], TunnelMode.Proxy, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);   // the second real node is the start, the first one (the one the other tests carry a page through) is the last pick
+        // the person clicks a Hysteria2 server (a restart switch) and, 300 ms later, another one: the first must give way, the second must end up connected
+        var first = sup.SwitchAsync(hy, TunnelMode.Proxy, ct: cts.Token); await Task.Delay(300, cts.Token); var second = sup.SwitchAsync(vless[0], TunnelMode.Proxy, ct: cts.Token);
+        try { await first; } catch (OperationCanceledException) { }   // the superseded one is cancelled, never an «already connected» failure
+        await second;
+        Assert.Equal(LinkState.On, svc.State); Assert.Equal(vless[0].Id, svc.Current!.Id);
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+        await sup.DisconnectAsync();
+    }
 }
 
 /// Not a check: a tool that prepares a data folder with the REAL test person's library (both subscriptions fetched live, plus the AWG config), so the real app

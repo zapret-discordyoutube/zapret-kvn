@@ -292,9 +292,15 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             if ((int)reply.StatusCode >= 500) throw new IOException($"HTTP {(int)reply.StatusCode}");
             return clock.Elapsed.TotalMilliseconds;
         }
-        var best = await Request(); double? warmBest = null;   // cold: the handshakes with the server and TLS to the target
-        try { for (int i = 0; i < Math.Max(1, warm); i++) { var t = await Request(); warmBest = warmBest is null ? t : Math.Min(warmBest.Value, t); } }
-        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException) { }   // the cold request answered: the server is alive, the number is the cold one
+        var best = await Request(); double? warmBest = null; var samples = new List<double> { best };   // cold: the handshakes with the server and TLS to the target
+        // A warm request that failed (the tunnel closed the idle connection, a stream was reset) must not leave the COLD time on the screen as «the ping»: it is tried again on a fresh connection (up to three more times),
+        // and the number is the lowest warm time; the cold one is the answer only when no warm request got through at all.
+        for (int attempt = 0, got = 0; attempt < Math.Max(1, warm) + 3 && got < Math.Max(1, warm); attempt++)
+        {
+            try { var t = await Request(); samples.Add(t); got++; warmBest = warmBest is null ? t : Math.Min(warmBest.Value, t); }
+            catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested) { samples.Add(-1); try { await Task.Delay(150, ct); } catch (OperationCanceledException) { break; } }
+        }
+        Kvn.Domain.Tracing.Detail("пинг", () => $"замер через соединение: холодный {best:0} мс, тёплые {string.Join(", ", samples.Skip(1).Select(x => x < 0 ? "сбой" : x.ToString("0") + " мс"))} → {(warmBest ?? best):0} мс");
         return Math.Max(1, (int)Math.Round(warmBest ?? best));
     }
 }
