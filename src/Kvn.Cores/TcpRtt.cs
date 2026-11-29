@@ -49,6 +49,21 @@ public static class TcpRtt
         finally { Marshal.FreeHGlobal(rod); }
     }
 
+    /// All forty counters of the path group of one connection (for checking the offsets against a real connection); null when not readable.
+    public static int[]? ReadAll(IPEndPoint local, IPEndPoint remote)
+    {
+        var rod = Marshal.AllocHGlobal(PathRodBytes);
+        try
+        {
+            for (int i = 0; i < PathRodBytes; i += 4) Marshal.WriteInt32(rod, i, 0); uint code;
+            if (remote.AddressFamily == AddressFamily.InterNetworkV6) { var r = R6(local, remote); code = GetPerTcp6ConnectionEStats(ref r, PathStats, IntPtr.Zero, 0, 0, IntPtr.Zero, 0, 0, rod, 0, PathRodBytes); }
+            else { var r = R4(local, remote); code = GetPerTcpConnectionEStats(ref r, PathStats, IntPtr.Zero, 0, 0, IntPtr.Zero, 0, 0, rod, 0, PathRodBytes); }
+            if (code != 0) return null; var all = new int[PathRodBytes / 4]; Marshal.Copy(rod, all, 0, all.Length); return all;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
+        finally { Marshal.FreeHGlobal(rod); }
+    }
+
     /// The established connections of this machine to `remoteAddress:port` (a tunnel's own connection to its server): (local, remote) pairs.
     public static IReadOnlyList<(IPEndPoint Local, IPEndPoint Remote)> ConnectionsTo(IEnumerable<IPAddress> remoteAddresses, int port)
     {

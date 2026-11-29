@@ -36,7 +36,7 @@ public sealed class ConnectionScene : UserControl
     const double D = 168, R = D / 2 - 4, BadgeR = 28, SceneH = D + 36;
     const double BreathS = 3.2, SpinS = 1.15, PulseS = 1.5, BurstS = 1.1, LevelCap = 125_000_000, LevelFloor = 2.0, LoadFrom = 0.38;
     static readonly (double orbit, double period, double phase, double dot)[] Sats = { (0.92, 9.0, 0, 3.2), (0.92, 9.0, Math.PI, 2.4), (0.64, 5.5, Math.PI / 2, 2.2) };
-    static readonly (bool down, int count, double offset)[] Lanes = { (true, 7, 0.0), (false, 5, 0.37) };
+    static readonly (bool down, int count, double offset)[] Lanes = { (true, 14, 0.0), (false, 10, 0.37) };
 
     readonly Canvas _c = new() { Height = SceneH };
     readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -44,6 +44,10 @@ public sealed class ConnectionScene : UserControl
     MainVM? _vm; string _state = "off"; Color _cur, _tgt; double _lastS, _level, _phDown, _phUp, _burstAt = -10, _w;
     bool _hover, _pressed, _running, _loaded;
     Point[] _samples = Array.Empty<Point>();
+    // The traffic-driven look (owner 2026-11-29: «prettier, and dynamically dependent on the traffic speed»): each direction has its own smoothed level; the light streaks, the orbits and the ripples all follow it continuously, never in steps.
+    double _lvDown, _lvUp, _rippleAcc; readonly double[] _satAng = { Sats[0].phase, Sats[1].phase, Sats[2].phase }; readonly Ellipse[] _ripple = { new(), new(), new() }; readonly double[] _rippleAt = { -10, -10, -10 };
+    readonly GradientStop _dn0 = new() { Offset = 0 }, _dn1 = new() { Offset = 1 }, _up0 = new() { Offset = 0 }, _up1 = new() { Offset = 1 };
+    readonly LinearGradientBrush _streakDown, _streakUp; readonly SolidColorBrush _rippleBrush = new();
 
     // layers
     readonly Ellipse _bgGlow = new(); readonly GradientStop _bgA = new() { Offset = 0 }, _bgB = new() { Offset = 0.55 }, _bgC = new() { Offset = 1 };
@@ -67,6 +71,8 @@ public sealed class ConnectionScene : UserControl
 
     public ConnectionScene()
     {
+        _streakDown = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5), GradientStops = { _dn0, _dn1 } };   // bright at the head (left: the download runs to this PC), fading to the tail
+        _streakUp = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5), GradientStops = { _up0, _up1 } };       // bright at the head (right: the upload runs to the server)
         Content = _c; Height = SceneH; IsTabStop = true; UseSystemFocusVisuals = false;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, "Кнопка подключения");
         // background glow (ellipse, fades before the scene edges)
@@ -77,10 +83,11 @@ public sealed class ConnectionScene : UserControl
         foreach (var b in new[] { _badgeL, _badgeR }) { b.Width = b.Height = BadgeR * 2; b.StrokeThickness = 1.4; _c.Children.Add(b); }
         _c.Children.Add(_glyphL); _c.Children.Add(_glyphR); _flagBox.Child = _flagImg; _c.Children.Add(_flagBox); _c.Children.Add(_capL); _c.Children.Add(_capR);
         foreach (var lane in Lanes) for (int i = 0; i < lane.count; i++)
-            { var h = new Ellipse(); var k = new Ellipse(); _c.Children.Add(h); _c.Children.Add(k); _parts.Add((h, k, lane.down, i, lane.count, lane.offset)); }
+            { var h = new Ellipse(); var k = new Ellipse { RenderTransform = new RotateTransform(), RenderTransformOrigin = new Point(0.5, 0.5) }; _c.Children.Add(h); _c.Children.Add(k); _parts.Add((h, k, lane.down, i, lane.count, lane.offset)); }
         for (int i = 0; i < _probe.Length; i++) { _probe[i] = new Ellipse(); _c.Children.Add(_probe[i]); }
         _pulse.StrokeThickness = 1.5; _c.Children.Add(_pulse);
         foreach (var b in _burst) { b.StrokeThickness = 2; _c.Children.Add(b); }
+        foreach (var r in _ripple) { r.StrokeThickness = 1.6; r.Opacity = 0; _c.Children.Add(r); }
         // orb
         _orbGlow.Fill = new RadialGradientBrush { GradientStops = { _ogA, _ogB } }; _c.Children.Add(_orbGlow);
         _track.StrokeThickness = 3; _ring.StrokeThickness = 3; _c.Children.Add(_track); _c.Children.Add(_ring);
@@ -290,7 +297,8 @@ public sealed class ConnectionScene : UserControl
         _cur = Mix(_cur, _tgt, Math.Min(1, dt * 7)); bool settled = Math.Abs(_cur.R - _tgt.R) + Math.Abs(_cur.G - _tgt.G) + Math.Abs(_cur.B - _tgt.B) < 6; if (settled) _cur = _tgt;
         bool on = _state == "on", conn = _state is "connecting" or "stopping";
         double bps = on && _vm != null ? Math.Max(_vm.DownValue, _vm.UpValue) * 125_000 : 0; _level += (TrafficLevel(bps) - _level) * Math.Min(1, dt * 2.5);
-        _phDown = (_phDown + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.DownValue * 125_000 ?? 0)))) % 1; _phUp = (_phUp + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, TrafficLevel(_vm?.UpValue * 125_000 ?? 0)))) % 1;
+        _lvDown += ((on && _vm != null ? TrafficLevel(_vm.DownValue * 125_000) : 0) - _lvDown) * Math.Min(1, dt * 3); _lvUp += ((on && _vm != null ? TrafficLevel(_vm.UpValue * 125_000) : 0) - _lvUp) * Math.Min(1, dt * 3);
+        _phDown = (_phDown + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, _lvDown))) % 1; _phUp = (_phUp + dt * (0.07 + 0.55 * Math.Max(_level * 0.35, _lvUp))) % 1;
         double load = Math.Clamp((_level - LoadFrom) / (1 - LoadFrom), 0, 1); SetC(_stateBrush, _cur); double cx = _w / 2, cy = SceneH / 2;
         // background glow
         SetC(_bgA, A(_cur, on || conn ? 50 : 20)); SetC(_bgB, A(_cur, on || conn ? 18 : 7)); SetC(_bgC, A(_cur, 0));
@@ -305,15 +313,22 @@ public sealed class ConnectionScene : UserControl
         }
         // badges
         var ring = on ? Green : _mutedBrush.Color; SetC(_ringBrush, A(ring, on ? 170 : 90)); _badgeR.Stroke = _badgeL.Stroke = _ringBrush; SetC(_badgeFill, A(_textBrush.Color, 10)); _badgeL.Fill = _badgeR.Fill = _badgeFill;
-        // particles along the tunnel
-        double hide = D * 0.44; var sc = new Point(cx, cy); SetC(_partDown, _downBrush.Color); SetC(_partUp, Green);
+        // particles along the tunnel: light STREAKS, not dots. Everything about them follows the traffic of their own direction, continuously: how many are lit, how fast they run, how long the tail is, how bright. A trickle is a few short sparks,
+        // a download a dense river of long comets (the head leads, the tail fades; the head points where the data goes).
+        double hide = D * 0.44; var sc = new Point(cx, cy);
+        SetC(_dn0, A(_downBrush.Color, 240)); SetC(_dn1, A(_downBrush.Color, 0)); SetC(_up0, A(Green, 0)); SetC(_up1, A(Green, 240)); SetC(_partDown, _downBrush.Color); SetC(_partUp, Green);
         foreach (var (halo, dot, down, i, n, off) in _parts)
         {
-            if (!on || _samples.Length == 0 || _level <= LiveLevel) { SetO(halo, 0); SetO(dot, 0); continue; }   // the flow shows only while traffic flows
-            double t = ((down ? _phDown : _phUp) + off + (double)i / n) % 1; if (down) t = 1 - t; var p = _samples[(int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 0, _samples.Length - 1)];
-            double fade = Math.Min(1, Math.Min(t * 8, (1 - t) * 8)); if (Math.Sqrt(Math.Pow(p.X - sc.X, 2) + Math.Pow(p.Y - sc.Y, 2)) < hide) fade *= 0.55;
-            double dy = down ? -3.2 : 3.2, grow = 1 + 0.6 * load; var pb = down ? _partDown : _partUp;
-            halo.Fill = pb; dot.Fill = pb; SetO(halo, 60 * fade / 255); SetO(dot, 235 * fade / 255); Place(halo, p.X, p.Y + dy, 5.5 * grow); Place(dot, p.X, p.Y + dy, 2.3 * grow);
+            double lv = down ? _lvDown : _lvUp;
+            if (!on || _samples.Length < 4 || lv <= 0.05) { SetO(halo, 0); SetO(dot, 0); continue; }   // the flow shows only while traffic flows
+            double lit = n * Math.Clamp(lv * 1.1, 0, 1), weight = Math.Clamp(lit - i + 0.5, 0, 1); if (weight <= 0) { SetO(halo, 0); SetO(dot, 0); continue; }
+            double t = ((down ? _phDown : _phUp) + off + (double)i / n) % 1; if (down) t = 1 - t;
+            int idx = (int)Math.Clamp(Math.Round(t * (_samples.Length - 1)), 1, _samples.Length - 2); var p = _samples[idx]; var pa = _samples[idx - 1]; var pb = _samples[idx + 1];
+            double angle = Math.Round(Math.Atan2(pb.Y - pa.Y, pb.X - pa.X) * 180 / Math.PI, 1);   // the direction of the path at this spot
+            double fade = Math.Min(1, Math.Min(t * 8, (1 - t) * 8)) * weight; if (Math.Sqrt(Math.Pow(p.X - sc.X, 2) + Math.Pow(p.Y - sc.Y, 2)) < hide) fade *= 0.55;
+            double len = 4 + 46 * Math.Pow(lv, 0.85), thick = 1.7 * (1 + 0.55 * lv), dy = down ? -3.2 : 3.2;
+            halo.Fill = down ? _partDown : _partUp; SetO(halo, 55 * fade * Math.Min(1, lv * 1.5) / 255); Place(halo, p.X, p.Y + dy, 3 + 4.5 * lv);
+            dot.Fill = down ? _streakDown : _streakUp; SetO(dot, fade); if (dot.RenderTransform is RotateTransform rt && rt.Angle != angle) rt.Angle = angle; Place(dot, p.X, p.Y + dy, len / 2, thick);
         }
         // probe while connecting
         for (int i = 0; i < _probe.Length; i++)
@@ -334,15 +349,24 @@ public sealed class ConnectionScene : UserControl
             double rad = D * 0.4 + local * _w * 0.32; SetC(_burstBrush, Green); _burst[k].Stroke = _burstBrush; _burst[k].StrokeThickness = k == 0 ? 3 : 1.6; SetO(_burst[k], 200 * (1 - local) / 255); Place(_burst[k], cx, cy, rad, Math.Min(rad * 0.62, SceneH / 2 - 2));
         }
         // orb: glow, track, ring, comet, satellites, disc, icon
-        double breath = 0.5 + 0.5 * Math.Sin(2 * Math.PI * now / BreathS); double ga = on ? 55 + 45 * breath : conn ? 40 : 18;
+        double breath = 0.5 + 0.5 * Math.Sin(2 * Math.PI * now / BreathS); double ga = on ? Math.Min(100, 55 + 45 * breath + 25 * _level) : conn ? 40 : 18;
         // the glow's gradient keeps its strongest alpha and the breathing is the element's OPACITY (compositor): a gradient that changes every frame is rasterised again every frame
         SetC(_ogA, A(_cur, 100)); SetC(_ogB, A(_cur, 0)); SetO(_orbGlow, ga / 100.0); SetO(_track, 55.0 / 255); SetO(_ring, on ? 1 : 0);
         SetV(_comet, conn ? Visibility.Visible : Visibility.Collapsed); if (conn) { _cometRot.Angle = 360 * ((now / SpinS) % 1); for (int i = 0; i < 6; i++) { _arcs[i].Stroke = _stateBrush; SetO(_arcs[i], Math.Pow(1 - i / 6.0, 1.6)); } }
         for (int i = 0; i < 3; i++)
         {
             if (!on) { SetO(_satHalo[i], 0); SetO(_satDot[i], 0); continue; }
-            var (orbit, period, phase, dot) = Sats[i]; double ang = phase + 2 * Math.PI * now / period; double x = cx + Math.Cos(ang) * R * orbit, y = cy + Math.Sin(ang) * R * orbit;
-            _satHalo[i].Fill = _stateBrush; _satDot[i].Fill = _stateBrush; SetO(_satHalo[i], 60.0 / 255); SetO(_satDot[i], 1); Place(_satHalo[i], x, y, dot * 2.2); Place(_satDot[i], x, y, dot);
+            var (orbit, period, _, dotR) = Sats[i]; _satAng[i] += dt * 2 * Math.PI / period * (1 + 2.6 * _level);   // the orbits run faster with traffic; the angle is accumulated, so a change of speed is never a jump
+            double ang = _satAng[i], x = cx + Math.Cos(ang) * R * orbit, y = cy + Math.Sin(ang) * R * orbit, dr = dotR * (1 + 0.45 * _level);
+            _satHalo[i].Fill = _stateBrush; _satDot[i].Fill = _stateBrush; SetO(_satHalo[i], (60.0 + 80 * _level) / 255); SetO(_satDot[i], 1); Place(_satHalo[i], x, y, dr * 2.2); Place(_satDot[i], x, y, dr);
+        }
+        // ripples from the orb: with traffic the sphere sends rings across the card, more often and stronger the busier the line
+        if (on && _level > LiveLevel) { _rippleAcc += dt * (0.12 + 0.9 * _level); if (_rippleAcc >= 1) { _rippleAcc = 0; int slot = Array.FindIndex(_rippleAt, t0 => now - t0 > 1.7); if (slot >= 0) _rippleAt[slot] = now; } } else _rippleAcc = 0;
+        SetC(_rippleBrush, _cur);
+        for (int k = 0; k < _ripple.Length; k++)
+        {
+            double age = (now - _rippleAt[k]) / 1.7; if (age < 0 || age > 1) { SetO(_ripple[k], 0); continue; }
+            double e = 1 - Math.Pow(1 - age, 2.2), rad = D * 0.42 + e * (0.2 + 0.14 * _level) * _w; _ripple[k].Stroke = _rippleBrush; SetO(_ripple[k], (1 - age) * (0.10 + 0.32 * _level)); Place(_ripple[k], cx, cy, rad, Math.Min(rad * 0.62, SceneH / 2));
         }
         double disc = R * (_pressed ? 0.47 : 0.5); Place(_disc, cx, cy, disc); SetC(_discFill, A(_cur, _hover ? 60 : 34)); _disc.Fill = _discFill; SetO(_disc, 1); SetC(_discStroke, A(_cur, 150)); _disc.Stroke = _discStroke;
         var iconCol = _state == "off" ? _textBrush.Color : _cur; SetC(_iconBrush, iconCol); _iconArc.Stroke = _iconLine.Stroke = _iconBrush;

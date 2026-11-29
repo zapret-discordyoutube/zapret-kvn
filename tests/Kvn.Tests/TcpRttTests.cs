@@ -22,6 +22,7 @@ public class TcpRttTests
         using var stream = new NetworkStream(socket, false); using var tls = new SslStream(stream, false, (_, _, _, _) => true);
         await tls.AuthenticateAsClientAsync("one.one.one.one"); (int SmoothedMs, int MinMs, int Samples)? rtt = null;
         for (int i = 0; i < 20 && rtt is null; i++) { rtt = TcpRtt.Read(local, remote); if (rtt is null) await Task.Delay(100); }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-tcprtt-fields.txt"), $"connect {connectMs:0} ms; fields: {string.Join(' ', TcpRtt.ReadAll(local, remote) ?? Array.Empty<int>())}\n");   // the real counters, to check which index is which
         Assert.NotNull(rtt); Assert.True(rtt!.Value.Samples > 0);
         Assert.InRange(rtt.Value.SmoothedMs, 0, 2000);
         // the handshake time of the connect is one round trip: the kernel's number is within a factor of three of it (plus a few ms for the timer granularity)

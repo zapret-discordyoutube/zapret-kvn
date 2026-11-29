@@ -458,6 +458,8 @@ public sealed class MainVM : Obs
         foreach (var i in own) { _lib.RemoveServer(i.StoredId); All.Remove(i); } Selected = null; SelectedRow = null; _multi = Array.Empty<ServerRow>(); Rebuild(); ShowToast($"Удалено серверов: {own.Count}");
     });
 
+    /// A screenshot aid: the traffic the dashboard picture shows (Mbit/s), without any real traffic.
+    public void PreviewTraffic(double downMbps, double upMbps) { _down = downMbps; _up = upMbps; Raise(nameof(DownValue), nameof(UpValue)); }
     public Cmd DetailsCmd => Cmd.Async(async () => { if (Selected is { } s) await ShowServerDetails(s); });
     /// «Проверка пути»: for the chosen server, per address family, a real TCP connection and a real TLS handshake with the server's own name, outside the tunnel. The answer names the exact address and a plain verdict for each family,
     /// so a filtered IPv4 («данные не пришли») and a passing IPv6 can be told apart, and the text can be pasted to whoever helps.

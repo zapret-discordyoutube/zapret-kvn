@@ -402,6 +402,17 @@ public sealed partial class MainWindow : Window
             await Shot("6-switched", 500);
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_SCENE") == "1")
+        {   // the dashboard picture through a real connection at different traffic speeds (a screenshot of an animation: each speed is given time for the smoothed levels and the phases to settle)
+            Open("dashboard"); await Task.Delay(1200); var first = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = first[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            foreach (var (name, down, up) in new[] { ("0-idle", 0.0, 0.0), ("1-trickle", 0.4, 0.1), ("2-browsing", 6.0, 1.0), ("3-download", 60.0, 4.0), ("4-saturated", 380.0, 40.0) })
+            {
+                for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
+                await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
+            }
+            return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
         {
             Open("updates"); await Task.Delay(1200);
