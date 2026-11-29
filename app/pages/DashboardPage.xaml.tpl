@@ -14,6 +14,7 @@
           <StackPanel Margin="36,0,36,22" Visibility="{Vis HasDiagnosis}" Spacing="8">
             <TextBlock Text="{Binding DiagnosisText}" TextWrapping="Wrap"/>
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Left" Padding="18,7"/>
+            <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
           </StackPanel>
         </StackPanel>

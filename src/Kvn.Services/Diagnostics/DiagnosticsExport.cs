@@ -116,6 +116,13 @@ public sealed class DiagnosticsExport(LogRedactor redactor)
 
     public sealed record SupportBundleResult(string Path, IReadOnlyList<string> Included, IReadOnlyList<string> Missing);
 
+    /// Appends ready-made files (the last path-test log) to an archive written by `Write`. The text goes through the support redaction again: a log is handed on, so a name that slipped in must not survive.
+    public void AppendFiles(string zipPath, IEnumerable<(string Name, byte[] Bytes)> files)
+    {
+        using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Update); var existing = archive.Entries.Select(e => e.FullName).ToHashSet();
+        foreach (var (name, bytes) in files) if (!existing.Contains(name)) Add(archive, name, string.Join("\n", SplitLines(new UTF8Encoding(false).GetString(bytes)).Select(redactor.RedactLine)));
+    }
+
     /// Appends the install/start logs and `support.json` to an archive written by `Write`.
     public SupportBundleResult AppendSupportFiles(string zipPath, string logDirectory, string appVersion, string mirrorTag = "", DateTimeOffset? now = null, int maxTailBytes = MaxTailBytes)
     {

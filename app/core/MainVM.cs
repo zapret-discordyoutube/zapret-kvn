@@ -11,6 +11,7 @@ using Kvn.Services.Reports;
 using Kvn.Services.Servers;
 using Kvn.Services.Sharing;
 using Kvn.Services.Diagnostics;
+using Kvn.Services.Diagnostics.PathTest;
 namespace Kvn.Core;
 
 public enum ConnState { Off, Connecting, On, Stopping }
@@ -854,6 +855,52 @@ public sealed class MainVM : Obs
         _diagBusy = false; Raise(nameof(NotDiagBusy), nameof(DiagRunning), nameof(DiagProgressText));
     });
 
+    // ---------- «Проверить соединение»: the path test of the whole connection (owner order 2026-11-29; the port of the Python 0.8.143 and Android 0.6.78 module) ----------
+    // By a button ONE selected server; all saved servers only on the explicit tick, one at a time with a 10-20 s pause; the same button stops the pass. The real client step is the stock naive.exe with DUMMY credentials.
+    PathTestService? _pathTest; JobObject? _pathJob; CancellationTokenSource? _pathCts; bool _pathNames, _pathAll, _pathRunning; int _pathDone, _pathTotal;
+    PathTestService PathTestSvc => _pathTest ??= new(Path.Combine(_paths.DataDirectory, "path-test"), File.Exists(Path.Combine(_paths.CoreDirectory, "naive.exe")) ? Path.Combine(_paths.CoreDirectory, "naive.exe") : null, Version, _pinger.Gate, _pathJob ??= new JobObject(),
+        () => State == ConnState.On, PathTestService.DetectNetworkType);
+    /// The owner's tick for THIS run: real server names in the log instead of the masks.
+    public bool PathTestNames { get => _pathNames; set => Set(ref _pathNames, value); }
+    /// The owner's tick: all saved servers (one at a time, with pauses) instead of the one selected.
+    public bool PathTestAll { get => _pathAll; set => Set(ref _pathAll, value); }
+    public bool PathTestIdle => !_pathRunning;
+    public string PathTestButtonText => !_pathRunning ? "Проверить соединение" : _pathTotal > 0 ? $"Остановить · {_pathDone} из {_pathTotal}" : "Остановить проверку";
+    public Cmd PathTestCmd => Cmd.Async(async () =>
+    {
+        if (_pathRunning) { _pathCts?.Cancel(); return; }   // a pass with pauses is long: the same button stops it
+        _pathRunning = true; _pathDone = 0; _pathTotal = 0; Raise(nameof(PathTestIdle), nameof(PathTestButtonText)); var cts = _pathCts = new CancellationTokenSource();
+        try
+        {
+            var stored = _lib.State; var names = PathTestNames; var all = PathTestAll;
+            if (State == ConnState.On) ShowToast("VPN включён: для чистого замера сети выключите его. Проверка идёт, но её запросы могли пройти через VPN");
+            var result = await PathTestSvc.RunAsync(stored.Servers, stored.SelectedServerId, names, all, (done, total) => _post(() => { _pathDone = done; _pathTotal = total; Raise(nameof(PathTestButtonText)); }), cts.Token);
+            Log("INFO", "путь", $"Проверка соединения {(result.Cancelled ? "остановлена" : "завершена")}: {string.Join(", ", result.Verdicts.Select(v => v.Target.Control ? "контрольный адрес " + v.Verdict.Ident() : v.Verdict.Ident()))}");
+            CopyRequested?.Invoke(result.TextPath); RevealInFolder(result.TextPath);
+            if (Dialogs is not null)
+            {
+                var rows = result.Verdicts.Select(v => new KV((v.Target.Control ? "Контрольный адрес" : names ? v.Target.Host : "Сервер " + v.Target.Ref), PathVerdictRu(v))).ToList();
+                var groups = new List<DetailsGroup> { new("Итог по каждому адресу", rows) };
+                if (result.Cancelled) groups.Add(new DetailsGroup("Проверка остановлена", new[] { new KV("Что в журнале", "только то, что успели измерить до остановки") }));
+                groups.Add(new DetailsGroup("Журнал", new[] { new KV("Файл", result.TextPath), new KV("Как передать", "кнопка ниже копирует весь журнал; он же лежит в архиве «Сохранить диагностику»") }));
+                await Dialogs.Details(new DetailsVM("Проверка соединения", groups, "Копировать весь журнал", result.Text));
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { ShowToast("Не удалось выполнить проверку: " + e.Message); Log("WARN", "путь", "Проверка соединения не выполнена: " + e.GetType().Name); }
+        finally { _pathRunning = false; _pathCts = null; cts.Dispose(); Raise(nameof(PathTestIdle), nameof(PathTestButtonText)); }
+    });
+    static string PathVerdictRu(PathHostVerdict v)
+    {
+        string ratio = v.RealAnswered >= 0 ? $" · клиент ответил {v.RealAnswered} из {v.RealTotal}" : v.PlatformTotal > 0 ? $" · платформенная проверка {v.PlatformAnswered} из {v.PlatformTotal}" : "";
+        return v.Verdict switch
+        {
+            PathVerdict.Ok => "всё доходит" + ratio, PathVerdict.DnsFailed => "имя не находится в DNS", PathVerdict.TcpBlocked => "соединение с сервером не открывается",
+            PathVerdict.SilentAfterTcp => "соединение открывается, но сервер молчит на рукопожатие" + ratio, PathVerdict.ResetAfterTcp => "рукопожатие обрывается" + ratio,
+            PathVerdict.Intermittent => "отвечает лишь часть попыток (перегрузка или нестабильный путь)" + ratio, PathVerdict.FingerprintDependent => "ответ зависит от вида запроса" + ratio,
+            PathVerdict.ControlAlsoFails => "не отвечает и контрольный адрес: проблема в вашей сети, не в сервере", _ => "шаг настоящего клиента не выполнялся (не naive-сервер или клиент не запустился)",
+        };
+    }
+
     // ---------- chart, peaks, launches ----------
     int _range = 1; bool _showDown = true, _showUp = true, _chartOpen;
     public string[] ChartRangeNames { get; } = { "1 минута", "5 минут", "15 минут", "1 час" };
@@ -1128,6 +1175,7 @@ public sealed class MainVM : Obs
         var lines = _logs.Select(l => $"{l.Time} {l.Level,-5} {l.Source,-6} {l.Text}").ToList();
         _diag.Write(zip, state, stored.Servers.Select(x => (x.Id, x.Server)), lines, JournalNode(), runtime, Version);
         _diag.AppendSupportFiles(zip, _paths.LogDirectory, Version);
+        _diag.AppendFiles(zip, PathTestSvc.LastEntries());   // the last «Проверить соединение» log rides in the archive
         return zip;
     }
     /// The journal of core errors as `runtime_errors.json` has it in the Python archive: one object per record, the failure's fields in snake case, then the times and the count.

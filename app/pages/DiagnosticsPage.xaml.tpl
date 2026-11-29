@@ -26,6 +26,11 @@
           </Border>
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
+      <TextBlock Text="Проверить соединение" Style="{StaticResource Section}" Margin="2,22,0,8"/>
+      <TextBlock Text="Показывает, где обрывается путь до сервера: имя, соединение, рукопожатие и настоящий клиент (тот же naive, что в подключении, с выдуманным паролем: ваши пароли и ключи в журнал не попадают). 12 попыток, один журнал, он же попадает в архив диагностики." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,10"/>
+      <Row Icon="E8FD" Title="Все сохранённые серверы" Desc="По очереди, с паузами 10–20 с. Без отметки проверяется один выбранный сервер"><Toggle Bind="PathTestAll"/></Row>
+      <Row Icon="E8D4" Title="Показать имена серверов в журнале" Desc="Без отметки серверы в журнале скрыты за метками"><Toggle Bind="PathTestNames"/></Row>
+      <Button Style="{StaticResource PrimaryButton}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" Margin="0,8,0,0"><StackPanel Orientation="Horizontal"><Icon Glyph="E9D9" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding PathTestButtonText}"/></StackPanel></Button>
     </StackPanel>
   </ScrollViewer>
 </UserControl>
