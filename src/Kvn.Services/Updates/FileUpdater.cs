@@ -42,6 +42,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     {
         if (Root is null) return;
         var root = Root; _ = Task.Run(() => { try { Kvn.Swap.AppSwap.RefreshLauncher(root); } catch (Exception) { } });   // the launcher at the root follows the build
+        _ = Task.Run(() => PackFetcher.CleanLeftovers(AppSwap.StagePath(root)));   // folders an earlier staging had to move aside
         try
         {
             if (File.Exists(NextPath) && File.Exists(NextPath + ".sig"))

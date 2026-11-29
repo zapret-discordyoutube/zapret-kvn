@@ -318,6 +318,15 @@ public sealed partial class MainWindow : Window
     {
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
+        {
+            Open("updates"); await Task.Delay(1200);
+            _vm.Updates.PreviewBusy(0); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-looking.png"));
+            _vm.Updates.PreviewBusy(0.27); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-27.png"));
+            _vm.Updates.PreviewBusy(0.82); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-82.png"));
+            _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
+            return;
+        }
         await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);

@@ -9,16 +9,28 @@
         <Border Width="68" Height="68" CornerRadius="34" Background="#22808080" VerticalAlignment="Top"><FontIcon x:Name="StateIcon" Glyph="{Binding Updates.StateGlyph}" FontSize="30" Foreground="{Binding Updates.StateColor, Converter={StaticResource DiagBrush}}" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/></Border>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
           <TextBlock Text="{Binding Updates.Status}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock Text="{Binding Updates.Face}" FontSize="18" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+          <TextBlock x:Name="FunnyText" Text="{Binding Updates.FunnyLine}" FontSize="15" FontStyle="Italic" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,2" MinHeight="22"/>
           <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Spacing="8"><TextBlock Text="Установлена версия" Style="{StaticResource Muted}"/><TextBlock Text="{Binding Updates.CurrentVersion}" FontWeight="SemiBold"/><Border Style="{StaticResource Pill}"><TextBlock Text="Dev" Style="{StaticResource Muted}"/></Border></StackPanel>
           <TextBlock Text="{Binding Updates.PlanLine}" Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-          <Grid Visibility="{Binding Updates.Busy, Converter={StaticResource Vis}}" Margin="0,14,0,0" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <ProgressBar Minimum="0" Maximum="1" Value="{Binding Updates.Progress}" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" Text="{Binding Updates.ProgressText}" Style="{StaticResource Mono}" VerticalAlignment="Center"/>
-          </Grid>
+          <StackPanel Visibility="{Binding Updates.Busy, Converter={StaticResource Vis}}" Margin="0,18,0,0" Spacing="10">
+            <Grid>
+              <TextBlock Text="{Binding Updates.ProgressText}" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+              <TextBlock Text="{Binding Updates.ProgressDetail}" Style="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,4"/>
+            </Grid>
+            <Border x:Name="BarTrack" Height="20" CornerRadius="10" Background="#26808080" BorderBrush="#18808080" BorderThickness="1">
+              <Grid x:Name="BarHost" HorizontalAlignment="Left" Width="0">
+                <Border x:Name="BarFill" CornerRadius="9" HorizontalAlignment="Stretch">
+                  <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="{ThemeResource SystemAccentColorDark1}" Offset="0"/><GradientStop Color="{ThemeResource SystemAccentColor}" Offset="0.55"/><GradientStop Color="{ThemeResource SystemAccentColorLight2}" Offset="1"/></LinearGradientBrush></Border.Background>
+                </Border>
+                <Rectangle x:Name="BarShine" Width="90" HorizontalAlignment="Left" RadiusX="9" RadiusY="9">
+                  <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#55FFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
+                </Rectangle>
+              </Grid>
+            </Border>
+          </StackPanel>
         </StackPanel>
         <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Command="{Binding Updates.RestartNowCmd}" Visibility="{Binding Updates.Staged, Converter={StaticResource Vis}}" VerticalAlignment="Center" Padding="20,8"><TextBlock Text="Перезапустить и обновить"/></Button>
-        <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Command="{Binding Updates.InstallCmd}" IsEnabled="{Binding Updates.Idle}" Visibility="{Binding Updates.HasOffer, Converter={StaticResource Vis}}" VerticalAlignment="Center" Padding="20,8"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE896;" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Скачать и установить"/></StackPanel></Button>
+        <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Command="{Binding Updates.InstallCmd}" IsEnabled="{Binding Updates.Idle}" Visibility="{Binding Updates.ShowInstall, Converter={StaticResource Vis}}" VerticalAlignment="Center" Padding="20,8"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE896;" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Скачать и установить"/></StackPanel></Button>
       </Grid>
     </Border>
     <Border Style="{StaticResource Card}" Padding="24,18" Margin="0,0,0,14" Visibility="{Binding Updates.HasNotes, Converter={StaticResource Vis}}">

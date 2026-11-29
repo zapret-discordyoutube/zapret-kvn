@@ -11,15 +11,65 @@ public sealed class UpdateVM : Obs
     public UpdateVM(string installDir, string dataDir, Func<string, IReadOnlyList<Neighbour>> neighbours, Action<string> toast, Action<string> log, Action<Action> post, Action exit) { _installDir = installDir; _dataDir = dataDir; _files = new FileUpdater(installDir, dataDir); _neighbours = neighbours; _toast = toast; _log = log; _post = post; _exit = exit; CheckCmd = Cmd.Async(CheckAsync, e => Fail(e)); InstallCmd = Cmd.Async(InstallAsync, e => Fail(e)); }
     public string CurrentVersion => UpdateSettings.InstalledVersion();
     public string Status { get => _status; private set { if (Set(ref _status, value)) RaiseState(); } } public string Notes { get => _notes; private set { if (Set(ref _notes, value)) Raise(nameof(HasNotes)); } } public bool HasNotes => _notes.Length > 0;
-    public double Progress { get => _progress; private set { if (Set(ref _progress, value)) Raise(nameof(ProgressPercent), nameof(ProgressText)); } } public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { Raise(nameof(Idle)); RaiseState(); } } } public bool Idle => !_busy;
+    public double Progress { get => _progress; private set { if (Set(ref _progress, value)) Raise(nameof(ProgressPercent), nameof(ProgressText), nameof(ProgressDetail)); } } public bool Busy { get => _busy; private set { if (Set(ref _busy, value)) { Raise(nameof(Idle)); RaiseState(); FunnyTick(value); } } } public bool Idle => !_busy;
     public bool HasOffer => _offer is not null;
+    /// «Скачать и установить» only while there is something to download: once the update is staged the button is «Перезапустить и обновить».
+    public bool ShowInstall => _offer is not null && !_staged;
     /// The state of the page for the big icon and its colour: "busy" (checking or downloading: the arrows turn), "offer" (a new version waits), "ok" (up to date), "idle" (not checked yet or failed).
     public string StateKey => _busy ? "busy" : _offer is not null ? "offer" : _status.Contains("последняя", StringComparison.Ordinal) ? "ok" : "idle";
     public string StateGlyph => StateKey switch { "busy" => "\uE895", "offer" => "\uE896", "ok" => "\uE73E", _ => "\uE777" };
     /// A colour name the shared status brush converter knows: blue while working, amber when something waits for the person, green when up to date.
     public string StateColor => StateKey switch { "busy" => "running", "offer" => "warn", "ok" => "ok", _ => "idle" };
+    /// «2,1 МБ из 7,8 МБ» under the percent while files are downloaded by the file-level update.
+    public string ProgressDetail => _busy && _progress > 0 && (_plan is { UseInstaller: false } p && p.FetchBytes > 0 || _previewBytes > 0) ? $"{FormatMb((long)((_plan?.FetchBytes ?? _previewBytes) * _progress))} из {FormatMb(_plan?.FetchBytes ?? _previewBytes)}" : "";
+
+    // ---- a light line under the status instead of a face: it follows the state (looking, downloading, checking, done, up to date, offer, failed) and changes every few seconds while the program works ----
+    // The voice is that of the project's other app (ZapretGUI «весёлые фразы»): TSPU, the banhammer, RKN-tan and Ban-tan, with no real harm to anybody.
+    static readonly Dictionary<string, string[]> Funny = new()
+    {
+        ["checking"] = new[] {
+            "РКН-тян вышла на пост. Мы тихонько стучимся на сервер выпусков", "Ищем новую версию, пока ТСПУ пьёт чай. Надолго ли?", "«Кто тут ходит по ночам?» — РКН-тян. «Просто смотрим обновления», — отвечаем",
+            "Бан-тян точит банхаммер, а мы проверяем подпись. У кого острее?", "Спрашиваем у GitHub, не вышло ли чего нового. Не ответит — пойдём в обход, план Б у нас есть", "ТСПУ, мы просто смотрим на номер версии. Честно-честно, без пакетов-обманок",
+            "Подпись выпуска проверяем сами: РКН-тян подделки не подписывает, она их только блокирует", "Стучимся в несколько дверей сразу: вдруг РКН-тян закрыла не все", "Бан-тян листает реестр: «Обновления? Не, такого там не было… вроде»",
+            "Сервер выпусков закрыт? Идём в обход по имени. Ничего личного, ТСПУ", "Версию ищем, банить никого не планируем. Это у нас в другом отделе", "Спрашиваем интернет про новости. Интернет отвечает: «Смотря у кого»" },
+        ["downloading"] = new[] {
+            "Качаем только изменившееся. Бан-тян недовольна: банить нечего", "Таскаем байты мимо РКН-тян: она как раз засмотрелась на очередной список", "Каждый файл с подписью, как гражданин с пропуском. Самозванцев — под банхаммер",
+            "ТСПУ щурится на пакеты. Пакеты делают вид, что они просто обновление", "Бан-тян: «А что это у вас столько скачивается?» — «Новая версия». — «Ну ладно»", "Файл не сойдётся со списком — вылетит быстрее, чем сайт из реестра. Наоборот почему-то не бывает",
+            "РКН-тян считает наши байты. Сбилась на втором. Считает заново", "Тянем кусочки вместо всего архива. Бан-тян просит не дразнить её лимитами", "Пока качается, РКН-тян пишет очередное письмо провайдеру. Мы быстрее",
+            "Пакеты идут стройной колонной. ТСПУ пытается их пересчитать и теряется", "«Это не VPN, это обновление», — говорят байты на проходной. Охрана верит", "Тянем файлы, как рыбак: терпеливо и без банхаммера",
+            "Остальное уже на месте. Один и тот же файл дважды РКН-тян не поймает", "Пока качается, можно заварить чай. Но РКН-тян успеет заблокировать чайник" },
+        ["verifying"] = new[] {
+            "Сверяем каждый файл с подписью. РКН-тян сверяет только свой список, у нас точнее", "Финальная проверка: бан-тян ставит печать «годен»", "Собираем папку целиком, чтобы запуск был с первого раза. Не как у ТСПУ с блокировками",
+            "Почти готово. Остался последний файл и последняя проверка суммы" },
+        ["done"] = new[] {
+            "Готово! Бан-тян прячет банхаммер, РКН-тян вздыхает: «Опять обновились»", "Всё скачано и проверено. Осталось перезапуститься, пока РКН-тян не заметила", "Новая версия ждёт на пороге. ТСПУ, посторонись" },
+        ["uptodate"] = new[] {
+            "Всё свежее. РКН-тян ищет, к чему придраться, и не находит", "Новых версий нет. Бан-тян скучает и полирует банхаммер", "У вас последняя версия. ТСПУ может расслабиться, мы-то точно", "Обновлений нет. РКН-тян зевает, мы тоже" },
+        ["offer"] = new[] {
+            "Новая версия вышла! Бан-тян недовольна: банить в ней нечего", "Есть обновление. Жмите, пока РКН-тян не придумала закрыть ещё что-нибудь", "Новенькое подъехало. ТСПУ пока не в курсе" },
+        ["failed"] = new[] {
+            "Сеть закрыта? Подозреваем РКН-тян. Включите VPN, повторим в обход", "Сервер выпусков не отвечает. Банхаммер, видимо, опустился не туда", "ТСПУ сегодня особенно бдит. Попробуйте ещё раз или подключите VPN",
+            "Что-то пошло не так, но мы не сдаёмся. Бан-тян сочувственно кивает" },
+        ["idle"] = new[] {
+            "Пока тихо. РКН-тян спит на посту, самое время проверить обновления", "Нажмите «Проверить». Бан-тян обещает не подглядывать", "Всё спокойно, но мало ли: вдруг вышла новая версия" },
+    };
+    readonly Random _funnyRng = new(); Timer? _funnyTimer; string _funny = "", _lastFunny = "", _funnyPool = "";
+    public string FunnyLine { get => _funny; private set => Set(ref _funny, value); }
+    string FunnyPoolNow() => _failed ? "failed" : _staged ? "done" : _busy ? (_progress >= 0.97 ? "verifying" : _progress > 0 ? "downloading" : "checking") : _offer is not null ? "offer" : StateKey == "ok" ? "uptodate" : "idle";
+    /// A new line when the state changes (or when `force` says the timer has ticked): never the same line twice in a row.
+    void PickFunny(bool force = true)
+    {
+        var pool = FunnyPoolNow(); if (!force && pool == _funnyPool && _funny.Length > 0) return; _funnyPool = pool; var lines = Funny[pool]; string next;
+        do next = lines[_funnyRng.Next(lines.Length)]; while (lines.Length > 1 && next == _lastFunny); _lastFunny = next; FunnyLine = next;
+    }
+    void FunnyTick(bool on)
+    {
+        if (on) { PickFunny(); _funnyTimer ??= new Timer(_ => _post(() => { if (_busy) PickFunny(); }), null, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(4)); }
+        else { _funnyTimer?.Dispose(); _funnyTimer = null; PickFunny(false); }
+    }
+
     public double ProgressPercent => _progress * 100; public string ProgressText => _busy && _progress > 0 ? $"{_progress * 100:0}%" : "";
-    void RaiseState() => Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText), nameof(Face));
+    void RaiseState() { Raise(nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ProgressText), nameof(ShowInstall)); PickFunny(false); }
     /// How the update will travel: by files (how much instead of how much) or by the installer.
     public string PlanLine { get => _planLine; private set => Set(ref _planLine, value); }
     public FileUpdater Files => _files;
@@ -27,7 +77,7 @@ public sealed class UpdateVM : Obs
 
     void Fail(Exception e)
     {
-        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, UpdateNetworkException n => n.Message, OperationCanceledException => "Загрузка остановилась: сервер выпусков не отвечает", HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
+        Busy = false; var text = e switch { ManifestException m when m.Code == "nosig" => "В этом выпуске нет подписанного списка: он не предлагается как обновление", ManifestException m => "Выпуск не прошёл проверку: " + m.Message, UpdateException u => "Обновление не загружено: " + u.Message, UpdateNetworkException n => n.Message, UnauthorizedAccessException or IOException => "Не удалось подготовить файлы обновления: их держит запущенная программа или защита Windows. Закройте приложение и откройте снова: оно доустановит обновление при запуске. (" + e.Message + ")", OperationCanceledException => "Загрузка остановилась: сервер выпусков не отвечает", HttpRequestException h => "Сервер выпусков не отвечает: " + h.Message, _ => "Ошибка обновления: " + e.Message };
         _failed = true; RaiseState(); Status = text; _log(text); if (!_auto) _toast(text);
     }
 
@@ -36,13 +86,13 @@ public sealed class UpdateVM : Obs
     /// The check itself, shared by the button and the automatic run. Returns what it found so a caller never waits on the posted state.
     async Task<(UpdateOffer? Offer, UpdatePlan? Plan)> CheckCoreAsync()
     {
-        _failed = false; Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(Face)); Notes = "";
+        _failed = false; Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ShowInstall)); Notes = "";
         var offer = await FindOfferAsync();
         bool bad = offer is not null && _files.IsBad(offer.Version); if (bad) offer = null;
         UpdatePlan? plan = null; if (offer is not null && _files.Available) plan = await Task.Run(() => _files.Plan(offer.Manifest));
         _post(() =>
         {
-            _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(Face)); Notes = offer?.Notes ?? ""; Busy = false;
+            _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ShowInstall)); Notes = offer?.Notes ?? ""; Busy = false;
             Status = bad ? "Эта версия не запустилась на этом компьютере и откатилась: повторно не предлагается" : offer is null ? "Установлена последняя версия" : $"Доступна версия {offer.Version}";
 PlanLine = plan is null ? (offer is null ? "" : "Обновление установщиком целиком") : plan.UseInstaller ? $"Обновление установщиком целиком ({plan.Reason})" : plan.Fetch.Count == 0 ? "Скачивать нечего: нужные файлы уже есть" : $"По файлам: {FormatMb(plan.FetchBytes)} вместо {FormatMb(offer!.Manifest.Installer?.Size ?? plan.PackBytes)}";
         });
@@ -70,10 +120,19 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
 
     /// Screenshot runs only: shows the given release note (a real one, from a file) as if an update offered it.
     public void PreviewNotes(string markdown) { Notes = markdown; }
+    /// Screenshot runs only: the page as it looks while files are downloaded (`progress` 0 = still looking), with a size for the «МБ из МБ» line.
+    long _previewBytes;
+    public void PreviewBusy(double progress, long bytes = 7_800_000) { _previewBytes = bytes; _staged = false; Busy = true; Progress = progress; Status = progress <= 0 ? "Проверяю…" : "Скачиваю изменившиеся файлы…"; PickFunny(); }
+    public void PreviewStaged() { Busy = false; Progress = 1; _staged = true; Raise(nameof(Staged), nameof(ShowInstall)); PickFunny(false); Status = "Версия 0.9.0.15 скачана и проверена: применится при следующем запуске"; PickFunny(); }
 
     static string FormatMb(long bytes) => bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} КБ" : $"{bytes / 1048576.0:0.#} МБ";
 
-    Task InstallAsync() => _offer is { } offer ? InstallCoreAsync(offer, _plan, true) : Task.CompletedTask;
+    Task InstallAsync()
+    {
+        if (_offer is not { } offer) return Task.CompletedTask;
+        if (_staged && _stagedVersion == offer.Version) { _files.RequestRestart(); _exit(); return Task.CompletedTask; }   // already downloaded and checked: nothing to stage again, only restart into it
+        return InstallCoreAsync(offer, _plan, true);
+    }
 
     /// By files: fetch what changed, verify, stage; `restart` also restarts into it now, otherwise the launcher swaps it at the next start of the program. Otherwise the installer.
     async Task InstallCoreAsync(UpdateOffer offer, UpdatePlan? plan, bool restart)
@@ -95,7 +154,7 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
             });
             _log($"update {offer.Version}: staged by files, {FormatMb(plan.FetchBytes)} downloaded");
             if (restart) { _post(() => { Status = "Новая версия собрана и проверена по подписанному списку, перезапускаю…"; _files.RequestRestart(); _exit(); }); return; }
-            _post(() => { _staged = true; _stagedVersion = offer.Version; Busy = false; Progress = 1; Raise(nameof(Staged)); Status = $"Версия {offer.Version} скачана и проверена: применится при следующем запуске"; _toast($"Обновление {offer.Version} скачано, применится при следующем запуске программы"); });
+            _post(() => { _staged = true; _stagedVersion = offer.Version; Busy = false; Progress = 1; Raise(nameof(Staged), nameof(ShowInstall)); PickFunny(false); Status = $"Версия {offer.Version} скачана и проверена: применится при следующем запуске"; _toast($"Обновление {offer.Version} скачано, применится при следующем запуске программы"); });
             return;
         }
         Status = "Загружаю установщик…";
@@ -120,8 +179,6 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     }
     bool _auto, _staged, _failed; string _stagedVersion = ""; Timer? _autoTimer;
     public bool Staged => _staged; public Cmd RestartNowCmd => new(() => { _files.RequestRestart(); _exit(); });
-    /// A face for the state of the page: it follows the work, the way a person reacts while waiting.
-    public string Face => _failed ? "(╥﹏╥)" : _staged ? "ヽ(´▽`)/" : _busy ? (_progress <= 0 ? "(・_・ )?" : _progress < 0.34 ? "(｀・ω・´)" : _progress < 0.67 ? "ᕕ( ᐛ )ᕗ" : "٩(◕‿◕)۶") : _offer is not null ? "(๑•̀ㅂ•́)و✧" : StateKey == "ok" ? "(｡•̀ᴗ-)✧" : "(・ω・)";
 
     public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }
 

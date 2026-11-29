@@ -150,6 +150,30 @@ public class UpdaterTests : IDisposable
         Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string file, IntPtr hFile, uint flags);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+
+    /// Found on the owner's PC (2026-11-29, Dev 13 → 15): the app had staged a newer build, then staged again over it and got «Access to the path 'clrjit.dll' is denied». The first stage holds hard links to the files of the RUNNING app, and a file
+    /// that a process has mapped (a loaded DLL) cannot be deleted through any of its names. Here a real DLL of the installed folder is mapped as an image, exactly what a running app holds, before the second staging.
+    [RealPackagesFact]
+    public async Task Staging_again_over_an_earlier_stage_works_while_the_app_has_a_file_loaded()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var stage = AppSwap.StagePath(root); var (dir, _) = Release.Value;
+        var plan = UpdatePlan.Make(manifest, Files(app)); var kept = plan.Keep.First(e => e.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(stage, e.Path.Replace('/', '\\'))));
+        var module = LoadLibraryExW(Path.Combine(app, kept.Path.Replace('/', '\\')), IntPtr.Zero, 0x1 /* DONT_RESOLVE_DLL_REFERENCES: mapped as an image, no code runs */);
+        Assert.NotEqual(IntPtr.Zero, module);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(stage, kept.Path.Replace('/', '\\'))));   // the condition of the field report: a name of a mapped file cannot be deleted
+            using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+            await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage);
+            Assert.True(Matches(stage, manifest), "the second staging must leave a complete, verified folder");
+            await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage);   // and a third time
+            Assert.True(Matches(stage, manifest));
+        }
+        finally { FreeLibrary(module); }
+    }
+
     [RealPackagesFact]
     public async Task A_build_that_never_confirms_itself_is_rolled_back_to_the_previous_folder_and_not_offered_again()
     {

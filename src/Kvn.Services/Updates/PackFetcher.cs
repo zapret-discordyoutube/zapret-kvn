@@ -42,7 +42,7 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
     {
         if (manifest.Pack is null) throw new UpdateException("в выпуске нет архива файлов", "feed");
         if (isTrustedUrl is not null && !isTrustedUrl(packUrl)) throw new UpdateException("адрес архива файлов не из списка доверенных", "url");
-        if (Directory.Exists(stageDir)) Directory.Delete(stageDir, true); Directory.CreateDirectory(stageDir);
+        ClearStage(stageDir); Directory.CreateDirectory(stageDir);
         foreach (var e in plan.Keep) Link(Path.Combine(installedDir, e.Path), Dest(stageDir, e.Path));
         foreach (var (e, from) in plan.Reuse) Link(Path.Combine(installedDir, from), Dest(stageDir, e.Path));
         long total = Math.Max(1, plan.FetchBytes), done = 0; var missing = new List<FileEntry>();
@@ -71,6 +71,29 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
         foreach (var e in manifest.Files) if (!Verify(Dest(stageDir, e.Path), e)) throw new UpdateException($"файл не сошёлся со списком выпуска: {e.Path}", "hash");
         var extra = Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(stageDir, f).Replace('\\', '/')).Except(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         if (extra is not null) throw new UpdateException($"в папке обновления лишний файл: {extra}", "hash");
+    }
+
+    /// An earlier staging holds HARD LINKS to the files of the running app, and a file a process has mapped (a loaded DLL) cannot be deleted through any of its names: «Access to the path 'clrjit.dll' is denied» on the owner's PC (2026-11-29).
+    /// So the old folder is moved out of the way (a directory with such links can be renamed) and what cannot be deleted yet is left for the next staging or the next start (`CleanLeftovers`).
+    static void ClearStage(string stageDir)
+    {
+        CleanLeftovers(stageDir); if (!Directory.Exists(stageDir)) return;
+        try { Directory.Delete(stageDir, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var aside = stageDir + ".old-" + Guid.NewGuid().ToString("N")[..8];
+        try { Directory.Move(stageDir, aside); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UpdateException("не удалось убрать прежнюю подготовленную папку обновления: " + e.Message, "stage"); }
+        try { Directory.Delete(aside, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// Folders moved aside by `ClearStage` that could not be deleted at the time (their files were loaded by the app that has since closed).
+    public static void CleanLeftovers(string stageDir)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(stageDir); if (parent is null || !Directory.Exists(parent)) return;
+            foreach (var d in Directory.EnumerateDirectories(parent, Path.GetFileName(stageDir) + ".old-*")) { try { Directory.Delete(d, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static string Dest(string stageDir, string relative) => Path.Combine(stageDir, relative.Replace('/', Path.DirectorySeparatorChar));
