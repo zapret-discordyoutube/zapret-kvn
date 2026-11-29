@@ -13,7 +13,7 @@ public sealed class ColumnState : Obs
     public bool Stretch { get; }
     double _width; bool _visible;
     public ColumnState(string key, string title, double width, bool visible, double minWidth = 48, bool stretch = false) { Key = key; Title = title; DefaultWidth = _width = width; DefaultVisible = _visible = visible; MinWidth = minWidth; Stretch = stretch; }
-    public double Width { get => _width; set { var v = Math.Clamp(value, MinWidth, 900); if (Set(ref _width, v)) Raise(nameof(Shown)); } }
+    public double Width { get => _width; set { var v = Math.Clamp(value, MinWidth, 6000); if (Set(ref _width, v)) Raise(nameof(Shown)); } }
     public bool Visible { get => _visible; set { if (Set(ref _visible, value)) Raise(nameof(Shown)); } }
     /// The width the header and every row give the column: 0 when it is hidden, else the width (the name column, `Stretch`, takes what is left and uses this only as its minimum).
     public double Shown => _visible ? _width : 0;
@@ -26,7 +26,7 @@ public sealed class ServerColumns
     public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
     public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
     public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 70);
-    public ColumnState Core { get; } = new("core", "Ядро", 78, true, 56);
+    public ColumnState Core { get; } = new("core", "Ядро", 78, false, 56);
     public ColumnState Address { get; } = new("address", "Адрес", 170, true, 90);
     public ColumnState Ping { get; } = new("ping", "Пинг", 92, true, 64);
     public ColumnState Speed { get; } = new("speed", "Скорость", 104, true, 70);
@@ -52,11 +52,27 @@ public sealed class ServerColumns
         try
         {
             var map = JsonSerializer.Deserialize<Dictionary<string, Entry>>(json); if (map is null) return;
-            foreach (var (key, e) in map) if (Find(key) is { } c) { if (!(key == "country" && e.w == 62) && !(key == "name" && e.w is 220 or 180)) c.Width = e.w;   // the widths of the first design (62 and 220) were defaults, not a choice: they take the new narrower ones
+            foreach (var (key, e) in map) if (Find(key) is { } c) { if (key == "core" && e.v && e.w == 78) continue;   // the first design showed the core by default (a copy of the protocol): the old default is not a choice, the column is optional now
+            if (!(key == "country" && e.w == 62) && !(key == "name" && e.w is 220 or 180)) c.Width = e.w;   // the widths of the first design (62 and 220) were defaults, not a choice: they take the new narrower ones
              c.Visible = key == "name" || e.v; }
         }
         catch (JsonException) { }
     }
     public void Reset() { foreach (var c in All) { c.Width = c.DefaultWidth; c.Visible = c.DefaultVisible; } }
     public sealed record Entry(double w, bool v);
+}
+
+/// Dragging the right edge of a column (owner 2026-11-29: only the RIGHT edge moves, never the left one). The room is traded between the dragged column and the ones to its right; the columns to its left are not even passed in,
+/// so they cannot move, and the whole stays the same width (the table fills the window).
+public static class ColumnResize
+{
+    /// `startW`/`minDragged`: the dragged column; `right`/`rightMin`: the shown columns to its right, in order; `dx`: how far the edge was dragged (right is positive). Returns the new width of the dragged column and of each column to its right.
+    public static (double Dragged, double[] Right) Move(double startW, double minDragged, double[] right, double[] rightMin, double dx)
+    {
+        double sumRight = right.Sum(), sumExtra = 0; for (int i = 0; i < right.Length; i++) sumExtra += Math.Max(0, right[i] - rightMin[i]);
+        double delta = Math.Clamp(dx, -(startW - minDragged), sumExtra); var result = new double[right.Length];
+        for (int i = 0; i < right.Length; i++)
+            result[i] = delta >= 0 ? (sumExtra > 0 ? right[i] - delta * Math.Max(0, right[i] - rightMin[i]) / sumExtra : right[i]) : right[i] + (-delta) * right[i] / sumRight;
+        return (startW + delta, result);
+    }
 }

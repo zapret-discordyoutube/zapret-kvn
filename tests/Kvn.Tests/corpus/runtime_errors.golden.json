@@ -1322,6 +1322,15 @@
    ],
    "err": true,
    "dep": false
+  },
+  {
+   "m": "-0500 2026-11-30 02:09:22 ERROR inbound/http[http-in]: process connection from 127.0.0.1:13857: read http request: read tcp4 127.0.0.1:1391->127.0.0.1:13857: use of closed network connection",
+   "c": [
+    "LOCAL_CLIENT_CONNECTION_CLOSED",
+    "record_only"
+   ],
+   "err": true,
+   "dep": false
   }
  ],
  "journal": [

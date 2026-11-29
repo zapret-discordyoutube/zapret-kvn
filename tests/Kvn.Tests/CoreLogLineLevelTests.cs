@@ -1,0 +1,29 @@
+using Kvn.Cores;
+using Kvn.Services;
+using Xunit;
+namespace Kvn.Tests;
+
+/// Owner 2026-11-30 («fixing the error», a screenshot of the journal): the red ERROR rows «use of closed network connection» of the local proxy were a program on the PC closing its own connection, not a failure.
+public class CoreLogLineLevelTests
+{
+    [Fact]
+    public void The_real_row_of_the_owners_journal_is_no_longer_an_error()
+    {
+        var (level, text) = CoreLogLine.Parse("-0500 2026-11-30 02:09:22 ERROR inbound/http[http-in]: process connection from 127.0.0.1:13857: read http request: read tcp4 127.0.0.1:1391->127.0.0.1:13857: use of closed network connection");
+        Assert.Equal("INFO", level); Assert.StartsWith("inbound/http[http-in]:", text);
+        Assert.Equal(("LOCAL_CLIENT_CONNECTION_CLOSED", "record_only"), RuntimeErrors.Classify(text));   // the shared catalog says what it is; the evidence journal still records it
+    }
+
+    [Fact]
+    public void Over_every_recorded_core_line_a_record_only_failure_is_never_shown_as_an_error_and_every_other_error_still_is()
+    {
+        var rows = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "runtime_errors.golden.json")))!["rows"]!.AsArray(); int demoted = 0, kept = 0;
+        foreach (var row in rows)
+        {
+            var m = row!["m"]!.ToString(); var (level, text) = CoreLogLine.Parse(m); var (code, action) = RuntimeErrors.Classify(text);
+            if (action == "record_only") { Assert.NotEqual("ERROR", level); demoted++; }
+            else if (System.Text.RegularExpressions.Regex.IsMatch(m, @"^(?:[+-]\d{4} )?\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ERROR ")) { Assert.Equal("ERROR", level); kept++; }
+        }
+        Assert.True(demoted >= 4, $"only {demoted} record-only rows in the corpus"); Assert.True(kept >= 1, "no sing-box ERROR row stays an error in the corpus");
+    }
+}

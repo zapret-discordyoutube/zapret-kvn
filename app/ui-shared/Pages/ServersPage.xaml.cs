@@ -33,24 +33,47 @@ public partial class ServersPage : UserControl, IPage
     static Grid? RowGridOf(DependencyObject? container) => (container as ListViewItem)?.ContentTemplateRoot is Grid root ? root.Children.OfType<Grid>().FirstOrDefault(g => g.Tag as string == "rowgrid") : null;
     void ApplyAll(ServerColumns cols)
     {
-        ApplyColumns(cols, HeaderGrid);
+        ApplyColumns(cols, HeaderGrid); HideLastGrip(cols);
         int rows = 0, items = 0;
         if (Table.ItemsPanelRoot is { } panel) foreach (var item in panel.Children) { items++; if (RowGridOf(item) is { } g) { ApplyColumns(cols, g); rows++; } }
         if (Environment.GetEnvironmentVariable("KVN_COLS_DEBUG") is { Length: > 0 } dbg) System.IO.File.AppendAllText(dbg, $"{DateTime.Now:HH:mm:ss.fff} ApplyAll: items {items}, row grids found {rows}, panel {(Table.ItemsPanelRoot is null ? "null" : "ok")}\n");
     }
+    static int At(ServerColumns cols, ColumnState x) { var all = cols.All; for (int k = 0; k < all.Count; k++) if (ReferenceEquals(all[k], x)) return k; return -1; }
     void BuildGrips(ServerColumns cols)
     {
-        // a column to the left of the name column grows to the right (its right edge is the handle); one to the right of it grows to the left (its left edge), because the name column takes whatever is left
+        // Every column has a handle at its RIGHT edge, and only that edge moves: the columns to the left stay where they are, the ones to the right give or take the room (the table always fills the window).
+        // The columns are proportional, so a drag first freezes every shown column at its present pixel width as its weight (nothing jumps), then moves the room between the dragged column and the ones to its right.
         for (int i = 0; i < cols.All.Count; i++)
         {
-            var c = cols.All[i]; if (c.Stretch) continue; bool leftEdge = i + 1 > 2; var grip = new ColumnGrip { HorizontalAlignment = leftEdge ? HorizontalAlignment.Left : HorizontalAlignment.Right }; Grid.SetColumn(grip, i + 1);
-            double startX = 0, startW = 0; bool drag = false;
-            grip.PointerPressed += (_, e) => { drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; startW = c.Width; e.Handled = true; };
-            grip.PointerMoved += (_, e) => { if (!drag) return; double dx = e.GetCurrentPoint(HeaderGrid).Position.X - startX; c.Width = leftEdge ? startW - dx : startW + dx; e.Handled = true; };
+            var c = cols.All[i]; int index = i; var grip = new ColumnGrip { HorizontalAlignment = HorizontalAlignment.Right, Tag = "grip" }; Grid.SetColumn(grip, i + 1);
+            double startX = 0, startW = 0, sumRight = 0, sumExtra = 0; List<(ColumnState Col, double W)> right = new(); bool drag = false;
+            grip.PointerPressed += (_, e) =>
+            {
+                right = cols.All.Skip(index + 1).Where(x => x.Visible).Select(x => (x, x.Key == "country" ? x.Width : HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth)).ToList();
+                if (right.Count == 0 || !c.Visible) return;   // the last column has no right neighbour to trade room with
+                foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth;   // freeze: weights = the widths on the screen now
+                right = right.Select(r => (r.Col, r.Col.Width)).ToList(); startW = c.Width;   // read back after the freeze
+                sumRight = right.Sum(r => r.W); sumExtra = right.Sum(r => Math.Max(0, r.W - r.Col.MinWidth)); drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; e.Handled = true;
+            };
+            grip.PointerMoved += (_, e) =>
+            {
+                if (!drag) return; double dx = e.GetCurrentPoint(HeaderGrid).Position.X - startX; e.Handled = true;
+                if (c.Key == "country") { c.Width = startW + dx; return; }   // a fixed column: the proportional ones to its right share what is left by themselves
+                var (dragged, shares) = ColumnResize.Move(startW, c.MinWidth, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.MinWidth).ToArray(), dx);
+                for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k];
+                c.Width = dragged;
+            };
             grip.PointerReleased += (_, e) => { drag = false; grip.ReleasePointerCapture(e.Pointer); e.Handled = true; };
             grip.PointerCanceled += (_, _) => drag = false; grip.PointerCaptureLost += (_, _) => drag = false;
             HeaderGrid.Children.Add(grip);
         }
+        HideLastGrip(cols);
+    }
+    /// The last shown column has no right neighbour, so its handle would do nothing: it is not shown.
+    void HideLastGrip(ServerColumns cols)
+    {
+        int last = cols.All.ToList().FindLastIndex(x => x.Visible);
+        foreach (var g in HeaderGrid.Children.OfType<ColumnGrip>()) if (Grid.GetColumn(g) - 1 == last) g.Visibility = Visibility.Collapsed;
     }
     void ShowColumnsMenu(MainVM vm, Windows.Foundation.Point at)
     {
@@ -71,7 +94,8 @@ public partial class ServersPage : UserControl, IPage
             if (RowGridOf(a.ItemContainer) is { } g) ApplyColumns(cols, g);
             if (a.Phase == 0) a.RegisterUpdateCallback((_, a2) => { if (RowGridOf(a2.ItemContainer) is { } g2) ApplyColumns(cols, g2); });   // the template of a row is not always built yet in the first phase
         };
-        cols.Changed += () => DispatcherQueue.TryEnqueue(() => ApplyAll(cols));
+        bool applyQueued = false;   // one drag step sets many widths: the table is written once per turn of the dispatcher
+        cols.Changed += () => { if (applyQueued) return; applyQueued = true; DispatcherQueue.TryEnqueue(() => { applyQueued = false; ApplyAll(cols); }); };
         HeaderGrid.RightTapped += (_, e) => { ShowColumnsMenu(vm, e.GetPosition(HeaderGrid)); e.Handled = true; };
         Table.SelectionChanged += (_, _) => vm.SetSelectedRows(Table.SelectedItems.OfType<ServerRow>());
         Table.DoubleTapped += (_, _) => { if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };
