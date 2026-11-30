@@ -100,6 +100,55 @@ public class RealCoreTests
         await Task.Delay(500); Assert.Equal(0, CoreProcessesRunning(bundle.Directory));
     }
 
+    /// A REAL Hysteria2 server (the official `hysteria server`, started here) that answers over IPv4 only, behind a name whose trusted answer lists an IPv6 address first: the client must pin IPv6, hear nothing for the 4 s window and restart on IPv4, ending connected with
+    /// a real page. This is the IPv4 restart that win10 could not show before (it has no IPv6 network): the IPv6 address here is the machine's own `::1`, where nothing listens, which for UDP is exactly a silent IPv6. Only the NAME lookup is local; both cores are the real ones.
+    static async Task<(List<string> Log, int? Family, double Seconds, string Page)> HysteriaBehindName(string listen, bool ipv6First)
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-hy6-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(work);
+        const string name = "hy-local.kvn.test"; var password = Guid.NewGuid().ToString("N");
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=" + name, key, System.Security.Cryptography.HashAlgorithmName.SHA256);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
+        File.WriteAllText(Path.Combine(work, "cert.pem"), cert.ExportCertificatePem()); File.WriteAllText(Path.Combine(work, "key.pem"), key.ExportPkcs8PrivateKeyPem());
+        int port; using (var probe = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+        File.WriteAllText(Path.Combine(work, "server.yaml"), $"listen: {listen.Replace("{port}", port.ToString())}\ntls:\n  cert: '{Path.Combine(work, "cert.pem")}'\n  key: '{Path.Combine(work, "key.pem")}'\nauth:\n  type: password\n  password: {password}\n");
+        using var server = Process.Start(new ProcessStartInfo(bundle.Hysteria, $"server -c \"{Path.Combine(work, "server.yaml")}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true })!;
+        try
+        {
+            await Task.Delay(1500); Assert.False(server.HasExited, "the real Hysteria server did not start");
+            var node = PlanNode.From(LinkParser.ParseSingle($"hysteria2://{password}@{name}:{port}/?insecure=1&sni={name}#local"), "local-hy");
+            var plan = RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", RealData.Text("template.json")), node, new SystemPlanEnvironment(bundle, work), "default.json");
+            var dns = new BootstrapDns(null, (_, _, _, _) => Task.FromResult(new HashSet<string> { "::1", "127.0.0.1" }));
+            ServerFamily.Memory.Reset();
+            await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime"), dns) { Ipv6First = ipv6First }; var log = new List<string>(); session.Event += e => { lock (log) log.Add(e.Text); };
+            var clock = Stopwatch.StartNew(); string page = ""; double seconds; int? family;
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await session.StartAsync(plan, cts.Token);
+                using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{session.HttpPort}"), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(25) }; page = await http.GetStringAsync("http://example.com/", cts.Token);
+            }
+            finally { seconds = clock.Elapsed.TotalSeconds; family = session.PinnedFamily; await session.StopAsync(); }
+            lock (log) return (log.ToList(), family, seconds, page);
+        }
+        finally { try { if (!server.HasExited) server.Kill(true); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (IOException) { } }
+    }
+
+    [RealCoreFact]
+    public async Task A_real_Hysteria_server_silent_over_IPv6_is_reached_over_IPv4_after_the_four_second_window()
+    {
+        var (log, family, seconds, page) = await HysteriaBehindName("127.0.0.1:{port}", ipv6First: true);
+        Assert.Contains("Example Domain", page);
+        Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv6")); Assert.Contains(log, l => l.Contains("[hysteria][stage=address_family]") && l.Contains("повторяю по IPv4")); Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv4"));
+        Assert.Equal(4, family); Assert.InRange(seconds, 3.5, 20);   // the window, then the restart: never the full 15 s of a silent server
+    }
+
+    [RealCoreFact]
+    public async Task A_real_dual_stack_Hysteria_server_is_reached_over_IPv6_first_without_any_restart()
+    {
+        var (log, family, seconds, page) = await HysteriaBehindName("'[::]:{port}'", ipv6First: true);   // answers on ::1 as well as on 127.0.0.1
+        Assert.Contains("Example Domain", page); Assert.DoesNotContain(log, l => l.Contains("[hysteria][stage=address_family]")); Assert.Equal(6, family); Assert.True(seconds < 8, $"{seconds:0.0} s");
+    }
+
     /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY` or `~/.config/kvn-test-naive-key-win`. Never printed.
     public static string? NaiveKeyFile => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY") is { Length: > 0 } e ? e
         : new[] { "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);
