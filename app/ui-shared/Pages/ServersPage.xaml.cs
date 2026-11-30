@@ -18,7 +18,7 @@ public partial class ServersPage : UserControl, IPage
 
     // ---- the columns: width and visibility of each, written into the header and into every row ----
     /// The cells of the optional columns are made only for the columns that are shown (a row of a big list used to carry six hidden ones, and every row of every rebuild paid for them).
-    static readonly (string Key, string Path, bool Mono)[] OptionalCells = { ("toserver", "Server.ToServerText", false), ("port", "Server.Port", false), ("transport", "Server.Transport", false), ("sni", "Server.Sni", true), ("city", "Server.City", false), ("group", "Server.Group", false), ("services", "Server.ServicesText", false) };
+    static readonly (string Key, string Path, bool Mono)[] OptionalCells = { ("toserver", "Server.ToServerText", false), ("stability", "Server.StabilityText", false), ("port", "Server.Port", false), ("transport", "Server.Transport", false), ("sni", "Server.Sni", true), ("city", "Server.City", false), ("group", "Server.Group", false), ("services", "Server.ServicesText", false) };
     static void EnsureCells(ServerColumns cols, Grid row)
     {
         foreach (var (key, path, mono) in OptionalCells)
@@ -29,6 +29,16 @@ public partial class ServersPage : UserControl, IPage
             var cell = new TextBlock { Tag = tag, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources[mono ? "Mono" : "Muted"] };
             if (mono) cell.Opacity = 0.75; else cell.FontSize = 13;
             cell.SetBinding(TextBlock.TextProperty, new Microsoft.UI.Xaml.Data.Binding { Path = new PropertyPath(path) }); Grid.SetColumn(cell, At(cols, c) + 1); row.Children.Add(cell);
+        }
+    }
+    /// The light path of a drag: only the widths of the column definitions (no cells made, no visibility pass over every child of every row).
+    static void ApplyWidths(ServerColumns cols, Grid g)
+    {
+        var all = cols.All; if (g.ColumnDefinitions.Count < all.Count + 1) return;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var c = all[i]; var def = g.ColumnDefinitions[i + 1]; if (!c.Visible) continue;
+            var width = c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star); if (def.Width != width) def.Width = width; if (def.MinWidth != c.EffectiveMin) def.MinWidth = c.EffectiveMin;
         }
     }
     static void ApplyColumns(ServerColumns cols, Grid g)
@@ -43,13 +53,20 @@ public partial class ServersPage : UserControl, IPage
         }
         foreach (var child in g.Children.OfType<FrameworkElement>())
         {
-            int col = Grid.GetColumn(child); if (Grid.GetColumnSpan(child) > 1 || col < 1 || col > all.Count) continue;
+            int col = Grid.GetColumn(child);
+            if (child.Tag as string == "addr" && col >= 1 && col <= all.Count) { child.Visibility = all[col - 1].Visible ? Visibility.Visible : Visibility.Collapsed; continue; }   // the address may run over the empty cells beside it: its own column decides whether it is shown
+            if (Grid.GetColumnSpan(child) > 1 || col < 1 || col > all.Count) continue;
             child.Visibility = all[col - 1].Visible ? Visibility.Visible : Visibility.Collapsed;
         }
     }
     static Grid? RowGridOf(DependencyObject? container) => (container as ListViewItem)?.ContentTemplateRoot is Grid root ? root.Children.OfType<Grid>().FirstOrDefault(g => g.Tag as string == "rowgrid") : null;
     void ApplyAll(ServerColumns cols)
     {
+        if (!cols.TakeStructureChanged())   // a drag: widths only, header and the rows in view
+        {
+            ApplyWidths(cols, HeaderGrid); if (Table.ItemsPanelRoot is { } widthPanel) foreach (var item in widthPanel.Children) if (RowGridOf(item) is { } rg) ApplyWidths(cols, rg);
+            return;
+        }
         ApplyColumns(cols, HeaderGrid); HideLastGrip(cols);
         int rows = 0, items = 0;
         if (Table.ItemsPanelRoot is { } panel) foreach (var item in panel.Children) { items++; if (RowGridOf(item) is { } g) { ApplyColumns(cols, g); rows++; } }
@@ -68,7 +85,7 @@ public partial class ServersPage : UserControl, IPage
             {
                 right = cols.All.Skip(index + 1).Where(x => x.Visible).Select(x => (x, x.Key == "country" ? x.Width : HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth)).ToList();
                 if (right.Count == 0 || !c.Visible) return;   // the last column has no right neighbour to trade room with
-                foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth;   // freeze: weights = the widths on the screen now
+                cols.Batch(() => { foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth; });   // freeze: weights = the widths on the screen now
                 right = right.Select(r => (r.Col, r.Col.Width)).ToList(); startW = c.Width;   // read back after the freeze
                 sumRight = right.Sum(r => r.W); sumExtra = right.Sum(r => Math.Max(0, r.W - r.Col.EffectiveMin)); drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; e.Handled = true;
             };
@@ -88,8 +105,7 @@ public partial class ServersPage : UserControl, IPage
     public static void ApplyDrag(ServerColumns cols, ColumnState c, double startW, List<(ColumnState Col, double W)> right, double dx)
     {
         var (dragged, shares) = ColumnResize.Move(startW, c.EffectiveMin, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.EffectiveMin).ToArray(), dx);
-        for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k];
-        c.Width = dragged;
+        cols.Batch(() => { for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k]; c.Width = dragged; });
     }
     /// The last shown column has no right neighbour, so its handle would do nothing: it is not shown.
     void HideLastGrip(ServerColumns cols)

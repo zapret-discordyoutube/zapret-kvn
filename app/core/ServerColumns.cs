@@ -25,7 +25,7 @@ public sealed class ColumnState : Obs
 /// The columns of the server table and what is remembered about them (width, shown or not). The order is fixed: the person resizes, hides and adds columns, which is what is saved in the settings.
 public sealed class ServerColumns
 {
-    public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "toserver", "speed", "port", "transport", "sni", "city", "group", "services" };
+    public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "toserver", "speed", "port", "transport", "sni", "city", "group", "services", "stability" };
     public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
     public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
     public ColumnState Proto { get; } = new("proto", "Протокол", 250, true, 104);
@@ -41,6 +41,8 @@ public sealed class ServerColumns
     public ColumnState City { get; } = new("city", "Город", 110, false, 60);
     public ColumnState Group { get; } = new("group", "Группа", 140, false, 70);
     public ColumnState Services { get; } = new("services", "Что открывается", 150, false, 80);
+    /// How long the server has held connections lately (the sessions of the last week); it comes last in the order, and shows right after the speed while the optional columns beside it are hidden.
+    public ColumnState Stability { get; } = new("stability", "Стабильность", 118, true, 90);
 
     /// How wide the name column must be for this list: the width of the name that 90 of 100 names fit into (one very long name does not widen the column for everybody), plus the room of the mark before it, kept between a floor and a cap (owner 2026-11-30: «resize itself based on the server name but not be too long»).
     public const double NameFloor = 200, NameCap = 420, PxPerChar = 7.7, NameExtra = 44;
@@ -51,11 +53,17 @@ public sealed class ServerColumns
     }
     public void FitName(IEnumerable<string> names) => Name.FitMin = FitWidth(names.Select(x => x?.Length ?? 0).ToList());
 
-    public IReadOnlyList<ColumnState> All => new[] { Country, Name, Proto, Core, Address, Ping, ToServer, Speed, Port, Transport, Sni, City, Group, Services };
+    public IReadOnlyList<ColumnState> All => new[] { Country, Name, Proto, Core, Address, Ping, ToServer, Speed, Port, Transport, Sni, City, Group, Services, Stability };
     public ColumnState? Find(string key) => All.FirstOrDefault(c => c.Key == key);
     /// Raised after any width or visibility changed: the table writes the widths into its header and rows, the settings are saved.
     public event Action? Changed;
-    public ServerColumns() { foreach (var c in All) c.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ColumnState.Shown)) Changed?.Invoke(); }; }
+    int _batch; bool _pending, _structure;
+    /// True when the last change touched which columns are SHOWN (not only their widths): the page then redoes the cells; a drag changes widths only and takes the light path. Read and cleared by the page.
+    public bool TakeStructureChanged() { var s = _structure; _structure = false; return s; }
+    /// Several changes as ONE: a drag of an edge moves up to eight column widths, and each used to raise `Changed` (a save and a re-layout apiece); now they raise it once at the end.
+    public void Batch(Action changes) { _batch++; try { changes(); } finally { if (--_batch == 0 && _pending) { _pending = false; Changed?.Invoke(); } } }
+    void Raised() { if (_batch > 0) _pending = true; else Changed?.Invoke(); }
+    public ServerColumns() { foreach (var c in All) c.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ColumnState.Visible)) _structure = true; if (e.PropertyName is nameof(ColumnState.Shown)) Raised(); }; }
 
     /// `{"proto":{"w":140,"v":true}, ...}`; an unknown or broken entry is ignored, the name column cannot be hidden.
     public string Save() { var map = All.ToDictionary(c => c.Key, c => new Entry(Math.Round(c.Width, 1), c.Visible)); map[VersionKey] = new Entry(Version, false); return JsonSerializer.Serialize(map); }

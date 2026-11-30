@@ -1,7 +1,10 @@
 namespace Kvn.Services;
 
 /// The user's switches that govern what the app does by itself.
-public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60);
+/// What the person switched on and how he tuned it (Settings → «Автоматика»): the main switches, and for each automatic way of leaving a server its own switch and numbers. The defaults are the values the app always had.
+/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`).
+public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60,
+    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8);
 
 /// What is known about a server's health (filled by the ping service; null = not measured).
 public sealed record ServerHealth(double? PingMs, bool? Alive, double? SpeedMbps);
@@ -40,7 +43,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null);
-        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted;
+        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token));
     }
 
@@ -76,14 +79,14 @@ public sealed class ConnectionSupervisor : IDisposable
     /// Whether the start waits of THIS connect are short: while another line can be tried (the failed one goes on to the next); the full waits on the last line of the click or when there is no other line.
     bool ShortStartWanted(StoredServer server)
     {
-        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || _startLine >= LineFailover.StartFallbackLines) return false;
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
         return PickNext(servers, server.Id, _health, _book) is not null;
     }
 
     bool StartFallbackPossible(Exception e, int lines)
     {
-        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || lines >= LineFailover.StartFallbackLines) return false;
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || lines >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         if (!(e is Kvn.Cores.SessionException { Kind: not "FamilyUnavailable" } || e is Kvn.Cores.BootstrapDnsException)) return false;
         lock (_lib.State) return _lib.State.Servers.Count >= 2;
     }
@@ -131,7 +134,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 
     void ResetCycle(bool cooldown) { _linkDownSince = null; _attempts = 0; _freshLeaves = 0; _exhausted = false; if (cooldown) _lastSwitch = DateTime.MinValue; }
-    void BeginWarmup(StoredServer s) { var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + LineFailover.FreshWindow; _linkDownSince = null; }
+    void BeginWarmup(StoredServer s) { var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + TimeSpan.FromSeconds(Math.Clamp(_settings().FreshWindowSeconds, 15, 300)); _linkDownSince = null; }
     bool InFresh(DateTime now) => now >= _freshFrom && now < _freshUntil;
 
     /// UDP/QUIC transports: a TCP reachability check says nothing about them, so it is never a dead-link verdict.
@@ -228,11 +231,11 @@ public sealed class ConnectionSupervisor : IDisposable
                 var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
-                bool alive; try { await _conn.ProbeAsync(ct, fresh ? LineFailover.FreshAnswerDeadline : null); alive = true; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
+                bool alive; try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
                 if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps) { _linkDownSince = null; continue; }
                 now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
-                bool fast = fresh && _freshLeaves < LineFailover.StartFallbackLines - 1;
-                var s = _settings(); if (down < (fast ? LineFailover.FreshDeadLink : DeadLink) || !s.AutoSwitch || !s.AutoReconnect || (_manualHold && !fast) || _exhausted) continue;
+                var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
+                if (down < (fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120))) || !s.AutoSwitch || !s.AutoReconnect || (_manualHold && !fast) || _exhausted) continue;
                 if (!fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
                 _linkDownSince = null;
                 await _busy.WaitAsync(ct);

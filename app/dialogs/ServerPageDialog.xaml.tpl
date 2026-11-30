@@ -1,4 +1,4 @@
-<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
   <ScrollViewer Tag="wide" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="16" Margin="0,0,0,8">
       <Border Style="{StaticResource Card}" Padding="28,24">
@@ -42,6 +42,25 @@
       <Border Style="{StaticResource Card}" Padding="24,20">
         <StackPanel Spacing="12"><StackPanel Orientation="Horizontal" Spacing="10"><Icon Glyph="E946" Size="16"/><TextBlock Text="Источник" FontSize="16" FontWeight="SemiBold"/></StackPanel>
           <ItemsControl ItemsSource="{Binding SourceRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,5" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Value}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}" Padding="24,20">
+        <StackPanel Spacing="14"><StackPanel Orientation="Horizontal" Spacing="10"><Icon Glyph="E81C" Size="16"/><TextBlock Text="История измерений" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+          <TextBlock Text="{Binding History.StabilityLine}" TextWrapping="Wrap"/>
+          <TextBlock Text="Об этом сервере ещё ничего не измерено. Нажмите «Проверить пинг» выше или «Найти рабочий» на странице серверов: числа появятся здесь и останутся." Style="{StaticResource Muted}" TextWrapping="Wrap" Visibility="{Vis History.Empty}"/>
+          <StackPanel Spacing="6" Visibility="{Vis History.HasPing}"><TextBlock Text="{Binding History.PingTitle}" Style="{StaticResource Muted}"/><ctl:HistoryChart Series="{Binding History.Ping}" Mode="line"/></StackPanel>
+          <StackPanel Spacing="6" Visibility="{Vis History.HasSpeed}"><TextBlock Text="{Binding History.SpeedTitle}" Style="{StaticResource Muted}"/><ctl:HistoryChart Series="{Binding History.Speed}" Mode="line"/></StackPanel>
+          <StackPanel Spacing="6" Visibility="{Vis History.HasSessions}"><TextBlock Text="{Binding History.SessionsTitle}" Style="{StaticResource Muted}"/><ctl:HistoryChart Series="{Binding History.Sessions}" Mode="bars"/></StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Style="{StaticResource Card}" Padding="24,20" Visibility="{Vis History.HasAny}">
+        <StackPanel Spacing="10"><StackPanel Orientation="Horizontal" Spacing="10"><Icon Glyph="E8A5" Size="16"/><TextBlock Text="Все измерения и соединения" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{Binding History.Total}" Style="{StaticResource Muted}" VerticalAlignment="Center"/></StackPanel>
+          <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="230"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Когда" Style="{StaticResource Muted}"/><TextBlock Grid.Column="1" Text="Что" Style="{StaticResource Muted}"/><TextBlock Grid.Column="2" Text="Результат" Style="{StaticResource Muted}"/><TextBlock Grid.Column="3" Text="Откуда" Style="{StaticResource Muted}"/><TextBlock Grid.Column="4" Text="Примечание" Style="{StaticResource Muted}"/></Grid>
+          <ItemsControl ItemsSource="{Binding History.Rows}"><ItemsControl.ItemTemplate><DataTemplate>
+            <Grid ColumnSpacing="12" Margin="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition Width="110"/><ColumnDefinition Width="230"/><ColumnDefinition Width="170"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Time}" Style="{StaticResource Mono}"/><TextBlock Grid.Column="1" Text="{Binding What}"/><TextBlock Grid.Column="2" Text="{Binding Value}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="3" Text="{Binding Route}" Style="{StaticResource Muted}"/><TextBlock Grid.Column="4" Text="{Binding Note}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/></Grid>
+          </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
       </Border>
     </StackPanel>

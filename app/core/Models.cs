@@ -19,6 +19,8 @@ public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyLi
     public IReadOnlyList<KV> ConnectionRows { get; } = connection; public IReadOnlyList<KV> ProtocolRows { get; } = protocol; public IReadOnlyList<KV> SourceRows { get; } = source;
     public Action? RequestClose { get; set; }
     public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!;
+    /// Every measurement of this server and the charts of them, built when the page opens (`ServerHistoryVM.Build`).
+    public ServerHistoryVM History { get; init; } = new();
     public string FavoriteText => Server.Favorite ? "Убрать из избранного" : "В избранное";
     public string FavoriteGlyph => Server.Favorite ? "\uE735" : "\uE734";
     public string ConnectText => Server.IsCurrent ? "Отключиться" : "Подключиться";
@@ -44,7 +46,9 @@ public sealed class ServerItem : Obs
     public string Sni { get; set; } = "";
     public string Transport { get; set; } = "tcp";
     int _ping; bool _fav, _cur;
-    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail)); } }
+    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan)); } }
+    /// How many columns the address may take: its own and, while this row has no ping, no «До сервера» and no speed (owner 2026-11-30: «if we don't have a ping there, nothing needs to be cut off»), the three empty ones beside it.
+    public int AddressSpan => _ping > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
     /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
     bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
@@ -59,17 +63,20 @@ public sealed class ServerItem : Obs
     public string RowState => _cur ? "current" : _target ? "target" : "";
     /// A cell with nothing measured stays EMPTY (owner 2026-11-30: a row of dashes is noise); the details page says «не измерялась» in words.
     public string PingText => _ping <= 0 ? "" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    string _stabText = "", _stabKind = "none";
+    /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
+    public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
     public bool HasPing => _ping > 0; public string PingDetail => _ping <= 0 ? "не измерялась" : PingText;
     public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
     int _toServer;
     /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
-    public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText)); } }
+    public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText), nameof(AddressSpan)); } }
     public string ToServerText => _toServer <= 0 ? "" : $"{_toServer} мс";
     double _speed; int _speedPct = -1;
     /// Last measured speed, MB/s (0 = never measured, -1 = the test could not get a download through this server).
-    public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind)); } }
+    public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind), nameof(AddressSpan)); } }
     /// Progress of a running test of this server, 0..100; -1 = none.
-    public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText)); } }
+    public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText), nameof(AddressSpan)); } }
     public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
     public string SpeedKind => _speed == 0 ? "none" : _speed < 0 ? "bad" : _speed >= 5 ? "good" : _speed >= 1 ? "mid" : "bad";
     string _services = ""; IReadOnlyList<KV> _serviceDetails = Array.Empty<KV>();
@@ -326,6 +333,29 @@ public sealed class Settings : Obs
     public bool ReconnectOnNetworkChange { get => _netChange; set => Set(ref _netChange, value); }
     /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced.
     public bool AutoSwitch { get => _autoSwitch; set => Set(ref _autoSwitch, value); }
+    // The automatic ways the app acts by itself, each with its own switch and numbers (Settings → «Автоматика»; the defaults are what the app always did).
+    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true, _presence = true;
+    /// Seconds between two automatic switches of the settled line (the anti-flutter).
+    public int CooldownSeconds { get => _cooldown; set => Set(ref _cooldown, Math.Clamp(value, 10, 600)); }
+    /// A line connected a moment ago that answers nothing through the tunnel is left at once.
+    public bool FastLeave { get => _fastLeave; set => Set(ref _fastLeave, value); }
+    public int FreshAnswerSeconds { get => _freshAnswer; set => Set(ref _freshAnswer, Math.Clamp(value, 2, 30)); }
+    public int FreshWindowSeconds { get => _freshWindow; set => Set(ref _freshWindow, Math.Clamp(value, 15, 300)); }
+    public int MaxLinesPerClick { get => _maxLines; set => Set(ref _maxLines, Math.Clamp(value, 1, 5)); }
+    public int DeadLinkSeconds { get => _deadLink; set => Set(ref _deadLink, Math.Clamp(value, 5, 120)); }
+    /// A line that does not come up is left for the next one, with a short wait while another line can be tried.
+    public bool StartFallback { get => _startFallback; set => Set(ref _startFallback, value); }
+    public int NaiveStartSeconds { get => _naiveStart; set => Set(ref _naiveStart, Math.Clamp(value, 2, 30)); }
+    public int AmneziaStartSeconds { get => _amneziaStart; set => Set(ref _amneziaStart, Math.Clamp(value, 3, 40)); }
+    /// The smart check: a server that is slow under real demand, or whose YouTube cluster is dead, is left for a better one (needs «Менять мёртвый сервер»).
+    public bool SmartSwitch { get => _smart; set => Set(ref _smart, value); }
+    /// The connected server is measured now and then through its own connection (the ping of the connected server).
+    public bool SelfPing { get => _selfPing; set => Set(ref _selfPing, value); }
+    public int SelfPingMinMinutes { get => _selfMin; set => Set(ref _selfMin, Math.Clamp(value, 1, 120)); } public int SelfPingMaxMinutes { get => _selfMax; set => Set(ref _selfMax, Math.Clamp(value, 2, 240)); }
+    /// «До сервера»: the round trip read from the Windows statistics of the tunnel's own connection (nothing is sent).
+    public bool PassiveRtt { get => _passiveRtt; set => Set(ref _passiveRtt, value); }
+    /// The program holds the long question to the statistics server, so the site counts it (needs «Обновлять программу самой»).
+    public bool SharePresence { get => _presence; set => Set(ref _presence, value); }
     public bool SubscriptionsAutoUpdate { get => _subsAuto; set => Set(ref _subsAuto, value); }
     public bool SubscriptionsCheckOnStartup { get => _subsStartup; set => Set(ref _subsStartup, value); }
     /// How often the app looks which subscriptions are due, minutes (5..1440).

@@ -30,13 +30,13 @@ public class AutoSwitchOffTests
     }
 
     /// Returns what the supervisor did after the active line died: the switches it announced, whether the selected server changed, and the link state at the end.
-    static async Task<(List<string> Switched, bool SelectionKept, LinkState State, bool BackupExists)> RunAsync(bool autoSwitch, TimeSpan watch)
+    static async Task<(List<string> Switched, bool SelectionKept, LinkState State, bool BackupExists)> RunAsync(SupervisorSettings settings, TimeSpan watch)
     {
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var d = Path.Combine(Path.GetTempPath(), "kvn-aswp-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
         var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
         using var a = new LocalHysteria(bundle, "line-A"); using var b = new LocalHysteria(bundle, "line-B");
         var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sa = lib.AddLink(a.Link); var sb = lib.AddLink(b.Link); Assert.NotEqual(sa.Id, sb.Id);
-        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var settings = new SupervisorSettings(AutoSwitch: autoSwitch);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; bool autoSwitch = settings.AutoSwitch;
         using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) };
         var switched = new List<string>(); sup.Switched += (s, why) => { lock (switched) switched.Add(s.Name + " | " + why); };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await sup.ConnectAsync(sa, TunnelMode.Proxy, manual: true, ct: cts.Token);
@@ -50,7 +50,7 @@ public class AutoSwitchOffTests
     [RealCoreFact]
     public async Task With_the_switch_off_a_dead_active_server_is_never_replaced_by_the_app()
     {
-        var r = await RunAsync(autoSwitch: false, watch: TimeSpan.FromSeconds(30));   // the fresh-line failover (5 s) and the settled dead-link rule (15 s) both fall inside this
+        var r = await RunAsync(new SupervisorSettings(AutoSwitch: false), TimeSpan.FromSeconds(30));   // the fresh-line failover (5 s) and the settled dead-link rule (15 s) both fall inside this
         Assert.True(r.Switched.Count == 0, "the app changed the server although automatic switching is off: " + string.Join("; ", r.Switched));
         Assert.True(r.SelectionKept, "the selected server was changed by the app"); Assert.Equal(LinkState.On, r.State);   // nothing was torn down either: the person decides
     }
@@ -58,7 +58,23 @@ public class AutoSwitchOffTests
     [RealCoreFact]
     public async Task With_the_switch_on_the_same_dead_server_is_left_for_the_other_line()
     {
-        var r = await RunAsync(autoSwitch: true, watch: TimeSpan.FromSeconds(45));
+        var r = await RunAsync(new SupervisorSettings(AutoSwitch: true), TimeSpan.FromSeconds(45));
         Assert.True(r.Switched.Count >= 1, "the control: with switching on, a silent line must be left for the other one"); Assert.Contains("line-B", r.Switched[0]);
+    }
+
+    /// «Уходить с молчащей линии сразу» is its own switch: with it OFF a line that went silent a moment after the connect is NOT left within the fresh window, although the main switch is on (the settled-line rule needs its own longer silence).
+    [RealCoreFact]
+    public async Task With_the_fast_leave_off_a_line_that_goes_silent_right_after_the_connect_is_kept_for_the_whole_window()
+    {
+        var r = await RunAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false), TimeSpan.FromSeconds(30));
+        Assert.True(r.Switched.Count == 0, "the app left the line although «Уходить с молчащей линии сразу» is off: " + string.Join("; ", r.Switched)); Assert.True(r.SelectionKept); Assert.Equal(LinkState.On, r.State);
+    }
+
+    /// A changed number is accepted end to end (a 2 s wait): the silent line is still left for the other one. (The test does not time the difference from the default 5 s.)
+    [RealCoreFact]
+    public async Task A_changed_wait_for_an_answer_still_leaves_the_silent_line()
+    {
+        var r = await RunAsync(new SupervisorSettings(AutoSwitch: true, FreshAnswerSeconds: 2), TimeSpan.FromSeconds(45));
+        Assert.True(r.Switched.Count >= 1, "with a 2 s wait the silent line must still be left for the other one"); Assert.Contains("line-B", r.Switched[0]);
     }
 }
