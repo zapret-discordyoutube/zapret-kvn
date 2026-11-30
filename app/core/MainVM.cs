@@ -472,7 +472,7 @@ public sealed class MainVM : Obs
     public void ApplyStability(ServerItem row)
     {
         var st = Book.Stability(row.StoredId); row.StabilityKind = st.Kind;
-        row.StabilityText = st.Sessions == 0 ? "" : (st.MedianMinutes >= 120 ? $"{st.MedianMinutes / 60:0.#} ч" : $"{st.MedianMinutes:0} мин") + (st.Short > 0 ? $" · обрывов {st.Short}" : "");
+        row.StabilityText = st.Sessions == 0 ? "" : (st.Short > 0 ? "⚠ " : "") + (st.MedianMinutes >= 120 ? $"{st.MedianMinutes / 60:0.#} ч" : $"{st.MedianMinutes:0} мин");   // a warning mark when connections died within minutes; the page of the server says how many
     }
     /// Screenshot runs only: a week of SAMPLE measurements and connections for one server, to see the history page with charts (the shot data folder has no history of its own).
     public void PreviewHistory(ServerItem? s)

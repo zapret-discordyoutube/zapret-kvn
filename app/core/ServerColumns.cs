@@ -42,10 +42,10 @@ public sealed class ServerColumns
     public ColumnState Group { get; } = new("group", "Группа", 140, false, 70);
     public ColumnState Services { get; } = new("services", "Что открывается", 150, false, 80);
     /// How long the server has held connections lately (the sessions of the last week); it comes last in the order, and shows right after the speed while the optional columns beside it are hidden.
-    public ColumnState Stability { get; } = new("stability", "Стабильность", 118, true, 90);
+    public ColumnState Stability { get; } = new("stability", "Стабильность", 112, true, 100);
 
     /// How wide the name column must be for this list: the width of the name that 90 of 100 names fit into (one very long name does not widen the column for everybody), plus the room of the mark before it, kept between a floor and a cap (owner 2026-11-30: «resize itself based on the server name but not be too long»).
-    public const double NameFloor = 200, NameCap = 420, PxPerChar = 7.7, NameExtra = 44;
+    public const double NameFloor = 200, NameCap = 380, PxPerChar = 7.7, NameExtra = 44;
     public static double FitWidth(IReadOnlyList<int> lengths)
     {
         if (lengths.Count == 0) return NameFloor; var sorted = lengths.OrderBy(x => x).ToArray(); int n90 = sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(sorted.Length * 0.9) - 1)];
