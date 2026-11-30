@@ -8,12 +8,12 @@ public class ServerColumnsMigrationTests
     [Fact]
     public void A_file_saved_by_the_first_design_hides_the_core_and_takes_the_new_widths_but_keeps_real_choices()
     {
-        // what the first design wrote: every column with its width, the core shown at 78, the flag 62, the name 220 (all defaults), and the person's own choices: the protocol at 96 and the port shown
-        var old = "{\"country\":{\"w\":62,\"v\":true},\"name\":{\"w\":220,\"v\":true},\"proto\":{\"w\":96,\"v\":true},\"core\":{\"w\":78,\"v\":true},\"address\":{\"w\":170,\"v\":true},\"ping\":{\"w\":92,\"v\":true},\"speed\":{\"w\":104,\"v\":true},\"port\":{\"w\":70,\"v\":true}}";
+        // what the first design wrote: every column with its width, the core shown at 78, the flag 62, the name 220 (all defaults), and the person's own choices: the protocol at 130 (the column is never narrower than its pill, 104) and the port shown
+        var old = "{\"country\":{\"w\":62,\"v\":true},\"name\":{\"w\":220,\"v\":true},\"proto\":{\"w\":130,\"v\":true},\"core\":{\"w\":78,\"v\":true},\"address\":{\"w\":170,\"v\":true},\"ping\":{\"w\":92,\"v\":true},\"speed\":{\"w\":104,\"v\":true},\"port\":{\"w\":70,\"v\":true}}";
         var cols = new ServerColumns(); cols.Load(old);
         Assert.False(cols.Core.Visible);                       // the copy of the protocol is gone
         Assert.Equal(48, cols.Country.Width); Assert.Equal(340, cols.Name.Width);   // the old defaults give way to the new ones
-        Assert.Equal(96, cols.Proto.Width); Assert.True(cols.Port.Visible);          // a real choice stays
+        Assert.Equal(130, cols.Proto.Width); Assert.True(cols.Port.Visible);          // a real choice stays
     }
 
     [Fact]

@@ -1024,7 +1024,7 @@ public sealed class MainVM : Obs
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
     ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, s.ProviderServer, s.Address, s.Favorite, s.Ping, s.Speed);
     GroupNode<ServerItem>? _lastRoot;
-    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto == "Hysteria2", 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
+    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto.StartsWith("Hysteria2"), 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
     public void Rebuild()
     {
         var facts = All.ToDictionary(x => x, FactsOf); var filter = new ServerFilter(Text: _search, Source: _srcFilter, Country: _countryFilter, Core: _coreFilter, FavoritesOnly: _favOnly, Status: _statusFilter);

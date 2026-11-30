@@ -44,11 +44,22 @@ public static class ServerMapper
     static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.0} ГБ" : $"{b / (double)(1L << 20):0} МБ";
     static string Host(string url) { try { return new Uri(url).Host + "/…"; } catch (UriFormatException) { return "…"; } }
 
-    /// "VLESS", "VLESS Reality", "VMess WS", ...: the protocol and what makes the connection different (transport / security) from the Xray stream settings.
+    /// The FULL type of an Xray-carried line (owner 2026-11-30): protocol, transport, security and the flow that matters, e.g. «VLESS TCP Reality Vision», «VLESS WS TLS», «VLESS gRPC TLS», «Trojan TCP TLS».
     static string StreamLabel(string name, JsonObject o)
     {
-        var ss = o["streamSettings"] as JsonObject; var net = ss?["network"]?.ToString(); var sec = ss?["security"]?.ToString();
-        return net == "xhttp" ? name + " XHTTP" : sec == "reality" ? name + " Reality" : net switch { "ws" => name + " WS", "grpc" => name + " gRPC", "httpupgrade" => name + " HTTPUpgrade", "tcp" or null => name, _ => name + " " + net };
+        var ss = o["streamSettings"] as JsonObject; var net = (ss?["network"]?.ToString() ?? "tcp").ToLowerInvariant(); var sec = (ss?["security"]?.ToString() ?? "none").ToLowerInvariant();
+        var parts = new List<string> { name, net switch { "tcp" => "TCP", "ws" => "WS", "grpc" => "gRPC", "xhttp" => "XHTTP", "splithttp" => "SplitHTTP", "httpupgrade" => "HTTPUpgrade", "kcp" or "mkcp" => "mKCP", "quic" => "QUIC", "h2" or "http" => "HTTP/2", _ => net.ToUpperInvariant() } };
+        if (sec == "reality") parts.Add("Reality"); else if (sec == "tls") parts.Add("TLS");
+        string flow = ""; try { flow = ((o["settings"] as JsonObject)?["vnext"] as JsonArray)?.FirstOrDefault()?["users"] is JsonArray users && users.FirstOrDefault()?["flow"] is { } f ? f.ToString() : ""; } catch (InvalidOperationException) { }
+        if (flow.Contains("vision", StringComparison.OrdinalIgnoreCase)) parts.Add("Vision");
+        return string.Join(' ', parts);
+    }
+
+    /// Hysteria2 says how it disguises itself: «Hysteria2 Gecko», «Hysteria2 Salamander»; without obfuscation just «Hysteria2».
+    static string HysteriaLabel(JsonObject o)
+    {
+        var kind = o["obfs"] is JsonObject ob ? ob["type"]?.ToString() ?? "" : o["obfs"] is JsonValue v ? v.ToString() : "";
+        return kind.Length == 0 || kind.Equals("none", StringComparison.OrdinalIgnoreCase) || kind.Equals("plain", StringComparison.OrdinalIgnoreCase) ? "Hysteria2" : "Hysteria2 " + char.ToUpperInvariant(kind[0]) + kind[1..].ToLowerInvariant();
     }
 
     static string Proto(StoredServer s, JsonObject o)
@@ -58,7 +69,7 @@ public static class ServerMapper
             case "vless": return StreamLabel("VLESS", o);
             case "vmess": return StreamLabel("VMess", o);
             case "trojan": return StreamLabel("Trojan", o);
-            case "hy2" or "hysteria2": return "Hysteria2";
+            case "hy2" or "hysteria2": return HysteriaLabel(o);
             case "hysteria": return "Hysteria";
             case "wireguard" or "awg" or "amneziawg": return o["amnezia"] != null || o["jc"] != null ? "AmneziaWG" : "WireGuard";
             case "ss" or "shadowsocks": return "Shadowsocks"; case "tuic": return "TUIC"; case "naive" or "naive+https": return "Naive";

@@ -1,0 +1,18 @@
+using Kvn.Core;
+using Kvn.Services;
+using Xunit;
+namespace Kvn.Tests;
+
+/// The protocol cell says the FULL type of a line (owner 2026-11-30): VLESS with its transport, security and flow, Hysteria2 with its obfuscation. The labels of the real subscription are the proof: what the test person's panel really serves.
+public class ServerLabelTests
+{
+    [RealDataFact]
+    public async Task The_real_lines_carry_their_full_type_in_the_protocol_cell()
+    {
+        var lib = new Library(new StateStore(Path.Combine(Path.GetTempPath(), "kvn-lbl-" + Guid.NewGuid().ToString("N")[..8] + ".dat")), new SubscriptionService());
+        foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
+        var labels = lib.State.Servers.Select((s, i) => ServerMapper.From(s, "g", i + 1).Proto).Distinct().OrderBy(x => x).ToList();
+        Assert.Equal(new[] { "Hysteria2 Gecko", "Hysteria2 Salamander", "VLESS gRPC TLS", "VLESS TCP Reality Vision", "VLESS WS TLS" }, labels);
+        Assert.DoesNotContain(labels, l => l == "VLESS" || l == "Hysteria2");   // no bare name is left where the line says more
+    }
+}

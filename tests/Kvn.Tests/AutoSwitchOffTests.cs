@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using Kvn.Cores;
+using Kvn.Services;
+using Xunit;
+namespace Kvn.Tests;
+
+/// «Менять мёртвый сервер»: with the switch OFF the app never changes the server by itself, with it ON a silent line is left. Proven with REAL cores and REAL official Hysteria servers started locally: the active server is killed while connected and the supervisor is watched.
+[Collection("RealCores")]
+public class AutoSwitchOffTests
+{
+    sealed class LocalHysteria : IDisposable
+    {
+        readonly Process _p; readonly string _work; public string Link { get; }
+        public LocalHysteria(CoreBundle bundle, string label)
+        {
+            _work = Path.Combine(Path.GetTempPath(), "kvn-asw-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(_work);
+            const string name = "asw.kvn.test"; var password = Guid.NewGuid().ToString("N");
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=" + name, key, System.Security.Cryptography.HashAlgorithmName.SHA256);
+            using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
+            File.WriteAllText(Path.Combine(_work, "cert.pem"), cert.ExportCertificatePem()); File.WriteAllText(Path.Combine(_work, "key.pem"), key.ExportPkcs8PrivateKeyPem());
+            int port; using (var probe = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0))) port = ((System.Net.IPEndPoint)probe.Client.LocalEndPoint!).Port;
+            File.WriteAllText(Path.Combine(_work, "server.yaml"), $"listen: 127.0.0.1:{port}\ntls:\n  cert: '{Path.Combine(_work, "cert.pem")}'\n  key: '{Path.Combine(_work, "key.pem")}'\nauth:\n  type: password\n  password: {password}\n");
+            _p = Process.Start(new ProcessStartInfo(bundle.Hysteria, $"server -c \"{Path.Combine(_work, "server.yaml")}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true })!;
+            Thread.Sleep(1500); Assert.False(_p.HasExited, "the real Hysteria server did not start");
+            Link = $"hysteria2://{password}@127.0.0.1:{port}/?insecure=1&pinSHA256={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.RawData))}&sni={name}#{label}";
+        }
+        public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
+        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
+    }
+
+    /// Returns what the supervisor did after the active line died: the switches it announced, whether the selected server changed, and the link state at the end.
+    static async Task<(List<string> Switched, bool SelectionKept, LinkState State, bool BackupExists)> RunAsync(bool autoSwitch, TimeSpan watch)
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var d = Path.Combine(Path.GetTempPath(), "kvn-aswp-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        using var a = new LocalHysteria(bundle, "line-A"); using var b = new LocalHysteria(bundle, "line-B");
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sa = lib.AddLink(a.Link); var sb = lib.AddLink(b.Link); Assert.NotEqual(sa.Id, sb.Id);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var settings = new SupervisorSettings(AutoSwitch: autoSwitch);
+        using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) };
+        var switched = new List<string>(); sup.Switched += (s, why) => { lock (switched) switched.Add(s.Name + " | " + why); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await sup.ConnectAsync(sa, TunnelMode.Proxy, manual: true, ct: cts.Token);
+        Assert.Equal(LinkState.On, svc.State); lib.Select(sa.Id);
+        a.Kill();   // the active line goes silent while the person has it selected
+        var clock = Stopwatch.StartNew(); while (clock.Elapsed < watch) { await Task.Delay(500); lock (switched) if (autoSwitch && switched.Count > 0) break; }
+        bool kept; lock (switched) kept = lib.Selected?.Id == sa.Id; var state = svc.State; List<string> log; lock (switched) log = switched.ToList();
+        await sup.DisconnectAsync(); return (log, kept, state, sb.Id.Length > 0);
+    }
+
+    [RealCoreFact]
+    public async Task With_the_switch_off_a_dead_active_server_is_never_replaced_by_the_app()
+    {
+        var r = await RunAsync(autoSwitch: false, watch: TimeSpan.FromSeconds(30));   // the fresh-line failover (5 s) and the settled dead-link rule (15 s) both fall inside this
+        Assert.True(r.Switched.Count == 0, "the app changed the server although automatic switching is off: " + string.Join("; ", r.Switched));
+        Assert.True(r.SelectionKept, "the selected server was changed by the app"); Assert.Equal(LinkState.On, r.State);   // nothing was torn down either: the person decides
+    }
+
+    [RealCoreFact]
+    public async Task With_the_switch_on_the_same_dead_server_is_left_for_the_other_line()
+    {
+        var r = await RunAsync(autoSwitch: true, watch: TimeSpan.FromSeconds(45));
+        Assert.True(r.Switched.Count >= 1, "the control: with switching on, a silent line must be left for the other one"); Assert.Contains("line-B", r.Switched[0]);
+    }
+}
