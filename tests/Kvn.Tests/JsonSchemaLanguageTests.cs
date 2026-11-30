@@ -11,7 +11,7 @@ public class JsonSchemaLanguageTests
     static JsonSchemaLanguage Lang => JsonSchemaLanguage.SingBox;
     static string Template() => File.ReadAllText(Corpus("singbox-default.json"));
     static string Pretty(JsonNode n) => n.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-    static List<string> PlannerConfigs() => ((JsonArray)JsonNode.Parse(File.ReadAllText(Corpus("plans.golden.json")))!["records"]!).Select(r => r!["plan"]!["singbox_config"]).Where(c => c is JsonObject).Select(c => Pretty(c!)).ToList();
+    static List<string> PlannerConfigs() => ((JsonArray)JsonNode.Parse(File.ReadAllText(Corpus("plans.golden.json")))!["records"]!).Select(r => r!["plan"]?["singbox_config"]).Where(c => c is JsonObject).Select(c => Pretty(c!)).ToList();
     static List<Diagnostic> Check(string text) => Lang.Diagnose(TextBuffer.From(text)).ToList();
     static string Describe(IEnumerable<Diagnostic> d) => string.Join("\n", d.Take(8).Select(x => $"{x.Line + 1}:{x.Start + 1} {x.Message}"));
 
@@ -19,17 +19,8 @@ public class JsonSchemaLanguageTests
     public void The_shipped_template_and_every_config_the_real_planner_built_are_clean()
     {
         var problems = new List<string>(); var texts = PlannerConfigs(); texts.Insert(0, Template());
-        int known = 0;
-        for (int i = 0; i < texts.Count; i++) { var d = Check(texts[i]); if (KnownPlannerDefect(texts[i], d)) { known++; continue; } if (d.Count > 0) problems.Add($"#{i}: {d.Count}\n{Describe(d)}"); }
+        for (int i = 0; i < texts.Count; i++) { var d = Check(texts[i]); if (d.Count > 0) problems.Add($"#{i}: {d.Count}\n{Describe(d)}"); }
         Assert.True(texts.Count > 50, "the planner corpus is there"); Assert.True(problems.Count == 0, string.Join("\n---\n", problems.Take(5)));
-        Assert.Equal(8, known);   // exactly the eight SOCKS-over-TLS records (the predicate below): when the planner is fixed this has to drop to 0 and the allowance goes
-    }
-
-    /// TEMPORARY, a real finding of this very check: the planner puts `tls` on a SOCKS outbound (a parity port of the Python builder) and the real core refuses it ("decode config: outbounds[0].tls: json: unknown field \"tls\"", proven with sing-box 1.14.3-extended-2.7.3 on win10). The editor is right to mark it. Remove this allowance with the planner fix.
-    static bool KnownPlannerDefect(string text, List<Diagnostic> d)
-    {
-        if (d.Count != 1 || !d[0].Message.StartsWith("Неизвестное поле «tls»")) return false;
-        var outs = (JsonNode.Parse(text) as JsonObject)?["outbounds"] as JsonArray; return outs is not null && outs.Any(o => o?["type"]?.ToString() == "socks" && o["tls"] is not null);
     }
 
     [Fact]

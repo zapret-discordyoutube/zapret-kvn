@@ -16,6 +16,18 @@ public class ServerRttSamplerTests
     }
 
     [Fact]
+    public void A_zero_millisecond_reading_from_a_public_address_is_not_shown_but_a_local_one_is()
+    {
+        // Owner's PC, Dev 27, 2026-11-30: the first read of the tunnel's own connection (7 s after connecting) said 0 ms, the same connection later read smoothed 23, min 12, 2579 samples (kernel counters taken with the app's own call).
+        var server = IPAddress.Parse("93.184.216.34");   // a public address (documentation-style example, not one of ours)
+        Assert.False(ServerRttSampler.Believable(server, (0, 0, 4)));
+        Assert.True(ServerRttSampler.Believable(server, (23, 12, 2579)));
+        Assert.True(ServerRttSampler.Believable(IPAddress.Loopback, (0, 0, 4)));      // the same machine really is under a millisecond
+        Assert.True(ServerRttSampler.Believable(IPAddress.Parse("192.168.1.10"), (0, 0, 4)));   // so is the home network
+        Assert.Equal(23, ServerRttSampler.Pick(new[] { (23, 12, 2579) }));
+    }
+
+    [Fact]
     public void A_toserver_column_is_shown_by_default_and_sits_after_the_ping()
     {
         var cols = new Kvn.Core.ServerColumns(); var all = cols.All.Select(c => c.Key).ToList();

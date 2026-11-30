@@ -34,12 +34,18 @@ public static class SingboxOutbound
             sb["server"] = Str(first["address"]); sb["server_port"] = Int(first["port"]);
             if (first["users"] is JsonArray users && users.Count > 0 && users[0] is JsonObject u) { sb["username"] = Str(u["user"]); sb["password"] = Str(u["pass"]); }
         }
-        ApplyTls(sb, stream); sb["tag"] = tag; return sb;
+        ApplyTls(sb, stream, protocol); sb["tag"] = tag; return sb;
     }
 
-    static void ApplyTls(JsonObject sb, JsonObject stream)
+    /// The sing-box outbounds of these protocols have no `tls` field (the real pinned core refuses the config: `decode config: outbounds[0].tls: json: unknown field "tls"`; the schema agrees, only `http` has it among the three). The Python planner wrote the field anyway,
+    /// so a SOCKS node of an Xray JSON import with `security: tls` could never connect and the user saw a core failure. The honest answer is to say so before the cores start (Xray's own `socks` outbound can carry TLS, but that is a change of core ownership, not an approximation inside sing-box).
+    static readonly HashSet<string> NoTlsField = new() { "socks", "shadowsocks" };
+    public static string NoTlsMessage(string protocol) => $"{protocol.ToUpperInvariant()} поверх TLS ядро sing-box не поддерживает: в его outbound «{protocol}» нет настройки tls. Этот сервер подключить нельзя, пока нет ядра для такого сочетания.";
+
+    static void ApplyTls(JsonObject sb, JsonObject stream, string protocol)
     {
         var security = Low(stream["security"]); if (security is not ("tls" or "reality")) return;
+        if (NoTlsField.Contains(protocol)) throw new ArgumentException(NoTlsMessage(protocol));
         var tls = new JsonObject { ["enabled"] = true };
         // No `fp` in the link: a Chrome handshake, not the Go library's ClientHello (QUIC does not use uTLS).
         var defaultFp = XrayOutbound.TlsOverQuic(stream) ? "" : XrayOutbound.BrowserTlsFingerprint;

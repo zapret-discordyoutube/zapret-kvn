@@ -36,6 +36,16 @@ public sealed class ServerRttSampler : IDisposable
         return best;
     }
 
+    /// A smoothed figure of 0 ms from a PUBLIC address is not an answer: the owner's real PC showed «0 мс» for a server whose connection the kernel later measured at 23 ms (min 12), the first read of a young connection taken before the estimator settled.
+    /// The kernel counts whole milliseconds, so a real 0 exists only on the same machine or the home network (loopback, private ranges); there it stays, elsewhere the cell waits for the next read.
+    public static bool Believable(IPAddress remote, (int SmoothedMs, int MinMs, int Samples) read)
+    {
+        if (read.SmoothedMs > 0) return true;
+        var a = remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote; if (IPAddress.IsLoopback(a)) return true;
+        if (a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6) return a.IsIPv6LinkLocal || a.IsIPv6SiteLocal || (a.GetAddressBytes()[0] & 0xFE) == 0xFC;
+        var b = a.GetAddressBytes(); return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
     /// One read for the target: finds the tunnel's own connections to the server, switches the statistics on for the ones it has not seen (they fill from that moment), reads them.
     public async Task<Sample> SampleAsync(Target target, CancellationToken ct)
     {
@@ -53,12 +63,12 @@ public sealed class ServerRttSampler : IDisposable
                 else if (!_refusedNoted) { _refusedNoted = true; _note?.Invoke("[rtt] «До сервера» не измерить: ядро Windows не включило статистику соединения (нужны права администратора)"); }
                 continue;
             }
-            reads.Add(row.Value);
+            if (Believable(remote.Address, row.Value)) reads.Add(row.Value);
         }
         if (reads.Count == 0 && fresh.Count > 0)
         {
             await Task.Delay(SettleAfterEnable, ct);   // the statistics fill from the moment they are on: a moment of the tunnel's own traffic, then the first figure, instead of waiting a whole pace
-            foreach (var (local, remote) in fresh) if (_read(local, remote) is { } row) reads.Add(row);
+            foreach (var (local, remote) in fresh) if (_read(local, remote) is { } row && Believable(remote.Address, row)) reads.Add(row);
         }
         return new Sample(target.Id, Pick(reads), found.Count);
     }
