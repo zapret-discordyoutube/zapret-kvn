@@ -1,6 +1,6 @@
 ﻿# The background update, for real (elevated: tools/win10_admin_ps1.sh): a portable Dev N is started from a clean root with a normal window and left alone; the app has to find the newer release on the REAL public feed
 # by itself (its timer fires a minute after the start), download the changed files and stage them. Nothing is clicked. Afterwards the launcher is started the way a user's next start would, and the new version has to come up.
-param([string]$Old = '0.9.0-dev22', [string]$ExpectVersion = '0.9.0.26', [int]$WaitSeconds = 180)
+param([string]$Old = '0.9.0-dev26', [string]$ExpectVersion = '0.9.0.27', [int]$WaitSeconds = 180)
 $out = "C:\Users\privacy\kvn-auto-update-log.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
 $rel = "C:\Users\privacy\kvn-releases"; $base = "C:\Users\privacy\kvn-auto-e2e"; $root = "$base\root"
