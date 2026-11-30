@@ -22,13 +22,14 @@ public sealed class ColumnState : Obs
 /// The columns of the server table and what is remembered about them (width, shown or not). The order is fixed: the person resizes, hides and adds columns, which is what is saved in the settings.
 public sealed class ServerColumns
 {
-    public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "speed", "port", "transport", "sni", "city", "group", "services" };
+    public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "toserver", "speed", "port", "transport", "sni", "city", "group", "services" };
     public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
     public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
     public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 70);
     public ColumnState Core { get; } = new("core", "Ядро", 78, false, 56);
     public ColumnState Address { get; } = new("address", "Адрес", 170, true, 90);
     public ColumnState Ping { get; } = new("ping", "Пинг", 92, true, 64);
+    public ColumnState ToServer { get; } = new("toserver", "До сервера", 104, true, 76);
     public ColumnState Speed { get; } = new("speed", "Скорость", 104, true, 70);
     // the ones that are added from the menu
     public ColumnState Port { get; } = new("port", "Порт", 70, false, 50);
@@ -38,7 +39,7 @@ public sealed class ServerColumns
     public ColumnState Group { get; } = new("group", "Группа", 140, false, 70);
     public ColumnState Services { get; } = new("services", "Что открывается", 150, false, 80);
 
-    public IReadOnlyList<ColumnState> All => new[] { Country, Name, Proto, Core, Address, Ping, Speed, Port, Transport, Sni, City, Group, Services };
+    public IReadOnlyList<ColumnState> All => new[] { Country, Name, Proto, Core, Address, Ping, ToServer, Speed, Port, Transport, Sni, City, Group, Services };
     public ColumnState? Find(string key) => All.FirstOrDefault(c => c.Key == key);
     /// Raised after any width or visibility changed: the table writes the widths into its header and rows, the settings are saved.
     public event Action? Changed;

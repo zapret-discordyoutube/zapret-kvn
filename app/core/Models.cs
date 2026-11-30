@@ -57,6 +57,10 @@ public sealed class ServerItem : Obs
     public string RowState => _cur ? "current" : _target ? "target" : "";
     public string PingText => _ping <= 0 ? "—" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
     public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
+    int _toServer;
+    /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
+    public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText)); } }
+    public string ToServerText => _toServer <= 0 ? "—" : $"{_toServer} мс";
     double _speed; int _speedPct = -1;
     /// Last measured speed, MB/s (0 = never measured, -1 = the test could not get a download through this server).
     public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind)); } }

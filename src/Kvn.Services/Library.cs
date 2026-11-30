@@ -23,6 +23,8 @@ public sealed class StoredServer
     public bool Favorite { get; set; }
     /// The last measured latency (ms; 9999 = no answer; 0 = never measured), the last speed (MB/s; negative = no answer; 0 = never) and when: kept so that a restart, a reconnect or a subscription refresh does not empty the table of what was measured.
     public int PingMs { get; set; }
+    /// The last «До сервера» (ms, read from the kernel's statistics of the tunnel's own connection; 0 = never read).
+    public int ToServerMs { get; set; }
     public double SpeedMbps { get; set; }
     public DateTime? MeasuredAt { get; set; }
     public JsonObject Outbound => (JsonObject)JsonNode.Parse(OutboundJson)!;
@@ -206,7 +208,7 @@ public sealed class Library
             }
             used.Add(match.Id); var before = NameOf(match); bool renamedByUser = match.Name.Length > 0 && match.Name != before;
             if (match.Id == State.SelectedServerId && (SubscriptionPayload.CanonicalOutbound(match.Outbound) != SubscriptionPayload.CanonicalOutbound(incoming.Outbound) || SubscriptionPayload.FingerprintOf(match.Link) != fingerprint)) selectedChanged = true;
-            reconciled.Add(new StoredServer { Id = match.Id, Name = renamedByUser ? match.Name : incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id, Favorite = match.Favorite, PingMs = match.PingMs, SpeedMbps = match.SpeedMbps, MeasuredAt = match.MeasuredAt });
+            reconciled.Add(new StoredServer { Id = match.Id, Name = renamedByUser ? match.Name : incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id, Favorite = match.Favorite, PingMs = match.PingMs, ToServerMs = match.ToServerMs, SpeedMbps = match.SpeedMbps, MeasuredAt = match.MeasuredAt });
             updated++;
         }
         var removed = old.Where(s => !used.Contains(s.Id)).ToList(); bool selectedRemoved = selectedBefore is not null && removed.Any(s => s.Id == selectedBefore.Id);
@@ -267,6 +269,15 @@ public sealed class Library
         {
             var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
             if (pingMs is { } p) s.PingMs = p; if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
+            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+        }
+    }
+    /// Remember the passively read round trip to the server (the file is written a few seconds later, like the other measurements).
+    public void SetToServer(string id, int ms)
+    {
+        lock (_gate)
+        {
+            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null || s.ToServerMs == ms) return; s.ToServerMs = ms;
             _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
         }
     }

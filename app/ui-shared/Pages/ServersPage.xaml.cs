@@ -18,7 +18,7 @@ public partial class ServersPage : UserControl, IPage
 
     // ---- the columns: width and visibility of each, written into the header and into every row ----
     /// The cells of the optional columns are made only for the columns that are shown (a row of a big list used to carry six hidden ones, and every row of every rebuild paid for them).
-    static readonly (string Key, string Path, bool Mono)[] OptionalCells = { ("port", "Server.Port", false), ("transport", "Server.Transport", false), ("sni", "Server.Sni", true), ("city", "Server.City", false), ("group", "Server.Group", false), ("services", "Server.ServicesText", false) };
+    static readonly (string Key, string Path, bool Mono)[] OptionalCells = { ("toserver", "Server.ToServerText", false), ("port", "Server.Port", false), ("transport", "Server.Transport", false), ("sni", "Server.Sni", true), ("city", "Server.City", false), ("group", "Server.Group", false), ("services", "Server.ServicesText", false) };
     static void EnsureCells(ServerColumns cols, Grid row)
     {
         foreach (var (key, path, mono) in OptionalCells)

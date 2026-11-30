@@ -20,7 +20,7 @@ public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     readonly string _cfgPath; DateTime _since; int _tick;
-    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
+    readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ServerRttSampler _rtt; string _rttLogged = ""; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
     /// The build the person runs, as the Dev line names it: `0.9.0.5` is «0.9.0-dev5» (the fourth number is the build); a tree build without it stays «0.9.0-dev». Reports say which build runs by this text.
     public static string Version => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}-dev" + (ver.Revision > 0 ? ver.Revision.ToString() : "") : "0.9.0-dev";
     public IDialogs? Dialogs { get; set; }
@@ -139,6 +139,10 @@ public sealed class MainVM : Obs
         var probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate);
         _speed = new SpeedService(probe, gate);
+        // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
+        _rtt = new ServerRttSampler(() => _conn.State == LinkState.On && _conn.Current is { } c ? new ServerRttSampler.Target(c.Id, c.Server, c.Port) : null,
+            async (host, ct) => (await _conn.Dns.ResolveAsync(host, TimeSpan.FromSeconds(3), ct, allowSystem: false)).Addresses.Select(a => System.Net.IPAddress.TryParse(a, out var ip) ? ip : null).OfType<System.Net.IPAddress>().ToList(),
+            o => _post(() => OnToServer(o)), note => _post(() => Log("INFO", "rtt", note)));
         _speed.Measured += o => _post(() => OnSpeedMeasured(o));
         _speed.Skipped += (id, why) => _post(() => _speedSkipped.Add(why));
         _speed.Percent += (id, p) => _post(() => { if (All.FirstOrDefault(x => x.StoredId == id) is { } row) row.SpeedPercent = p >= 100 ? -1 : p; });
@@ -375,7 +379,7 @@ public sealed class MainVM : Obs
     public void Shutdown()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _speed.Dispose(); Stats.Save(true);
+        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
@@ -660,6 +664,12 @@ public sealed class MainVM : Obs
     public Cmd ConnectCmd { get; } public Cmd PingAllCmd { get; }
     int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : _multi.Count > 1 ? $"Пинг выбранных ({_multi.Count})" : "Пинг всех";
     /// One server answered (or did not): the row shows it. A server that could not be measured keeps its earlier value, only the log tells why.
+    void OnToServer(ServerRttSampler.Sample o)
+    {
+        if (o.Ms is not { } ms || All.FirstOrDefault(x => x.StoredId == o.Id) is not { } row) return;
+        row.ToServer = Math.Max(1, ms); _lib.SetToServer(o.Id, row.ToServer);
+        if (_rttLogged != o.Id) { _rttLogged = o.Id; Log("INFO", "rtt", $"«{row.Name}»: до сервера {ms} мс (по статистике соединения в ядре Windows, без отправки пакетов; соединений: {o.Connections})"); }
+    }
     void OnPingMeasured(PingOutcome o)
     {
         var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return;
@@ -771,13 +781,13 @@ public sealed class MainVM : Obs
         if (s == LinkState.On)
         {
             _since = DateTime.Now; _totDown = _totUp = 0; Rebuild();
-            Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); StartPingSchedule();
+            Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); StartPingSchedule(); _rttLogged = ""; _rtt.Start();
             _ = _sched.RetryViaTunnelAsync();   // subscriptions that could not load while the VPN was off load now, through it
         }
         else if (s == LinkState.Off)
         {
             Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
-            StopPingSchedule(); Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
+            StopPingSchedule(); _rtt.Stop(); Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
         }
     }
 
@@ -1092,7 +1102,7 @@ public sealed class MainVM : Obs
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
         {
-            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p;   // what was measured is remembered with the server, a fresher value of this run wins
+            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p;   // what was measured is remembered with the server, a fresher value of this run wins
             All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);
