@@ -48,5 +48,24 @@ public class TcpRttTests
         client.Dispose(); server.Dispose(); await Task.Delay(300); Assert.Null(TcpRtt.Read(local, remote));
     }
 
+    /// The kernel's block for a connection is sometimes noise (seen on loopback pairs: a «smoothed RTT» of 32763 ms or hundreds of millions). Counts how often, on fresh loopback pairs with real traffic, the raw block is implausible, and that `Read` never lets one through.
+    [Fact]
+    public async Task Read_never_returns_a_noise_block_from_the_kernel_over_many_fresh_loopback_pairs()
+    {
+        int raw = 0, noise = 0, passed = 0; var samples = new List<string>();
+        for (int n = 0; n < 24; n++)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            using var client = new TcpClient(); await client.ConnectAsync(IPAddress.Loopback, port); using var server = await listener.AcceptTcpClientAsync();
+            var local = (IPEndPoint)client.Client.LocalEndPoint!; var remote = (IPEndPoint)client.Client.RemoteEndPoint!;
+            if (!TcpRtt.Enable(local, remote)) { Assert.False(IsAdmin(), "could not switch the statistics on with administrator rights"); return; }
+            var buffer = new byte[1000]; for (int i = 0; i < 6; i++) { await client.GetStream().WriteAsync(buffer); int got = 0; while (got < 1000) got += await server.GetStream().ReadAsync(buffer.AsMemory(got)); await Task.Delay(120); }
+            var all = TcpRtt.ReadAll(local, remote); if (all is null) continue; raw++;
+            if (!TcpRtt.Plausible(all)) { noise++; if (samples.Count < 2) samples.Add(string.Join(",", all)); }
+            var read = TcpRtt.Read(local, remote); if (read is { } r) { passed++; Assert.True(r.SmoothedMs <= 50, $"Read let a noise block through: {r.SmoothedMs} ms, counters {string.Join(",", all)}"); }
+        }
+        Assert.True(raw > 0); Assert.True(passed > 0, $"no plausible block in {raw} reads ({noise} noise): {string.Join(" | ", samples)}");
+    }
+
     static bool IsAdmin() { using var id = System.Security.Principal.WindowsIdentity.GetCurrent(); return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
 }

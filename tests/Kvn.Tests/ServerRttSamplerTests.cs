@@ -35,7 +35,7 @@ public class ServerRttSamplerTests
         Kvn.Services.ServerRttSampler.Sample? sample = null; for (int i = 0; i < 6 && sample?.Ms is null; i++) { sample = await sampler.SampleAsync(target, CancellationToken.None); if (notes.Count > 0) break; await Task.Delay(500); }
         await traffic;
         if (notes.Count > 0) { Assert.False(IsAdmin(), "refused although this test runs with administrator rights: " + notes[0]); return; }
-        Assert.NotNull(sample); Assert.True(sample!.Connections >= 1); Assert.NotNull(sample.Ms); Assert.InRange(sample.Ms!.Value, 0, 50);
+        Assert.NotNull(sample); Assert.True(sample!.Connections >= 1); Assert.NotNull(sample.Ms); var dump = Kvn.Cores.TcpRtt.ReadAll((IPEndPoint)client.Client.LocalEndPoint!, (IPEndPoint)client.Client.RemoteEndPoint!); Assert.True(sample.Ms!.Value is >= 0 and <= 50, $"read {sample.Ms} ms; counters: {(dump is null ? "n/a" : string.Join(",", dump))}");
         client.Dispose(); server.Dispose(); await Task.Delay(400);
         var after = await sampler.SampleAsync(target, CancellationToken.None); Assert.Null(after.Ms);
     }

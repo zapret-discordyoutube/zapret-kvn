@@ -42,11 +42,19 @@ public static class TcpRtt
             if (remote.AddressFamily == AddressFamily.InterNetworkV6) { var r = R6(local, remote); code = GetPerTcp6ConnectionEStats(ref r, PathStats, IntPtr.Zero, 0, 0, IntPtr.Zero, 0, 0, rod, 0, PathRodBytes); }
             else { var r = R4(local, remote); code = GetPerTcpConnectionEStats(ref r, PathStats, IntPtr.Zero, 0, 0, IntPtr.Zero, 0, 0, rod, 0, PathRodBytes); }
             if (code != 0) return null;
-            int smoothed = Marshal.ReadInt32(rod, SmoothedRttOffset), min = Marshal.ReadInt32(rod, MinRttOffset), count = Marshal.ReadInt32(rod, CountRttOffset);
-            return count > 0 && smoothed >= 0 ? (smoothed, min, count) : null;
+            var all = new int[PathRodBytes / 4]; Marshal.Copy(rod, all, 0, all.Length);
+            return Plausible(all) ? (all[27], all[30], all[32]) : null;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
         finally { Marshal.FreeHGlobal(rod); }
+    }
+
+    /// The kernel sometimes hands back a block that is not the path counters of this connection (seen on a loopback pair: whole blocks of noise, a «smoothed RTT» of 32763 ms and of hundreds of millions). A real block is consistent: samples were taken, min <= smoothed <= max, the mean of all samples lies between min and max, and nothing is longer than a minute.
+    public static bool Plausible(int[] c)
+    {
+        if (c.Length < 33) return false; int smoothed = c[27], max = c[29], min = c[30], sum = c[31], count = c[32];
+        if (count <= 0 || smoothed < 0 || min < 0 || max < min || smoothed < min || smoothed > max || max > 60_000) return false;
+        double mean = (double)(uint)sum / (uint)count; return mean >= min - 1 && mean <= max + 1;
     }
 
     /// All forty counters of the path group of one connection (for checking the offsets against a real connection); null when not readable.
