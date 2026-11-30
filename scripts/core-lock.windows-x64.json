@@ -113,10 +113,10 @@
     },
     {
       "id": "runetfreedom-routing-data",
-      "version": "a556794c1bf79f2c196e35c4810471cae41508bf",
-      "archive": "russia-v2ray-rules-dat-a556794c1bf79f2c196e35c4810471cae41508bf.zip",
-      "url": "https://github.com/runetfreedom/russia-v2ray-rules-dat/archive/a556794c1bf79f2c196e35c4810471cae41508bf.zip",
-      "sha256": "bbae4a9830324ae2d2a64556231526239ae3507c2c272c7e027fabe0dfa4c2e4",
+      "version": "572d7729c928673419f8fe6ffae6f1c28760b1cd",
+      "archive": "russia-v2ray-rules-dat-572d7729c928673419f8fe6ffae6f1c28760b1cd.zip",
+      "url": "https://github.com/runetfreedom/russia-v2ray-rules-dat/archive/572d7729c928673419f8fe6ffae6f1c28760b1cd.zip",
+      "sha256": "1462c781ec8bcff22499fbedd2ef1b57834ebf5096ffcf173b03f0b87460a6b1",
       "files": [
         { "match": "(^|/)geoip\\.dat$", "target": "geoip.dat" },
         { "match": "(^|/)geosite\\.dat$", "target": "geosite.dat" },
@@ -128,7 +128,7 @@
       "repository": "runetfreedom/russia-v2ray-rules-dat",
       "channel": "release",
       "branch": "release",
-      "asset_size": 58362719
+      "asset_size": 17032545
     },
     {
       "id": "tun2socks",
