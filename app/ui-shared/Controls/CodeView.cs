@@ -24,6 +24,8 @@ public sealed class CodeView : Grid
     public string LanguageName { get => (string)GetValue(LanguageNameProperty); set => SetValue(LanguageNameProperty, value); }
     public EditorModel Model { get; private set; } = new();
     public event Action? TextChanged;
+    /// Ctrl+S inside the editor.
+    public event Action? SaveRequested;
     /// Screenshot runs: the editor that was created last, and a way to open the completion list without a key press.
     public static CodeView? Last { get; private set; }
     public void ShowCompletionNow() => ShowCompletion(explicitRequest: true);
@@ -55,7 +57,7 @@ public sealed class CodeView : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GutterWidth) }); ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         IsTabStop = true; UseSystemFocusVisuals = false; AllowFocusOnInteraction = true; CornerRadius = new CornerRadius(8);
-        SetResourceBrush(this, "SolidBackgroundFillColorSecondaryBrush");
+        Background = new SolidColorBrush(Dark.Background);   // ApplyTheme sets the one of the real theme: an app-level resource is looked up in the app's theme, not the element's
         Children.Add(_gutter); SetColumn(_canvas, 1); Children.Add(_canvas); SetColumn(_overlay, 1); Children.Add(_overlay); SetColumn(_vbar, 2); Children.Add(_vbar);
         SetRow(_hbar, 1); SetColumn(_hbar, 1); Children.Add(_hbar);
         var bar = new Grid { Margin = new Thickness(0, 0, 0, 0) }; bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); bar.Children.Add(_status); SetColumn(_langLabel, 1); bar.Children.Add(_langLabel);
@@ -88,21 +90,21 @@ public sealed class CodeView : Grid
     }
     void SetLanguage(string name)
     {
-        _language = name == "json" ? JsonLanguage.Instance : Winws2Language.Instance; Model.CommentPrefix = _language.CommentPrefix; _langLabel.Text = _language.Name == "json" ? "JSON" : "winws2"; _diagnostics = _language.Diagnose(Model.Buffer); Render();
+        _language = name switch { "json" => JsonLanguage.Instance, "singbox" => JsonSchemaLanguage.SingBox, "addresses" => AddressListLanguage.Instance, _ => Winws2Language.Instance }; Model.CommentPrefix = _language.CommentPrefix;
+        _langLabel.Text = _language.Name switch { "json" => "JSON", "singbox" => "JSON · sing-box", "addresses" => "адреса и подсети", _ => "winws2" }; _diagnostics = _language.Diagnose(Model.Buffer); Render();
     }
 
     // ---------------- colours
-    sealed record Palette(Color Text, Color Comment, Color Option, Color Value, Color Number, Color Path, Color Key, Color Keyword, Color Punct, Color Error, Color Selection, Color Line, Color Caret, Color Bracket, Color Gutter, Color GutterActive);
+    sealed record Palette(Color Text, Color Comment, Color Option, Color Value, Color Number, Color Path, Color Key, Color Keyword, Color Punct, Color Error, Color Selection, Color Line, Color Caret, Color Bracket, Color Gutter, Color GutterActive, Color Background);
     Palette _p = Dark;
-    static readonly Palette Dark = new(C(0xD4D4D4), C(0x6A9955), C(0x9CDCFE), C(0xCE9178), C(0xB5CEA8), C(0x4EC9B0), C(0x9CDCFE), C(0x569CD6), C(0x8A8A8A), C(0xF44747), Color.FromArgb(90, 0x26, 0x4F, 0x78), Color.FromArgb(24, 255, 255, 255), C(0xFFFFFF), Color.FromArgb(90, 0x80, 0x80, 0x80), C(0x6E7681), C(0xC6C6C6));
-    static readonly Palette Light = new(C(0x1F1F1F), C(0x008000), C(0x001080), C(0xA31515), C(0x098658), C(0x267F99), C(0x0451A5), C(0x0000FF), C(0x777777), C(0xE51400), Color.FromArgb(80, 0xAD, 0xD6, 0xFF), Color.FromArgb(20, 0, 0, 0), C(0x000000), Color.FromArgb(70, 0x80, 0x80, 0x80), C(0x237893), C(0x0B216F));
+    static readonly Palette Dark = new(C(0xD4D4D4), C(0x6A9955), C(0x9CDCFE), C(0xCE9178), C(0xB5CEA8), C(0x4EC9B0), C(0x9CDCFE), C(0x569CD6), C(0x8A8A8A), C(0xF44747), Color.FromArgb(90, 0x26, 0x4F, 0x78), Color.FromArgb(24, 255, 255, 255), C(0xFFFFFF), Color.FromArgb(90, 0x80, 0x80, 0x80), C(0x6E7681), C(0xC6C6C6), C(0x1C1C1C));
+    static readonly Palette Light = new(C(0x1F1F1F), C(0x008000), C(0x001080), C(0xA31515), C(0x098658), C(0x267F99), C(0x0451A5), C(0x0000FF), C(0x777777), C(0xE51400), Color.FromArgb(80, 0xAD, 0xD6, 0xFF), Color.FromArgb(20, 0, 0, 0), C(0x000000), Color.FromArgb(70, 0x80, 0x80, 0x80), C(0x237893), C(0x0B216F), C(0xFFFFFF));
     static Color C(int rgb) => Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
     void ApplyTheme()
     {
-        _p = ActualTheme == ElementTheme.Light ? Light : Dark; _caret.Fill = new SolidColorBrush(_p.Caret); _lineHighlight.Fill = new SolidColorBrush(_p.Line); _bracketA.Fill = _bracketB.Fill = new SolidColorBrush(_p.Bracket);
+        _p = ActualTheme == ElementTheme.Light ? Light : Dark; Background = new SolidColorBrush(_p.Background); _caret.Fill = new SolidColorBrush(_p.Caret); _lineHighlight.Fill = new SolidColorBrush(_p.Line); _bracketA.Fill = _bracketB.Fill = new SolidColorBrush(_p.Bracket);
         _findBar.Background = new SolidColorBrush(ActualTheme == ElementTheme.Light ? Color.FromArgb(255, 245, 245, 245) : Color.FromArgb(255, 48, 48, 48)); _popup.Background = new SolidColorBrush(ActualTheme == ElementTheme.Light ? Color.FromArgb(255, 250, 250, 250) : Color.FromArgb(255, 44, 44, 44));
     }
-    static void SetResourceBrush(Panel c, string key) { if (Application.Current.Resources.TryGetValue(key, out var b) && b is Brush br) c.Background = br; }
     Brush Brush_(TokenKind k) => new SolidColorBrush(k switch { TokenKind.Comment => _p.Comment, TokenKind.Option => _p.Option, TokenKind.Value => _p.Value, TokenKind.String => _p.Value, TokenKind.Number => _p.Number, TokenKind.Path => _p.Path, TokenKind.Key => _p.Key, TokenKind.Keyword => _p.Keyword, TokenKind.Punctuation or TokenKind.Operator => _p.Punct, TokenKind.Error => _p.Error, _ => _p.Text });
 
     // ---------------- layout and drawing
@@ -211,6 +213,7 @@ public sealed class CodeView : Grid
             case VirtualKey.D when ctrl: Model.DuplicateLines(); break;
             case VirtualKey.K when ctrl && shift: Model.DeleteLines(); break;
             case (VirtualKey)191 when ctrl: Model.ToggleComment(); break;   // Ctrl+/
+            case VirtualKey.S when ctrl: SaveRequested?.Invoke(); break;
             case VirtualKey.F when ctrl: OpenFind(replace: false); break;
             case VirtualKey.H when ctrl: OpenFind(replace: true); break;
             case VirtualKey.G when ctrl: GoToLine(); break;
@@ -223,7 +226,7 @@ public sealed class CodeView : Grid
     void OnChar(UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         if (Down(VirtualKey.Control) && !Down(VirtualKey.Menu)) return; char c = e.Character; if (c < 32 || c == 127) return; if (_findBar.IsPresent() && FocusManager_IsText()) return;
-        Model.Type(c.ToString()); e.Handled = true; if (char.IsLetterOrDigit(c) || c is '-' or '=') { _completeTimer.Stop(); _completeTimer.Start(); } else HidePopup();
+        Model.Type(c.ToString()); e.Handled = true; if (char.IsLetterOrDigit(c) || c is '-' or '=' or '_' || (c is '"' or ':' && _language.Name == "singbox")) { _completeTimer.Stop(); _completeTimer.Start(); } else HidePopup();
     }
     static bool FocusManager_IsText() => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement() is TextBox;
 
@@ -303,8 +306,11 @@ public sealed class CodeView : Grid
     void AcceptCompletion()
     {
         if (_completion is not { } c || _list.SelectedItem is not ListViewItem { Tag: CompletionItem item }) { HidePopup(); return; }
-        Model.Replace(new TextPos(c.Line, c.Start), new TextPos(c.Line, Math.Max(c.End, Model.Caret.Col)), item.InsertText); HidePopup(); Focus(FocusState.Programmatic);
-        if (item.InsertText.EndsWith('=')) { _completeTimer.Stop(); _completeTimer.Start(); }
+        // a caret marker in the text says where the caret stops (inside `{}`, `[]`, `""`)
+        int mark = item.InsertText.IndexOf(JsonSchemaLanguage.Caret); var insert = mark >= 0 ? item.InsertText.Remove(mark, 1) : item.InsertText;
+        Model.Replace(new TextPos(c.Line, c.Start), new TextPos(c.Line, Math.Max(c.End, Model.Caret.Col)), insert); if (mark >= 0) Model.MoveTo(new TextPos(c.Line, c.Start + mark), false);
+        HidePopup(); Focus(FocusState.Programmatic);
+        if (item.InsertText.EndsWith('=') || item.Kind == "property") { _completeTimer.Stop(); _completeTimer.Start(); }
     }
 }
 

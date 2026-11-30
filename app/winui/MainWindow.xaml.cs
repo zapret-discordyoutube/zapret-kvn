@@ -491,6 +491,15 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") await Task.Delay(500);
                 await Save(Path.Combine(dir, $"{theme}-{n.Key}{(tab == null ? "" : "-" + tab.Key)}.png"));
             }
+        { // the config page: the real template with the mistakes a person makes (a wrong value, a field the core does not know), then the completion of a key
+            Open("routing/config"); await Task.Delay(1400); var original = _vm.Routing.ConfigText;
+            var broken = System.Text.RegularExpressions.Regex.Replace(original, "(\"level\"\\s*:\\s*)\"[a-z]+\"", "$1\"loud\"", System.Text.RegularExpressions.RegexOptions.None); broken = broken.Replace("\"log\": {", "\"log\": {\n    \"colour\": \"red\",", StringComparison.Ordinal);
+            _vm.Routing.ConfigText = broken; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-config-errors.png"));
+            _vm.Routing.ConfigText = original; await Task.Delay(900);
+            if (Kvn.Ui.Controls.CodeView.Last is { } cv2) { int line = Enumerable.Range(0, cv2.Model.Buffer.LineCount).First(i => cv2.Model.Buffer.Line(i).Contains("\"log\"")); cv2.Model.MoveTo(new Kvn.Services.Editor.TextPos(line, cv2.Model.Buffer.Line(line).Length), false); cv2.Model.Type("\n    \"ou"); cv2.ShowCompletionNow(); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-config-completion.png")); }
+            _vm.Routing.ConfigText = original; await Task.Delay(500);
+            Open("routing/bypass"); await Task.Delay(1000); _vm.Routing.BypassText = "# адреса игр и сервисов\n24.105.0.0/18\n104.16.0.0/13, 2606:4700::/32\n192.168.1.0/24\nexample.com\n999.1.1.1"; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-bypass-errors.png"));
+        }
         if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }
         { // the popup layer is not captured by RenderTargetBitmap: draw the same list with the same template
             SearchBox.Text = "riga";

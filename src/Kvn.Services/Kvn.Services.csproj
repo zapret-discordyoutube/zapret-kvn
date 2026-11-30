@@ -21,5 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Editor\winws2-options.json" LogicalName="winws2-options.json" />
+    <EmbeddedResource Include="..\..\app\assets\sing-box-schema\singbox-schema.json" LogicalName="singbox-schema.json" />
   </ItemGroup>
 </Project>

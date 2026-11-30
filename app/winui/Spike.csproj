@@ -30,7 +30,6 @@
     <Content Include="..\assets\flags\*.png" Link="flags\%(Filename)%(Extension)"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\templates\sing-box\default.json" Link="templates\sing-box\default.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\sing-box-schema\singbox-schema.json" Link="schema\singbox-schema.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
-    <Content Include="..\assets\monaco\*" Link="monaco\%(Filename)%(Extension)"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\ZapretKVN.ico" Link="ZapretKVN.ico"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\logo-48.png" Link="logo-48.png"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\icon-256.png" Link="logo-256.png"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>

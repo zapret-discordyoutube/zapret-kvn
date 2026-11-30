@@ -132,8 +132,21 @@ public sealed class JsonLanguage : IEditorLanguage
         catch (JsonException e)
         {
             int line = (int)Math.Clamp(e.LineNumber ?? 0, 0, buffer.LineCount - 1); int col = (int)Math.Clamp(e.BytePositionInLine ?? 0, 0, buffer.Line(line).Length);
-            return new[] { new Diagnostic(line, col, Math.Min(buffer.Line(line).Length, col + 1), Severity.Error, "Ошибка JSON: " + e.Message.Split(" Path:")[0]) };
+            return new[] { new Diagnostic(line, col, Math.Min(buffer.Line(line).Length, col + 1), Severity.Error, "Ошибка JSON: " + Russian(e.Message.Split(" Path:")[0])) };
         }
+    }
+    /// The reader's English sentence in a person's words (the position is shown by the underline).
+    static string Russian(string message)
+    {
+        if (message.Contains("invalid within a JSON string") || message.Contains("unterminated", StringComparison.OrdinalIgnoreCase)) return "строка не закрыта: нет закрывающей кавычки";
+        if (message.Contains("trailing comma")) return "лишняя запятая перед закрывающей скобкой";
+        if (message.Contains("after a property name")) return "после имени поля нужно двоеточие";
+        if (message.Contains("invalid start of a property name")) return "здесь ожидалось имя поля в кавычках";
+        if (message.Contains("invalid start of a value") || message.Contains("expected a value", StringComparison.OrdinalIgnoreCase)) return "здесь ожидалось значение";
+        if (message.Contains("is invalid after a value")) return "после значения нужна запятая или закрывающая скобка";
+        if (message.Contains("end of data") || message.Contains("Expected depth") || message.Contains("end of the JSON")) return "не хватает закрывающей скобки или кавычки";
+        if (message.Contains("is invalid within a JSON string") ) return "в строке недопустимый символ";
+        return message;
     }
     public Completion? Complete(TextBuffer buffer, TextPos caret, bool explicitRequest) => null;
     public string? Describe(TextBuffer buffer, TextPos pos) => null;
