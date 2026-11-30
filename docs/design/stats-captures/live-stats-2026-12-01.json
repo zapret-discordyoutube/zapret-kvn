@@ -1,0 +1,112 @@
+{
+ "updated": 1796079625,
+ "latest": {
+  "stable": "0.8.144"
+ },
+ "online": {
+  "total": 99,
+  "stable": 99,
+  "dev": 0,
+  "versions": [
+   {
+    "channel": "stable",
+    "version": "0.8.144",
+    "count": 99,
+    "users": 786
+   }
+  ],
+  "busy": 12,
+  "activity": {
+   "window": 24,
+   "tray": 63,
+   "fullscreen": 12,
+   "blockcheck": 0,
+   "strategy_scan": 0
+  },
+  "running": [
+   56,
+   99
+  ],
+  "screen": {
+   "1b": 8,
+   "1s": 4,
+   "2b": 9,
+   "2p": 3,
+   "5f": 5,
+   "5o": 1,
+   "5p": 65,
+   "5s": 4
+  }
+ },
+ "users_today": {
+  "total": 803,
+  "stable": 802,
+  "dev": 2
+ },
+ "peak_24h": {
+  "t": 1796055000,
+  "total": 177
+ },
+ "updates_24h": {
+  "grants": 344,
+  "done": 896,
+  "failed": 2,
+  "why": {
+   "lock": 1,
+   "old": 1
+  },
+  "miss": {
+   "handoff": 2
+  },
+  "via": {
+   "files": 225,
+   "parts": 89,
+   "setup": 7
+  },
+  "dl": {
+   "mb100": 115,
+   "mb10": 104,
+   "mb1": 66,
+   "mb30": 29,
+   "big": 7
+  },
+  "who": {},
+  "trk": {
+   "granted": 229,
+   "new": 222
+  }
+ },
+ "tail": {},
+ "rollout": {
+  "stable": {
+   "version": "0.8.144",
+   "announced": 1795982904,
+   "stages": [
+    [
+     0,
+     5
+    ],
+    [
+     30,
+     25
+    ],
+    [
+     60,
+     100
+    ]
+   ],
+   "ladder": [
+    5,
+    25,
+    100
+   ],
+   "percent": 100,
+   "granted": 589,
+   "confirmed": 884,
+   "failed": 5,
+   "halted": 0,
+   "reason": "",
+   "full_sec": 60
+  }
+ }
+}

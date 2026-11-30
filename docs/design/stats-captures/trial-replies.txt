@@ -1,0 +1,60 @@
+### dev probe
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=0&act=window&run=1&scr=5p  (client 198.51.100.11)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### stable probe, new app version
+GET /api/zapret/kvn/wait?channel=stable&known=0.9.0.34&hold=0&act=tray&run=0  (client 198.51.100.12)
+{"channel":"stable","version":"0.8.144","changed":false} [http 200]
+
+### dev success report (via files, 5 MiB)
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=0&prev=0.9.0.33&took=41&via=files&dl=5120  (client 198.51.100.13)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### dev success report (via files, 400 KiB)
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=0&prev=0.9.0.33&took=12&via=files&dl=400  (client 198.51.100.14)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### dev failure report (swap)
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.33&hold=0&fail=0.9.0.34&why=swap  (client 198.51.100.15)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### stable success report, new app
+GET /api/zapret/kvn/wait?channel=stable&known=0.9.0.34&hold=0&prev=0.9.0.33&took=30&via=files&dl=2048  (client 198.51.100.16)
+{"channel":"stable","version":"0.8.144","changed":false} [http 200]
+
+### same report again from the same client (must not double count)
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=0&prev=0.9.0.33&took=41&via=files&dl=5120  (client 198.51.100.17)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### old app stable, behind (known 0.8.143)
+GET /api/zapret/kvn/wait?channel=stable&known=0.8.143&hold=0  (client 198.51.100.18)
+{"channel":"stable","version":"0.8.144","changed":true} [http 200]
+
+### dev with a ticket
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=0&ticket=1796000000&run=1  (client 198.51.100.19)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### bad known
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34-dev&hold=0  (client 198.51.100.20)
+{"error":"channel and known are required"} [http 400]
+
+### HELD stable known 0.9.0.34 (new app)
+GET /api/zapret/kvn/wait?channel=stable&known=0.9.0.34&hold=75&act=tray&run=1  (client 198.51.100.3)
+{"channel":"stable","version":"0.8.144","changed":false} [http 200]
+
+### HELD dev known 0.9.0.34 window
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=75&act=window&run=1&scr=5p  (client 198.51.100.1)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### HELD dev busy
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.34&hold=75&busy=1&act=fullscreen&run=1&scr=1b  (client 198.51.100.5)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### HELD dev known 0.9.0.33 tray
+GET /api/zapret/kvn/wait?channel=dev&known=0.9.0.33&hold=75&act=tray&run=0&scr=2f  (client 198.51.100.2)
+{"channel":"dev","version":"","changed":false} [http 200]
+
+### HELD stable known 0.8.144 (old app)
+GET /api/zapret/kvn/wait?channel=stable&known=0.8.144&hold=75&act=tray&run=1&scr=5p  (client 198.51.100.4)
+{"channel":"stable","version":"0.8.144","changed":false} [http 200]
+
