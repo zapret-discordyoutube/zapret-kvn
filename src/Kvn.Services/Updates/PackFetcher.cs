@@ -38,7 +38,12 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
         if (cur is not null) result.Add(new Range(from, to - 1, cur)); return result;
     }
 
-    public async Task StageAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress = null, CancellationToken ct = default)
+    /// Always runs on the thread pool. The job clears the old folder, hard-links hundreds of files and hashes the whole new folder again; started from the window's thread (the update page does), the awaits below would bring all of that back to it and the window
+    /// froze for as long as it took (3141 ms on the owner's PC, 2026-11-30). `Progress<T>` still reports on the thread that created it.
+    public Task StageAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress = null, CancellationToken ct = default)
+        => Task.Run(() => StageCoreAsync(plan, manifest, packUrl, installedDir, stageDir, progress, ct), CancellationToken.None);
+
+    async Task StageCoreAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress, CancellationToken ct)
     {
         if (manifest.Pack is null) throw new UpdateException("в выпуске нет архива файлов", "feed");
         if (isTrustedUrl is not null && !isTrustedUrl(packUrl)) throw new UpdateException("адрес архива файлов не из списка доверенных", "url");

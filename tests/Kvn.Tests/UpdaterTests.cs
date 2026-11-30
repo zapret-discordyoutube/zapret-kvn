@@ -91,6 +91,33 @@ public class UpdaterTests : IDisposable
         Assert.True(server.BytesSent < manifest.Pack.Size / 2 || plan.UseInstaller, "the whole pack travelled");
     }
 
+    /// A message loop like the window's: its context posts to one thread, the way `DispatcherQueueSynchronizationContext` does.
+    sealed class LoopContext : SynchronizationContext, IDisposable
+    {
+        readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Cb, object? State)> _queue = new(); readonly Thread _thread;
+        public LoopContext() { _thread = new Thread(() => { SetSynchronizationContext(this); foreach (var (cb, st) in _queue.GetConsumingEnumerable()) cb(st); }) { IsBackground = true }; _thread.Start(); }
+        public override void Post(SendOrPostCallback d, object? state) { try { _queue.Add((d, state)); } catch (InvalidOperationException) { } }
+        public void Dispose() { _queue.CompleteAdding(); }
+    }
+
+    /// Owner's PC, Dev 22 -> 27 (2026-11-30): the window did not answer for 3141 ms of a staging, ending exactly when «staged by files» was written. The staging was started from the window's thread and, with no `ConfigureAwait(false)`,
+    /// came back to it after every download: the clearing of the old folder, 900 hard links and the second pass over the whole folder (every file hashed again) all ran on the thread that draws the window.
+    [RealPackagesFact]
+    public async Task Staging_started_from_the_window_thread_never_keeps_that_thread_busy()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old));
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); var stage = Path.Combine(_work, "stage-ui");
+        using var ui = new LoopContext(); var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); double worst = 0;
+        ui.Post(async _ => { try { await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, RealPackagesFactAttribute.Old, stage); done.SetResult(); } catch (Exception e) { done.SetException(e); } }, null);
+        while (!done.Task.IsCompleted)
+        {
+            var answered = new ManualResetEventSlim(false); var sent = System.Diagnostics.Stopwatch.GetTimestamp(); ui.Post(_ => answered.Set(), null); answered.Wait(TimeSpan.FromSeconds(60));
+            worst = Math.Max(worst, System.Diagnostics.Stopwatch.GetElapsedTime(sent).TotalMilliseconds); await Task.Delay(20);
+        }
+        await done.Task; Assert.True(Files(stage).Count == manifest.Files.Count);
+        Assert.True(worst < 250, $"the window thread did not answer for {worst:0} ms while the update was staged");
+    }
+
     [RealPackagesFact]
     public async Task A_cut_connection_is_resumed_and_a_hacked_mirror_is_refused_with_nothing_left_to_swap()
     {

@@ -19,23 +19,39 @@ public sealed class UiWatchdog : IDisposable
 
     void Run()
     {
-        using var answered = new ManualResetEventSlim(false);
+        using var answered = new ManualResetEventSlim(false); var baseline = Snapshot();
         while (!_stop)
         {
             bool detailed = Tracing.Detailed; int interval = detailed ? 250 : 1000, threshold = detailed ? 120 : 700;
             answered.Reset(); long sent = Stopwatch.GetTimestamp();
             if (!_enqueue(() => answered.Set())) { Thread.Sleep(1000); continue; }   // the window is closing
-            if (answered.Wait(threshold)) { double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }
+            if (answered.Wait(threshold)) { baseline = Snapshot(); double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }
             // stalled: watch what the window thread has open until it answers (at most a minute), keeping the longest-open operation seen
             string? path = null; double pathMs = 0;
             while (!_stop && !answered.Wait(50) && Stopwatch.GetElapsedTime(sent).TotalSeconds < 60)
                 if (Tracing.Doing(_uiThread) is { } d && d.Ms >= pathMs) { path = d.Path; pathMs = d.Ms; }
             if (_stop) return; double total = Stopwatch.GetElapsedTime(sent).TotalMilliseconds;
             lock (_gate) { _pings++; _stalls++; if (total > _worstMs) _worstMs = total; if (total > _maxLatencyMs) _maxLatencyMs = total; }
-            Tracing.Write("WARN", "ui", $"интерфейс не отвечал {total:0} мс; занят: {(path is null ? "чем-то вне отслеживаемых операций (сборка мусора, рисование или чужой код)" : $"{path} ({pathMs:0} мс на этом шаге)")}");
-            Thread.Sleep(interval);
+            Tracing.Write("WARN", "ui", $"интерфейс не отвечал {total:0} мс; занят: {(path is null ? "чем-то вне отслеживаемых операций (сборка мусора, рисование или чужой код)" : $"{path} ({pathMs:0} мс на этом шаге)")}; {Evidence(baseline)}");
+            baseline = Snapshot(); Thread.Sleep(interval);
         }
     }
+
+    /// What the runtime and the memory manager did DURING the stall, so that «outside tracked operations» can be told apart: a collection that paused the program (time in the garbage collector), pages the system had taken away and gave back (page faults: the working set of an idle window is trimmed),
+    /// or neither (then the window thread was busy with its own drawing or foreign code). Owner's PC 2026-11-30: a blocking collection of 0.4-1.1 s every few minutes while the program sat idle.
+    /// Counted from the last ping the window DID answer, so a collection that came and went between two pings is still seen (it can have ended before the stall was noticed); the span includes at most one ping interval of quiet time.
+    readonly record struct Memory(TimeSpan GcPause, int Gen0, int Gen2, long Faults);
+    static Memory Snapshot() => new(GC.GetTotalPauseDuration(), GC.CollectionCount(0), GC.CollectionCount(2), PageFaults());
+    static string Evidence(Memory since)
+    {
+        var now = Snapshot(); var pause = (now.GcPause - since.GcPause).TotalMilliseconds;
+        return $"за это время: сборок мусора {now.Gen0 - since.Gen0} (из них полных {now.Gen2 - since.Gen2}), пауза в них {pause:0} мс; ошибок страниц памяти {now.Faults - since.Faults}";
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct ProcessMemoryCounters { public uint Cb, PageFaultCount; public nuint PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [System.Runtime.InteropServices.DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr process, out ProcessMemoryCounters counters, uint size);
+    static long PageFaults() { try { var c = new ProcessMemoryCounters { Cb = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ProcessMemoryCounters>() }; return GetProcessMemoryInfo(GetCurrentProcess(), out c, c.Cb) ? c.PageFaultCount : 0; } catch (Exception) { return 0; } }
 
     public void Dispose() { _stop = true; }
 }

@@ -50,9 +50,10 @@ public class TracingTests
         while (uiId == 0) Thread.Sleep(5);
         using var dog = new UiWatchdog(a => { if (queue.IsAddingCompleted) return false; queue.Add(a); return true; }, uiId);
         Thread.Sleep(700); Assert.DoesNotContain(cap.Lines, l => l.Area == "ui");   // a window that answers in time is not reported
-        queue.Add(() => { using (Tracing.Begin("окно", "тяжёлый обработчик")) Thread.Sleep(900); });
+        queue.Add(() => { using (Tracing.Begin("окно", "тяжёлый обработчик")) { GC.Collect(2, GCCollectionMode.Forced, true); Thread.Sleep(900); } });
         var deadline = DateTime.UtcNow.AddSeconds(8); while (!cap.Lines.Any(l => l.Area == "ui") && DateTime.UtcNow < deadline) Thread.Sleep(50);
         var stall = cap.Lines.First(l => l.Area == "ui"); Assert.Equal("WARN", stall.Level); Assert.Contains("тяжёлый обработчик", stall.Text); Assert.Matches(@"не отвечал [6-9]\d\d|не отвечал 1\d\d\d", stall.Text);
+        Assert.Matches(@"за это время: сборок мусора [1-9]\d* \(из них полных [1-9]\d*\), пауза в них \d+ мс; ошибок страниц памяти \d+", stall.Text);   // the line says what the memory manager did during the stall (a real forced collection ran inside it)
         var stats = dog.Take(); Assert.True(stats.Stalls >= 1); Assert.True(stats.WorstStallMs >= 600);
         stop = true; queue.CompleteAdding(); ui.Join(2000);
     }
