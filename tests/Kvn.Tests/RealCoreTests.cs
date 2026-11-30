@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Diagnostics;
 using System.Net;
 using Kvn.Cores;
@@ -140,6 +141,50 @@ public class RealCoreTests
         Assert.Contains("Example Domain", page);
         Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv6")); Assert.Contains(log, l => l.Contains("[hysteria][stage=address_family]") && l.Contains("повторяю по IPv4")); Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv4"));
         Assert.Equal(4, family); Assert.InRange(seconds, 3.5, 20);   // the window, then the restart: never the full 15 s of a silent server
+    }
+
+    /// SOCKS inside TLS has no sing-box shape (its socks outbound has no `tls`), so the planner hands such a node to Xray. Proven end to end with the real thing on both ends: the real `xray` as a SOCKS-over-TLS SERVER (its own inbound, a pinned
+    /// self-signed certificate), and the app's real chain to it (sing-box listener -> Xray sidecar `socks` outbound with TLS -> that server -> the internet): a real page comes back.
+    [RealCoreFact]
+    public async Task A_real_Xray_SOCKS_over_TLS_server_is_reached_through_the_Xray_core_and_brings_a_real_page()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-socks-tls-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(work);
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var req = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=socks-tls.kvn.test", key, System.Security.Cryptography.HashAlgorithmName.SHA256);
+        req.CertificateExtensions.Add(new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(false, false, 0, false));
+        var sans = new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder(); sans.AddDnsName("socks-tls.kvn.test"); req.CertificateExtensions.Add(sans.Build());
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(2));
+        File.WriteAllText(Path.Combine(work, "cert.pem"), cert.ExportCertificatePem()); File.WriteAllText(Path.Combine(work, "key.pem"), key.ExportPkcs8PrivateKeyPem());
+        int port; { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); port = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); }
+        string user = "u" + Guid.NewGuid().ToString("N")[..6], pass = Guid.NewGuid().ToString("N");
+        var serverConfig = new JsonObject
+        {
+            ["log"] = new JsonObject { ["loglevel"] = "warning" },
+            ["inbounds"] = new JsonArray(new JsonObject
+            {
+                ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "socks",
+                ["settings"] = new JsonObject { ["auth"] = "password", ["udp"] = false, ["accounts"] = new JsonArray(new JsonObject { ["user"] = user, ["pass"] = pass }) },
+                ["streamSettings"] = new JsonObject { ["network"] = "tcp", ["security"] = "tls", ["tlsSettings"] = new JsonObject { ["certificates"] = new JsonArray(new JsonObject { ["certificateFile"] = Path.Combine(work, "cert.pem"), ["keyFile"] = Path.Combine(work, "key.pem") }) } },
+            }),
+            ["outbounds"] = new JsonArray(new JsonObject { ["protocol"] = "freedom" }),
+        };
+        File.WriteAllText(Path.Combine(work, "server.json"), serverConfig.ToJsonString());
+        Directory.CreateDirectory(Path.Combine(work, "srv")); var serverExe = Path.Combine(work, "srv", "xray.exe"); File.Copy(bundle.Xray, serverExe);   // a copy, so the check «no core of the bundle outlives the session» does not count the test's own server
+        using var server = Process.Start(new ProcessStartInfo(serverExe, $"run -c \"{Path.Combine(work, "server.json")}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true })!;
+        try
+        {
+            for (int i = 0; i < 50; i++) { try { using var t = new System.Net.Sockets.TcpClient(); await t.ConnectAsync(IPAddress.Loopback, port); break; } catch (System.Net.Sockets.SocketException) { await Task.Delay(100); } }
+            Assert.False(server.HasExited, "the real Xray server did not start");
+            var pin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.RawData)).ToLowerInvariant();
+            var link = new JsonObject
+            {
+                ["protocol"] = "socks", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = "127.0.0.1", ["port"] = port, ["users"] = new JsonArray(new JsonObject { ["user"] = user, ["pass"] = pass }) }) },
+                ["streamSettings"] = new JsonObject { ["network"] = "tcp", ["security"] = "tls", ["tlsSettings"] = new JsonObject { ["serverName"] = "socks-tls.kvn.test", ["pinnedPeerCertSha256"] = pin } },
+            }.ToJsonString();
+            var node = PlanNode.From(LinkParser.ParseSingle(link), "local-socks-tls"); Assert.Equal(ProtocolCore.Xray, node.Core);
+            await PageThroughTunnel("socks-tls (local real Xray server)", node);
+        }
+        finally { try { if (!server.HasExited) server.Kill(true); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (IOException) { } }
     }
 
     /// A single Hysteria line with no spare to try and nothing listening (the real client against a port where no server runs): the connect gives up with the probe's own message after the full 15 s, never hangs and never reports «connected».

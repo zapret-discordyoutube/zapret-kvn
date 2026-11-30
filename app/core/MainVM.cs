@@ -76,7 +76,7 @@ public sealed class MainVM : Obs
         // WARP entry: the account comes with the subscription headers; probes refuse to knock on a server directly while the hop is on.
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
-        _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
+        _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString(), (x.Outbound["streamSettings"] as System.Text.Json.Nodes.JsonObject)?["security"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
         _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); _lib.DefaultHwid = () => Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");

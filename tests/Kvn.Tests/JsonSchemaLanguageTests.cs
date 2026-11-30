@@ -11,7 +11,7 @@ public class JsonSchemaLanguageTests
     static JsonSchemaLanguage Lang => JsonSchemaLanguage.SingBox;
     static string Template() => File.ReadAllText(Corpus("singbox-default.json"));
     static string Pretty(JsonNode n) => n.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-    static List<string> PlannerConfigs() => ((JsonArray)JsonNode.Parse(File.ReadAllText(Corpus("plans.golden.json")))!["records"]!).Select(r => r!["plan"]?["singbox_config"]).Where(c => c is JsonObject).Select(c => Pretty(c!)).ToList();
+    static List<string> PlannerConfigs() => ((JsonArray)JsonNode.Parse(File.ReadAllText(Corpus("plans.golden.json")))!["records"]!).Where(r => !PythonSocksTlsDivergence.Recorded(r!["plan"]?["singbox_config"])).Select(r => r!["plan"]?["singbox_config"]).Where(c => c is JsonObject).Select(c => Pretty(c!)).ToList();
     static List<Diagnostic> Check(string text) => Lang.Diagnose(TextBuffer.From(text)).ToList();
     static string Describe(IEnumerable<Diagnostic> d) => string.Join("\n", d.Take(8).Select(x => $"{x.Line + 1}:{x.Start + 1} {x.Message}"));
 

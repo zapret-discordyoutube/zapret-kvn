@@ -36,6 +36,7 @@ public class WarpTests
                 continue;
             }
             if (plan is null) { problems.Add($"{tag}: python plans, c# refuses: {failure}"); continue; }
+            if (PythonSocksTlsDivergence.Recorded(rec["after"])) { if (PythonSocksTlsDivergence.Problem(plan) is { } why) problems.Add($"{tag}: {why}"); continue; }   // the one documented divergence (see CorpusPlanTests)
             var after = rec["after"]!.AsObject(); var got = new JsonObject();
             foreach (var key in new[] { "singbox_config", "provider_payload", "xray_sidecar", "hysteria_sidecar", "amnezia_sidecar", "naive_sidecar", "warp_entry", "warp_udp_relays" }) got[key] = plan[key]?.DeepClone();
             problems.AddRange(JsonDiff.Paths(after, got, tag).Take(6));

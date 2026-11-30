@@ -22,7 +22,7 @@ public static class ServerMapper
         Traffic = s.TotalBytes > 0 ? $"{Gb(s.UsedBytes)} из {Gb(s.TotalBytes)}" : "—", Expires = s.ExpiresAt is { } e ? "до " + e.ToString("dd.MM.yyyy") : "бессрочно",
     };
 
-    static string CoreName(StoredServer s, JsonObject o) => ProtocolOwner.Of(new NodeInfo(s.Scheme, o["protocol"]?.ToString(), o["type"]?.ToString())) switch
+    static string CoreName(StoredServer s, JsonObject o) => ProtocolOwner.Of(new NodeInfo(s.Scheme, o["protocol"]?.ToString(), o["type"]?.ToString(), (o["streamSettings"] as System.Text.Json.Nodes.JsonObject)?["security"]?.ToString())) switch
     {
         ProtocolCore.Xray => "Xray", ProtocolCore.Hysteria => "Hysteria", ProtocolCore.Amnezia => "Amnezia", ProtocolCore.Naive => "Naive", _ => "sing-box",
     };

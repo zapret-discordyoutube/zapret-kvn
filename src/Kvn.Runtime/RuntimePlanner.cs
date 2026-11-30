@@ -8,7 +8,7 @@ namespace Kvn.Runtime;
 /// What the planner needs to know about the selected server. The id is only used for a log label (hashed), never as an address.
 public sealed record PlanNode(string Id, string Name, string Scheme, string Server, int Port, string Link, JsonObject Outbound)
 {
-    public ProtocolCore Core => ProtocolOwner.Of(new NodeInfo(Scheme, Outbound["protocol"]?.GetValue<string>(), Outbound["type"]?.GetValue<string>()));
+    public ProtocolCore Core => ProtocolOwner.Of(new NodeInfo(Scheme, Outbound["protocol"]?.GetValue<string>(), Outbound["type"]?.GetValue<string>(), (Outbound["streamSettings"] as JsonObject)?["security"]?.ToString()));
     public static PlanNode From(ImportedNode n, string id) => new(id, n.Name, n.Scheme, n.Server, n.Port, n.Link, n.Outbound);
 }
 

@@ -7,6 +7,26 @@ namespace Kvn.Tests;
 /// The runtime plans of the link corpus (VMess/Trojan on Xray, Shadowsocks/SOCKS/HTTP/TUIC/Hysteria/anytls on sing-box, NaiveProxy on the stock
 /// client) against what the Python planner makes of the same nodes, in TUN and proxy mode, with deterministic ports and credentials.
 /// Parity with the reference planner on the shipped template; the real subscription holds none of these protocols, so no live server is involved.
+/// The ONE place where the C# planner deliberately differs from the archived Python planner that recorded `plans.golden.json`: a SOCKS node inside TLS. Python gave it to sing-box with a `tls` field the real core refuses
+/// (`decode config: outbounds[0].tls: json: unknown field "tls"`); C# gives it to Xray, whose `socks` outbound carries any transport (owner 2026-11-30). Records with that Python shape are checked for the Xray shape instead of for equality.
+public static class PythonSocksTlsDivergence
+{
+    public static bool Recorded(JsonNode? node)
+    {
+        if (node is JsonObject o) { if ((o["type"]?.ToString() is "socks" or "shadowsocks") && o["tls"] is not null) return true; return o.Any(kv => Recorded(kv.Value)); }
+        return node is JsonArray a && a.Any(Recorded);
+    }
+
+    /// What the Xray shape must be: the hybrid plan, a `socks` outbound in the Xray sidecar carrying the TLS, and no `tls` field on any sing-box outbound.
+    public static string? Problem(JsonObject plan)
+    {
+        if (plan["outcome"]?.ToString() != "hybrid_xray_sidecar") return "not planned through the Xray sidecar: " + plan["outcome"];
+        var outs = plan["xray_sidecar"]?["config"]?["outbounds"] as JsonArray; var socks = outs?.OfType<JsonObject>().FirstOrDefault(x => x["protocol"]?.ToString() == "socks" && x["streamSettings"]?["security"]?.ToString() == "tls");
+        if (socks is null) return "the Xray sidecar has no socks outbound with TLS";
+        return Recorded(plan["singbox_config"]) ? "a sing-box outbound still carries tls" : null;
+    }
+}
+
 public class CorpusPlanTests
 {
     static readonly string Dir = Path.Combine(AppContext.BaseDirectory, "corpus");
@@ -43,6 +63,7 @@ public class CorpusPlanTests
                 continue;
             }
             if (plan is null) { problems.Add($"{tag}: python plans, c# refuses: {failure}"); continue; }
+            if (PythonSocksTlsDivergence.Recorded(rec["plan"])) { if (PythonSocksTlsDivergence.Problem(plan) is { } why) problems.Add($"{tag}: {why}"); else outcomes["xray socks tls"] = outcomes.GetValueOrDefault("xray socks tls") + 1; continue; }
             outcomes[plan["outcome"]!.ToString()] = outcomes.GetValueOrDefault(plan["outcome"]!.ToString()) + 1;
             problems.AddRange(JsonDiff.Paths(rec["plan"], plan, tag).Take(6));
             var tcp = rec["alloc"]!["tcp"]!.AsArray().Select(x => (x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList();

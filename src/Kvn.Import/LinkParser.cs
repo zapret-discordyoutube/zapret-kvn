@@ -12,7 +12,7 @@ public sealed class NotPortedException(string what) : Exception($"not ported yet
 /// `Group` is a server-list folder set by the parser itself (NaiveProxy keys have their own folder, owner request 2026-11-27); empty means "by subscription".
 public sealed record ImportedNode(string Name, string Scheme, string Server, int Port, string Link, JsonObject Outbound, string Group = "")
 {
-    public NodeInfo Info => new(Scheme, Outbound["protocol"]?.GetValue<string>(), Outbound["type"]?.GetValue<string>());
+    public NodeInfo Info => new(Scheme, Outbound["protocol"]?.GetValue<string>(), Outbound["type"]?.GetValue<string>(), (Outbound["streamSettings"] as JsonObject)?["security"]?.ToString());
 }
 
 /// Port of `importer/link_parser.py`, slice 1: VLESS, Hysteria2 and WireGuard/AWG configs (the schemes of the real test subscription).
