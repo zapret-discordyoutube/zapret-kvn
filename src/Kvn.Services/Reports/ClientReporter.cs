@@ -65,7 +65,7 @@ public sealed class ClientReporter
     readonly Func<int?> _tunnelProxyPort; readonly Func<bool> _directIsDirect; readonly Action<string> _log; readonly Func<long> _now; readonly IReportTransport _transport; readonly BlockProbe? _probe; readonly Func<int?, Task<Check?>> _flowProbe; readonly NoDataProbe? _noDataProbe;
     readonly Func<Relay, Task<string>> _relayCheck; readonly Func<AttemptDetails> _context; readonly Func<string, string?> _serverAddress; readonly AppErrors.Store _appErrors;
     readonly ReportContract.ReportClock _clock = new(); readonly Dictionary<string, long> _sentOffsets = new(), _failedHosts = new(), _probedAt = new(), _flowCheckedAt = new(); readonly Dictionary<string, ServerVerdict> _verdicts = new();
-    readonly object _lock = new(), _failureLock = new(); readonly SemaphoreSlim _flushLock = new(1, 1); volatile bool _stoppedUntilNext; Pending? _failure;
+    readonly object _lock = new(), _failureLock = new(); readonly FlushGate _flushGate = new(); volatile bool _stoppedUntilNext; Pending? _failure;
     public event Action<FailureReport?>? FailureChanged;
     public bool Enabled => _enabled;
 
@@ -245,18 +245,20 @@ public sealed class ClientReporter
 
     async Task FlushAsync(bool wait = false)
     {
-        if (!_enabled) return; if (!await _flushLock.WaitAsync(wait ? Timeout.Infinite : 0)) return;
-        try
+        if (!_enabled) return;
+        // a request that arrives while a pass runs is never dropped: the holder repeats the pass once it lets go (the request may have come after the pass read the queue for the last time)
+        await _flushGate.RunAsync(FlushPassAsync, wait);
+    }
+
+    async Task FlushPassAsync()
+    {
+        while (true)
         {
-            while (true)
-            {
-                var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
-                if (batch.Count == 0) { await FlushAppErrorsAsync(); return; }
-                // a refused batch is split until the refused reports stand alone: the good ones are never lost
-                var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
-            }
+            var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
+            if (batch.Count == 0) { await FlushAppErrorsAsync(); return; }
+            // a refused batch is split until the refused reports stand alone: the good ones are never lost
+            var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
-        finally { _flushLock.Release(); }
     }
 
     /// `ReportContract.Deliver` with asynchronous sends (the split rules are the same).
@@ -411,4 +413,25 @@ public sealed class ClientReporter
 
     /// The probes for the log: names, results and times, no addresses.
     static string Summary(Dictionary<string, Check> found) => found.Count == 0 ? "no probe" : string.Join(' ', ReportChecks.Ordered(found).Select(p => $"{p.Item1}={p.Item2.R}/{p.Item2.Ms}ms" + (p.Item2.B is not null ? $"/{p.Item2.B}B" : "")));
+}
+
+/// One pass at a time, and a request made while a pass runs is not lost: the holder runs the pass again after it lets go. Without this, a completion report written just after the running pass read the queue for the last time waited until the next unrelated flush.
+public sealed class FlushGate
+{
+    readonly SemaphoreSlim _lock = new(1, 1); volatile bool _again;
+
+    public async Task RunAsync(Func<Task> pass, bool wait = false)
+    {
+        if (!await _lock.WaitAsync(wait ? Timeout.Infinite : 0))
+        {
+            _again = true;                                      // the holder reads this after it lets go
+            if (!await _lock.WaitAsync(0)) return;              // still held: it will; if it just let go, the pass is ours
+        }
+        while (true)
+        {
+            _again = false;
+            try { await pass(); } finally { _lock.Release(); }
+            if (!_again || !await _lock.WaitAsync(0)) return;  // nobody asked, or another caller already took the pass (it reads the queue after our release)
+        }
+    }
 }

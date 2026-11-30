@@ -130,4 +130,22 @@ public class ClientReporterTests : IDisposable
         r.OnAppError(new AppError("update", "update:failed")); await Task.Delay(400); Assert.Single(ingest.Posts);   // the same code and version waits a day: counted, not sent
         _now += 25L * 3600 * 1000; r.OnAppError(new AppError("update", "update:failed")); await Until(() => ingest.Posts.Count >= 2); Assert.Equal(2, (int)((JsonArray)ingest.Posts[1].Body["reports"]!)[0]!["count"]!);
     }
+
+    [Fact]
+    public async Task A_flush_requested_while_another_runs_is_repeated_not_dropped_even_when_it_comes_after_the_last_read_of_the_queue()
+    {
+        // the race that made the path-check completion wait for an unrelated flush: the second request arrives after the running pass looked at the queue for the last time
+        var gate = new FlushGate(); int passes = 0; int inside = 0, maxInside = 0;
+        async Task Pass()
+        {
+            int n = Interlocked.Increment(ref passes); int now = Interlocked.Increment(ref inside); maxInside = Math.Max(maxInside, now); await Task.Yield();
+            if (n == 1) await gate.RunAsync(Pass);   // a request made from inside the running pass: the pass is already past its read, so only a repeat can carry it
+            Interlocked.Decrement(ref inside);
+        }
+        await gate.RunAsync(Pass);
+        Assert.Equal(2, passes); Assert.Equal(1, maxInside);   // repeated once, never two at a time
+        await gate.RunAsync(Pass); Assert.Equal(3, passes);    // and an idle gate runs at once
+        var many = Enumerable.Range(0, 200).Select(_ => Task.Run(() => gate.RunAsync(Pass))).ToArray(); await Task.WhenAll(many);
+        Assert.Equal(1, maxInside); Assert.InRange(passes, 4, 3 + 200 * 2);
+    }
 }
