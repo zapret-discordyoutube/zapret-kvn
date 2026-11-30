@@ -28,7 +28,7 @@ public sealed class ServerColumns
     public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "toserver", "speed", "port", "transport", "sni", "city", "group", "services" };
     public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
     public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
-    public ColumnState Proto { get; } = new("proto", "Протокол", 190, true, 104);
+    public ColumnState Proto { get; } = new("proto", "Протокол", 250, true, 104);
     public ColumnState Core { get; } = new("core", "Ядро", 78, false, 56);
     public ColumnState Address { get; } = new("address", "Адрес", 170, true, 90);
     public ColumnState Ping { get; } = new("ping", "Пинг", 92, true, 64);

@@ -23,7 +23,7 @@
     <TextBlock Text="Автоматика" Style="{StaticResource Section}"/>
     <Row Icon="E72C" Title="Переподключаться самому" Desc="Если ядро упало или сменилась сеть, соединение поднимается заново. Главный выключатель всей автоматики"><Toggle Bind="Cfg.AutoReconnect"/></Row>
     <Row Icon="E702" Title="Перезапуск при смене сети" Desc="Другая точка Wi-Fi, кабель, мобильная сеть: туннель стартует заново на новой сети"><Toggle Bind="Cfg.ReconnectOnNetworkChange"/></Row>
-    <Row Icon="E8AB" Title="Менять мёртвый сервер" Desc="Если сервер не отвечает и трафика нет, берётся следующий. Медленный сервер не меняется, выбранный вручную тоже"><Toggle Bind="Cfg.AutoSwitch"/></Row>
+    <Row Icon="E8AB" Title="Менять мёртвый сервер" Desc="Если сервер не отвечает и трафика нет, берётся следующий. Медленный сервер не меняется. Выбранный вручную сервер меняется только в первую минуту после подключения и только если он совсем молчит"><Toggle Bind="Cfg.AutoSwitch"/></Row>
     <TextBlock Text="Подписки" Style="{StaticResource Section}"/>
     <Row Icon="E895" Title="Обновлять подписки сами" Desc="По сроку, который назначил провайдер (по умолчанию раз в сутки). Если прямой путь закрыт, через VPN"><Toggle Bind="Cfg.SubscriptionsAutoUpdate"/></Row>
     <Row Icon="E72C" Title="Проверять при запуске" Desc="Сразу после старта посмотреть, какие подписки пора обновить"><Toggle Bind="Cfg.SubscriptionsCheckOnStartup"/></Row>
