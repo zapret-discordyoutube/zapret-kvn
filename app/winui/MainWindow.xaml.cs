@@ -500,6 +500,15 @@ public sealed partial class MainWindow : Window
             _vm.Routing.ConfigText = original; await Task.Delay(900);
             if (Kvn.Ui.Controls.CodeView.Last is { } cv2) { int line = Enumerable.Range(0, cv2.Model.Buffer.LineCount).First(i => cv2.Model.Buffer.Line(i).Contains("\"log\"")); cv2.Model.MoveTo(new Kvn.Services.Editor.TextPos(line, cv2.Model.Buffer.Line(line).Length), false); cv2.Model.Type("\n    \"ou"); cv2.ShowCompletionNow(); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-config-completion.png")); }
             _vm.Routing.ConfigText = original; await Task.Delay(500);
+            // the same real template with two blocks folded and the word under the caret taken at several places at once (Ctrl+D), the minimap at the right edge
+            if (Kvn.Ui.Controls.CodeView.Last is { } cv3)
+            {
+                cv3.FoldAtLineContaining("\"dns\""); cv3.FoldAtLineContaining("\"inbounds\"");
+                int outbounds = Enumerable.Range(0, cv3.Model.Buffer.LineCount).First(i => cv3.Model.Buffer.Line(i).Contains("\"outbounds\""));   // a word that is not inside the folded blocks (a caret that enters a fold opens it)
+                int tl = Enumerable.Range(outbounds, cv3.Model.Buffer.LineCount - outbounds).First(i => cv3.Model.Buffer.Line(i).Contains("\"type\"")); int ti = cv3.Model.Buffer.Line(tl).IndexOf("\"type\"") + 2;
+                cv3.Model.MoveTo(new Kvn.Services.Editor.TextPos(tl, ti), false); cv3.Model.AddNextOccurrence(); for (int k = 0; k < 4; k++) cv3.Model.AddNextOccurrence();
+                cv3.ScrollToTopForShot(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-config-folds.png")); cv3.Model.ClearExtras();
+            }
             Open("routing/bypass"); await Task.Delay(1000); _vm.Routing.BypassText = "# адреса игр и сервисов\n24.105.0.0/18\n104.16.0.0/13, 2606:4700::/32\n192.168.1.0/24\nexample.com\n999.1.1.1"; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-bypass-errors.png"));
         }
         if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }

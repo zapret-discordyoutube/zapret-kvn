@@ -94,3 +94,39 @@ public class FoldingTests
         Assert.False(state.IsClosed(target.StartLine));
     }
 }
+
+/// The minimap strip, from the real presets and the real template (the colours are the real tokens of the real languages).
+public class MinimapTests
+{
+    static string Corpus(string name) => Path.Combine(AppContext.BaseDirectory, "corpus", name);
+
+    [Fact]
+    public void Every_character_of_a_real_preset_that_is_not_blank_colours_its_pixel_and_blank_lines_stay_empty()
+    {
+        int presets = 0;
+        foreach (var file in Directory.GetFiles(Corpus("winws2"), "*.txt").OrderBy(f => f))
+        {
+            var lines = File.ReadAllText(file).Replace("\r\n", "\n").Split('\n'); var tokens = lines.Select(Winws2Language.Instance.Tokenize).ToList(); const int w = 60; int h = Math.Max(600, lines.Length * 2);
+            uint Color(int row, int col) { foreach (var t in tokens[row]) if (col >= t.Start && col < t.Start + t.Length) return t.Kind == TokenKind.Comment ? 0xFF00AA00u : 0xFF3399FFu; return 0xFF888888u; }
+            var px = Minimap.Pixels(lines, w, h, rowPixels: 2, Color); Assert.Equal(w * h * 4, px.Length); presets++;
+            Assert.True(lines.Length * 2 <= h, "the preset fits the strip at two pixels a row");
+            for (int row = 0; row < lines.Length; row++)
+            {
+                int y = Minimap.PixelRowOf(row, lines.Length, h, 2); bool any = false; for (int x = 0; x < w; x++) any |= px[(y * w + x) * 4 + 3] != 0;
+                Assert.Equal(lines[row].Take(w * Minimap.CharsPerPixel).Any(c => !char.IsWhiteSpace(c)), any);   // a drawn row is exactly a row with a non-blank character in its first 120 columns
+            }
+            Assert.Equal(0xFF00AA00u, BitConverter.ToUInt32(px, ((Minimap.PixelRowOf(0, lines.Length, h, 2) * w) + 0) * 4));   // the first row of a real preset is its «# Preset: …» comment
+        }
+        Assert.True(presets >= 20);
+    }
+
+    [Fact]
+    public void A_text_taller_than_the_strip_is_sampled_and_a_click_on_the_strip_lands_on_the_row_that_was_drawn_there()
+    {
+        var lines = File.ReadAllText(Corpus("singbox-default.json")).Replace("\r\n", "\n").Split('\n').SelectMany(l => new[] { l, l, l, l, l, l }).ToArray();   // six times as many rows as the real template has
+        const int w = 60, h = 200; int per = Minimap.RowsPerPixelRow(lines.Length, h, 2); Assert.True(per > 1);
+        var px = Minimap.Pixels(lines, w, h, 2, (_, _) => 0xFFFFFFFFu); Assert.Equal(w * h * 4, px.Length);
+        for (int y = 0; y < h; y += 17) { int row = Minimap.RowAt(y, lines.Length, h, 2); Assert.InRange(row, 0, lines.Length - 1); Assert.InRange(Math.Abs(Minimap.PixelRowOf(row, lines.Length, h, 2) - y), 0, 1); }
+        Assert.Equal(0, Minimap.Pixels(Array.Empty<string>(), w, h, 2, (_, _) => 1u).Count(b => b != 0));
+    }
+}
