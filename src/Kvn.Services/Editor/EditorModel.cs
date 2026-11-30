@@ -2,7 +2,7 @@ namespace Kvn.Services.Editor;
 
 /// The behaviour of a code editor without any screen: the caret and the selection, typing, deleting, line breaks with the indent kept, indent and unindent, word and page moves, undo and redo with typing grouped, line operations, comments, find and replace,
 /// matching brackets. The view only draws it and forwards keys and the mouse; every rule is here and is tested on real text.
-public sealed class EditorModel
+public sealed partial class EditorModel
 {
     public TextBuffer Buffer { get; }
     public TextPos Caret { get; private set; }

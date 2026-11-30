@@ -19,6 +19,8 @@ public interface IEditorLanguage
     IReadOnlyList<Diagnostic> Diagnose(TextBuffer buffer);
     Completion? Complete(TextBuffer buffer, TextPos caret, bool explicitRequest);
     string? Describe(TextBuffer buffer, TextPos pos);
+    /// Where the text can be folded (brackets by default; line-based languages fold paragraphs).
+    IReadOnlyList<FoldRegion> Folds(TextBuffer buffer) => FoldRegions.Braces(buffer);
 }
 
 /// winws2 arguments, one per line (`#` starts a comment). The catalog of options with their summaries is the one of the ZapretGUI project (`tools/gen_winws_options.py` exports it): the hints are the same in both apps.
@@ -29,6 +31,7 @@ public sealed class Winws2Language : IEditorLanguage
     readonly Dictionary<string, Option> _by = new(StringComparer.Ordinal); readonly List<Option> _all = new();
     public IReadOnlyList<Option> Options => _all;
     public string Name => "winws2"; public string? CommentPrefix => "#";
+    public IReadOnlyList<FoldRegion> Folds(TextBuffer buffer) => FoldRegions.Paragraphs(buffer);
 
     Winws2Language()
     {

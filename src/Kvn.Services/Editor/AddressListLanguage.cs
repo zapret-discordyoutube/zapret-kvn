@@ -8,6 +8,7 @@ public sealed class AddressListLanguage : IEditorLanguage
     public static readonly AddressListLanguage Instance = new();
     static readonly Regex Entry = new(@"[^\s,;]+", RegexOptions.Compiled);
     public string Name => "addresses"; public string? CommentPrefix => "#";
+    public IReadOnlyList<FoldRegion> Folds(TextBuffer buffer) => FoldRegions.Paragraphs(buffer);
 
     static (string Code, int CommentAt) Split(string line) { int hash = line.IndexOf('#'); return hash < 0 ? (line, line.Length) : (line[..hash], hash); }
 
