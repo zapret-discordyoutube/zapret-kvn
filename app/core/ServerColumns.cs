@@ -7,6 +7,9 @@ public sealed class ColumnState : Obs
     public string Key { get; }
     public string Title { get; }
     public double MinWidth { get; }
+    /// The width the longest usual names need (set from the list by `ServerColumns.FitName`); the column never goes narrower than this while the window has room. 0 = no fit.
+    double _fit; public double FitMin { get => _fit; set { if (Set(ref _fit, value)) Raise(nameof(Shown)); } }
+    public double EffectiveMin => Math.Max(MinWidth, _fit);
     public double DefaultWidth { get; }
     public bool DefaultVisible { get; }
     /// The name column takes what the others leave (star width); the rest have a width the person drags.
@@ -25,12 +28,12 @@ public sealed class ServerColumns
     public static readonly string[] Order = { "country", "name", "proto", "core", "address", "ping", "toserver", "speed", "port", "transport", "sni", "city", "group", "services" };
     public ColumnState Country { get; } = new("country", "Страна", 48, true, 44);
     public ColumnState Name { get; } = new("name", "Название", 340, true, 140, stretch: true);
-    public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 70);
+    public ColumnState Proto { get; } = new("proto", "Протокол", 128, true, 104);
     public ColumnState Core { get; } = new("core", "Ядро", 78, false, 56);
     public ColumnState Address { get; } = new("address", "Адрес", 170, true, 90);
     public ColumnState Ping { get; } = new("ping", "Пинг", 92, true, 64);
-    public ColumnState ToServer { get; } = new("toserver", "До сервера", 104, true, 76);
-    public ColumnState Speed { get; } = new("speed", "Скорость", 104, true, 70);
+    public ColumnState ToServer { get; } = new("toserver", "До сервера", 104, true, 92);
+    public ColumnState Speed { get; } = new("speed", "Скорость", 104, true, 78);
     // the ones that are added from the menu
     public ColumnState Port { get; } = new("port", "Порт", 70, false, 50);
     public ColumnState Transport { get; } = new("transport", "Транспорт", 100, false, 64);
@@ -39,6 +42,15 @@ public sealed class ServerColumns
     public ColumnState Group { get; } = new("group", "Группа", 140, false, 70);
     public ColumnState Services { get; } = new("services", "Что открывается", 150, false, 80);
 
+    /// How wide the name column must be for this list: the width of the name that 90 of 100 names fit into (one very long name does not widen the column for everybody), plus the room of the mark before it, kept between a floor and a cap (owner 2026-11-30: «resize itself based on the server name but not be too long»).
+    public const double NameFloor = 200, NameCap = 420, PxPerChar = 7.7, NameExtra = 44;
+    public static double FitWidth(IReadOnlyList<int> lengths)
+    {
+        if (lengths.Count == 0) return NameFloor; var sorted = lengths.OrderBy(x => x).ToArray(); int n90 = sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(sorted.Length * 0.9) - 1)];
+        return Math.Clamp(Math.Ceiling(n90 * PxPerChar + NameExtra), NameFloor, NameCap);
+    }
+    public void FitName(IEnumerable<string> names) => Name.FitMin = FitWidth(names.Select(x => x?.Length ?? 0).ToList());
+
     public IReadOnlyList<ColumnState> All => new[] { Country, Name, Proto, Core, Address, Ping, ToServer, Speed, Port, Transport, Sni, City, Group, Services };
     public ColumnState? Find(string key) => All.FirstOrDefault(c => c.Key == key);
     /// Raised after any width or visibility changed: the table writes the widths into its header and rows, the settings are saved.
@@ -46,16 +58,18 @@ public sealed class ServerColumns
     public ServerColumns() { foreach (var c in All) c.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ColumnState.Shown)) Changed?.Invoke(); }; }
 
     /// `{"proto":{"w":140,"v":true}, ...}`; an unknown or broken entry is ignored, the name column cannot be hidden.
-    public string Save() => JsonSerializer.Serialize(All.ToDictionary(c => c.Key, c => new Entry(Math.Round(c.Width, 1), c.Visible)));
+    public string Save() { var map = All.ToDictionary(c => c.Key, c => new Entry(Math.Round(c.Width, 1), c.Visible)); map[VersionKey] = new Entry(Version, false); return JsonSerializer.Serialize(map); }
+    /// The saved columns carry a version (an entry no column has): a state saved before version 2 may have the core column shown only because an older build showed it, so it is hidden once on load (owner 2026-11-30: hidden by default).
+    const string VersionKey = "_v"; const double Version = 2;
     public void Load(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return;
         try
         {
-            var map = JsonSerializer.Deserialize<Dictionary<string, Entry>>(json); if (map is null) return;
+            var map = JsonSerializer.Deserialize<Dictionary<string, Entry>>(json); if (map is null) return; bool legacy = !map.TryGetValue(VersionKey, out var ver) || ver.w < Version;
             foreach (var (key, e) in map) if (Find(key) is { } c) { if (key == "core" && e.v && e.w == 78) continue;   // the first design showed the core by default (a copy of the protocol): the old default is not a choice, the column is optional now
             if (!(key == "country" && e.w == 62) && !(key == "name" && e.w is 220 or 180)) c.Width = e.w;   // the widths of the first design (62 and 220) were defaults, not a choice: they take the new narrower ones
-             c.Visible = key == "name" || e.v; }
+             c.Visible = key == "name" || (key == "core" && legacy ? false : e.v); }
         }
         catch (JsonException) { }
     }

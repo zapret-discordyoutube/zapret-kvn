@@ -44,7 +44,7 @@ public sealed class ServerItem : Obs
     public string Sni { get; set; } = "";
     public string Transport { get; set; } = "tcp";
     int _ping; bool _fav, _cur;
-    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind)); } }
+    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail)); } }
     /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
     bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
@@ -57,18 +57,20 @@ public sealed class ServerItem : Obs
     public bool IsTarget { get => _target; set { if (Set(ref _target, value)) Raise(nameof(RowState)); } }
     /// "current" (connected), "target" (connecting) or "": what the colour of the row says.
     public string RowState => _cur ? "current" : _target ? "target" : "";
-    public string PingText => _ping <= 0 ? "—" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    /// A cell with nothing measured stays EMPTY (owner 2026-11-30: a row of dashes is noise); the details page says «не измерялась» in words.
+    public string PingText => _ping <= 0 ? "" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    public bool HasPing => _ping > 0; public string PingDetail => _ping <= 0 ? "не измерялась" : PingText;
     public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
     int _toServer;
     /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
     public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText)); } }
-    public string ToServerText => _toServer <= 0 ? "—" : $"{_toServer} мс";
+    public string ToServerText => _toServer <= 0 ? "" : $"{_toServer} мс";
     double _speed; int _speedPct = -1;
     /// Last measured speed, MB/s (0 = never measured, -1 = the test could not get a download through this server).
     public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind)); } }
     /// Progress of a running test of this server, 0..100; -1 = none.
     public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText)); } }
-    public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "—" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
+    public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
     public string SpeedKind => _speed == 0 ? "none" : _speed < 0 ? "bad" : _speed >= 5 ? "good" : _speed >= 1 ? "mid" : "bad";
     string _services = ""; IReadOnlyList<KV> _serviceDetails = Array.Empty<KV>();
     /// What opens through this server (the last manual speed test): a mark and the name of every service.
@@ -143,8 +145,18 @@ public sealed class SubscriptionItem : Obs
     public int Nodes { get; set; }
     public string Traffic { get; set; } = "";
     public string Expires { get; set; } = "";
+    /// «осталось 2 дн.» when the plan ends within two weeks (empty otherwise); `ExpiresSoon` paints it in the warning colour.
+    public string ExpiresNote { get; set; } = ""; public bool HasExpiresNote => ExpiresNote.Length > 0; public bool ExpiresSoon { get; set; }
+    /// How much of the traffic plan is used (0-100) for the bar under the card's numbers; no bar when the provider gives no limit.
+    public double TrafficPercent { get; set; } public bool HasTraffic { get; set; }
     public string Updated { get => _updated; set => Set(ref _updated, value); }
-    public string Status { get => _status; set => Set(ref _status, value); }
+    public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(StatusKey), nameof(StatusGlyph), nameof(StatusTone), nameof(IsBusy), nameof(NotBusy)); } }
+    /// `ok`, `error` or `busy`: the colour and the icon of the status chip follow it.
+    public string StatusKey => _status == "Ошибка" ? "error" : _status.StartsWith("Обновляется") ? "busy" : "ok";
+    public string StatusGlyph => StatusKey switch { "error" => "\uE7BA", "busy" => "\uE895", _ => "\uE73E" };
+    /// The tone names of the toast colours (`success`, `info`, `error`) so the chip and the expiry line reuse the same brushes.
+    public string StatusTone => StatusKey switch { "error" => "error", "busy" => "info", _ => "success" }; public string ExpiresTone => ExpiresSoon ? "error" : "warning";
+    public bool IsBusy => StatusKey == "busy"; public bool NotBusy => !IsBusy;
     public bool Auto { get => _auto; set => Set(ref _auto, value); }
 }
 
@@ -205,6 +217,13 @@ public sealed class Settings : Obs
     /// The detailed journal (every slow operation with its time, connection stages, window stalls): on by default in Dev builds, off in the stable one (it costs a little at every step); a person can turn it on for support.
     bool _detailedLog = Kvn.Services.Updates.UpdateSettings.Channel == "dev";
     public bool DetailedLog { get => _detailedLog; set { if (Set(ref _detailedLog, value)) Kvn.Domain.Tracing.Detailed = value; } }
+    /// The window the person left: where it was and how big (physical pixels, 0 = never saved), whether it was maximized, and the side menu (open or closed, how wide). All come back at the next start.
+    int _winX, _winY, _winW, _winH; bool _winMax, _navOpen = true; double _navW = 248;
+    public int WinX { get => _winX; set => Set(ref _winX, value); } public int WinY { get => _winY; set => Set(ref _winY, value); }
+    public int WinW { get => _winW; set => Set(ref _winW, value); } public int WinH { get => _winH; set => Set(ref _winH, value); }
+    public bool WinMaximized { get => _winMax; set => Set(ref _winMax, value); }
+    public bool NavPaneOpen { get => _navOpen; set => Set(ref _navOpen, value); }
+    public double NavPaneWidth { get => _navW; set => Set(ref _navW, Math.Clamp(value, WindowPlacement.NavMin, WindowPlacement.NavMax)); }
     /// The columns of the server table (width and shown-or-not of each), as `ServerColumns.Save` writes them.
     string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }

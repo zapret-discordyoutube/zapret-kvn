@@ -15,7 +15,7 @@
                 <Border Style="{StaticResource Pill}" Visibility="{Vis Server.IsCurrent}" Background="#332EC27E"><TextBlock Text="Подключено сейчас" Foreground="#2EC27E"/></Border>
               </StackPanel>
             </StackPanel>
-            <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Задержка" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingText}" FontSize="30" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.PingKind}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.SpeedText}" Style="{StaticResource Muted}" HorizontalAlignment="Right"/></StackPanel>
+            <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Задержка" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingDetail}" FontSize="30" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.PingKind}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.SpeedText}" Style="{StaticResource Muted}" HorizontalAlignment="Right"/></StackPanel>
           </Grid>
           <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
             <Button Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCmd}" MinWidth="180" Padding="22,9"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E7E8" Size="14"/><TextBlock Text="{Binding ConnectText}"/></StackPanel></Button>

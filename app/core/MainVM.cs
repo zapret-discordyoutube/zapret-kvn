@@ -80,6 +80,7 @@ public sealed class MainVM : Obs
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
         _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); _lib.DefaultHwid = () => Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
+        _lib.Fetched += f => Log("INFO", "subs", $"Подписка «{f.Name}»: ответ за {(int)f.Elapsed.TotalMilliseconds} мс ({RouteWords(f.Route)}), {(f.NotModified ? "не изменилась" : $"серверов {f.Nodes}")}");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
@@ -176,7 +177,7 @@ public sealed class MainVM : Obs
         PingSelectedCmd = Cmd.Async(async () =>
         {
             if (Selected == null) return;
-            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {Selected.PingText}"); return; }
+            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {(Selected.PingText.Length > 0 ? Selected.PingText : "не измерен")}"); return; }
             if (_lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } st) { _pinger.Request(new[] { st }); ShowToast($"Проверяю «{Selected.Name}»…"); }
         });
         PingAllCmd = Cmd.Async(async () =>
@@ -586,7 +587,7 @@ public sealed class MainVM : Obs
         {   // the provider wants a device identifier: say so and offer to repeat the same request with one, instead of sending the person to a settings page of a subscription that was never saved
             ShowToast(e.Message, "Повторить с HWID", () => { vm.SendHwid = true; _ = AddSubscriptionRetry(vm); });
         }
-        catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
+        catch (SubscriptionFetchException e) { Log("ERROR", "subs", $"Новая подписка не загружена: {e.Message}"); ShowToast(e.Message); } finally { SubBusy = false; }
     }
     async Task AddSubscriptionRetry(SubVM vm)
     {
@@ -1110,6 +1111,7 @@ public sealed class MainVM : Obs
         // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».
         if (CurrentServer is null && prevCurrent is not null && State != ConnState.Off) CurrentServer = All.FirstOrDefault(s => s.Address == prevCurrent.Address && s.Port == prevCurrent.Port && s.Proto == prevCurrent.Proto) ?? prevCurrent;
         ApplyActive();
+        Columns.FitName(All.Select(x => x.Name));   // the name column is as wide as the usual names of THIS list need
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
@@ -1133,7 +1135,23 @@ public sealed class MainVM : Obs
         }
         catch (SubscriptionFetchException e) { s.Status = "Ошибка"; Log("ERROR", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }
     }
-    async Task UpdateAllSubs() { SubBusy = true; try { foreach (var s in Subs.ToList()) await UpdateSub(s); SyncFromLibrary(); ShowToast("Подписки обновлены"); } finally { SubBusy = false; } }
+    /// Screenshot runs only: the card states of the subscriptions page (a plan that ends in two days, a card being updated, one that failed), with the real plans seen on the owner's screen on 2026-11-30.
+    public void PreviewSubscriptionCards()
+    {
+        Subs.Clear();
+        Subs.Add(new SubscriptionItem { Id = "p1", Name = "vpnbot-naive", Url = "url.lines.example/…", Nodes = 12, Updated = "30.11 22:56", Traffic = "—", Expires = "бессрочно" });
+        Subs.Add(new SubscriptionItem { Id = "p2", Name = "Смугли", Url = "m-eecfe96398.netlify.app/…", Nodes = 7, Updated = "29.11 22:20", Traffic = "0 МБ из 3.0 ГБ", HasTraffic = true, TrafficPercent = 0, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true });
+        Subs.Add(new SubscriptionItem { Id = "p3", Name = "ALL VPN", Url = "allvsub.cc/…", Nodes = 198, Updated = "обновляется", Traffic = "6.4 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 64, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true, Status = "Обновляется…" });
+        Subs.Add(new SubscriptionItem { Id = "p4", Name = "Старая подписка", Url = "example.invalid/…", Nodes = 0, Updated = "27.11 19:32", Traffic = "9.8 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 98, Expires = "до 30.11.2026", ExpiresNote = "заканчивается сегодня", ExpiresSoon = true, Status = "Ошибка" });
+    }
+
+    /// Every subscription is asked at the same time: they are different servers, and one after another a slow or blocked one (up to 30 s) made the whole button wait for it.
+    async Task UpdateAllSubs()
+    {
+        SubBusy = true; var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { await Task.WhenAll(Subs.ToList().Select(UpdateSub)); SyncFromLibrary(); Log("INFO", "subs", $"Все подписки обновлены за {clock.ElapsedMilliseconds} мс"); ShowToast("Подписки обновлены"); } finally { SubBusy = false; }
+    }
+    static string RouteWords(string route) => route switch { "tunnel" => "через туннель", "bypass" => "в обход блокировки", _ => "напрямую" };
 
     // ---------- logs ----------
     readonly List<LogLine> _logs = new(); string _logQ = ""; int _logLvl; bool _logPause;

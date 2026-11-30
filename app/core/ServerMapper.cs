@@ -16,11 +16,17 @@ public static class ServerMapper
         };
     }
 
-    public static SubscriptionItem From(StoredSubscription s, int nodes) => new()
+    public static SubscriptionItem From(StoredSubscription s, int nodes)
     {
-        Id = s.Id, Name = s.Name, Url = Host(s.Url), Nodes = nodes, Status = s.LastError.Length > 0 ? "Ошибка" : "Обновлено", Updated = s.UpdatedAt is { } t ? t.ToString("dd.MM HH:mm") : "не обновлялась",
-        Traffic = s.TotalBytes > 0 ? $"{Gb(s.UsedBytes)} из {Gb(s.TotalBytes)}" : "—", Expires = s.ExpiresAt is { } e ? "до " + e.ToString("dd.MM.yyyy") : "бессрочно",
-    };
+        var left = s.ExpiresAt is { } e ? e.Date - DateTime.Now.Date : (TimeSpan?)null; int days = left is { } l ? (int)l.TotalDays : int.MaxValue;
+        return new SubscriptionItem
+        {
+            Id = s.Id, Name = s.Name, Url = Host(s.Url), Nodes = nodes, Status = s.LastError.Length > 0 ? "Ошибка" : "Обновлено", Updated = s.UpdatedAt is { } t ? t.ToString("dd.MM HH:mm") : "не обновлялась",
+            Traffic = s.TotalBytes > 0 ? $"{Gb(s.UsedBytes)} из {Gb(s.TotalBytes)}" : "—", Expires = s.ExpiresAt is { } ex ? "до " + ex.ToString("dd.MM.yyyy") : "бессрочно",
+            HasTraffic = s.TotalBytes > 0, TrafficPercent = s.TotalBytes > 0 ? Math.Clamp(s.UsedBytes * 100.0 / s.TotalBytes, 0, 100) : 0,
+            ExpiresNote = days < 0 ? "срок истёк" : days <= 14 ? (days == 0 ? "заканчивается сегодня" : $"осталось {days} дн.") : "", ExpiresSoon = days <= 3, Auto = s.AutoUpdate,
+        };
+    }
 
     static string CoreName(StoredServer s, JsonObject o) => ProtocolOwner.Of(new NodeInfo(s.Scheme, o["protocol"]?.ToString(), o["type"]?.ToString(), (o["streamSettings"] as System.Text.Json.Nodes.JsonObject)?["security"]?.ToString())) switch
     {

@@ -59,10 +59,10 @@ public sealed partial class MainWindow : Window
         _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
-        SetupToasts();
+        SetupToasts(); 
         if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
-        NavView.SelectedItem = NavView.MenuItems[0];
+        NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
         else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
     }
@@ -372,6 +372,8 @@ public sealed partial class MainWindow : Window
 
     async Task ShootAll(string dir)
     {
+        
+        
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
         // Screenshot runs only: every third row that has a real stored ping is drawn as a ping taken through the tunnel (the mark is a flag on the row; no tunnel is up while photographing).
@@ -479,7 +481,7 @@ public sealed partial class MainWindow : Window
         Open("servers/list"); await Task.Delay(500); _vm.Columns.Load("{\"proto\":{\"w\":96,\"v\":true},\"port\":{\"w\":70,\"v\":true},\"transport\":{\"w\":100,\"v\":true},\"sni\":{\"w\":190,\"v\":true},\"address\":{\"w\":150,\"v\":false}}"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-columns.png")); _vm.Columns.Reset();
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
-        Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400);
+        Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400); _vm.PreviewSubscriptionCards(); Open("servers/subs"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-subs-states.png"));
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));
         _vm.Zapret.Selected ??= _vm.Zapret.Presets.FirstOrDefault(); _vm.Zapret.EditCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-preset-page.png")); if (Kvn.Ui.Controls.CodeView.Last is { } cv) { cv.Model.DocEnd(false); cv.Model.Type("\n--wf-t"); cv.Model.Type("c"); cv.ShowCompletionNow(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-zapret-editor-completion.png")); }
         CloseFullPage(); await Task.Delay(400);

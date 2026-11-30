@@ -39,7 +39,7 @@ public partial class ServersPage : UserControl, IPage
         {
             var c = all[i]; var def = g.ColumnDefinitions[i + 1];
             // every shown column is proportional: the window divides its width between them by itself, no sum is calculated here; the stored width is only the weight, the column's own minimum keeps it readable
-            def.Width = c.Visible ? (c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star)) : new GridLength(0); def.MinWidth = c.Visible ? c.MinWidth : 0;   // the flag column is a plain fixed width, the rest share what is left
+            def.Width = c.Visible ? (c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star)) : new GridLength(0); def.MinWidth = c.Visible ? c.EffectiveMin : 0;   // the flag column is a plain fixed width, the rest share what is left
         }
         foreach (var child in g.Children.OfType<FrameworkElement>())
         {
@@ -70,13 +70,13 @@ public partial class ServersPage : UserControl, IPage
                 if (right.Count == 0 || !c.Visible) return;   // the last column has no right neighbour to trade room with
                 foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth;   // freeze: weights = the widths on the screen now
                 right = right.Select(r => (r.Col, r.Col.Width)).ToList(); startW = c.Width;   // read back after the freeze
-                sumRight = right.Sum(r => r.W); sumExtra = right.Sum(r => Math.Max(0, r.W - r.Col.MinWidth)); drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; e.Handled = true;
+                sumRight = right.Sum(r => r.W); sumExtra = right.Sum(r => Math.Max(0, r.W - r.Col.EffectiveMin)); drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; e.Handled = true;
             };
             grip.PointerMoved += (_, e) =>
             {
                 if (!drag) return; double dx = e.GetCurrentPoint(HeaderGrid).Position.X - startX; e.Handled = true;
                 if (c.Key == "country") { c.Width = startW + dx; return; }   // a fixed column: the proportional ones to its right share what is left by themselves
-                var (dragged, shares) = ColumnResize.Move(startW, c.MinWidth, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.MinWidth).ToArray(), dx);
+                var (dragged, shares) = ColumnResize.Move(startW, c.EffectiveMin, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.EffectiveMin).ToArray(), dx);
                 for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k];
                 c.Width = dragged;
             };

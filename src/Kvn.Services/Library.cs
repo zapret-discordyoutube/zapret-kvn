@@ -91,6 +91,8 @@ public sealed class Library
 {
     /// The headers of every answered subscription request (also a 304): the service puts the WARP account and the extra edges there.
     public event Action<IReadOnlyDictionary<string, string>>? HeadersReceived;
+    /// One subscription answered: its name, the route that carried it, how long the request took and how many servers it holds (the app writes it to the journal; before this a fetch left no trace unless it took 12 s).
+    public event Action<SubscriptionFetched>? Fetched;
     public const int ParserRevision = 2;   // SUBSCRIPTION_PARSER_REVISION
     public const string AwaitingName = "Подписка (ждёт VPN)";
     readonly StateStore _store; readonly SubscriptionService _fetch; readonly object _gate = new();
@@ -112,7 +114,7 @@ public sealed class Library
     {
         var sub = new StoredSubscription { Id = NewId(url), Name = (name ?? "").Trim(), Url = (url ?? "").Trim() }; configure?.Invoke(sub);
         FetchResult result;
-        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
+        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
         catch (SubscriptionUnreachableException e) when (e.TunnelUntried && proxyPort <= 0)
         {
             lock (_gate)
@@ -129,6 +131,8 @@ public sealed class Library
         }
         Save(); return sub;
     }
+
+    void NoteFetched(StoredSubscription sub, FetchResult r) => Fetched?.Invoke(new SubscriptionFetched(sub.Name.Length > 0 ? sub.Name : "новая подписка", r.Route, r.Elapsed, r.Nodes.Count, r.NotModified));
 
     string UniqueName(string wanted) { var name = wanted; for (int i = 2; State.Subscriptions.Any(s => s.Name == name); i++) name = $"{wanted} {i}"; return name; }
 
@@ -160,7 +164,7 @@ public sealed class Library
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
         FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
-        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); }
+        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
@@ -285,3 +289,5 @@ public sealed class Library
     }
     Timer? _saveTimer;
 }
+
+public sealed record SubscriptionFetched(string Name, string Route, TimeSpan Elapsed, int Nodes, bool NotModified);

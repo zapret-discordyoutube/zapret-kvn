@@ -8,6 +8,9 @@ public sealed record FetchResult(IReadOnlyList<ImportedNode> Nodes, IReadOnlyLis
     /// The server said "not modified": the stored servers stay as they are.
     public bool NotModified { get; init; }
     public bool ViaProxy { get; init; }
+    /// How the answer came and how long the request took: `direct`, `tunnel` or `bypass` (the address through DoH with TLS in pieces); the journal says it for every fetch, so a slow subscription can be explained after the fact.
+    public string Route { get; init; } = "";
+    public TimeSpan Elapsed { get; init; }
 }
 
 public class SubscriptionFetchException(string message) : Exception(message);
@@ -27,16 +30,18 @@ public sealed class SubscriptionService(string appVersion = "0.9.0-dev")
     {
         var raw = await _http.FetchAsync(request, mode, proxyPort, onRoute: onRoute, ct: ct);
         var (url, _) = SubscriptionHttp.ResolveSource(request.Url);
-        if (raw.NotModified) return new FetchResult(Array.Empty<ImportedNode>(), Array.Empty<string>(), 0, "", 0, 0, null, 0, raw.Headers.ContainsKey(ServiceHeader)) { Headers = raw.Headers, NotModified = true, ViaProxy = raw.ViaProxy };
+        if (raw.NotModified) return new FetchResult(Array.Empty<ImportedNode>(), Array.Empty<string>(), 0, "", 0, 0, null, 0, raw.Headers.ContainsKey(ServiceHeader)) { Headers = raw.Headers, NotModified = true, ViaProxy = raw.ViaProxy, Route = RouteOf(raw), Elapsed = raw.Elapsed };
         var parsed = Parse(raw.Data);
         var bodyText = SubscriptionPayload.BodyText(raw.Data);
         var headers = SubscriptionMetadata.MergeHeaders(raw.Headers, bodyText); var meta = SubscriptionMetadata.Parse(headers, url);
         return parsed with
         {
             Title = meta.Title, UsedBytes = meta.Used, TotalBytes = meta.Total, ExpiresAt = meta.ExpiresAt, UpdateHours = meta.ProviderIntervalHours ?? 0, OurService = headers.ContainsKey(ServiceHeader),
-            Metadata = meta, Headers = raw.Headers, ViaProxy = raw.ViaProxy,
+            Metadata = meta, Headers = raw.Headers, ViaProxy = raw.ViaProxy, Route = RouteOf(raw), Elapsed = raw.Elapsed,
         };
     }
+
+    static string RouteOf(RawFetch raw) => raw.Route.Length > 0 ? raw.Route : raw.ViaProxy ? "tunnel" : "direct";
 
     /// The body alone (also used by tests with the real recorded bodies).
     public static FetchResult Parse(byte[] body)

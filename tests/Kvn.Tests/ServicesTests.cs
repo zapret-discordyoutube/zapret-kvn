@@ -22,6 +22,8 @@ sealed class RealBodyServer : IDisposable
     public int? Status { get; set; }
     /// Extra header lines of every answer (each ends with CRLF), like the service's own headers.
     public string ExtraHeaders { get; set; } = "";
+    /// A provider that answers slowly: every answer waits this long first.
+    public TimeSpan Delay { get; set; }
     public RealBodyServer(byte[] body)
     {
         Body = body; _l.Start();
@@ -32,7 +34,7 @@ sealed class RealBodyServer : IDisposable
                 TcpClient c; try { c = await _l.AcceptTcpClientAsync(); } catch { return; }
                 using (c)
                 {
-                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req;
+                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req; if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
                     LastUserAgent = req.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
                     string head; byte[] body = Body;
                     if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"; }
