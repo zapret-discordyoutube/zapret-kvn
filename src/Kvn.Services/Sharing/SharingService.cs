@@ -144,7 +144,7 @@ public sealed class SharingService(string? root, Func<bool> enabled, Func<Manife
         {
             var (lan, net) = Wanted();   // the person might have switched the sharing off during the trip
             if (lan && _server is null) { try { StartLocked(installed); } catch (Exception e) { StopLocked(""); Report($"Раздача обновлений не запустилась: {e.Message}"); } }
-            if (net && !InternetRunning) { try { await StartInternetLocked(installed); } catch (Exception e) { await StopInternetLocked(""); Report($"Раздача по интернету не запустилась: {e.Message}"); } }
+            if (net && !InternetRunning) { try { await StartInternetLocked(installed); } catch (OperationCanceledException) { await StopInternetLocked(""); } catch (Exception e) { await StopInternetLocked(""); Report($"Раздача по интернету не запустилась: {e.Message}"); } }
             return Running;
         }
         finally { _gate.Release(); }
@@ -159,7 +159,7 @@ public sealed class SharingService(string? root, Func<bool> enabled, Func<Manife
         return fits ? installed : null;
     }
 
-    public async Task StopAsync() { await _gate.WaitAsync(); try { StopLocked(""); await StopInternetLocked(""); } finally { _gate.Release(); } }
+    public async Task StopAsync() { internet?.CancelStart(); await _gate.WaitAsync(); try { StopLocked(""); await StopInternetLocked(""); } finally { _gate.Release(); } }
     public async ValueTask DisposeAsync() => await StopAsync();
 
     bool Ready(Manifest? installed, string what)

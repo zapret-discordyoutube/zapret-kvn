@@ -76,15 +76,20 @@ public partial class ServersPage : UserControl, IPage
             {
                 if (!drag) return; double dx = e.GetCurrentPoint(HeaderGrid).Position.X - startX; e.Handled = true;
                 if (c.Key == "country") { c.Width = startW + dx; return; }   // a fixed column: the proportional ones to its right share what is left by themselves
-                var (dragged, shares) = ColumnResize.Move(startW, c.EffectiveMin, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.EffectiveMin).ToArray(), dx);
-                for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k];
-                c.Width = dragged;
+                ApplyDrag(cols, c, startW, right, dx);
             };
             grip.PointerReleased += (_, e) => { drag = false; grip.ReleasePointerCapture(e.Pointer); e.Handled = true; };
             grip.PointerCanceled += (_, _) => drag = false; grip.PointerCaptureLost += (_, _) => drag = false;
             HeaderGrid.Children.Add(grip);
         }
         HideLastGrip(cols);
+    }
+    /// One pointer move of a column edge: the room is traded between the dragged column and the ones to its right. Shared by the real handler and the measurement run.
+    public static void ApplyDrag(ServerColumns cols, ColumnState c, double startW, List<(ColumnState Col, double W)> right, double dx)
+    {
+        var (dragged, shares) = ColumnResize.Move(startW, c.EffectiveMin, right.Select(r => r.W).ToArray(), right.Select(r => r.Col.EffectiveMin).ToArray(), dx);
+        for (int k = 0; k < right.Count; k++) right[k].Col.Width = shares[k];
+        c.Width = dragged;
     }
     /// The last shown column has no right neighbour, so its handle would do nothing: it is not shown.
     void HideLastGrip(ServerColumns cols)

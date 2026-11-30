@@ -21,7 +21,8 @@ public sealed partial class MainWindow
         NavView.PaneOpened += (_, _) => { cfg.NavPaneOpen = true; _navGrip!.Visibility = Visibility.Visible; };
         NavView.PaneClosed += (_, _) => { cfg.NavPaneOpen = false; _navGrip!.Visibility = Visibility.Collapsed; };
         _saveTimer = DispatcherQueue.CreateTimer(); _saveTimer.Interval = TimeSpan.FromMilliseconds(700); _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => SavePlacement();
-        AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) { _saveTimer!.Stop(); _saveTimer.Start(); } };
+        _vm.WindowShown = AppWindow.IsVisible;
+        AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) _vm.WindowShown = AppWindow.IsVisible; if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) { _saveTimer!.Stop(); _saveTimer.Start(); } };
         AppWindow.Closing += (_, _) => SavePlacement();
     }
 

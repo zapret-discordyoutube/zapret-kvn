@@ -21,7 +21,7 @@ public class SharingInteropTests
     const string Product = "zapret-kvn-next", Version = "0.9.0.1";
     static readonly string Corpus = Path.Combine(AppContext.BaseDirectory, "corpus");
 
-    static List<FileEntry> RealFiles()
+    internal static List<FileEntry> RealFiles()
     {
         var list = new List<FileEntry>();
         foreach (var path in Directory.GetFiles(RealCoreFactAttribute.CoreDir).OrderBy(p => p, StringComparer.Ordinal))

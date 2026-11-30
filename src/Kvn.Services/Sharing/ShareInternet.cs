@@ -112,7 +112,7 @@ public sealed class InternetSide(string product, PeerBook book, Func<IReadOnlyLi
     string host = "0.0.0.0", TimeSpan? heartbeat = null, Action<string>? report = null, bool allowLoopback = false, Func<X509Certificate2>? tlsFactory = null, ShareRegistry.Opener? opener = null)
 {
     public const int NotesKept = 6;
-    readonly object _lock = new(); ShareServer? _server; PortMapper? _mapper; CancellationTokenSource? _stop; string _lastWhy = "";
+    readonly object _lock = new(); ShareServer? _server; PortMapper? _mapper; CancellationTokenSource? _stop, _starting; string _lastWhy = "";
     public readonly Queue<(double When, string Text)> Notes = new();   // what and why did not work: seen on the sharing page
     public Mapping? Mapping { get; private set; }
     public string Version { get; private set; } = "";
@@ -143,14 +143,17 @@ public sealed class InternetSide(string product, PeerBook book, Func<IReadOnlyLi
     {
         var server = new ShareServer(files, host, 0, _ => true, allowLoopback, ShareServer.MaxStreams, (tlsFactory is not null ? tlsFactory() : ShareCert.MakeSelfSigned()), book.SampleAll, (product, version), manifestProvider, activity, "internet");
         server.Start();   // at once: stopping a server that was never started would hang
-        PortMapper mapper; Mapping? mapping;
+        PortMapper mapper; Mapping? mapping; PortMapper? seen = null; var starting = new CancellationTokenSource(); lock (_lock) _starting = starting;
         try
         {
             if (openFirewall is not null && !openFirewall(server.Port)) Report("Раздача по интернету: правило брандмауэра не добавилось, работаем без него");
-            mapper = mapperFactory?.Invoke(server.Port) ?? new PortMapper(server.Port); mapping = await mapper.StartAsync(); TellWhy(mapper.Code, version);
+            mapper = seen = mapperFactory?.Invoke(server.Port) ?? new PortMapper(server.Port);
+            // the router search can take many seconds (UPnP, then NAT-PMP, blocking sockets): it runs apart and can be abandoned, so that closing the program never waits for it
+            mapping = await Task.Run(() => mapper.StartAsync()).WaitAsync(starting.Token); TellWhy(mapper.Code, version);
             if (mapping is null) { Report($"Раздача по интернету недоступна: {(mapper.Reason.Length > 0 ? mapper.Reason : "роутер не открыл порт или у вас нет «белого» адреса")}"); server.Dispose(); DropFirewallRule(); return false; }
         }
-        catch { server.Dispose(); DropFirewallRule(); throw; }
+        catch { server.Dispose(); DropFirewallRule(); if (seen is not null) _ = Task.Run(async () => { try { await seen.StopAsync(); } catch (Exception) { } }); throw; }
+        finally { lock (_lock) { if (ReferenceEquals(_starting, starting)) _starting = null; } starting.Dispose(); }
         lock (_lock) { _server = server; _mapper = mapper; Mapping = mapping; Version = version; _stop = new CancellationTokenSource(); }
         var stop = _stop!.Token; _ = Task.Run(() => KeepRegisteredAsync(stop));
         Report($"Раздача по интернету включена: {mapping.ExternalIp}:{mapping.ExternalPort}");
@@ -169,6 +172,9 @@ public sealed class InternetSide(string product, PeerBook book, Func<IReadOnlyLi
         }
         catch (OperationCanceledException) { }
     }
+
+    /// Abandons a start that is still searching for the router (called first by the closing of the program, before it waits for anything else).
+    public void CancelStart() { CancellationTokenSource? c; lock (_lock) c = _starting; try { c?.Cancel(); } catch (ObjectDisposedException) { } }
 
     public async Task StopAsync()
     {

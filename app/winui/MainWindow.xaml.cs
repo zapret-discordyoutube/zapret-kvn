@@ -429,6 +429,12 @@ public sealed partial class MainWindow : Window
             Note("one keystroke in the search box (\"vless\"), until idle", await UntilIdle(() => _vm.Search = "vless")); Note("search cleared, until idle", await UntilIdle(() => _vm.Search = ""));
             Note("expand/collapse all, until idle", await UntilIdle(() => _vm.CollapseAllCmd.Execute(null)) + await UntilIdle(() => _vm.ExpandAllCmd.Execute(null)));
             Note("scroll to the end of the list, until idle", await UntilIdle(() => { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, sv.ScrollableHeight, null, true); }));
+            {   // dragging the edge of the protocol column: what ONE pointer move costs (the model change, the save and the layout of the page), 60 moves back and forth, persistence on as in the real app
+                _vm.EnablePersistenceForMeasurement(Path.Combine(dir, "settings-drag.json")); var cols = _vm.Columns; var c = cols.Proto;
+                var right = new List<(Kvn.Core.ColumnState Col, double W)> { (cols.Address, cols.Address.Width), (cols.Ping, cols.Ping.Width), (cols.ToServer, cols.ToServer.Width), (cols.Speed, cols.Speed.Width) }; double startW = c.Width;
+                var steps = new List<double>(); for (int i = 0; i < 60; i++) { double dx = i % 2 == 0 ? 40 : -40; steps.Add(await UntilIdle(() => Kvn.Ui.Pages.ServersPage.ApplyDrag(cols, c, startW, right, dx))); }
+                steps.Sort(); File.AppendAllText(log, $"{bigCount} servers, DRAG of a column edge, one pointer move until idle: median {steps[steps.Count / 2]:0.0} ms, 95th {steps[(int)(steps.Count * 0.95)]:0.0} ms, worst {steps[^1]:0.0} ms ({1000.0 / Math.Max(1, steps[steps.Count / 2]):0} moves per second at the median)\n");
+            }
             File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")

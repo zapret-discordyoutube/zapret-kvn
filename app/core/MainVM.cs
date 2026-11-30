@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
@@ -19,7 +20,7 @@ public enum ConnState { Off, Connecting, On, Stopping }
 public sealed class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
-    readonly string _cfgPath; DateTime _since; int _tick;
+    string _cfgPath; DateTime _since; int _tick;
     readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ServerRttSampler _rtt; string _rttLogged = ""; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
     /// The build the person runs, as the Dev line names it: `0.9.0.5` is «0.9.0-dev5» (the fourth number is the build); a tree build without it stays «0.9.0-dev». Reports say which build runs by this text.
     public static string Version => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}-dev" + (ver.Revision > 0 ? ver.Revision.ToString() : "") : "0.9.0-dev";
@@ -32,7 +33,7 @@ public sealed class MainVM : Obs
     public event Action<string>? Navigate;
     public Cmd GoCmd => new(p => Navigate?.Invoke((string)p!));
 
-    readonly bool _persist; public bool Persist => _persist; public TrafficStats Stats { get; }
+    bool _persist; public bool Persist => _persist; public TrafficStats Stats { get; }
     public static string DataDir => AppPaths.Discover().DataDirectory;
     public MainVM(Action<Action> post, bool persist = true)
     {
@@ -121,7 +122,7 @@ public sealed class MainVM : Obs
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
-        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) Updates.StartAuto();
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
@@ -377,15 +378,39 @@ public sealed class MainVM : Obs
     }
 
     /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
+    // ---------- the long question to the statistics and update server (the program is counted on the site, dev and stable apart) ----------
+    CancellationTokenSource? _watchCts; Kvn.Services.Updates.ReleaseWatcher? _watch;
+    /// Set by the window: whether it is on the screen (false: hidden in the tray). Read from the watcher's thread.
+    public volatile bool WindowShown = true;
+    void StartReleaseWatcher(string version)
+    {
+        var dir = _paths.DataDirectory; _watchCts = new CancellationTokenSource(); string agent = "ZapretKVN-next/" + version;
+        async Task<JsonObject> Ask(string url, TimeSpan timeout, CancellationToken ct)
+        {
+            var text = await Kvn.Services.Updates.ReleaseRoutes.RunAsync(timeout, agent, TunnelProxyPort, http => http.GetStringAsync(url, ct), _ => { });
+            return JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("the server answered something the program cannot read");
+        }
+        _watch = new Kvn.Services.Updates.ReleaseWatcher(Kvn.Services.Updates.UpdateSettings.Channel, version, Ask, () => Cfg.AutoUpdate, () => Kvn.Services.Updates.ScreenState.FullscreenActive(),
+            () => new Kvn.Services.Updates.WatchActivity(Kvn.Services.Updates.ScreenState.FullscreenActive() ? "fullscreen" : WindowShown ? "window" : "tray", _conn.State == LinkState.On, Kvn.Services.Updates.ScreenState.CurrentCode()),
+            () => Kvn.Services.Updates.UpdateReports.Pending(dir), _ => Kvn.Services.Updates.UpdateReports.Delivered(dir),
+            v => _post(() => Updates.CheckCmd.Execute(null)), v => { }, m => Log("INFO", "update", m));
+        _ = Task.Run(() => _watch.RunAsync(_watchCts.Token));
+    }
+
     public void Shutdown()
     {
+        try { _watchCts?.Cancel(); } catch (ObjectDisposedException) { }
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
         _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
-        try { _conn.DisconnectAsync().Wait(TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
-        try { _zapret.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // winws2 goes with the app (the job object is the backstop)
-        try { _sharing?.StopAsync().Wait(TimeSpan.FromSeconds(6)); } catch (AggregateException) { }   // the ports close and the firewall rule of the internet sharing goes
+        // two independent chains run side by side, each timed in the journal: the tunnel and winws2 one after another (they share the Zapret release), the update sharing apart (its router search is abandoned at once,
+        // but a stuck step must never again hold the closing for its whole wait: the exit of 2026-12-01 waited 6 s for the sharing that was still looking for a router)
+        long tunnelMs = -1, sharingMs = -1;
+        var tunnel = Task.Run(async () => { try { await _conn.DisconnectAsync(); } catch (Exception) { } try { await _zapret.DisposeAsync(); } catch (Exception) { } tunnelMs = clock.ElapsedMilliseconds; });
+        var sharing = Task.Run(async () => { try { if (_sharing is not null) await _sharing.StopAsync(); } catch (Exception) { } sharingMs = clock.ElapsedMilliseconds; });
+        try { Task.WaitAll(new[] { tunnel, sharing }, TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
+        Log("INFO", "app", $"Выход: подключение и Zapret — {(tunnelMs >= 0 ? tunnelMs + " мс" : "не успели за 8 с")}; раздача обновлений — {(sharingMs >= 0 ? sharingMs + " мс" : "не успела за 8 с")}");
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
         FlushFile();   // the last lines (the whole exit) must be on disk before the process ends
     }
@@ -421,6 +446,8 @@ public sealed class MainVM : Obs
     public ZapretVM Zapret { get; }
     public RoutingVM Routing { get; }
     Settings LoadSettings() { try { if (_persist && File.Exists(_cfgPath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(_cfgPath)) ?? new(); } catch { } return new(); }
+    /// Measurement runs only (tools/win10_biglist.ps1): writes the settings to this file as the real app does, so the cost of a change that is saved is part of the measurement.
+    public void EnablePersistenceForMeasurement(string path) { _persist = true; _cfgPath = path; }
     void SaveSettings() { if (!_persist) return; try { Directory.CreateDirectory(Path.GetDirectoryName(_cfgPath)!); File.WriteAllText(_cfgPath, JsonSerializer.Serialize(Cfg)); } catch { } }
 
     // ---------- toast ----------
