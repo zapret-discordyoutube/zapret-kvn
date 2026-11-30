@@ -95,7 +95,7 @@
                 <Border Grid.Column="3" Style="{StaticResource Pill}" VerticalAlignment="Center" HorizontalAlignment="Left"><TextBlock Text="{XT Server.Proto}" Style="{StaticResource Muted}"/></Border>
                 <TextBlock Grid.Column="4" Text="{XT Server.Core}" Style="{StaticResource Muted}" FontSize="13" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="5" Text="{XT Server.Address}" Style="{StaticResource Mono}" Opacity="0.75" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{XBrush PingBrush Server.PingKind}" Margin="0,0,8,0"/><TextBlock Text="{XB Server.PingText}" FontWeight="SemiBold" Foreground="{XBrush PingBrush Server.PingKind}"/></StackPanel>
+                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{XBrush PingBrush Server.PingKind}" Margin="0,0,8,0"/><StackPanel VerticalAlignment="Center"><TextBlock Text="{XB Server.PingText}" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{XBrush PingBrush Server.PingKind}"/><TextBlock Text="из tunnel" FontSize="9" Opacity="0.7" HorizontalAlignment="Right" Margin="0,-2,0,0" Visibility="{XVis Server.PingViaTunnel}" ToolTipService.ToolTip="Замер другого сервера изнутри поднятого туннеля: число включает путь до текущего сервера"/></StackPanel></StackPanel>
                 <TextBlock Grid.Column="8" Text="{XB Server.SpeedText}" FontWeight="SemiBold" Foreground="{XBrush PingBrush Server.SpeedKind}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
               </Grid>
             </Grid>

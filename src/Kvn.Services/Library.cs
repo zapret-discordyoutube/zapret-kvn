@@ -23,6 +23,8 @@ public sealed class StoredServer
     public bool Favorite { get; set; }
     /// The last measured latency (ms; 9999 = no answer; 0 = never measured), the last speed (MB/s; negative = no answer; 0 = never) and when: kept so that a restart, a reconnect or a subscription refresh does not empty the table of what was measured.
     public int PingMs { get; set; }
+    /// That ping was taken through the tunnel that was up (see `ProbeResult.ViaTunnel`).
+    public bool PingViaTunnel { get; set; }
     /// The last «До сервера» (ms, read from the kernel's statistics of the tunnel's own connection; 0 = never read).
     public int ToServerMs { get; set; }
     public double SpeedMbps { get; set; }
@@ -263,12 +265,12 @@ public sealed class Library
     void Save() { lock (_gate) _store.Save(State); Changed?.Invoke(); }
 
     /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
-    public void SetMeasured(string id, int? pingMs, double? speedMbps)
+    public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false)
     {
         lock (_gate)
         {
             var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
-            if (pingMs is { } p) s.PingMs = p; if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
+            if (pingMs is { } p) { s.PingMs = p; s.PingViaTunnel = viaTunnel; } if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
             _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
         }
     }

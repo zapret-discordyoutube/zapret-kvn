@@ -45,6 +45,8 @@ public sealed class ServerItem : Obs
     public string Transport { get; set; } = "tcp";
     int _ping; bool _fav, _cur;
     public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind)); } }
+    /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
+    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
     bool _target;
     public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark), nameof(RowState)); } }
@@ -285,6 +287,8 @@ public sealed class Settings : Obs
     string _updateMode = "next";
     public string UpdateMode { get => _updateMode; set { var v = value is "now" or "login" or "check" ? value : "next"; if (Set(ref _updateMode, v)) Raise(nameof(UpdateModeIndex)); } }
     [System.Text.Json.Serialization.JsonIgnore] public int UpdateModeIndex { get => _updateMode switch { "now" => 1, "login" => 2, "check" => 3, _ => 0 }; set => UpdateMode = value switch { 1 => "now", 2 => "login", 3 => "check", _ => "next" }; }
+    /// While a tunnel is up the OTHER servers are checked through it (on by default): the provider then sees only the connected server, never a connection to a server being checked. The number includes the way to the connected server and is marked «из tunnel».
+    bool _probeVia = true; public bool ProbeViaTunnel { get => _probeVia; set => Set(ref _probeVia, value); }
     public bool ShareUpdatesLan { get => _shareLan; set => Set(ref _shareLan, value); }
     public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
     Dictionary<string, string> _slotPins = new();

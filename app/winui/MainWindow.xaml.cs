@@ -374,6 +374,8 @@ public sealed partial class MainWindow : Window
     {
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
+        // Screenshot runs only: every third row that has a real stored ping is drawn as a ping taken through the tunnel (the mark is a flag on the row; no tunnel is up while photographing).
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_VIA") == "1") { int n = 0; foreach (var r in _vm.All.Where(x => x.Ping is > 0 and < 9999)) if (n++ % 3 == 0) r.PingViaTunnel = true; }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_TRAY") == "1")
         {
             await Task.Delay(1500);

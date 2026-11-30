@@ -11,7 +11,7 @@ namespace Kvn.Cores;
 
 /// `State`: ok (the server answered, `PingMs` is the RTT) | no_answer (the core did not reach the target through the server) | unmeasured (nothing to measure it
 /// with, or the address cannot be learned: never taken for "dead").
-public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null, IReadOnlyDictionary<string, ServiceVerdict>? Services = null)
+public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null, IReadOnlyDictionary<string, ServiceVerdict>? Services = null, bool ViaTunnel = false)
 {
     public const string Ok = "ok", NoAnswer = "no_answer", Unmeasured = "unmeasured";
     public bool Measured => State != Unmeasured;
@@ -53,12 +53,33 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         return "";
     }
 
+    /// Why this server cannot be checked THROUGH the live tunnel (its transport is UDP, which a TCP-only local proxy cannot carry); empty = it can.
+    public static string ViaTunnelReason(PlanNode node)
+    {
+        switch (node.Core)
+        {
+            case ProtocolCore.Hysteria: return "Hysteria2 идёт по UDP: через туннель его не проверить";
+            case ProtocolCore.Xray:
+                if (node.Outbound["streamSettings"] is JsonObject stream && (XrayOutbound.TlsOverQuic(stream) || (stream["network"]?.ToString() ?? "").Trim().ToLowerInvariant() is "kcp" or "mkcp")) return "Этот транспорт идёт по UDP: через туннель его не проверить";
+                return "";
+            case ProtocolCore.SingBox:
+                var type = (node.Outbound["type"]?.ToString() ?? "").Trim().ToLowerInvariant();
+                return type is "tuic" or "hysteria" or "hysteria2" or "wireguard" ? "Этот протокол идёт по UDP: через туннель его не проверить" : "";
+        }
+        return "";
+    }
+
+    /// The loopback HTTP proxy of the live tunnel as a dialer: the temporary core connects to the server THROUGH it, so the provider sees the tunnel only and never a connection to the server being checked.
+    const string ViaTag = "via-tunnel";
+    static JsonObject ViaXrayOutbound(int viaPort) => new() { ["tag"] = ViaTag, ["protocol"] = "http", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = "127.0.0.1", ["port"] = viaPort }) } };
+    static JsonObject ViaSingboxOutbound(int viaPort) => new() { ["type"] = "http", ["tag"] = ViaTag, ["server"] = "127.0.0.1", ["server_port"] = viaPort };
+
     public static bool IsHysteriaLink(PlanNode node) => (node.Outbound["type"]?.ToString() ?? "").Trim().ToLowerInvariant() == "hysteria2" && (node.Link ?? "").Trim().Split(':')[0].ToLowerInvariant() is "hy2" or "hysteria2" && HysteriaUri.Invalid(node.Link) is null;
 
     static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
     // ---- a core's own config for one server ----
-    public static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false)
+    public static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false, int viaPort = 0)
     {
         var outbound = XrayOutbound.ApplyBrowserFingerprint(XrayOutbound.Normalize((JsonObject)node.Outbound.DeepClone())); outbound["tag"] = "proxy";
         var config = new JsonObject
@@ -67,6 +88,12 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             ["inbounds"] = new JsonArray(new JsonObject { ["tag"] = "http-in", ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "http", ["settings"] = new JsonObject() }),
             ["outbounds"] = new JsonArray(outbound),
         };
+        if (viaPort > 0)
+        {
+            ((JsonArray)config["outbounds"]!).Add(ViaXrayOutbound(viaPort));
+            var viaStream = outbound["streamSettings"] as JsonObject ?? new JsonObject(); outbound["streamSettings"] = viaStream;
+            var viaSockopt = viaStream["sockopt"] as JsonObject ?? new JsonObject(); viaStream["sockopt"] = viaSockopt; viaSockopt["dialerProxy"] = ViaTag;
+        }
         if (!addresses.Contains(host))
         {
             // The server's address comes from Xray's built-in DNS hosts, not from the system.
@@ -83,7 +110,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     static List<string> FirstFamily(IReadOnlyList<string> addresses) { var f = addresses.Count > 0 && addresses[0].Contains(':'); var same = addresses.Where(a => a.Contains(':') == f).ToList(); return same.Count > 0 ? same : addresses.ToList(); }
 
-    public static JsonObject SingboxConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false)
+    public static JsonObject SingboxConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false, int viaPort = 0)
     {
         var config = new JsonObject
         {
@@ -92,6 +119,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             ["route"] = new JsonObject { ["final"] = "proxy" },
             ["outbounds"] = new JsonArray(SingboxOutbound.Build(node, "proxy")),
         };
+        if (viaPort > 0) { var outs = (JsonArray)config["outbounds"]!; ((JsonObject)outs[0]!)["detour"] = ViaTag; outs.Add(ViaSingboxOutbound(viaPort)); }
         if (!addresses.Contains(host))
         {
             config["dns"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["type"] = "hosts", ["tag"] = "probe-hosts", ["predefined"] = new JsonObject { [host] = new JsonArray(addresses.Select(a => (JsonNode?)a).ToArray()) } }) };
@@ -135,12 +163,12 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     /// Latency of one server. A first attempt goes to the address from the trusted DNS; if it did not get through, one more attempt where the core resolves the name itself
     /// (in TUN mode through the DNS of sing-box): a one-time failure of the pinned address is not taken for a dead server.
-    public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default)
+    public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default, int viaPort = 0)
     {
-        var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct);
+        var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct, viaPort);
         if (StrictFamily() is not null) return first;   // a strict family has no «second attempt where the core resolves the name itself»
         if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
-        var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct);
+        var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct, viaPort);
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
@@ -219,12 +247,13 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     public const string NameMissing = "имя сервера не существует";
 
-    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct) => WarpEntryActive ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct)), ct);
+    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct, int viaPort = 0) => WarpEntryActive && viaPort <= 0 ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct), ViaTunnel: viaPort > 0), ct, viaPort);
 
     /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
-    async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct)
+    async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct, int viaPort = 0)
     {
         var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
+        if (viaPort > 0 && ViaTunnelReason(node) is { Length: > 0 } viaReason) return new ProbeResult(ProbeResult.Unmeasured, Reason: viaReason);
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
         List<string> addresses; bool v6 = Ipv6First(); int? strict = StrictFamily();
         if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself
@@ -252,11 +281,11 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             switch (node.Core)
             {
                 case ProtocolCore.Xray:
-                    exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses, v6); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
+                    exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses, v6, viaPort); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
                 case ProtocolCore.Hysteria:
                     exe = PrepareCopy(bundle.Hysteria, Path.Combine(speedTestDirectory, "hysteria-speedtest.exe")); config = HysteriaConfig(node, port, host, addresses, v6); args = new[] { "--disable-update-check", "--log-level", "error", "client", "--config" }; break;
                 default:
-                    exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses, v6); args = new[] { "run", "--disable-color", "-c" }; break;
+                    exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses, v6, viaPort); args = new[] { "run", "--disable-color", "-c" }; break;
             }
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidCastException or NotPortedException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "конфиг ядра не собрать: " + e.Message); }
@@ -278,7 +307,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
                 if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
                 if (!ready) return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро не запустилось");
                 try { return await measure(port); }
-                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { return new ProbeResult(ProbeResult.NoAnswer, Reason: e.InnerException?.Message ?? e.Message); }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { var why = e.InnerException?.Message ?? e.Message; return viaPort > 0 ? new ProbeResult(ProbeResult.Unmeasured, Reason: "не ответил через туннель (мог быть недоступен с выхода туннеля, а не мёртв): " + why, ViaTunnel: true) : new ProbeResult(ProbeResult.NoAnswer, Reason: why); }
             }
             finally { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
         }
