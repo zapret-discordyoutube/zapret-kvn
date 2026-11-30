@@ -57,7 +57,7 @@ public class ClientReporterTests : IDisposable
     public async Task A_failure_goes_at_once_as_a_first_copy_and_whole_after_the_path_check_with_the_same_report_id_and_vpnbots_verdict_on_the_notice()
     {
         var ingest = new FakeIngest(); var seen = new List<FailureReport?>();
-        var probe = new BlockProbe(() => new[] { "front.test" }, new Random(1), connect: (a, p, t) => throw new SocketException((int)SocketError.ConnectionRefused), systemLookup: _ => Task.FromResult(new HashSet<string> { "198.51.100.1" }), hello: (s, n) => Task.FromResult("answered"), pause: _ => Task.CompletedTask);
+        var probe = new BlockProbe(() => new[] { "front.test" }, new Random(1), connect: (a, p, t) => { var end = Environment.TickCount64 + 10000; while (Environment.TickCount64 < end) { lock (ingest.Posts) if (ingest.Posts.Count >= 1) break; Thread.Sleep(5); } throw new SocketException((int)SocketError.ConnectionRefused); }   /* a real probe takes seconds, the first copy is sent within milliseconds: the test probe waits for it, so the order does not depend on the machine's load */, systemLookup: _ => Task.FromResult(new HashSet<string> { "198.51.100.1" }), hello: (s, n) => Task.FromResult("answered"), pause: _ => Task.CompletedTask);
         var r = Make(ingest, probe: probe, onFailure: seen.Add);
         await r.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), 4000, _now - 5000, target: Target(), attempt: 1); await Until(() => ingest.Posts.Count >= 2);
         var first = (JsonObject)((JsonArray)ingest.Posts[0].Body["reports"]!)[0]!; var second = (JsonObject)((JsonArray)ingest.Posts[1].Body["reports"]!)[0]!;
@@ -115,8 +115,9 @@ public class ClientReporterTests : IDisposable
         var ingest = new FakeIngest(); int probes = 0;
         var probe = new BlockProbe(() => new[] { "front.test" }, new Random(1), connect: (a, p, t) => { probes++; throw new SocketException((int)SocketError.ConnectionRefused); }, systemLookup: _ => Task.FromResult(new HashSet<string> { "198.51.100.1" }), hello: (s, n) => Task.FromResult("answered"), pause: _ => Task.CompletedTask);
         var r = Make(ingest, probe: probe); var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT");
-        await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 1); await Until(() => ingest.Posts.Count >= 2, 20000); int after = probes; Assert.True(after > 0);
-        _now += 5 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target("203.0.113.20"), attempt: 2); await Until(() => ingest.Posts.Count >= 3, 20000); await Task.Delay(300); Assert.Equal(after, probes);   // another server, but within ten minutes of the last check: no probe
+        await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 1); await Until(() => { lock (ingest.Posts) return ingest.Posts.Any(x => ((JsonArray)x.Body["reports"]!).Any(rep => rep?["checks"] is JsonObject c && c.Count > 0)); }, 20000); int after = probes; Assert.True(after > 0);   // the whole report with the check results; the first copy may never be sent at all: a completion that comes before the first send replaces it (one record per attempt)
+        int sent; lock (ingest.Posts) sent = ingest.Posts.Count;
+        _now += 5 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target("203.0.113.20"), attempt: 2); await Until(() => { lock (ingest.Posts) return ingest.Posts.Count > sent; }, 20000); await Task.Delay(300); Assert.Equal(after, probes);   // another server, but within ten minutes of the last check: no probe
         _now += 6 * 60 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 3); await Task.Delay(500); Assert.Equal(after, probes);   // the first server again, a day has not passed
         _now += 25L * 3600 * 1000; await r.OnAttempt(Own, "vless", facts, 4000, _now - 5000, target: Target(), attempt: 4); await Until(() => probes > after, 20000);
     }
