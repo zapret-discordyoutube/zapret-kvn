@@ -39,7 +39,7 @@ What already works end to end (trial on the real service code, and the live site
 - Interim option, if the owner wants the page right before the service work: a restart-free change in the aggregator only (`update_wait_stats.py`, a oneshot): add `latest.dev` from the dev pointer to the public JSON. This fixes the percentage (gap 3) and the KPI, but not gaps 1, 2 and 5. It would be thrown away by the full design.
 - When the new app gets a **stable** build while 0.8.x apps are still online, one channel has two latests (0.8.144 and 0.9.x). Until the bridge is finished the page needs `v.latest` per row from the JSON (a small change in `home.js`, CT 205, to be asked of the Forgejo session). After the bridge the stable line has one latest again.
 
-## 4. Queue and staged grants for the new app (item 3): design, not implemented
+## 4. Queue and staged grants for the new app (item 3): design AGREED by the owner 2026-12-01, implemented and tested, NOT deployed
 
 Principle (unchanged): the app's own signed pointer path stays authoritative. The service only says "a newer version exists"; a false or missing signal cannot install anything, because the app then reads the signed pointer and the signed list itself.
 
@@ -71,3 +71,14 @@ Files in `stats-captures/`: `trial-replies.txt` (every request and the real repl
 ## 6. Asks to the app session
 
 None needed for this stage: the words, the four-part version, `via=files`, `dl` and `why=swap` are all accepted as sent. One thing to check on the app side: `StartReleaseWatcher` is switched on by `Cfg.AutoUpdate && Cfg.SharePresence`, while `stats-protocol.md` says only «Обновлять программу самой»; the two texts should say the same.
+
+## 7. Implementation status (2026-12-01)
+
+Owner answers: full design; the pointer is the only rollout authority; the Forgejo session was asked about the per-row `latest` flag.
+
+- **Code:** commit `64a2966` in `zapretgui/private_zapretgui` (`another/update_wait_service.py`, `install_update_wait.sh`, `tests/test_update_wait_pointer.py`, real fixtures in `tests/fixtures_kvn_pointers/`). New options, all off without `--pointer-source`: `--pointer-source forgejo:<url>`, `--pointer-channels dev`, `--pointer-repository`, `--pointer-cost-kib` (default 1024). The GUI and Android instances run the same file and are unchanged (148 existing update-wait tests pass; 27 new ones).
+- **Tests on real data:** the live dev pointer pair and the app corpus' real pointers (rollout 40 + withdrawn, older `issued`). A mutation run without a dev pointer reproduces gaps 1 and 2 exactly; with it they are counted.
+- **End-to-end (private instance, real Forgejo pointer, real aggregator), `stats-captures/patched-e2e-*`:** `latest = {stable: 0.8.144, dev: 0.9.0.34}`; `known=0.9.0.33` gets `{"version":"0.9.0.34","changed":true}`; `known=0.9.0.34` gets `changed:false`; the failure report gives `updates_24h.failed 1`, `why {swap: 1}`; success reports give `done`; `rollout.dev` appears; `/health` shows the pointer (`version`, `issued`, `rollout`, `withdrawn`). Stable answers are unchanged.
+- **Forgejo session:** the homepage now honours a boolean `latest` per `online.versions` row (repository `zapretdiscordyoutube/homepage`, commit `0ecf7ce`), falling back to today's rule. Nothing is needed from it for dev. Its KPI "последняя версия Stable/Dev" still shows one value per channel.
+- **Not done on purpose:** the stable pointer (`--pointer-channels dev,stable` later, with the owner's bridge decision; the stable coexistence needs `latest: true/false` per row from the aggregator at that time); the `issued` floor is kept in memory only (the first read after a restart is accepted; versions still only grow); no manifest-reachability check before announcing.
+- **Deploy (waits for the owner's go; the only production action):** on CT 204 copy the new `update_wait_service.py` into `/opt/zapret-update-wait/`, append `--pointer-source forgejo:http://10.10.10.15:3000 --pointer-channels dev` to the `ExecStart` of `zapret-kvn-update-wait.service` only, `systemctl daemon-reload`, `systemctl restart zapret-kvn-update-wait`. Rollback: restore the previous file and `ExecStart`, restart again. GUI and Android units are not touched or restarted.
