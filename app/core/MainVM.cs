@@ -84,7 +84,11 @@ public sealed class MainVM : Obs
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
         _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch));
         _sup.Log += l => _post(() => Log("INFO", "auto", l));
-        _sup.Switched += (to, why) => _post(() => { ApplyActive(); ShowToast("Переключено на «" + to.Name + "»"); });
+        _sup.Switched += (to, why) => _post(() =>
+        {
+            ApplyActive();   // the reason is told to the person, not only written to the journal (owner decisions 2026-11-29: leaving a line is never silent)
+            ShowToast(why.StartsWith("линия молчит") ? $"Линия не ответила за {Kvn.Services.LineFailover.FreshAnswerDeadline.TotalSeconds:0} с. Подключаюсь к «{to.Name}»" : why == "сервер не поднимается" ? $"Сервер не поднялся. Подключаюсь к «{to.Name}»" : "Переключено на «" + to.Name + "»");
+        });
         _sup.GaveUp += why => _post(() => { Log("ERROR", "auto", why); ShowToast(why); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
