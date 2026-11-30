@@ -326,7 +326,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReady : ConnectionSession.DefaultNaiveReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReadyAmnezia : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReady : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReady : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReadyAmnezia : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();

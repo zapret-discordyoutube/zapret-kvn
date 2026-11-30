@@ -102,7 +102,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         bool hysteria = core == Kvn.Domain.ProtocolCore.Hysteria; var coreName = hysteria ? "hysteria" : "xray";
         CollectSecrets(config, _redactor);
         var exe = PrepareHelperExe(hysteria ? bundle.Hysteria : bundle.Xray, coreName, slotId);
-        var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? await PinHysteriaServerAsync(config, ct) : config);
+        var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? (await PinHysteriaServerAsync(config, ct)).Config : config);
         var args = hysteria ? new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" } : new[] { "run", "-c", cfg };
         var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
         process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
@@ -249,14 +249,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 }
                 break;
             }
-            case "hysteria_sidecar":
-            {
-                var sc = plan["hysteria_sidecar"]!.AsObject(); var cfg = Write("hysteria.json", await PinHysteriaServerAsync(sc["config"]!.AsObject(), ct));
-                // `lazy: true`: the remote handshake happens on the first request, so readiness of the relay listener is what can be awaited here.
-                sidecar = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
-                await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
-                break;
-            }
+            case "hysteria_sidecar": await StartHysteriaAsync(plan["hysteria_sidecar"]!.AsObject(), ct); break;
             case "naive_sidecar": await StartNaiveAsync(plan["naive_sidecar"]!.AsObject(), ct); break;
             case "native_singbox": break;   // sing-box owns the protocol itself: there is no sidecar to start
             default: await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct); break;
@@ -265,19 +258,65 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// The official Hysteria client resolves the server name with the system DNS, which on a network that forges answers gives "no such host" or a foreign address.
     /// The trusted address goes into the client's server URI, the name stays in the SNI so the certificate is still checked against it.
-    async Task<JsonNode> PinHysteriaServerAsync(JsonObject config, CancellationToken ct)
+    /// `ipv6First` puts the IPv6 address first (the caller then watches the window and restarts over IPv4); `retryAddress` is the address of the second attempt.
+    async Task<(JsonNode Config, AddressPin? Pin)> PinHysteriaServerAsync(JsonObject config, CancellationToken ct, bool ipv6First = false, string? retryAddress = null)
     {
-        if (dns is null || config["server"]?.ToString() is not { Length: > 0 } server) return config;
-        var host = Kvn.Import.UrlSplit.Parse(server).Hostname; if (string.IsNullOrEmpty(host) || System.Net.IPAddress.TryParse(host, out _)) return config;
+        if (dns is null || config["server"]?.ToString() is not { Length: > 0 } server) return (config, null);
+        var host = Kvn.Import.UrlSplit.Parse(server).Hostname; if (string.IsNullOrEmpty(host) || System.Net.IPAddress.TryParse(host, out _)) return (config, null);
         try
         {
-            var resolved = await dns.ResolveAsync(host, ct: ct); if (resolved.Source == "system" || resolved.Addresses.Count == 0) return config;
-            var address = ServerFamily.OrderAddresses(host, OfStrictFamily(host, resolved.Addresses), ipv6First: StrictFamily == 6, ServerFamily.Memory).First();
+            var resolved = await dns.ResolveAsync(host, ct: ct); if (resolved.Source == "system" || resolved.Addresses.Count == 0) return (config, null);
+            var ordered = ServerFamily.OrderAddresses(host, OfStrictFamily(host, resolved.Addresses), ipv6First || StrictFamily == 6, ServerFamily.Memory).ToList();
+            var address = retryAddress is not null && ordered.Contains(retryAddress) ? retryAddress : ordered.First();
             var pinned = (JsonObject)config.DeepClone(); var tls = pinned["tls"] as JsonObject ?? new JsonObject(); pinned["tls"] = tls; tls.TryAdd("sni", host);
             pinned["server"] = ServerFamily.ReplaceServerHost(server, address);
-            Emit("log", $"[hysteria][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), {(address.Contains(':') ? "IPv6" : "IPv4")}"); return pinned;
+            Emit("log", $"[hysteria][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), {(address.Contains(':') ? "IPv6" : "IPv4")}");
+            return (pinned, new AddressPin(host.ToLowerInvariant(), address, ordered, resolved.Source));
         }
-        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return config; }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return (config, null); }
+    }
+
+    /// How long the first request through the Hysteria2 relay gets (the QUIC handshake happens on it: the client is lazy).
+    public static readonly TimeSpan DefaultHysteriaReadyWait = TimeSpan.FromSeconds(15);
+    /// The wait of THIS connect: the supervisor shortens it while another line can be tried (the same rule as `NaiveReadyWait`).
+    public TimeSpan HysteriaReadyWait { get; set; } = DefaultHysteriaReadyWait;
+
+    /// The official Hysteria client as a loopback SOCKS5 helper. Its listener opens at once and the server is only contacted on the first request, so
+    /// ready = one HTTPS request through the relay reached the internet (proves the server, the password and the path, like the Python manager's functional
+    /// readiness). With «IPv6 first» the trusted IPv6 address is pinned first and a server silent over it for `Ipv6FamilyWindow` is tried over IPv4.
+    async Task StartHysteriaAsync(JsonObject sc, CancellationToken ct)
+    {
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
+        string? retryAddress = null; (string Host, string Address)? failedFamily = null; PinnedFamily = null;
+        while (true)
+        {
+            var (config, pin) = await PinHysteriaServerAsync(sc["config"]!.AsObject(), ct, Ipv6First, retryAddress);
+            var cfg = Write("hysteria.json", config);
+            var proc = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
+            await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
+            string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null && StrictFamily is null ? other : null;
+            var errors = new Dictionary<string, string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); int turn = 0; bool retry = false;
+            while (clock.Elapsed < HysteriaReadyWait)
+            {
+                if (proc.Exited.IsCompleted) throw new CoreExitedException("Hysteria", proc.Exited.Result);
+                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
+                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                if (outcome is null)
+                {
+                    // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
+                    if (pin is not null) { if (StrictFamily is null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); } PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    Emit("log", $"[hysteria][stage=functional_ready] первый запрос через сервер прошёл за {clock.ElapsedMilliseconds} мс");
+                    return;
+                }
+                errors[host] = outcome;
+                if (fallback is not null && clock.Elapsed + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                await Task.Delay(1000, ct);
+            }
+            if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {HysteriaReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер Hysteria: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+            failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
+            Emit("log", $"[hysteria][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
+            await Discard(proc);
+        }
     }
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or

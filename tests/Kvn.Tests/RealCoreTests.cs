@@ -80,6 +80,26 @@ public class RealCoreTests
     [RealCoreFact] public Task Real_Hysteria2_server_brings_a_real_page_through_Hysteria_and_sing_box_in_proxy_mode() => PageThroughTunnel("hysteria2", false);
     [RealCoreFact] public Task Real_AmneziaWG_server_brings_a_real_page_through_Amnezia_and_sing_box_in_proxy_mode() => PageThroughTunnel("awg", false);
 
+    /// The same REAL Hysteria2 key with ONE value changed (the password): the client's listener opens at once and the server is only asked on the first request, so only the functional readiness probe can tell. The connect must fail with the probe's own message instead of reporting «connected».
+    [RealCoreFact]
+    public async Task A_real_Hysteria2_key_with_a_wrong_password_fails_the_connect_instead_of_reporting_connected()
+    {
+        var imported = RealData.ImportAll(); var real = imported.First(x => x.source == "hysteria2").node;
+        var link = (real.Link ?? "").Trim(); int at = link.IndexOf("://", StringComparison.Ordinal) + 3, end = link.IndexOf('@', at); Assert.True(end > at, "the real link carries the password before the @");
+        var node = PlanNode.From(LinkParser.ParseSingle(link[..at] + "wrong-" + Guid.NewGuid().ToString("N")[..8] + link[end..]), "real-wrong-password");
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-m3-" + Guid.NewGuid().ToString("N")[..8]);
+        var plan = RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", RealData.Text("template.json")), node, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")) { HysteriaReadyWait = TimeSpan.FromSeconds(6) }; var clock = Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            var e = await Assert.ThrowsAsync<SessionException>(() => session.StartAsync(plan, cts.Token));
+            Assert.Equal("TunnelNotReady", e.Kind); Assert.Contains("Hysteria", e.Message); Assert.True(clock.Elapsed < TimeSpan.FromSeconds(25), $"failed after {clock.Elapsed.TotalSeconds:0.0} s");
+        }
+        finally { await session.StopAsync(); }
+        await Task.Delay(500); Assert.Equal(0, CoreProcessesRunning(bundle.Directory));
+    }
+
     /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY` or `~/.config/kvn-test-naive-key-win`. Never printed.
     public static string? NaiveKeyFile => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY") is { Length: > 0 } e ? e
         : new[] { "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);

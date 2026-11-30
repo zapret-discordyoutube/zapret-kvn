@@ -106,7 +106,8 @@ public class UpdateClientTests
             Assert.Null(await client.CheckAsync(server.Base + "/feed", "0.9.5")); Assert.Null(await client.CheckAsync(server.Base + "/feed", "0.9.6"));   // nothing newer: no offer, no error
             var offer = await client.CheckAsync(server.Base + "/feed", "0.9.0"); Assert.NotNull(offer); Assert.Equal("0.9.5", offer!.Version); Assert.Equal("Release notes", offer.Notes);
             double last = 0; var path = await client.DownloadAsync(offer, dir, new Progress<double>(p => last = p)); Assert.Equal(installer, File.ReadAllBytes(path)); Assert.False(File.Exists(path + ".part"));
-            await Task.Delay(100); Assert.True(last > 0.9);
+            for (int i = 0; i < 100 && Volatile.Read(ref last) <= 0.9; i++) await Task.Delay(50);   // Progress<T> reports on the thread pool: on a loaded machine the last report lags the finished download
+            Assert.True(Volatile.Read(ref last) > 0.9);
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
