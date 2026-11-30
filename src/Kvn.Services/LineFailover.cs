@@ -13,6 +13,8 @@ public static class LineFailover
     public static readonly TimeSpan FreshDeadLink = TimeSpan.Zero;
     /// Out of the candidate list after the first, second and later failure.
     public static readonly TimeSpan[] Backoff = { TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10) };
+    /// The first request through a NaiveProxy key of the line the person clicked gets this long when another line can be tried (the full wait is 25 s): about 8 s with one probe step, as in Python 0.8.144.
+    public static readonly TimeSpan StartReady = TimeSpan.FromSeconds(5);
     /// The same limit as Android's StartupFallbackPolicy: lines tried for one click, the selected one included.
     public const int StartFallbackLines = 3;
 

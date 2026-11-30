@@ -87,7 +87,7 @@ public sealed class MainVM : Obs
         _sup.Switched += (to, why) => _post(() =>
         {
             ApplyActive();   // the reason is told to the person, not only written to the journal (owner decisions 2026-11-29: leaving a line is never silent)
-            ShowToast(why.StartsWith("линия молчит") ? $"Линия не ответила за {Kvn.Services.LineFailover.FreshAnswerDeadline.TotalSeconds:0} с. Подключаюсь к «{to.Name}»" : why == "сервер не поднимается" ? $"Сервер не поднялся. Подключаюсь к «{to.Name}»" : "Переключено на «" + to.Name + "»");
+            ShowToast(SwitchToastText(why, to.Name));
         });
         _sup.GaveUp += why => _post(() => { Log("ERROR", "auto", why); ShowToast(why); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
@@ -594,6 +594,12 @@ public sealed class MainVM : Obs
         }
         catch (SubscriptionFetchException e) { ShowToast(e.Message); } finally { SubBusy = false; }
     }
+
+    /// What the person is told when the app leaves a line by itself (never silent: owner decisions 2026-11-29).
+    public static string SwitchToastText(string why, string toName) =>
+        why.StartsWith("линия молчит") ? $"Линия не ответила за {Kvn.Services.LineFailover.FreshAnswerDeadline.TotalSeconds:0} с. Подключаюсь к «{toName}»" : why == "сервер не поднимается" ? $"Сервер не поднялся. Подключаюсь к «{toName}»" : "Переключено на «" + toName + "»";
+    /// Screenshot runs only: the toast of a silent line left.
+    public void PreviewLeftLineToast(string toName) => ShowToast(SwitchToastText("линия молчит: нет ответа через туннель", toName));
 
     // ---------- the family advice: a connection over IPv4 failed and the setting or the network may be why (owner decision 2026-11-29; nothing changes unless the person presses the button) ----------
     FamilyAdviceKind _familyAdvice;

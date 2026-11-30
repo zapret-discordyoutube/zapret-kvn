@@ -282,7 +282,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
     /// expired key must not hold a connect for over a minute with no word).
-    public static readonly TimeSpan NaiveReadyWait = TimeSpan.FromSeconds(25);
+    public static readonly TimeSpan DefaultNaiveReadyWait = TimeSpan.FromSeconds(25);
+    /// The wait of THIS connect: the supervisor shortens it (owner 2026-11-29, «the same rule at start») when another line can be tried, so a line that answers nothing is left in seconds and not after the full wait.
+    public TimeSpan NaiveReadyWait { get; set; } = DefaultNaiveReadyWait;
     static readonly (string Host, string Path)[] HttpsEndpoints = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };
 
     /// The stock naive client as a loopback SOCKS5 helper. Its config holds the key's secret, so the file exists only while the process starts

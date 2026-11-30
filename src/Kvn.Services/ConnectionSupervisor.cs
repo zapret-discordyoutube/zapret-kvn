@@ -40,7 +40,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null);
-        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps;
+        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.NaiveReadyLimit = StartReadyFor;
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token));
     }
 
@@ -53,18 +53,32 @@ public sealed class ConnectionSupervisor : IDisposable
     /// the failed line is out for 1, 5, then 10 minutes. A failure that is not the line's (no cores found, the strict family unavailable, Zapret missing) is not retried.
     public async Task ConnectAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
     {
-        for (int lines = 1; ; lines++)
+        try
         {
-            try { await ConnectOnceAsync(server, mode, manual, ct); return; }
-            catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
+            for (int lines = 1; ; lines++)
             {
-                List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
-                var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
-                Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
-                Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+                _startLine = lines;
+                try { await ConnectOnceAsync(server, mode, manual, ct); return; }
+                catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
+                {
+                    List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
+                    var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
+                    var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
+                    Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
+                    Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+                }
             }
         }
+        finally { _startLine = LineFailover.StartFallbackLines; }   // any other connect (a restart of the same line, a network change) keeps the full wait
+    }
+
+    int _startLine = 1;
+    /// The wait for the first request through a NaiveProxy key at this connect: short while another line can be tried (the failed one goes on to the next), the full wait on the last line or when there is no other line.
+    TimeSpan? StartReadyFor(StoredServer server)
+    {
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || _startLine >= LineFailover.StartFallbackLines) return null;
+        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return null;
+        return PickNext(servers, server.Id, _health, _book) is null ? null : LineFailover.StartReady;
     }
 
     bool StartFallbackPossible(Exception e, int lines)

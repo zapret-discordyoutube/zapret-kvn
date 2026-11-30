@@ -59,4 +59,28 @@ public class LineFailoverTests
         var fast = all.First(s => LineFailover.EntryKey(s.Server) != LineFailover.EntryKey(current.Server) && s.Id != all[0].Id); var healthBook = new LineBook();
         Assert.Equal(fast.Id, ConnectionSupervisor.PickNext(all, current.Id, id => id == fast.Id ? new(40, true, 90) : null, healthBook, now)!.Id);
     }
+
+    [RealDataFact]
+    public async Task The_naive_start_wait_is_short_only_while_another_line_can_be_tried()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-lf2-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var lib = new Library(new StateStore(Path.Combine(d, "state.dat")), new SubscriptionService());
+        foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
+        var paths = new AppPaths(d, Path.Combine(d, "data")); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var settings = new SupervisorSettings();
+        using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) }; var first = lib.State.Servers[0];
+        Assert.NotNull(svc.NaiveReadyLimit); Assert.Equal(LineFailover.StartReady, svc.NaiveReadyLimit!(first));                       // another line exists: the line that answers nothing is left in seconds
+        foreach (var other in lib.State.Servers.Skip(1)) sup.Book.NoteFailure(other.Id, DateTime.UtcNow);
+        Assert.Null(svc.NaiveReadyLimit!(first));                                                                                      // every other line is in back-off: the full wait, nothing to go on with
+        settings = new SupervisorSettings(AutoSwitch: false); Assert.Null(svc.NaiveReadyLimit!(first));                                 // automatic switching off: the full wait
+        Assert.True(LineFailover.StartReady < Kvn.Cores.ConnectionSession.DefaultNaiveReadyWait);
+    }
+}
+
+public class SwitchToastTests
+{
+    [Theory]
+    [InlineData("линия молчит: нет ответа через туннель", "Hipofinki · Rufristal", "Линия не ответила за 5 с. Подключаюсь к «Hipofinki · Rufristal»")]
+    [InlineData("сервер не поднимается", "Tinaveve · Timentry", "Сервер не поднялся. Подключаюсь к «Tinaveve · Timentry»")]
+    [InlineData("умная проверка скорости", "Hipolyak · VLESS WS · TLS · V22", "Переключено на «Hipolyak · VLESS WS · TLS · V22»")]
+    public void The_person_is_told_why_the_app_left_a_line_with_the_real_names_of_the_rows(string why, string name, string expected) => Assert.Equal(expected, Kvn.Core.MainVM.SwitchToastText(why, name));
 }
