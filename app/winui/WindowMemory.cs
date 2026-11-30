@@ -17,6 +17,7 @@ public sealed partial class MainWindow
         NavView.OpenPaneLength = Math.Clamp(cfg.NavPaneWidth, WindowPlacement.NavMin, WindowPlacement.NavMax); NavView.IsPaneOpen = cfg.NavPaneOpen;
         if (persist) RestorePlacement(cfg);
         AddNavGrip(cfg);
+        if (persist) _vm.Log("INFO", "окно", $"Меню: {(NavView.IsPaneOpen ? "открыто" : "закрыто")}, ширина {NavView.OpenPaneLength:0}; окно {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}{(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } ? ", развёрнуто" : "")} (восстановлено из настроек)");
         if (!persist) return;   // the screenshot runs and tests neither read nor write the person's window
         NavView.PaneOpened += (_, _) => { cfg.NavPaneOpen = true; _navGrip!.Visibility = Visibility.Visible; };
         NavView.PaneClosed += (_, _) => { cfg.NavPaneOpen = false; _navGrip!.Visibility = Visibility.Collapsed; };
