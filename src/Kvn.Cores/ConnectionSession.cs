@@ -304,7 +304,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 if (outcome is null)
                 {
                     // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
-                    if (pin is not null) { if (StrictFamily is null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); } PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
                     Emit("log", $"[hysteria][stage=functional_ready] первый запрос через сервер прошёл за {clock.ElapsedMilliseconds} мс");
                     return;
                 }
@@ -365,7 +365,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 {
                     // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
                     // so a wrong key never marks IPv6 as dead.
-                    if (pin is not null) { if (StrictFamily is null) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); } PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
                     return;
                 }
                 errors[host] = outcome;

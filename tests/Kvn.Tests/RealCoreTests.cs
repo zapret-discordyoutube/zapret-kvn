@@ -206,6 +206,15 @@ public class RealCoreTests
         await Task.Delay(500); Assert.Equal(0, CoreProcessesRunning(bundle.Directory));
     }
 
+    /// With «IPv6 first» OFF the connection goes over IPv4 and says nothing about the family: switching it on a minute later must still try IPv6 first (a note «IPv4 worked» would send it to IPv4 until the memory expires).
+    [RealCoreFact]
+    public async Task A_connect_with_IPv6_first_off_leaves_no_family_memory_so_switching_it_on_still_tries_IPv6_first()
+    {
+        var (log, family, _, page) = await HysteriaBehindName("127.0.0.1:{port}", ipv6First: false);
+        Assert.Contains("Example Domain", page); Assert.Equal(4, family); Assert.DoesNotContain(log, l => l.Contains("[hysteria][stage=address_family]"));
+        Assert.True(ServerFamily.Memory.PreferIpv6("hy-local.kvn.test", true), "the family memory holds an entry written by a connect that was not IPv6-first");
+    }
+
     [RealCoreFact]
     public async Task A_real_dual_stack_Hysteria_server_is_reached_over_IPv6_first_without_any_restart()
     {
