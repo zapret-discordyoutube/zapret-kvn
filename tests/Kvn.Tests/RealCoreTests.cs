@@ -116,7 +116,7 @@ public class RealCoreTests
         try
         {
             await Task.Delay(1500); Assert.False(server.HasExited, "the real Hysteria server did not start");
-            var node = PlanNode.From(LinkParser.ParseSingle($"hysteria2://{password}@{name}:{port}/?insecure=1&sni={name}#local"), "local-hy");
+            var node = PlanNode.From(LinkParser.ParseSingle($"hysteria2://{password}@{name}:{port}/?insecure=1&pinSHA256={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.RawData))}&sni={name}#local"), "local-hy");
             var plan = RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", RealData.Text("template.json")), node, new SystemPlanEnvironment(bundle, work), "default.json");
             var dns = new BootstrapDns(null, (_, _, _, _) => Task.FromResult(new HashSet<string> { "::1", "127.0.0.1" }));
             ServerFamily.Memory.Reset();
@@ -140,6 +140,25 @@ public class RealCoreTests
         Assert.Contains("Example Domain", page);
         Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv6")); Assert.Contains(log, l => l.Contains("[hysteria][stage=address_family]") && l.Contains("повторяю по IPv4")); Assert.Contains(log, l => l.Contains("[hysteria][stage=resolve]") && l.Contains("IPv4"));
         Assert.Equal(4, family); Assert.InRange(seconds, 3.5, 20);   // the window, then the restart: never the full 15 s of a silent server
+    }
+
+    /// A single Hysteria line with no spare to try and nothing listening (the real client against a port where no server runs): the connect gives up with the probe's own message after the full 15 s, never hangs and never reports «connected».
+    [RealCoreFact]
+    public async Task A_single_Hysteria_line_with_a_dead_server_fails_after_the_full_wait_and_not_before()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-hy-dead-" + Guid.NewGuid().ToString("N")[..8]);
+        int port; using (var probe = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+        var node = PlanNode.From(LinkParser.ParseSingle($"hysteria2://{Guid.NewGuid():N}@dead-hy.kvn.test:{port}/?insecure=1&pinSHA256={new string('a', 64)}&sni=dead-hy.kvn.test#dead"), "dead-hy");
+        var plan = RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", RealData.Text("template.json")), node, new SystemPlanEnvironment(bundle, work), "default.json");
+        var dns = new BootstrapDns(null, (_, _, _, _) => Task.FromResult(new HashSet<string> { "127.0.0.1" }));
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime"), dns); var clock = Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); var e = await Assert.ThrowsAsync<SessionException>(() => session.StartAsync(plan, cts.Token));
+            Assert.Equal("TunnelNotReady", e.Kind); Assert.Contains("Hysteria", e.Message); Assert.InRange(clock.Elapsed.TotalSeconds, 14, 25);
+        }
+        finally { await session.StopAsync(); }
+        await Task.Delay(500); Assert.Equal(0, CoreProcessesRunning(bundle.Directory));
     }
 
     [RealCoreFact]
