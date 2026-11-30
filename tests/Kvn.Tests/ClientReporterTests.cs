@@ -11,6 +11,7 @@ namespace Kvn.Tests;
 public class ClientReporterTests : IDisposable
 {
     readonly string _dir = Path.Combine(Path.GetTempPath(), "kvn-reporter-" + Guid.NewGuid().ToString("N")[..8]); long _now = 1_800_000_000_000;
+    readonly List<string> _log = new();   // what the reporter says: shown when a wait times out, so a failure explains itself
     public ClientReporterTests() => Directory.CreateDirectory(_dir);
     public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
 
@@ -25,12 +26,12 @@ public class ClientReporterTests : IDisposable
 
     ClientReporter Make(FakeIngest ingest, bool enabled = true, Func<bool>? direct = null, int? tunnelPort = null, BlockProbe? probe = null, Func<int?, Task<Check?>>? flow = null, Action<FailureReport?>? onFailure = null, NoDataProbe? noData = null)
     {
-        var r = new ClientReporter(_dir, "0.9.0.3", () => tunnelPort, direct, null, () => _now, ingest, probe, flow ?? (_ => Task.FromResult<Check?>(null)), noData, enabled: enabled, random: new Random(3), context: () => new AttemptDetails(null, null, null, null, "wifi", new ReportSettings("proxy", null, "off"), new[] { ("os", "10.0.1") }));
+        var r = new ClientReporter(_dir, "0.9.0.3", () => tunnelPort, direct, l => { lock (_log) _log.Add(l); }, () => _now, ingest, probe, flow ?? (_ => Task.FromResult<Check?>(null)), noData, enabled: enabled, random: new Random(3), context: () => new AttemptDetails(null, null, null, null, "wifi", new ReportSettings("proxy", null, "off"), new[] { ("os", "10.0.1") }));
         if (onFailure is not null) r.FailureChanged += onFailure; return r;
     }
 
     static readonly ServerRef Own = new("srv-1", "vless"); static ProbeTarget Target(string host = "203.0.113.9", int port = 8443, string carrier = "tcp") => new(host, port, "srv.test", true, carrier == "udp", "vless", "tcp", "reality", carrier);
-    static async Task Until(Func<bool> condition, int ms = 6000) { var end = Environment.TickCount64 + ms; while (!condition() && Environment.TickCount64 < end) await Task.Delay(20); Assert.True(condition(), "the condition did not come true in time"); }
+    async Task Until(Func<bool> condition, int ms = 6000) { var end = Environment.TickCount64 + ms; while (!condition() && Environment.TickCount64 < end) await Task.Delay(20); string[] said; lock (_log) said = _log.ToArray(); Assert.True(condition(), "the condition did not come true in time; the reporter said: " + string.Join(" | ", said) + $" (thread pool: {System.Threading.ThreadPool.ThreadCount} threads, {System.Threading.ThreadPool.PendingWorkItemCount} waiting)"); }
 
     [Fact]
     public async Task A_disabled_reporter_writes_and_sends_nothing_but_the_notice_still_works()
