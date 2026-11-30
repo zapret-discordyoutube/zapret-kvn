@@ -50,7 +50,7 @@ public sealed class MainVM : Obs
         if (persist)
         {   // the measuring journal (docs/design/logging-v2.md): operations name themselves and their time; the lines come from any thread, so they go through queues the window drains four times a second
             Tracing.Detailed = Cfg.DetailedLog;
-            Tracing.Sink = (level, area, text) => { var at = DateTime.Now; var line = new LogLine { Time = at.ToString("HH:mm:ss"), Level = level, Source = area, Text = text }; _fileQueue.Enqueue((at, line)); if (_traceQueue.Count < 2000) _traceQueue.Enqueue(line); };
+            Tracing.Sink = (level, area, text) => { var at = DateTime.Now; var line = new LogLine { Time = at.ToString("HH:mm:ss"), Level = level, Source = area, Text = text }; Journal.Enqueue(at, line); if (_traceQueue.Count < 2000) _traceQueue.Enqueue(line); };
             _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
         }
         if (Cfg.OpenFolder.Length > 0) _trail.AddRange(Cfg.OpenFolder.Split('\n', StringSplitOptions.RemoveEmptyEntries));   // the folder that was open at the last exit
@@ -165,7 +165,7 @@ public sealed class MainVM : Obs
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { _endReason = "lost"; Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
-        if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => _fileQueue.Enqueue((DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s })); }
+        if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => Journal.Enqueue(DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s }); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
         ConnectSelectedCmd = Cmd.Async(async () =>
         {
@@ -505,7 +505,7 @@ public sealed class MainVM : Obs
         try { Task.WaitAll(new[] { tunnel, sharing }, TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
         Log("INFO", "app", $"Выход: подключение и Zapret — {(tunnelMs >= 0 ? tunnelMs + " мс" : "не успели за 8 с")}; раздача обновлений — {(sharingMs >= 0 ? sharingMs + " мс" : "не успела за 8 с")}");
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
-        FlushFile();   // the last lines (the whole exit) must be on disk before the process ends
+        if (_persist) Journal.FlushAndWait(TimeSpan.FromSeconds(3));   // the last lines (the whole exit) must be on disk before the process ends: the one place that waits
     }
 
     /// The cores of the app with the versions the real core manifest of the bundle pins (`sources[].version`), and whether each file is there.
@@ -1299,7 +1299,7 @@ public sealed class MainVM : Obs
     {
         var line = new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }; _logs.Add(line); AddRecent(line); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
         if (!_logPause && Passes(line)) _pendingVisible.Add(line);
-        if (_persist) _fileQueue.Enqueue((DateTime.Now, line));
+        if (_persist) Journal.Enqueue(DateTime.Now, line);
         _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
     }
 
@@ -1307,6 +1307,8 @@ public sealed class MainVM : Obs
 
     /// On the window thread, four times a second: the new lines go to the list, the list keeps the last `LogWindow`, and the lines wait in the file queue for the writer.
     readonly System.Collections.Concurrent.ConcurrentQueue<LogLine> _traceQueue = new();
+    /// Measurement runs only (tools/win10_biglist.ps1): one flush of the journal queue, timed.
+    public void FlushLogsNow() => FlushLogs();
     void FlushLogs()
     {
         FlushFile();
@@ -1321,26 +1323,9 @@ public sealed class MainVM : Obs
 
     /// The journal also goes to `logs\app.log` (two files of up to 2 MB), so a problem can be examined after the window is gone. Core output is already redacted. Lines wait in a queue and are written in batches by `FlushFile` on a thread-pool thread:
     /// the redaction and the file work of every line used to run on the window thread.
-    readonly System.Collections.Concurrent.ConcurrentQueue<(DateTime at, LogLine line)> _fileQueue = new();
-    void FlushFile()
-    {
-        if (!_persist || _fileQueue.IsEmpty) return;
-        Task.Run(() =>
-        {
-            lock (_fileGate)
-                try
-                {
-                    var text = new System.Text.StringBuilder();
-                    while (_fileQueue.TryDequeue(out var item)) text.Append($"{item.at:yyyy-MM-dd HH:mm:ss.fff} {item.line.Level,-5} {item.line.Source,-8} {LogRedactor.Shared.Registry.Redact(item.line.Text)}{Environment.NewLine}");
-                    if (text.Length == 0) return;
-                    Directory.CreateDirectory(_paths.LogDirectory); var f = Path.Combine(_paths.LogDirectory, "app.log");
-                    if (File.Exists(f) && new FileInfo(f).Length > 2 * 1024 * 1024) File.Move(f, Path.Combine(_paths.LogDirectory, "app.1.log"), true);
-                    File.AppendAllText(f, text.ToString());
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }).Wait(TimeSpan.FromSeconds(3));
-    }
-    readonly object _fileGate = new();
+    JournalWriter? _journal;
+    JournalWriter Journal => _journal ??= new JournalWriter(_paths.LogDirectory, text => LogRedactor.Shared.Registry.Redact(text));
+    void FlushFile() { if (_persist && Journal.Pending) _ = Journal.Flush(); }   // starts the write and goes on: the window thread never waits for the disk
     readonly DiagnosticsExport _diag = new(LogRedactor.Shared);
 
     /// The archive for support (`diagnostics-<time>.zip` in the logs folder): the redacted state, the journal, the install/start logs. Secrets and server addresses never enter it.

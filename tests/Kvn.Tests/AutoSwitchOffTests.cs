@@ -77,4 +77,50 @@ public class AutoSwitchOffTests
         var r = await RunAsync(new SupervisorSettings(AutoSwitch: true, FreshAnswerSeconds: 2), TimeSpan.FromSeconds(45));
         Assert.True(r.Switched.Count >= 1, "with a 2 s wait the silent line must still be left for the other one"); Assert.Contains("line-B", r.Switched[0]);
     }
+
+    // ---- the settled-line rule on a TCP line: a real local Xray (VLESS over TCP) is the active line, it runs long enough to count as settled, then it is killed ----
+    sealed class LocalXray : IDisposable
+    {
+        readonly Process _p; readonly string _work; public string Link { get; }
+        public LocalXray(CoreBundle bundle, string label)
+        {
+            _work = Path.Combine(Path.GetTempPath(), "kvn-asx-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(Path.Combine(_work, "srv"));
+            int port; { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop(); } var id = Guid.NewGuid().ToString();
+            var cfg = new System.Text.Json.Nodes.JsonObject { ["log"] = new System.Text.Json.Nodes.JsonObject { ["loglevel"] = "warning" }, ["inbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "vless", ["settings"] = new System.Text.Json.Nodes.JsonObject { ["decryption"] = "none", ["clients"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = id }) }, ["streamSettings"] = new System.Text.Json.Nodes.JsonObject { ["network"] = "tcp", ["security"] = "none" } }), ["outbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["protocol"] = "freedom" }) };
+            File.WriteAllText(Path.Combine(_work, "server.json"), cfg.ToJsonString()); var exe = Path.Combine(_work, "srv", "xray.exe"); File.Copy(bundle.Xray, exe);
+            _p = Process.Start(new ProcessStartInfo(exe, $"run -c \"{Path.Combine(_work, "server.json")}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true })!;
+            for (int i = 0; i < 50; i++) { try { using var t = new System.Net.Sockets.TcpClient(); t.Connect(System.Net.IPAddress.Loopback, port); break; } catch (System.Net.Sockets.SocketException) { Thread.Sleep(100); } }
+            Assert.False(_p.HasExited, "the real Xray server did not start"); Link = $"vless://{id}@127.0.0.1:{port}?type=tcp&security=none&encryption=none#{label}";
+        }
+        public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
+        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
+    }
+
+    static async Task<List<string>> SettledAsync(SupervisorSettings settings, TimeSpan watch)
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var d = Path.Combine(Path.GetTempPath(), "kvn-asxp-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        using var a = new LocalXray(bundle, "line-A"); using var b = new LocalXray(bundle, "line-B");
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sa = lib.AddLink(a.Link); lib.AddLink(b.Link);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) };
+        var switched = new List<string>(); sup.Switched += (s, why) => { lock (switched) switched.Add(s.Name + " | " + why); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await sup.ConnectAsync(sa, TunnelMode.Proxy, manual: false, ct: cts.Token);   // not a manual hold: the settled rule may replace it
+        await Task.Delay(TimeSpan.FromSeconds(settings.FreshWindowSeconds + 8));   // past the fresh window and the TCP warm-up: the line is settled
+        a.Kill(); var clock = Stopwatch.StartNew(); while (clock.Elapsed < watch) { await Task.Delay(500); lock (switched) if (settings.AutoSwitch && switched.Count > 0) break; }
+        await sup.DisconnectAsync(); lock (switched) return switched.ToList();
+    }
+
+    [RealCoreFact]
+    public async Task A_settled_line_that_goes_silent_is_replaced_after_the_dead_link_time_with_the_switch_on()
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8), TimeSpan.FromSeconds(60));
+        Assert.True(s.Count >= 1, "a settled TCP line that went silent was not replaced"); Assert.Contains("line-B", s[0]); Assert.Contains("недоступен", s[0]);   // the reason is the settled rule's («активный сервер недоступен N с»), not the fast leave
+    }
+
+    [RealCoreFact]
+    public async Task A_settled_line_that_goes_silent_is_kept_with_the_switch_off()
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: false, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8), TimeSpan.FromSeconds(40));
+        Assert.True(s.Count == 0, "the app replaced a settled line although the switch is off: " + string.Join("; ", s));
+    }
 }

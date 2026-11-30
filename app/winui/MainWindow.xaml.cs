@@ -435,6 +435,11 @@ public sealed partial class MainWindow : Window
                 var steps = new List<double>(); for (int i = 0; i < 60; i++) { double dx = i % 2 == 0 ? 40 : -40; steps.Add(await UntilIdle(() => Kvn.Ui.Pages.ServersPage.ApplyDrag(cols, c, startW, right, dx))); }
                 steps.Sort(); File.AppendAllText(log, $"{bigCount} servers, DRAG of a column edge, one pointer move until idle: median {steps[steps.Count / 2]:0.0} ms, 95th {steps[(int)(steps.Count * 0.95)]:0.0} ms, worst {steps[^1]:0.0} ms ({1000.0 / Math.Max(1, steps[steps.Count / 2]):0} moves per second at the median)\n");
             }
+            {   // a burst of journal lines into the OPEN Logs page (a connect writes hundreds): the flush on the window thread and the list reacting to it, until idle
+                Open("logs"); await Task.Delay(1200); var times = new List<double>();
+                for (int round = 0; round < 6; round++) { for (int i = 0; i < 400; i++) _vm.Log("INFO", "bench", $"строка журнала {round}/{i}: подключение, разбор ответа, проверка связи"); times.Add(await UntilIdle(() => _vm.FlushLogsNow())); await Task.Delay(300); }
+                times.Sort(); File.AppendAllText(log, $"{bigCount} servers, JOURNAL burst of 400 lines into the open Logs page, flush until idle: median {times[times.Count / 2]:0} ms, worst {times[^1]:0} ms\n");
+            }
             File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")
