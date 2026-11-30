@@ -36,8 +36,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ServerIpv6First { get; set; } = true;
     /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
     public string StrictFamily { get; set; } = "";
-    /// Asked at every connect: a shorter wait for the first request through a NaiveProxy key (null = the full wait), given when another line can be tried (`ConnectionSupervisor`).
-    public Func<StoredServer, TimeSpan?>? NaiveReadyLimit { get; set; }
+    /// Asked at every connect: true when another line can be tried, so a line that answers nothing is left sooner (the first request through a NaiveProxy key waits 5 s, the WireGuard handshake of Amnezia 8 s; the full waits otherwise). Hysteria needs no short wait: its start does not touch the server.
+    public Func<StoredServer, bool>? ShortStart { get; set; }
     /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
     public bool AppsIpv4Only { get; set; } = true;
     /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
@@ -326,7 +326,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = NaiveReadyLimit?.Invoke(server) ?? ConnectionSession.DefaultNaiveReadyWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReady : ConnectionSession.DefaultNaiveReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? LineFailover.StartReadyAmnezia : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();

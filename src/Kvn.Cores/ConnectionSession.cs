@@ -373,7 +373,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public int? PinnedFamily { get; private set; }
 
     /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
-    public static readonly TimeSpan AmneziaHandshakeWait = TimeSpan.FromSeconds(12);
+    public static readonly TimeSpan DefaultAmneziaHandshakeWait = TimeSpan.FromSeconds(12);
+    /// The wait of THIS connect for the WireGuard handshake: shortened by the supervisor while another line can be tried (the same rule as `NaiveReadyWait`).
+    public TimeSpan AmneziaHandshakeWait { get; set; } = DefaultAmneziaHandshakeWait;
 
     /// zapret-amnezia.exe: the config goes to its stdin as one JSON line, it answers with JSON-line events; the loopback SOCKS5 relay is its front.
     async Task StartAmneziaAsync(JsonObject sc, CancellationToken ct)
@@ -445,7 +447,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         // The handshake is lazy: it starts with the first traffic, so send some. The wave only triggers it; the helper's own stats prove it.
         foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
+        var handshakeClock = System.Diagnostics.Stopwatch.StartNew();
         await Await(handshake.Task, AmneziaHandshakeWait, "Amnezia (рукопожатие WireGuard)");
+        Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
     }
 
     /// sing-box front. In TUN mode: honour the restart gap, wait for the adapter, and retry a few times while Windows releases the previous one.

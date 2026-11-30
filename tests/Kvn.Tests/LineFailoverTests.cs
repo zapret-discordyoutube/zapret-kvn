@@ -68,11 +68,11 @@ public class LineFailoverTests
         foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
         var paths = new AppPaths(d, Path.Combine(d, "data")); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var settings = new SupervisorSettings();
         using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) }; var first = lib.State.Servers[0];
-        Assert.NotNull(svc.NaiveReadyLimit); Assert.Equal(LineFailover.StartReady, svc.NaiveReadyLimit!(first));                       // another line exists: the line that answers nothing is left in seconds
+        Assert.NotNull(svc.ShortStart); Assert.True(svc.ShortStart!(first));                                                          // another line exists: the line that answers nothing is left in seconds
         foreach (var other in lib.State.Servers.Skip(1)) sup.Book.NoteFailure(other.Id, DateTime.UtcNow);
-        Assert.Null(svc.NaiveReadyLimit!(first));                                                                                      // every other line is in back-off: the full wait, nothing to go on with
-        settings = new SupervisorSettings(AutoSwitch: false); Assert.Null(svc.NaiveReadyLimit!(first));                                 // automatic switching off: the full wait
-        Assert.True(LineFailover.StartReady < Kvn.Cores.ConnectionSession.DefaultNaiveReadyWait);
+        Assert.False(svc.ShortStart!(first));                                                                                         // every other line is in back-off: the full wait, nothing to go on with
+        settings = new SupervisorSettings(AutoSwitch: false); Assert.False(svc.ShortStart!(first));                                    // automatic switching off: the full wait
+        Assert.True(LineFailover.StartReady < Kvn.Cores.ConnectionSession.DefaultNaiveReadyWait); Assert.True(LineFailover.StartReadyAmnezia < Kvn.Cores.ConnectionSession.DefaultAmneziaHandshakeWait); Assert.True(LineFailover.StartReadyAmnezia > LineFailover.StartReady);
     }
 }
 

@@ -40,7 +40,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null);
-        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.NaiveReadyLimit = StartReadyFor;
+        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted;
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token));
     }
 
@@ -73,12 +73,12 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     int _startLine = 1;
-    /// The wait for the first request through a NaiveProxy key at this connect: short while another line can be tried (the failed one goes on to the next), the full wait on the last line or when there is no other line.
-    TimeSpan? StartReadyFor(StoredServer server)
+    /// Whether the start waits of THIS connect are short: while another line can be tried (the failed one goes on to the next); the full waits on the last line of the click or when there is no other line.
+    bool ShortStartWanted(StoredServer server)
     {
-        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || _startLine >= LineFailover.StartFallbackLines) return null;
-        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return null;
-        return PickNext(servers, server.Id, _health, _book) is null ? null : LineFailover.StartReady;
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || _startLine >= LineFailover.StartFallbackLines) return false;
+        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
+        return PickNext(servers, server.Id, _health, _book) is not null;
     }
 
     bool StartFallbackPossible(Exception e, int lines)
