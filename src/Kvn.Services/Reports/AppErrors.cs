@@ -64,7 +64,9 @@ public static class AppErrors
         return found;
     }
 
-    public static AppError? CrashOf(Exception error) { var code = Code("crash", error.GetType().Name); return code is null ? null : new AppError(StepCrash, code, FramesOf(error)); }
+    /// A task nobody awaited fails as an `AggregateException` with no stack of its own: such a report said nothing (8-10 of them per session on the owner's PC, 2026-12-01). The report names the exception inside it and takes its frames.
+    public static Exception Innermost(Exception error) => error is AggregateException aggregate ? aggregate.Flatten().InnerExceptions.FirstOrDefault() is { } inner ? Innermost(inner) : error : error;
+    public static AppError? CrashOf(Exception error) { error = Innermost(error); var code = Code("crash", error.GetType().Name); return code is null ? null : new AppError(StepCrash, code, FramesOf(error)); }
 
     /// A start that failed before any server was chosen: the core's own code (`runtime-errors.json`), `port:bind` for a local port conflict; the text itself is only classified here, never sent.
     public static AppError StartErrorOf(Exception? error)

@@ -274,3 +274,23 @@ public class PingVerdictTests
         finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }
 }
+
+/// The owner's PC reported `ArgumentException` in `MainVM.AddRecent` (called from `FlushLogs`) for versions 0.9.0.34, .35 and .36: the list shown on the dashboard was changed from a nested notification and from other threads. Now it is changed in one place, on the window thread.
+[Xunit.Collection("KVN_SHOT_DATA")]
+public class RecentEventsTests
+{
+    [Fact]
+    public async Task Lines_logged_from_many_threads_at_once_end_up_as_the_newest_five_and_never_throw()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "kvn-recent-" + Guid.NewGuid().ToString("N")[..8]); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", data);
+        var vm = new MainVM(a => a(), persist: false);
+        try
+        {
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(t => Task.Run(() => { for (int i = 0; i < 200; i++) vm.Log("INFO", "core", $"поток {t}, строка {i}"); })));
+            vm.FlushLogsNow(); Assert.InRange(vm.Recent.Count, 1, 5); Assert.False(vm.NoRecent);
+            vm.Log("INFO", "core", "самая новая"); vm.FlushLogsNow(); Assert.Equal("самая новая", vm.Recent[0].Text); Assert.True(vm.Recent.Count <= 5);
+            Assert.Equal(vm.Recent.Count, vm.Recent.Select(l => l).Distinct().Count());   // no line twice
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+}

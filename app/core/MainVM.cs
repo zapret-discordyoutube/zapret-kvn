@@ -119,7 +119,7 @@ public sealed class MainVM : Obs
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n);
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } };
-        if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => AppErrors.NoteCrash(e.Exception); _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
+        if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + " в " + string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
@@ -1381,6 +1381,7 @@ public sealed class MainVM : Obs
     void FlushLogs()
     {
         FlushFile();
+        DrainRecent();
         while (_traceQueue.TryDequeue(out var traced)) { _logs.Add(traced); AddRecent(traced); if (!_logPause && Passes(traced)) _pendingVisible.Add(traced); }
         if (_logs.Count > 600) _logs.RemoveRange(0, 100);
         if (_pendingVisible.Count == 0) return;
@@ -1436,7 +1437,23 @@ public sealed class MainVM : Obs
     {
         if (TechnicalSources.Contains(line.Source) || line.Level == "DEBUG") return;
         if (line.Source == "core" && (line.Text.StartsWith("Подключаюсь к серверу", StringComparison.Ordinal) || line.Text.StartsWith("sing-box запущен", StringComparison.Ordinal) || line.Text.EndsWith(" запущен", StringComparison.Ordinal) || line.Text.StartsWith("соединение поднято", StringComparison.Ordinal) || line.Text.StartsWith("К серверу по", StringComparison.Ordinal) || line.Text.StartsWith("стоп:", StringComparison.Ordinal))) return;
-        Recent.Insert(0, line); while (Recent.Count > 5) Recent.RemoveAt(Recent.Count - 1); Raise(nameof(NoRecent));
+        _recentIn.Enqueue(line);   // the bound list is changed in ONE place, on the window thread (the owner's PC reported `ArgumentException` in `AddRecent` for versions 0.9.0.34, .35 and .36: the list was changed from a nested notification and from other threads)
+    }
+    readonly System.Collections.Concurrent.ConcurrentQueue<LogLine> _recentIn = new();
+    /// Applies the lines that arrived since the last flush to the five shown (newest first), once, never from inside a change notification of the same list.
+    bool _recentBusy;
+    void DrainRecent()
+    {
+        if (_recentBusy || _recentIn.IsEmpty) return; _recentBusy = true;
+        try
+        {
+            var arrived = new List<LogLine>(); while (_recentIn.TryDequeue(out var l)) arrived.Add(l);
+            var next = arrived.AsEnumerable().Reverse().Concat(Recent).Take(5).ToList(); if (next.SequenceEqual(Recent)) return;
+            for (int i = 0; i < next.Count; i++) { if (i < Recent.Count) { if (!ReferenceEquals(Recent[i], next[i])) Recent[i] = next[i]; } else Recent.Add(next[i]); }
+            while (Recent.Count > next.Count) Recent.RemoveAt(Recent.Count - 1);
+            Raise(nameof(NoRecent));
+        }
+        finally { _recentBusy = false; }
     }
 
     // ---------- about ----------

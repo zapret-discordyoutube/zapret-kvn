@@ -114,6 +114,17 @@ public class AppErrorsTests
         try { Assert.Equal("tls", await Class(() => http.GetAsync($"https://127.0.0.1:{((IPEndPoint)plain.LocalEndpoint).Port}/"))); } finally { plain.Stop(); }
     }
 
+    /// 8-10 reports per session of the owner's PC said only `crash:AggregateException` with no frames: a task nobody awaited failed, and the wrapper has no stack of its own. The report must name what failed inside it.
+    [Fact]
+    public void A_forgotten_task_that_failed_is_reported_by_the_exception_inside_it_with_its_frames()
+    {
+        Exception inner; try { Throw(); inner = null!; } catch (Exception e) { inner = e; }
+        var wrapped = new AggregateException(new AggregateException(inner));   // a task of a task: the wrapper twice
+        var crash = AppErrors.CrashOf(wrapped)!; Assert.Equal("crash:InvalidOperationException", crash.Code); Assert.Contains(crash.FramesOrEmpty, f => f.Contains(nameof(Throw)));
+        Assert.Same(inner, AppErrors.Innermost(wrapped)); Assert.Same(inner, AppErrors.Innermost(inner));   // a plain exception stays itself
+        var empty = new AggregateException(); Assert.Same(empty, AppErrors.Innermost(empty));              // nothing inside: nothing to unwrap
+    }
+
     [Fact]
     public void A_crash_gets_a_code_and_only_the_frames_of_this_app_and_the_sink_keeps_the_early_ones()
     {
