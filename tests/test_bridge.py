@@ -390,6 +390,17 @@ class ReleaseToolsTests(BridgeCase):
         with self.assertRaises(runner.ReleaseError):
             runner.verify_bridge_in_list(built["files"], wrong)
 
+    def test_held_cores_equal_the_latest_release_of_this_line(self):
+        """Real repository data: the lock and core inputs of HEAD against the real tag of the latest release."""
+        runner = _load_script("release_windows")
+        try:
+            tag = runner.latest_stable_tag()
+        except runner.ReleaseError:
+            self.skipTest("no release tag in this checkout")
+        if subprocess.run(["git", "rev-parse", "-q", "--verify", tag], cwd=ROOT, capture_output=True).returncode:
+            self.skipTest("tag not fetched")
+        runner.verify_cores_held()
+
     def test_runner_refuses_a_payload_with_a_stray_file_or_a_changed_setup(self):
         runner = _load_script("release_windows")
         (self.payload / "extra.txt").write_text("x", encoding="utf-8")

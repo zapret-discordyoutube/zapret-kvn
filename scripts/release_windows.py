@@ -483,6 +483,33 @@ def refresh_stable_core_lock(*, write: bool) -> None:
     run(command)
 
 
+# Mode for the bridge release (owner decision 2026-12-01, "ship the locked cores"): the last Python
+# release changes no core, so the check "the newest upstream core is verified and locked" and the lock
+# rewrite are skipped, and the cores in the lock must be EXACTLY those of the latest published release.
+# Everything else about the release (tests, gates, signing, store, tags) is unchanged.
+HELD_CORE_SOURCE_IGNORED = ("runetfreedom-routing-data",)  # data snapshot, not a core
+HOLD_CORE_PATHS = ("core-patches", "runtime/amnezia/go.mod", "runtime/amnezia/go.sum")
+
+
+def verify_cores_held() -> None:
+    """The locked cores equal those of the latest published release of this line."""
+    tag = latest_stable_tag()
+
+    def cores(text: str) -> dict[str, Any]:
+        lock = json.loads(text)
+        lock["sources"] = [item for item in lock.get("sources", []) if item.get("id") not in HELD_CORE_SOURCE_IGNORED]
+        return lock
+
+    previous = cores(output(["git", "show", f"{tag}:scripts/core-lock.windows-x64.json"]))
+    current = cores(CORE_LOCK_PATH.read_text(encoding="utf-8"))
+    if previous != current:
+        raise ReleaseError(f"--hold-cores: the locked cores differ from {tag}; refusing")
+    changed = output(["git", "diff", "--name-only", tag, "HEAD", "--", *HOLD_CORE_PATHS])
+    if changed:
+        raise ReleaseError(f"--hold-cores: core inputs changed since {tag}: {changed.splitlines()[:5]}")
+    log(f"cores held: the lock equals {tag} apart from the routing-data snapshot")
+
+
 def refresh_stable_geoip_lock(*, write: bool) -> None:
     python = sys.executable
     if write:
@@ -497,7 +524,7 @@ def refresh_stable_geoip_lock(*, write: bool) -> None:
     run([python, "scripts/prepare_geoip.py", "--refresh" if write else "--check"])
 
 
-def prepare_source(version: str) -> str:
+def prepare_source(version: str, hold_cores: bool = False) -> str:
     require_clean_main()
     run(["git", "fetch", "origin", "main", "--tags"])
     local_head = output(["git", "rev-parse", "HEAD"])
@@ -513,7 +540,9 @@ def prepare_source(version: str) -> str:
     try:
         freeze_path = ROOT / "core-release-freeze.json"
         freeze = json.loads(freeze_path.read_text(encoding="utf-8")) if freeze_path.exists() else None
-        if freeze is not None and freeze.get("releases", {}).get("windows") == version:
+        if hold_cores:
+            verify_cores_held()
+        elif freeze is not None and freeze.get("releases", {}).get("windows") == version:
             if __package__:
                 from .check_core_release_freeze import verify
             else:
@@ -1185,9 +1214,12 @@ def publish_telegram(version: str, changes: list[str]) -> None:
         raise ReleaseError("Telegram publisher did not record the stable installer")
 
 
-def preflight(version: str | None, changes: list[str], telegram: bool) -> str:
+def preflight(version: str | None, changes: list[str], telegram: bool, hold_cores: bool = False) -> str:
     version = validate_next_stable_version(release_base(latest_stable_tag()), version)
-    refresh_stable_core_lock(write=False)
+    if hold_cores:
+        verify_cores_held()
+    else:
+        refresh_stable_core_lock(write=False)
     refresh_stable_geoip_lock(write=False)
     Forgejo.load()
     run(["ssh", WINDOWS_HOST, "powershell", "-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], capture=True, timeout=30)
@@ -1236,6 +1268,7 @@ def load_or_create_state(args: argparse.Namespace, changes: list[str]) -> dict[s
         "changes": changes,
         "telegram": not args.no_telegram,
         "bridge_dir": str(Path(args.bridge_dir).resolve()) if args.bridge_dir else "",
+        "hold_cores": bool(args.hold_cores),
     }
     atomic_json(STATE_PATH, state)
     return state
@@ -1296,7 +1329,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     if args.preflight:
         if args.bridge_dir:
             validate_bridge_dir(args.bridge_dir)
-        version = preflight(args.version, changes, not args.no_telegram)
+        version = preflight(args.version, changes, not args.no_telegram, args.hold_cores)
         return {"status": "ready", "version": version}
 
     state = load_or_create_state(args, changes)
@@ -1324,7 +1357,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 )
             log(f"recovered already-pushed release source {commit}")
         else:
-            commit = prepare_source(version)
+            commit = prepare_source(version, bool(state.get("hold_cores")))
         mark_phase(state, "source_prepared", commit=commit)
     elif not phase_done(state, "tag_pushed"):
         # A gate can fail because of the release source itself, and the only
@@ -1473,6 +1506,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--bridge-dir",
         metavar="DIR",
         help="make this the bridge release: DIR holds bridge.json and the signed setup of the new app",
+    )
+    parser.add_argument(
+        "--hold-cores",
+        action="store_true",
+        help="bridge release only: ship the locked cores (equal to the latest release) without the upstream currency check",
     )
     parser.add_argument(
         "--stop-after",
