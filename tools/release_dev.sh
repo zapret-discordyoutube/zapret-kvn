@@ -26,8 +26,8 @@ FILES="package-$ASM.pack update-manifest.json"; [ -n "$LIGHT" ] || FILES="$FILES
 for f in $FILES; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
 step "publish"
 python3 tools/publish_release.py --channel dev --tag "v$VER" --dir "$DIR" --notes "$NOTES" | tail -6
+INSTALLER="$DIR/ZapretKVN-Setup-$VER.exe"; if [ -f "$INSTALLER" ]; then python3 tools/announce_release.py dev "$VER" "$NOTES" --file "$INSTALLER"; else python3 tools/announce_release.py dev "$VER" "$NOTES"; fi || echo "(the announcement in the channel failed: send it by hand with tools/announce_release.py; the release itself is published)"
 rm -rf "$DIR"
-python3 tools/announce_release.py dev "$VER" "$NOTES" || echo "(the announcement in the channel failed: send it by hand with tools/announce_release.py; the release itself is published)"
 step "published; the self-update proof $PREV -> $VER runs in the background (/tmp/release-$VER.proof.log)"
 sed -i "s/\$Old = '[^']*', \[string\]\$ExpectVersion = '[^']*'/\$Old = '$PREV', [string]\$ExpectVersion = '$ASM'/" tools/win10_auto_update_real.ps1
 nohup sh tools/win10_admin_ps1.sh tools/win10_auto_update_real.ps1 'C:\Users\privacy\kvn-auto-update-log.txt' AUTOUPDATEDONE 420 > "/tmp/release-$VER.proof.log" 2>&1 &

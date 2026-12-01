@@ -25,6 +25,8 @@ ALLOWED_LINK_PREFIXES = (
 MAX_POST = 3800          # Telegram's limit is 4096 characters; the rest is headroom for the entry-link rewrite
 MAX_NOTES_INPUT = 20000
 MAX_LINKS = 6
+#: The installer that may be attached to a post: one file of the project's own name, from the folder the release tool copied it to (never a path from the request).
+FILE_NAME = re.compile(r"^ZapretKVN-Setup-\d+\.\d+\.\d+(?:-dev\d+)?\.exe$")
 
 
 class AnnounceError(ValueError):
@@ -68,7 +70,7 @@ def build_post(channel: str, version: str, notes_markdown: str, links: list[tupl
     return "\n\n".join(p for p in parts if p)
 
 
-def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], bool, bool]:
+def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], bool, bool, str]:
     if not isinstance(payload, dict):
         raise AnnounceError("JSON object expected")
     channel = payload.get("channel")
@@ -91,7 +93,10 @@ def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], boo
         if not 1 <= len(label) <= 40 or "\n" in label or not url.startswith(ALLOWED_LINK_PREFIXES) or any(c in url for c in " \n\r\t"):
             raise AnnounceError("a link must be a release page of the project")
         links.append((label, url))
-    return channel, version, notes, links, bool(payload.get("dry_run")), bool(payload.get("force"))
+    file = payload.get("file", "")
+    if file and (not isinstance(file, str) or not FILE_NAME.match(file)):
+        raise AnnounceError("file is the installer: ZapretKVN-Setup-<version>.exe")
+    return channel, version, notes, links, bool(payload.get("dry_run")), bool(payload.get("force")), file or ""
 
 
 def _load(path: Path) -> dict:
@@ -108,21 +113,44 @@ async def announce_from_local_payload(
     send: Callable[[str], Awaitable[int]],
     state_path: Path,
     rewrite: Callable[[str], str] = lambda text: text,
+    send_file: Callable[[Path, str, int], Awaitable[int]] | None = None,
+    files_dir: Path | None = None,
 ) -> dict:
-    """Validate, build the post, and (unless `dry_run`) send it once. `send` takes the final text and returns the message id; `rewrite` is the entry-link rewrite of the channel posts."""
-    channel, version, notes, links, dry_run, force = validate(payload)
+    """Validate, build the post, and (unless `dry_run`) send it once. `send` takes the final text and returns the message id; `rewrite` is the entry-link rewrite of the channel posts.
+    With `file` (the installer, found in `files_dir`) the installer is sent as a reply to the post, once; a post that went out without its file gets the file later (status `file-attached`)."""
+    channel, version, notes, links, dry_run, force, file = validate(payload)
     text = rewrite(build_post(channel, version, notes, links))
     if len(text) > 4096:
         raise AnnounceError("the post is longer than Telegram allows")
+    path = None
+    if file:
+        if send_file is None or files_dir is None:
+            raise AnnounceError("this bot cannot attach files")
+        path = files_dir / file
+        if not path.is_file():
+            raise AnnounceError(f"the installer {file} is not in the folder of the release tool")
     if dry_run:
-        return {"status": "dry-run", "channel": channel, "version": version, "length": len(text), "text": text}
+        return {"status": "dry-run", "channel": channel, "version": version, "length": len(text), "text": text, "file": file or None, "file_bytes": path.stat().st_size if path else None}
     state = _load(state_path)
     done = state.setdefault("announced", {}).setdefault(channel, {})
-    if version in done and not force:
-        return {"status": "already-announced", "channel": channel, "version": version, "message_id": done[version].get("message_id")}
-    message_id = await send(text)
+
+    def save() -> None:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = state_path.with_suffix(".tmp"); tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"); tmp.replace(state_path)
+
     from datetime import datetime
-    done[version] = {"message_id": message_id, "at": datetime.now().astimezone().isoformat(timespec="seconds")}
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = state_path.with_suffix(".tmp"); tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"); tmp.replace(state_path)
-    return {"status": "sent", "channel": channel, "version": version, "message_id": message_id, "length": len(text)}
+    now = lambda: datetime.now().astimezone().isoformat(timespec="seconds")
+    entry = done.get(version)
+    if entry is not None and not force:
+        if path is not None and "file_message_id" not in entry:
+            caption = f"📎 Установщик {LABELS[channel]} {version} для Windows 10/11 (64-бит)"
+            entry["file_message_id"] = await send_file(path, caption, entry["message_id"]); entry["file"] = file; save()
+            return {"status": "file-attached", "channel": channel, "version": version, "message_id": entry["message_id"], "file_message_id": entry["file_message_id"]}
+        return {"status": "already-announced", "channel": channel, "version": version, "message_id": entry.get("message_id"), "file_message_id": entry.get("file_message_id")}
+    message_id = await send(text)
+    done[version] = {"message_id": message_id, "at": now()}; save()
+    result = {"status": "sent", "channel": channel, "version": version, "message_id": message_id, "length": len(text)}
+    if path is not None:
+        caption = f"📎 Установщик {LABELS[channel]} {version} для Windows 10/11 (64-бит)"
+        done[version]["file_message_id"] = await send_file(path, caption, message_id); done[version]["file"] = file; save(); result["file_message_id"] = done[version]["file_message_id"]
+    return result

@@ -62,6 +62,25 @@ class SendTests(unittest.TestCase):
             r, sent = self.run_it(payload(version="0.9.0-dev21"), state); self.assertEqual("sent", r["status"])
             self.assertEqual({"0.9.0-dev20", "0.9.0-dev21"}, set(json.loads(state.read_text())["announced"]["dev"]))
 
+    def test_the_installer_is_attached_as_a_reply_once_and_a_post_without_it_gets_it_later(self):
+        notes = (NOTES / "dev20-notes.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d); (folder / "ZapretKVN-Setup-0.9.0-dev20.exe").write_bytes(b"MZ" + b"\0" * 100); state = folder / "state.json"; sent_text, sent_files = [], []
+            async def send(text): sent_text.append(text); return 7
+            async def send_file(path, caption, reply_to): sent_files.append((path.name, caption, reply_to)); return 8
+            run = lambda payload: asyncio.run(a.announce_from_local_payload(payload, send=send, state_path=state, send_file=send_file, files_dir=folder))
+            base = {"channel": "dev", "version": "0.9.0-dev20", "notes": notes, "links": LINKS}
+            dry = run({**base, "file": "ZapretKVN-Setup-0.9.0-dev20.exe", "dry_run": True}); self.assertEqual("dry-run", dry["status"]); self.assertEqual(102, dry["file_bytes"]); self.assertEqual([], sent_files)
+            # a post without a file, then the file later
+            self.assertEqual("sent", run(base)["status"]); self.assertEqual([], sent_files)
+            later = run({**base, "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("file-attached", later["status"]); self.assertEqual([("ZapretKVN-Setup-0.9.0-dev20.exe", sent_files[0][1], 7)], sent_files); self.assertEqual(8, later["file_message_id"])
+            again = run({**base, "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("already-announced", again["status"]); self.assertEqual(1, len(sent_files)); self.assertEqual(1, len(sent_text))   # neither is sent twice
+            # a new version with its file in one go
+            both = run({**base, "version": "0.9.0-dev21", "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("sent", both["status"]); self.assertEqual(2, len(sent_files)); self.assertIn("Установщик Dev 0.9.0-dev21", sent_files[1][1])
+            for bad in ("../evil.exe", "setup.exe", "ZapretKVN-Setup-0.9.0-dev20.exe.bat", "C:\\x\\ZapretKVN-Setup-0.9.0-dev20.exe"):
+                with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": bad})
+            with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": "ZapretKVN-Setup-0.9.0-dev99.exe"})   # not in the folder
+
     def test_a_failed_send_records_nothing_and_the_rewrite_is_applied_to_the_final_text(self):
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / "state.json"
