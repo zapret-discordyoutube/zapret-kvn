@@ -214,7 +214,8 @@ def push_bridge_to_windows(bridge: dict[str, Any] | None) -> None:
     run(
         ["ssh", WINDOWS_HOST, "powershell", "-NoProfile", "-Command",
          f"Remove-Item -LiteralPath '{remote}' -Recurse -Force -ErrorAction SilentlyContinue; "
-         + ("New-Item -ItemType Directory -Force -Path '" + remote + "' | Out-Null" if bridge else "")],
+         # ssh lands in cmd.exe: a pipe here would be cmd's, so no `| Out-Null`.
+         + ("$null = New-Item -ItemType Directory -Force -Path '" + remote + "'" if bridge else "")],
         timeout=120,
     )
     if bridge is None:
