@@ -325,7 +325,9 @@ def prune_release_archives(version: str) -> None:
 
 
 def latest_stable_tag() -> str:
-    tags = output(["git", "tag", "--list", "v[0-9]*.[0-9]*.[0-9]*"]).splitlines()
+    # Only tags of THIS line: the repository also carries the tags of the new app (v0.9.x, its own history),
+    # which must never become the base of a Python version number.
+    tags = output(["git", "tag", "--list", "v[0-9]*.[0-9]*.[0-9]*", "--merged", "HEAD"]).splitlines()
     parsed: list[tuple[tuple[int, int, int], str]] = []
     for tag in tags:
         if not tag.strip():
