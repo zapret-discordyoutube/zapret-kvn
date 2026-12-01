@@ -62,7 +62,7 @@ class SendTests(unittest.TestCase):
             r, sent = self.run_it(payload(version="0.9.0-dev21"), state); self.assertEqual("sent", r["status"])
             self.assertEqual({"0.9.0-dev20", "0.9.0-dev21"}, set(json.loads(state.read_text())["announced"]["dev"]))
 
-    def test_the_installer_is_attached_as_a_reply_once_and_a_post_without_it_gets_it_later(self):
+    def test_the_installer_is_one_message_with_the_post_as_caption_and_an_old_text_post_gets_it_as_a_reply(self):
         notes = (NOTES / "dev20-notes.md").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as d:
             folder = Path(d); (folder / "ZapretKVN-Setup-0.9.0-dev20.exe").write_bytes(b"MZ" + b"\0" * 100); state = folder / "state.json"; sent_text, sent_files = [], []
@@ -76,7 +76,8 @@ class SendTests(unittest.TestCase):
             later = run({**base, "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("file-attached", later["status"]); self.assertEqual([("ZapretKVN-Setup-0.9.0-dev20.exe", sent_files[0][1], 7)], sent_files); self.assertEqual(8, later["file_message_id"])
             again = run({**base, "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("already-announced", again["status"]); self.assertEqual(1, len(sent_files)); self.assertEqual(1, len(sent_text))   # neither is sent twice
             # a new version with its file in one go
-            both = run({**base, "version": "0.9.0-dev21", "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("sent", both["status"]); self.assertEqual(2, len(sent_files)); self.assertIn("Установщик Dev 0.9.0-dev21", sent_files[1][1])
+            both = run({**base, "version": "0.9.0-dev21", "file": "ZapretKVN-Setup-0.9.0-dev20.exe"}); self.assertEqual("sent", both["status"]); self.assertEqual(2, len(sent_files)); self.assertEqual(1, len(sent_text))   # ONE message: the file with the post as its caption, no separate text
+            self.assertIsNone(sent_files[1][2]); self.assertLessEqual(len(sent_files[1][1]), 1024); self.assertIn("Dev 0.9.0-dev21", sent_files[1][1]); self.assertIn("https://", sent_files[1][1]); self.assertEqual(8, both["message_id"])
             for bad in ("../evil.exe", "setup.exe", "ZapretKVN-Setup-0.9.0-dev20.exe.bat", "C:\\x\\ZapretKVN-Setup-0.9.0-dev20.exe"):
                 with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": bad})
             with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": "ZapretKVN-Setup-0.9.0-dev99.exe"})   # not in the folder
