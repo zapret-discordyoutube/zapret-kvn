@@ -2,9 +2,14 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/></ResourceDictionary.MergedDictionaries>
+    <!-- Card plates (owner 2026-12-01: in the light theme they were almost the page colour, 244 against 243, so cards could not be seen): the light theme gets a white plate with a thin grey border, the dark theme keeps its look (a faint lift, no visible border). -->
+    <ResourceDictionary.ThemeDictionaries>
+      <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="KvnCardFill" Color="#FFFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#FFDCDCDC"/></ResourceDictionary>
+      <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="KvnCardFill" Color="#0DFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#00FFFFFF"/></ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
     <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
     <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
-    <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/></Style>
+    <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{ThemeResource KvnCardFill}"/><Setter Property="BorderBrush" Value="{ThemeResource KvnCardStroke}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/></Style>
     <Style x:Key="RowCard" TargetType="Border" BasedOn="{StaticResource Card}"><Setter Property="Padding" Value="16,12"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="MinHeight" Value="62"/></Style>
     <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style x:Key="Muted" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="FontSize" Value="12"/></Style>
