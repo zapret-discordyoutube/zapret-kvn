@@ -48,7 +48,7 @@ public sealed class ServerItem : Obs
     int _ping; bool _fav, _cur;
     public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan)); } }
     /// How many columns the address may take: its own and, while this row has no ping, no «До сервера» and no speed (owner 2026-11-30: «if we don't have a ping there, nothing needs to be cut off»), the three empty ones beside it.
-    public int AddressSpan => _ping > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
+    public int AddressSpan => _ping > 0 || _pingBusy || _pingNote.Length > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
     /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
     bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
@@ -62,12 +62,17 @@ public sealed class ServerItem : Obs
     /// "current" (connected), "target" (connecting) or "": what the colour of the row says.
     public string RowState => _cur ? "current" : _target ? "target" : "";
     /// A cell with nothing measured stays EMPTY (owner 2026-11-30: a row of dashes is noise); the details page says «не измерялась» in words.
-    public string PingText => _ping <= 0 ? "" : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    public string PingText => _pingBusy ? "…" : _ping <= 0 ? (_pingNote.Length > 0 ? "н/д" : "") : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    // The state of a check, shown in the row at once: «…» while it is queued or running, «н/д» (with the reason on hover) when the policy turned the server down, the value the moment it ends.
+    bool _pingBusy; string _pingNote = "";
+    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
+    /// Why the last check was not made; empty when it was (or none was asked).
+    public string PingNote { get => _pingNote; set { if (Set(ref _pingNote, value ?? "")) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
     string _stabText = "", _stabKind = "none";
     /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
     public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
-    public bool HasPing => _ping > 0; public string PingDetail => _ping <= 0 ? "не измерялась" : PingText;
-    public string PingKind => _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
+    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : PingText;
+    public string PingKind => _pingBusy || _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
     int _toServer;
     /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
     public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText), nameof(AddressSpan)); } }
@@ -232,6 +237,8 @@ public sealed class Settings : Obs
     public bool NavPaneOpen { get => _navOpen; set => Set(ref _navOpen, value); }
     public double NavPaneWidth { get => _navW; set => Set(ref _navW, Math.Clamp(value, WindowPlacement.NavMin, WindowPlacement.NavMax)); }
     /// The columns of the server table (width and shown-or-not of each), as `ServerColumns.Save` writes them.
+    /// The groups of the server list the person collapsed (their paths, `/source:Name/country:NL`): remembered between runs, a refresh or a restart does not open them again.
+    public List<string> CollapsedGroups { get; set; } = new();
     string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }

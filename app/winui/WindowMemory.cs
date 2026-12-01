@@ -11,8 +11,20 @@ public sealed partial class MainWindow
 {
     DispatcherQueueTimer? _saveTimer; NavGrip? _navGrip;
 
+    /// Tells the view-model whether the window can be seen (shown and not minimized). Every change of the window is checked, because Windows reports a minimize as a move and a resize, not as a visibility change; setting the same value again does nothing.
+    void InitWindowVisibility()
+    {
+        void Apply()
+        {
+            bool minimized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            bool visible = Kvn.Core.AnimationPolicy.WindowVisible(AppWindow.IsVisible, minimized); _vm.WindowShown = AppWindow.IsVisible; _vm.SetWindowVisible(visible); Kvn.Ui.Anim.SetVisible(visible);
+        }
+        Apply(); AppWindow.Changed += (_, _) => Apply();
+    }
+
     void InitWindowMemory(bool persist)
     {
+        InitWindowVisibility();
         var cfg = _vm.Cfg;
         NavView.OpenPaneLength = Math.Clamp(cfg.NavPaneWidth, WindowPlacement.NavMin, WindowPlacement.NavMax); NavView.IsPaneOpen = cfg.NavPaneOpen;
         if (persist) RestorePlacement(cfg);
@@ -22,8 +34,7 @@ public sealed partial class MainWindow
         NavView.PaneOpened += (_, _) => { cfg.NavPaneOpen = true; _navGrip!.Visibility = Visibility.Visible; };
         NavView.PaneClosed += (_, _) => { cfg.NavPaneOpen = false; _navGrip!.Visibility = Visibility.Collapsed; };
         _saveTimer = DispatcherQueue.CreateTimer(); _saveTimer.Interval = TimeSpan.FromMilliseconds(700); _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => SavePlacement();
-        _vm.WindowShown = AppWindow.IsVisible;
-        AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) _vm.WindowShown = AppWindow.IsVisible; if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) { _saveTimer!.Stop(); _saveTimer.Start(); } };
+        AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) { _saveTimer!.Stop(); _saveTimer.Start(); } };
         AppWindow.Closing += (_, _) => SavePlacement();
     }
 

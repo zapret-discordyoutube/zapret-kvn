@@ -49,6 +49,28 @@ public class ServerColumnsFitTests
         Assert.True(longest > 0);
     }
 
+    /// Owner 2026-12-01: "fix the empty space on the right side of the table, make the table always smartly adjust to the window size". Checked on the real list.
+    [RealDataFact]
+    public void Columns_size_themselves_from_the_real_list_and_the_name_and_address_share_the_rest_until_a_column_is_dragged()
+    {
+        var items = RealData.ImportAll().Select((x, i) => Kvn.Core.ServerMapper.From(new Kvn.Services.StoredServer { Id = "t" + i, Name = x.node.Name, ProviderName = x.node.Name, Scheme = x.node.Scheme, Server = x.node.Server, Port = x.node.Port, Link = x.node.Link, OutboundJson = x.node.Outbound.ToJsonString() }, "", i)).ToList();
+        Assert.True(items.Count > 5); var cols = new Kvn.Core.ServerColumns(); cols.FitAll(items);
+        int longestProto = items.Max(i => i.Proto.Length); Assert.True(cols.Proto.Preferred >= longestProto * 7.0, $"the protocol column ({cols.Proto.Preferred}) must hold the longest label of {longestProto} characters");
+        foreach (var data in new[] { cols.Proto, cols.Ping, cols.ToServer, cols.Speed, cols.Stability }) { var size = Kvn.Core.ServerColumns.SizeOf(data); Assert.True(size.Star, data.Key + " shrinks with a narrow window"); Assert.Equal(size.Value, size.Max, 6); Assert.True(size.Min <= size.Max, data.Key + ": the cap is its content, it never grows past it"); Assert.False(double.IsPositiveInfinity(size.Max)); }
+        Assert.False(Kvn.Core.ServerColumns.SizeOf(cols.Country).Star);
+        foreach (var flex in new[] { cols.Name, cols.Address }) { var size = Kvn.Core.ServerColumns.SizeOf(flex); Assert.True(size.Star, flex.Key + " takes the free width"); Assert.True(double.IsPositiveInfinity(size.Max), flex.Key + " has no cap: the free width of the window goes to it"); Assert.Equal(flex.MinWidth, size.Min); }
+        Assert.True(cols.Address.Preferred > cols.Address.MinWidth, "a long address column wants room but can be squeezed: it must never push the columns after it out of the window");
+        // the table fits: at the narrowest window the app supports the hard minimums of the default columns all fit, at a wide one the caps leave room for the text columns
+        double minimums = cols.All.Where(c => c.Visible).Sum(c => Kvn.Core.ServerColumns.SizeOf(c).Min);
+        Assert.True(minimums < 800, $"the default table needs {minimums} px at the very least: it must fit a 1000 px window with the menu open");
+        // the width only grows while the list lives: a later, shorter list does not make the table jump back
+        double before = cols.Proto.FitMin; cols.FitAll(items.Take(1).ToList()); Assert.True(cols.Proto.FitMin >= before);
+        // a dragged column keeps the person's width as a weight, and it is remembered; the reset gives it back to the content
+        cols.Proto.Width = 200; cols.Proto.Manual = true; var s2 = Kvn.Core.ServerColumns.SizeOf(cols.Proto); Assert.True(s2.Star); Assert.Equal(200, s2.Value); Assert.True(double.IsPositiveInfinity(s2.Max));
+        var again = new Kvn.Core.ServerColumns(); again.Load(cols.Save()); Assert.True(again.Proto.Manual); Assert.Equal(200, again.Proto.Width); Assert.False(again.Speed.Manual);
+        cols.Reset(); Assert.False(double.IsPositiveInfinity(Kvn.Core.ServerColumns.SizeOf(cols.Proto).Max));
+    }
+
     [RealDataFact]
     public void A_saved_state_without_a_version_that_shows_the_core_is_loaded_with_the_core_hidden_but_a_new_choice_stays()
     {

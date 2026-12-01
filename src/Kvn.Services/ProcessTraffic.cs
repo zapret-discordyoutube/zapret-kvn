@@ -15,6 +15,9 @@ public sealed class ProcessTrafficCollector
 
     public void Reset() { _owner.Clear(); _connTotal.Clear(); _connBytes.Clear(); _closed.Clear(); _prevTotal.Clear(); _prevTime = 0; }
 
+    /// The app's own cores are not the user's traffic (`Hidden`).
+    public static bool IsOwnCore(string exe) => Hidden.Contains(exe);
+
     /// The Windows file name of a path (both separators): the app runs on Windows, whatever separator a core wrote.
     public static string BaseName(string path) { int i = Math.Max(path.LastIndexOf('\\'), Math.Max(path.LastIndexOf('/'), path.LastIndexOf(':'))); return i < 0 ? path : path[(i + 1)..]; }
 

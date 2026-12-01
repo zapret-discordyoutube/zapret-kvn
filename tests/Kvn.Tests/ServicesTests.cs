@@ -440,6 +440,35 @@ public class PingTests
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "ping: " + string.Join(", ", report) + Environment.NewLine);
     }
 
+    [RealDataFact]
+    public async Task The_policy_judges_the_real_servers_by_their_protocol_and_by_whether_a_tunnel_is_up()
+    {
+        var lib = await LibAsync(Paths());
+        PlanNode Node(params string[] schemes) => PlanNode.From(lib.State.Servers.First(s => schemes.Contains(s.Scheme)).ToImported(), "x");
+        var vless = Node("vless"); foreach (bool tunnel in new[] { false, true }) Assert.True(ProbePolicy.Judge(vless, tunnel).Measurable, "a TCP server is measurable with or without a tunnel");
+        var hy = Node("hysteria2", "hy2"); Assert.True(ProbePolicy.Judge(hy, viaTunnel: false).Measurable);
+        var refused = ProbePolicy.Judge(hy, viaTunnel: true); Assert.False(refused.Measurable); Assert.Equal(Refusal.UdpViaTunnel, refused.Why); Assert.Contains("через туннель", refused.Reason);
+        var awg = Node("awg", "wireguard"); foreach (bool tunnel in new[] { false, true }) { var v = ProbePolicy.Judge(awg, tunnel); Assert.False(v.Measurable); Assert.Equal(Refusal.ConnectOnly, v.Why); Assert.Contains("только подключением", v.Reason); }
+    }
+
+    /// The owner's journal of 2026-12-01: six selected Hysteria2 servers were «checked» with a tunnel up, each waited 10-20 s of pause only to be turned down by a rule (no connection is made for it), and the screen said nothing.
+    [RealDataFact]
+    public async Task Servers_that_a_rule_turns_down_without_a_connection_do_not_wait_for_the_pause_and_the_reason_is_reported_for_each()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var hysteria = lib.State.Servers.Where(s => s.Scheme is "hysteria2" or "hy2").Take(4).ToList(); Assert.True(hysteria.Count >= 3, "the real subscription holds several Hysteria2 servers");
+        var awg = lib.State.Servers.First(s => s.Scheme is "awg" or "wireguard");
+        var outcomes = new List<PingOutcome>(); var done = new TaskCompletionSource();
+        using var svc = new PingService(probe, () => null, pause: () => TimeSpan.FromSeconds(4), viaTunnelPort: () => 1);   // a tunnel is "up": its port is only used to decide, no request is ever sent to it
+        svc.Measured += o => { lock (outcomes) outcomes.Add(o); };
+        int want = hysteria.Count + 1; svc.Progress += (_, _, finished) => { if (finished) done.TrySetResult(); };
+        var watch = System.Diagnostics.Stopwatch.StartNew(); svc.Request(hysteria.Append(awg));
+        await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"{want} servers turned down by a rule took {watch.Elapsed.TotalSeconds:0.0} s: the 4 s pause must not apply to them");
+        Assert.Equal(want, outcomes.Count); Assert.All(outcomes, o => Assert.Equal(ProbeResult.Unmeasured, o.Result.State));
+        Assert.Equal(hysteria.Count, outcomes.Count(o => o.Result.Reason.Contains("через туннель"))); Assert.Equal(1, outcomes.Count(o => o.Result.Reason.Contains("только подключением")));
+    }
+
     [RealCoreFact]
     public async Task Real_servers_speed_is_measured_by_a_real_download_through_their_own_core_and_a_pass_skips_what_needs_a_connection()
     {

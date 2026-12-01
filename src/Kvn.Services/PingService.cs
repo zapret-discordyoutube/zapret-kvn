@@ -99,10 +99,12 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
     {
         try
         {
-            bool first = true;
+            bool first = true; var lastNetwork = DateTime.MinValue;   // when the last probe that really touched the network ended
             while (await _queue.Reader.WaitToReadAsync(ct))
             {
-                if (!first) await Task.Delay(_pause(), ct);   // the next server of a pass only after the pause, and the queue is read only after it: a cancel in between takes it back
+                // The pause exists so the operator never sees a volley of connections to servers: it is counted from the last REAL connection, and a server that will be turned down by a rule without any connection
+                // (a Hysteria2 server while a tunnel is up, a protocol that is only checked by connecting) does not wait for it at all. The queue is read only after the pause: a cancel in between takes it back.
+                if (!first && _queue.Reader.TryPeek(out var upcoming) && TouchesNetwork(upcoming)) { var wait = _pause() - (DateTime.UtcNow - lastNetwork); if (wait > TimeSpan.Zero) await Task.Delay(wait, ct); }
                 if (!_queue.Reader.TryRead(out var target)) { first = true; continue; }
                 bool sweeping = !first || _queue.Reader.Count > 0;
                 _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
@@ -118,6 +120,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
                 finally { _gate.Turn.Release(); }
+                if (TouchesNetwork(target)) lastNetwork = DateTime.UtcNow;
                 List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
                 foreach (var id in ids)
                 {
@@ -130,6 +133,9 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
         }
         catch (OperationCanceledException) { }
     }
+
+    /// Whether probing this target opens a connection (and so needs the pause before it): false when the probe is turned down by a rule first.
+    bool TouchesNetwork(Target target) => target.SessionPort > 0 || ProbePolicy.Judge(target.Node, (viaTunnelPort?.Invoke() ?? 0) > 0).Measurable;
 
     /// The connected server is measured through its own tunnel: the path is already proven, and a second core next to a running TUN could give a false "dead".
     static async Task<ProbeResult?> TrySession(int port, CancellationToken ct)

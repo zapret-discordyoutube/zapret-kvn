@@ -12,16 +12,16 @@ public class ServerColumnsMigrationTests
         var old = "{\"country\":{\"w\":62,\"v\":true},\"name\":{\"w\":220,\"v\":true},\"proto\":{\"w\":130,\"v\":true},\"core\":{\"w\":78,\"v\":true},\"address\":{\"w\":170,\"v\":true},\"ping\":{\"w\":92,\"v\":true},\"speed\":{\"w\":104,\"v\":true},\"port\":{\"w\":70,\"v\":true}}";
         var cols = new ServerColumns(); cols.Load(old);
         Assert.False(cols.Core.Visible);                       // the copy of the protocol is gone
-        Assert.Equal(48, cols.Country.Width); Assert.Equal(340, cols.Name.Width);   // the old defaults give way to the new ones
-        Assert.Equal(130, cols.Proto.Width); Assert.True(cols.Port.Visible);          // a real choice stays
+        Assert.Equal(40, cols.Country.Width); Assert.Equal(340, cols.Name.Width);   // the old defaults give way to the new ones
+        Assert.Equal(250, cols.Proto.Width); Assert.False(cols.Proto.Manual); Assert.True(cols.Port.Visible);   // a width saved by an older design was a weight, not a choice: the column sizes itself; a shown column stays
     }
 
     [Fact]
     public void A_person_who_shows_the_core_again_keeps_it()
     {
-        var cols = new ServerColumns(); cols.Core.Visible = true; cols.Core.Width = 100;
+        var cols = new ServerColumns(); cols.Core.Visible = true; cols.Core.Width = 100; cols.Core.Manual = true;   // dragged
         var again = new ServerColumns(); again.Load(cols.Save());
-        Assert.True(again.Core.Visible); Assert.Equal(100, again.Core.Width);
+        Assert.True(again.Core.Visible); Assert.Equal(100, again.Core.Width); Assert.True(again.Core.Manual);
     }
 }
 

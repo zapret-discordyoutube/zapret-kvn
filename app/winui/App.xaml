@@ -42,9 +42,9 @@
 
     <!-- on/off chip (filters such as "favourites"): tinted with the accent when on -->
     <Style x:Key="ChipToggle" TargetType="ToggleButton">
-      <Setter Property="MinHeight" Value="34"/><Setter Property="MinWidth" Value="40"/><Setter Property="Padding" Value="14,0"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+      <Setter Property="MinHeight" Value="34"/><Setter Property="MinWidth" Value="34"/><Setter Property="Padding" Value="10,0"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
-        <Grid><Border x:Name="Face" CornerRadius="8" Background="#12808080" BorderBrush="#2A808080" BorderThickness="0"/>
+        <Grid><Border x:Name="Face" CornerRadius="8" Background="Transparent" BorderBrush="#2A808080" BorderThickness="0"/>
           <Border x:Name="Tint" CornerRadius="8" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0"/>
           <Border x:Name="Hover" CornerRadius="8" Background="#18808080" Opacity="0"/>
           <ContentPresenter Padding="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>

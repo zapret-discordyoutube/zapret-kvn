@@ -252,8 +252,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
     async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct, int viaPort = 0)
     {
-        var reason = UnmeasurableReason(node); if (reason.Length > 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: reason);
-        if (viaPort > 0 && ViaTunnelReason(node) is { Length: > 0 } viaReason) return new ProbeResult(ProbeResult.Unmeasured, Reason: viaReason);
+        var verdict = ProbePolicy.Judge(node, viaPort > 0); if (!verdict.Measurable) return new ProbeResult(ProbeResult.Unmeasured, Reason: verdict.Reason);   // the same rule the table and the queue ask first
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
         List<string> addresses; bool v6 = Ipv6First(); int? strict = StrictFamily();
         if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself

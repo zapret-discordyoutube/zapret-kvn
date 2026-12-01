@@ -3,6 +3,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// The view-model of the whole app starts and wires its pages on an empty data folder, the way a screenshot run does (no TUN, no system proxy, nothing persisted): a missing wire shows here, not as a crash at launch.
+[Xunit.Collection("KVN_SHOT_DATA")]   // these tests set the same process-wide variable for the data folder: one after another, never in parallel
 public class MainVmTests
 {
     [Fact]
@@ -25,6 +26,7 @@ public class MainVmTests
 }
 
 /// Ctrl+V anywhere, through the real view-model on an empty data folder with the REAL nodes of the test subscription. Only the dialog window is replaced (it records what it was asked to show and answers what the person would).
+[Xunit.Collection("KVN_SHOT_DATA")]   // these tests set the same process-wide variable for the data folder: one after another, never in parallel
 public class PasteFlowTests
 {
     sealed class RecordingDialogs(bool confirm) : IDialogs
@@ -210,5 +212,65 @@ public class LogFloodTests
             Run(() => vm.Shutdown());
         }
         finally { queue.CompleteAdding(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+}
+
+/// Owner 2026-12-01: "if a subscription is collapsed, that needs to be remembered instead of expanding it". On the real nodes of the test subscription, grouped by protocol.
+[Xunit.Collection("KVN_SHOT_DATA")]   // these tests set the same process-wide variable for the data folder: one after another, never in parallel
+public class CollapsedGroupsTests
+{
+    [RealDataFact]
+    public async Task A_collapsed_group_stays_collapsed_when_the_list_is_rebuilt_and_its_path_goes_to_the_settings()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "kvn-collapse-" + Guid.NewGuid().ToString("N")[..8]); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", data);
+        var vm = new MainVM(a => a(), persist: false);
+        try
+        {
+            var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).GroupBy(x => x.node.Scheme).Select(g => g.First().node.Link).ToList(); Assert.True(links.Count >= 2);
+            vm.Dialogs = new AcceptAll(); Assert.True(await vm.PasteAsync(string.Join("\n", links))); vm.Cfg.GroupBy = "type";
+            var headers = vm.Rows.Where(r => r.IsHeader).ToList(); Assert.True(headers.Count >= 2, "grouped by protocol there is a header per protocol");
+            var first = headers[0]; Assert.True(first.Expanded); int before = vm.Rows.Count; first.ToggleCmd!.Execute(null);
+            Assert.True(vm.Rows.Count < before, "the servers of the group are hidden"); Assert.Single(vm.Cfg.CollapsedGroups); Assert.False(vm.Rows.First(r => r.IsHeader && r.Title == first.Title).Expanded);
+            // a rebuild (a refresh, a new server, a changed sort) must not open it again
+            vm.Cfg.SortBy = "name"; vm.Cfg.SortBy = "name-"; Assert.False(vm.Rows.First(r => r.IsHeader && r.Title == first.Title).Expanded, "still collapsed after a rebuild");
+            // the settings carry it through a restart
+            var json = System.Text.Json.JsonSerializer.Serialize(vm.Cfg); var again = System.Text.Json.JsonSerializer.Deserialize<Kvn.Core.Settings>(json)!; Assert.Equal(vm.Cfg.CollapsedGroups, again.CollapsedGroups);
+            vm.ExpandAllCmd.Execute(null); Assert.Empty(vm.Cfg.CollapsedGroups); Assert.All(vm.Rows.Where(r => r.IsHeader), r => Assert.True(r.Expanded));
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
+    }
+    sealed class AcceptAll : IDialogs
+    {
+        public Task<bool> Confirm(string title, string text, string ok) => Task.FromResult(true);
+        public Task<bool> Edit(string title, object vm, string ok) => Task.FromResult(true);
+        public Task Details(DetailsVM vm) => Task.CompletedTask;
+    }
+}
+
+/// Owner 2026-12-01: "show the ping right away … each one on its own line right when it finishes checking", "fix it architecturally". A server the policy turns down answers in its own row the moment the check is asked for (nothing is queued, nothing waits for the pause).
+[Xunit.Collection("KVN_SHOT_DATA")]   // these tests set the same process-wide variable for the data folder: one after another, never in parallel
+public class PingVerdictTests
+{
+    sealed class AcceptAll : IDialogs
+    {
+        public Task<bool> Confirm(string title, string text, string ok) => Task.FromResult(true);
+        public Task<bool> Edit(string title, object vm, string ok) => Task.FromResult(true);
+        public Task Details(DetailsVM vm) => Task.CompletedTask;
+    }
+    [RealDataFact]
+    public async Task A_real_Hysteria2_server_checked_with_a_tunnel_up_says_why_in_its_row_at_once_and_is_not_queued()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "kvn-verdict-" + Guid.NewGuid().ToString("N")[..8]); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", data);
+        var vm = new MainVM(a => a(), persist: false) { Dialogs = new AcceptAll() };
+        try
+        {
+            var link = RealData.ImportAll().First(x => x.node.Scheme is "hysteria2" or "hy2" && !x.node.Link.Contains('\n')).node.Link; Assert.True(await vm.PasteAsync(link));
+            var row = vm.All.First(x => x.Proto.StartsWith("Hysteria", StringComparison.OrdinalIgnoreCase)); Assert.Equal("", row.PingText);   // never measured: the cell stays empty
+            vm.TunnelProbes = () => true;                                                                                                          // a tunnel is up and the person checks the others from inside it
+            await vm.PingOneAsync(row);
+            Assert.Equal("н/д", row.PingText); Assert.False(row.PingBusy, "a server turned down is not «checking»"); Assert.Contains("через туннель", row.PingDetail); Assert.Equal(1, row.AddressSpan);   // the address must not run over the cell that now says something
+            Assert.Contains(vm.Toasts.Items, t => t.Message.Contains(row.Name) && t.Message.Contains("н/д"));
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }
 }

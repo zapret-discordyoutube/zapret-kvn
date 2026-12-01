@@ -267,6 +267,9 @@ public sealed class Library
     /// Settings of a subscription the user may change (profile, interval, auto-update, HWID).
     public void Edit(string id, Action<StoredSubscription> change) { lock (_gate) { var s = State.Subscriptions.FirstOrDefault(x => x.Id == id); if (s is null) return; change(s); } Save(); }
     void Save() { lock (_gate) _store.Save(State); Changed?.Invoke(); }
+    /// For the importer of the old app's data: the lock that guards the state, and a save after it changed the state in one piece.
+    public object Gate => _gate;
+    public void SaveNow() => Save();
 
     /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
     public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false)

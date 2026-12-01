@@ -183,6 +183,9 @@ public sealed partial class MainWindow : Window
         }; Root.KeyboardAccelerators.Add(esc);
         var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
         var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
+        // the other shortcuts of the whole window (the table is `Hotkeys`; the list's own keys are in the server page)
+        var journal = new KeyboardAccelerator { Key = Windows.System.VirtualKey.L, Modifiers = Windows.System.VirtualKeyModifiers.Control }; journal.Invoked += (_, e) => { Open("logs"); e.Handled = true; }; Root.KeyboardAccelerators.Add(journal);
+        var addServer = new KeyboardAccelerator { Key = Windows.System.VirtualKey.N, Modifiers = Windows.System.VirtualKeyModifiers.Control }; addServer.Invoked += (_, e) => { _vm.AddServerCmd.Execute(null); e.Handled = true; }; Root.KeyboardAccelerators.Add(addServer);
     }
     /// A custom title bar drags the window wherever the app has not said "clicks here are the app's": the back button, the status chip and the search box are declared as passthrough rectangles (in window pixels), so a mouse click reaches them.
     void UpdateTitleBarPassthrough()
@@ -461,7 +464,7 @@ public sealed partial class MainWindow : Window
             for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
             foreach (var (name, down, up) in new[] { ("0-idle", 0.0, 0.0), ("1-trickle", 0.4, 0.1), ("2-browsing", 6.0, 1.0), ("3-download", 60.0, 4.0), ("4-saturated", 380.0, 40.0) })
             {
-                for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
+                for (int k = 0; k < 14; k++) { if (down >= 6 && _vm.Flows.Count == 0) _vm.ShowRecordedFlowsForRender(Environment.GetEnvironmentVariable("KVN_SHOT_FLOWS")); _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the recorded connections are put back whenever a reconnect cleared them   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
                 await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
             }
             return;
@@ -485,7 +488,14 @@ public sealed partial class MainWindow : Window
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
         _vm.Cfg.GroupBy = "type+country"; _vm.Cfg.GroupSmart = false; await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-grouped-plain.png"));
-        _ = ShowPage("Вид списка", Kvn.Ui.Pages.ViewFlyout.Content(_vm), null, "Закрыть"); await Task.Delay(1100); await Save(Path.Combine(dir, $"{theme}-view-panel.png")); CloseFullPage(); await Task.Delay(300);
+        // A popup is not part of a render, so it is drawn as a card OVER the page it belongs to, where it really appears (owner 2026-12-01: a popup drawn as a page left huge empty strips at both sides; "I forbid ever making such empty spaces")
+        async Task ShotOverlay(FrameworkElement card, string file)
+        {
+            var under = Host.Content; Host.Content = null; var layer = new Grid(); if (under is UIElement u) layer.Children.Add(u); layer.Children.Add(card); Host.Content = layer;
+            await Task.Delay(1000); await Save(file); layer.Children.Clear(); Host.Content = under;
+        }
+        Open("servers/list"); await Task.Delay(900);
+        await ShotOverlay(new Border { Style = (Style)Application.Current.Resources["Card"], Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SolidBackgroundFillColorSecondaryBrush"], Width = 440, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 78, 24, 0), Child = new ScrollViewer { MaxHeight = 640, Content = Kvn.Ui.Pages.ViewFlyout.Content(_vm) } }, Path.Combine(dir, $"{theme}-view-panel.png"));
         _vm.Cfg.GroupBy = "country+type"; _vm.Cfg.GroupSmart = true; _vm.Cfg.ListMode = "pages"; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-folders.png"));
         if (_vm.Cards.Count > 0) { _vm.OpenGroupCmd.Execute(_vm.Cards[0]); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-folders-open.png")); }
         _vm.CountryFilter = _vm.All.Count > 0 ? _vm.All[0].Country : ""; _vm.Cfg.ListMode = "tree"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-chips.png")); _vm.ClearFiltersCmd.Execute(null);
@@ -532,7 +542,7 @@ public sealed partial class MainWindow : Window
             SearchBox.Text = "riga";
             var lv = new ListView { ItemsSource = Hits("riga"), ItemTemplate = (DataTemplate)Root.Resources["HitTemplate"], Width = 600, SelectionMode = ListViewSelectionMode.None };
             var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
-            Host.Content = card; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
+            card.HorizontalAlignment = HorizontalAlignment.Center; await ShotOverlay(card, Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
         }
         _vm.Tour.Start(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-tour-intro.png"));
         for (int i = 0; i < 5; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-servers.png"));

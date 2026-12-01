@@ -38,7 +38,7 @@ public partial class ServersPage : UserControl, IPage
         for (int i = 0; i < all.Count; i++)
         {
             var c = all[i]; var def = g.ColumnDefinitions[i + 1]; if (!c.Visible) continue;
-            var width = c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star); if (def.Width != width) def.Width = width; if (def.MinWidth != c.EffectiveMin) def.MinWidth = c.EffectiveMin;
+            var size = ServerColumns.SizeOf(c); var width = size.Star ? new GridLength(size.Value, GridUnitType.Star) : new GridLength(size.Value); if (def.Width != width) def.Width = width; if (def.MinWidth != size.Min) def.MinWidth = size.Min; if (def.MaxWidth != size.Max) def.MaxWidth = size.Max;
         }
     }
     static void ApplyColumns(ServerColumns cols, Grid g)
@@ -49,7 +49,7 @@ public partial class ServersPage : UserControl, IPage
         {
             var c = all[i]; var def = g.ColumnDefinitions[i + 1];
             // every shown column is proportional: the window divides its width between them by itself, no sum is calculated here; the stored width is only the weight, the column's own minimum keeps it readable
-            def.Width = c.Visible ? (c.Key == "country" ? new GridLength(c.Width) : new GridLength(c.Width, GridUnitType.Star)) : new GridLength(0); def.MinWidth = c.Visible ? c.EffectiveMin : 0;   // the flag column is a plain fixed width, the rest share what is left
+            var size = ServerColumns.SizeOf(c); def.Width = c.Visible ? (size.Star ? new GridLength(size.Value, GridUnitType.Star) : new GridLength(size.Value)) : new GridLength(0); def.MinWidth = c.Visible ? size.Min : 0; def.MaxWidth = c.Visible ? size.Max : double.PositiveInfinity;   // the flag column is a plain fixed width, the rest share what is left
         }
         foreach (var child in g.Children.OfType<FrameworkElement>())
         {
@@ -85,7 +85,7 @@ public partial class ServersPage : UserControl, IPage
             {
                 right = cols.All.Skip(index + 1).Where(x => x.Visible).Select(x => (x, x.Key == "country" ? x.Width : HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth)).ToList();
                 if (right.Count == 0 || !c.Visible) return;   // the last column has no right neighbour to trade room with
-                cols.Batch(() => { foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth; });   // freeze: weights = the widths on the screen now
+                cols.Batch(() => { foreach (var x in cols.All.Where(x => x.Visible && x.Key != "country")) { x.Width = HeaderGrid.ColumnDefinitions[At(cols, x) + 1].ActualWidth; x.Manual = true; } });   // freeze: weights = the widths on the screen now; from here on the person's widths rule
                 right = right.Select(r => (r.Col, r.Col.Width)).ToList(); startW = c.Width;   // read back after the freeze
                 sumRight = right.Sum(r => r.W); sumExtra = right.Sum(r => Math.Max(0, r.W - r.Col.EffectiveMin)); drag = true; grip.CapturePointer(e.Pointer); startX = e.GetCurrentPoint(HeaderGrid).Position.X; e.Handled = true;
             };
@@ -143,7 +143,19 @@ public partial class ServersPage : UserControl, IPage
         // handledEventsToo: the list item takes Enter for itself (it marks the key handled), so a plain KeyDown handler never saw it. The row that has the keyboard focus is the one to switch to, even if the selection did not follow the arrow keys.
         Table.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
         {
-            if (e.Key != Windows.System.VirtualKey.Enter) return;
+            bool ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            var hk = Hotkeys.Find(Hotkeys.List, e.Key.ToString(), ctrl); if (hk is null) return;
+            bool many = vm.MultiCount > 1;
+            if (hk == Hotkeys.Stop) { if (vm.StopChecks()) e.Handled = true; return; }   // Esc does nothing else here while no check runs (the window's own Esc closes a folder)
+            if (hk == Hotkeys.Filter) { FilterBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); FilterBox.SelectAll(); e.Handled = true; return; }
+            if (hk == Hotkeys.FindWorking) { vm.FindWorkingCmd.Execute(null); e.Handled = true; return; }
+            if (hk == Hotkeys.Ping) { (many ? vm.PingManyCmd : vm.Selected is not null ? vm.PingSelectedCmd : vm.PingAllCmd).Execute(null); e.Handled = true; return; }
+            if (hk == Hotkeys.Speed) { (many ? vm.SpeedManyCmd : vm.Selected is not null ? vm.SpeedSelectedCmd : vm.SpeedAllCmd).Execute(null); e.Handled = true; return; }
+            if (hk == Hotkeys.CopyLink) { if (many) vm.CopyLinksManyCmd.Execute(null); else if (vm.Selected is not null) vm.CopyLinkCmd.Execute(null); else return; e.Handled = true; return; }
+            if (hk == Hotkeys.Favorite) { if (many) vm.FavoriteManyCmd.Execute(null); else if (vm.Selected is not null) vm.FavoriteCmd.Execute(null); else return; e.Handled = true; return; }
+            if (hk == Hotkeys.Details) { if (vm.Selected is null) return; vm.DetailsCmd.Execute(null); e.Handled = true; return; }
+            if (hk == Hotkeys.Delete) { if (vm.Selected is null) return; _ = vm.DeleteSelectedConfirmedAsync(); e.Handled = true; return; }
+            // Enter: the row that has the keyboard focus is the one to switch to (a header folds or unfolds), even if the selection did not follow the arrow keys. handledEventsToo: the list item takes Enter for itself.
             var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Table.XamlRoot) as ListViewItem; var row = focused?.Content as ServerRow ?? vm.SelectedRow;
             if (row is null) return; e.Handled = true;
             if (row.IsHeader) { row.ToggleCmd?.Execute(null); return; }
@@ -155,15 +167,15 @@ public partial class ServersPage : UserControl, IPage
             if (vm.MultiCount > 1 && vm.SelectedRows.Contains(row))
             {   // several servers selected and the click is on one of them: the actions are for all of them
                 var many = new MenuFlyout(); many.Items.Add(new MenuFlyoutItem { Text = vm.MultiHint, IsEnabled = false });
-                void AddM(string t, string g, System.Windows.Input.ICommand c) => many.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
-                AddM("Проверить задержку выбранных", "\uE9D9", vm.PingManyCmd); AddM("Проверить скорость выбранных", "\uEC4A", vm.SpeedManyCmd); AddM("В избранное / убрать из избранного", "\uE734", vm.FavoriteManyCmd);
-                AddM("Копировать ссылки", "\uE8C8", vm.CopyLinksManyCmd); many.Items.Add(new MenuFlyoutSeparator()); AddM("Удалить выбранные", "\uE74D", vm.DeleteManyCmd);
+                void AddM(string t, string g, System.Windows.Input.ICommand c, Hotkey? hk = null) => many.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g }, KeyboardAcceleratorTextOverride = hk?.Text ?? "" });
+                AddM("Проверить задержку выбранных", "\uE9D9", vm.PingManyCmd, Hotkeys.Ping); AddM("Проверить скорость выбранных", "\uEC4A", vm.SpeedManyCmd, Hotkeys.Speed); AddM("В избранное / убрать из избранного", "\uE734", vm.FavoriteManyCmd, Hotkeys.Favorite);
+                AddM("Копировать ссылки", "\uE8C8", vm.CopyLinksManyCmd, Hotkeys.CopyLink); many.Items.Add(new MenuFlyoutSeparator()); AddM("Удалить выбранные", "\uE74D", vm.DeleteManyCmd);
                 many.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) }); return;
             }
             vm.SelectedRow = row;
             var f = new MenuFlyout();
-            void Add(string t, string g, System.Windows.Input.ICommand c) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g } });
-            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd); Add("Подробности", "\uE946", vm.DetailsCmd); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd); Add("Проверка пути (IPv4 / IPv6)", "\uE839", vm.PathCheckCmd); Add("Проверить скорость", "\uEC4A", vm.SpeedSelectedCmd); Add("В избранное", "\uE734", vm.FavoriteCmd); f.Items.Add(new MenuFlyoutSeparator());
+            void Add(string t, string g, System.Windows.Input.ICommand c, Hotkey? hk = null) => f.Items.Add(new MenuFlyoutItem { Text = t, Command = c, Icon = new FontIcon { Glyph = g }, KeyboardAcceleratorTextOverride = hk?.Text ?? "" });
+            Add("Подключиться", "\uE768", vm.ConnectSelectedCmd, Hotkeys.Connect); Add("Подробности", "\uE946", vm.DetailsCmd, Hotkeys.Details); Add("Проверить задержку", "\uE9D9", vm.PingSelectedCmd, Hotkeys.Ping); Add("Проверка пути (IPv4 / IPv6)", "\uE839", vm.PathCheckCmd); Add("Проверить скорость", "\uEC4A", vm.SpeedSelectedCmd, Hotkeys.Speed); Add("В избранное", "\uE734", vm.FavoriteCmd, Hotkeys.Favorite); f.Items.Add(new MenuFlyoutSeparator());
             var (maskNow, maskChoices) = vm.MaskingMenuFor(row.Server);
             if (maskChoices.Count > 0)
             {
@@ -171,7 +183,7 @@ public partial class ServersPage : UserControl, IPage
                 foreach (var (id, title) in maskChoices) sub.Items.Add(new MenuFlyoutItem { Text = title, Command = new Cmd(() => vm.SetServerMasking(row.Server!, id)) });
                 f.Items.Add(sub);
             }
-            Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", vm.DeleteCmd);
+            Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd, Hotkeys.CopyLink); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", new Cmd(() => _ = vm.DeleteSelectedConfirmedAsync()), Hotkeys.Delete);
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };
         ViewFlyout.Attach(ViewBtn, vm);

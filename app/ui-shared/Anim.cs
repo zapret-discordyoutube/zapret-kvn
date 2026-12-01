@@ -11,6 +11,11 @@ public static class Anim
 {
 #if !WPF
     static readonly ConcurrentDictionary<(object, string), Storyboard> Running = new();
+    static volatile bool _visible = true;
+    /// The window can be seen or not (`AnimationPolicy`): while it cannot, every running animation is paused (a looping spinner in a window in the tray would still cost a frame at the screen rate) and animations started meanwhile begin paused. Focus plays no part.
+    public static void SetVisible(bool visible) { _visible = visible; foreach (var sb in Running.Values) { if (visible) sb.Resume(); else sb.Pause(); } }
+#else
+    public static void SetVisible(bool visible) { }
 #endif
     public static void Run(DependencyObject o, string prop, double from, double to, int ms, int delay = 0, bool loop = false, bool reverse = false, bool ease = true)
     {
@@ -26,7 +31,7 @@ public static class Anim
         if (ease) a.EasingFunction = new CubicEase { EasingMode = reverse ? EasingMode.EaseInOut : EasingMode.EaseOut };
         if (loop) a.RepeatBehavior = RepeatBehavior.Forever;
         Storyboard.SetTarget(a, o); Storyboard.SetTargetProperty(a, prop);
-        var sb = new Storyboard(); sb.Children.Add(a); Running[(o, prop)] = sb; sb.Begin();
+        var sb = new Storyboard(); sb.Children.Add(a); Running[(o, prop)] = sb; sb.Begin(); if (!_visible) sb.Pause();
 #endif
     }
     public static void Stop(DependencyObject o, string prop, double reset)

@@ -10,7 +10,7 @@ public static class ViewFlyout
 
     public static void Attach(Button button, MainVM vm)
     {
-        var flyout = new Flyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft }; var host = new ScrollViewer { MaxHeight = 620, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var flyout = new Flyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft }; var host = new ScrollViewer { MaxHeight = 620, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Auto };
         void Render() => host.Content = Build(vm, Render);
         flyout.Opening += (_, _) => Render(); flyout.Content = host; button.Flyout = flyout;
     }
@@ -20,9 +20,9 @@ public static class ViewFlyout
 
     static FrameworkElement Build(MainVM vm, Action again)
     {
-        var cfg = vm.Cfg; var panel = new StackPanel { Width = 380, Spacing = 8, Padding = new Thickness(4) };
+        var cfg = vm.Cfg; var panel = new StackPanel { Width = 400, Spacing = 8, Padding = new Thickness(4, 4, 4, 8), Margin = new Thickness(0, 0, 18, 0) };   // the right margin is the lane of the scrollbar: it must not lie over the buttons
         // ---- how the list is shown ----
-        panel.Children.Add(Head("Показывать")); var modes = new Grid { ColumnSpacing = 6 }; modes.ColumnDefinitions.Add(new ColumnDefinition()); modes.ColumnDefinitions.Add(new ColumnDefinition());
+        panel.Children.Add(Head("Показывать", first: true)); var modes = new Grid { ColumnSpacing = 6 }; modes.ColumnDefinitions.Add(new ColumnDefinition()); modes.ColumnDefinitions.Add(new ColumnDefinition());
         var tree = Chip("Список с группами", cfg.ListMode == "tree"); tree.HorizontalAlignment = HorizontalAlignment.Stretch; tree.Margin = new Thickness(0); tree.Click += (_, _) => { cfg.ListMode = "tree"; again(); };
         var pages = Chip("Папки (по страницам)", cfg.ListMode == "pages"); pages.HorizontalAlignment = HorizontalAlignment.Stretch; pages.Margin = new Thickness(0); Grid.SetColumn(pages, 1); pages.Click += (_, _) => { cfg.ListMode = "pages"; again(); };
         modes.Children.Add(tree); modes.Children.Add(pages); panel.Children.Add(modes);
@@ -75,9 +75,15 @@ public static class ViewFlyout
         return panel;
     }
 
-    static TextBlock Head(string text) => new() { Text = text, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15, Margin = new Thickness(0, 8, 0, 0) };
+    /// A section title: small, spaced capitals over a thin line (the first one has no line above it).
+    static FrameworkElement Head(string text, bool first = false)
+    {
+        var box = new StackPanel { Spacing = 8, Margin = new Thickness(0, first ? 0 : 10, 0, 0) };
+        if (!first) box.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) });
+        box.Children.Add(new TextBlock { Text = text.ToUpperInvariant(), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 11, CharacterSpacing = 60, Opacity = 0.72 }); return box;
+    }
     static Button Chip(string text, bool chosen) { var b = Chip0(text, chosen); if (chosen) b.Foreground = (Brush)Application.Current.Resources["TextOnAccentFillColorPrimaryBrush"]; return b; }
-    static Button Chip0(string text, bool chosen) => new() { Content = text, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(14), Margin = new Thickness(0, 0, 6, 6), Background = chosen ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) };
+    static Button Chip0(string text, bool chosen) => new() { Content = text, Padding = new Thickness(12, 4, 12, 4), CornerRadius = new CornerRadius(8), MinHeight = 34, Margin = new Thickness(0, 0, 6, 6), Background = chosen ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128)) };
     static Grid Row(string title)
     {
         var g = new Grid { ColumnSpacing = 4 }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -85,7 +91,7 @@ public static class ViewFlyout
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 }; Grid.SetColumn(tools, 1); g.Children.Add(tools); return g;
     }
     static StackPanel Tools(Grid row) => (StackPanel)row.Children[1];
-    static Border Boxed(Grid row) => new() { Child = row, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)), Padding = new Thickness(0, 2, 4, 2) };
+    static Border Boxed(Grid row) => new() { Child = row, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)), Padding = new Thickness(0, 2, 4, 2) };
     static Button Tool(string glyph, string tip, Action click, bool enabled)
     {
         var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") }, Padding = new Thickness(8, 6, 8, 6), MinWidth = 32, MinHeight = 32, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), IsEnabled = enabled };

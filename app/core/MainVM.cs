@@ -46,7 +46,7 @@ public sealed class MainVM : Obs
         Stats = new TrafficStats(_paths.DataDirectory, persist);
         Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); FreshSecondsForToast = Cfg.FreshAnswerSeconds; Tracing.Mark("настройки прочитаны");
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
-        Columns.Load(Cfg.ServerColumns); Columns.Changed += () => _colsSaveTimer.Change(400, Timeout.Infinite);   // the layout is written once the person stops dragging
+        foreach (var collapsed in Cfg.CollapsedGroups) _collapsed.Add(collapsed); Columns.Load(Cfg.ServerColumns); Columns.Changed += () => _colsSaveTimer.Change(400, Timeout.Infinite);   // the layout is written once the person stops dragging
         if (persist)
         {   // the measuring journal (docs/design/logging-v2.md): operations name themselves and their time; the lines come from any thread, so they go through queues the window drains four times a second
             Tracing.Detailed = Cfg.DetailedLog;
@@ -140,6 +140,7 @@ public sealed class MainVM : Obs
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = _probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
+        TunnelProbes = () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On;
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0);
         _speed = new SpeedService(probe, gate);
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
@@ -151,11 +152,11 @@ public sealed class MainVM : Obs
         _speed.Percent += (id, p) => _post(() => { if (All.FirstOrDefault(x => x.StoredId == id) is { } row) row.SpeedPercent = p >= 100 ? -1 : p; });
         _speed.Progress += (done, total, finished) => _post(() => OnSpeedProgress(done, total, finished));
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
-        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); });
+        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); if (finished) { _announceEach = false; foreach (var r in All) if (r.PingBusy) r.PingBusy = false; } });   // a cancelled pass leaves no «…» behind
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => _smart.OnConnections(root, seconds, dead);
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); };
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
@@ -167,21 +168,17 @@ public sealed class MainVM : Obs
         _conn.Dropped += why => _post(() => { _endReason = "lost"; Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => Journal.Enqueue(DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s }); }
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
-        ConnectSelectedCmd = Cmd.Async(async () =>
+        ConnectSelectedCmd = Cmd.Async(async () => { if (Selected is { } picked) await ConnectToAsync(picked); });
+        ConnectToAsyncImpl = async row =>
         {
-            var row = Selected; if (row == null) return; _smart?.NoteManualSelection();
+            _smart?.NoteManualSelection();
             var target = _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId); if (target is null) return;
             // Any other server picked while a tunnel is up OR still being built: the running attempt is dropped at once and the new server is connected to right away, instead of waiting for the old attempt to give up
             // (the supervisor cancels the connect in progress, cleans up its cores and starts the new one). The same server again: nothing to do.
             if (State != ConnState.Off) { if (_conn.Current?.Id != target.Id) await SwitchToAsync(target, row); return; }
-            CurrentServer = row; await Connect();
-        });
-        PingSelectedCmd = Cmd.Async(async () =>
-        {
-            if (Selected == null) return;
-            if (State == ConnState.On && Selected == CurrentServer) { await MeasurePing(); ShowToast($"{Selected.Name}: {(Selected.PingText.Length > 0 ? Selected.PingText : "не измерен")}"); return; }
-            if (_lib.State.Servers.FirstOrDefault(x => x.Id == Selected.StoredId) is { } st) { _pinger.Request(new[] { st }); ShowToast($"Проверяю «{Selected.Name}»…"); }
-        });
+            CurrentServer = row; await Connect(row);
+        };
+        PingSelectedCmd = Cmd.Async(async () => { if (Selected is { } picked) await PingOneAsync(picked); });
         PingAllCmd = Cmd.Async(async () =>
         {
             if (_pinger.Busy) { _pinger.Cancel(); ShowToast("Проверка остановлена"); return; }
@@ -190,7 +187,7 @@ public sealed class MainVM : Obs
             if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по одному, с паузой 10–20 секунд между серверами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
             var due = targets.Where(t => MayMeasure(t.Id, Kvn.Services.Measurements.MeasureKind.Ping)).ToList();
             if (due.Count < targets.Count) ShowToast($"Серверов, измеренных меньше часа назад: {targets.Count - due.Count}. Их числа оставлены как есть: сервер проверяется не чаще раза в час");
-            if (due.Count == 0) return; _pinger.Request(due);
+            if (due.Count == 0) return; RequestPings(due, announceEach: false);
         });
         SpeedAllCmd = Cmd.Async(() => SpeedAsync(_multi.Count > 1 ? _multi.Select(r => r.Server!).ToList() : null), e => ShowToast("Ошибка: " + e.Message));
         SpeedSelectedCmd = Cmd.Async(() => SpeedAsync(Selected is null ? null : new[] { Selected }), e => ShowToast("Ошибка: " + e.Message));
@@ -205,7 +202,7 @@ public sealed class MainVM : Obs
         EditCmd = new Cmd(() => ShowToast("Параметры сервера задаёт его ссылка: удалите сервер и добавьте новую ссылку"));
         AddServerCmd = ImportCmd = Cmd.Async(async () => await AddServersFlow(new AddServerVM(), "Добавить сервер"));
         CopyLinkCmd = new Cmd(() => { if (Selected != null) { CopyRequested?.Invoke(Selected.Link); ShowToast("Ссылка скопирована"); } });
-        ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { void Walk(GroupNode<ServerItem> n) { foreach (var c in n.Children) { _collapsed.Add(c.Path); Walk(c); } } if (_lastRoot is not null) Walk(_lastRoot); Rebuild(); });
+        ExpandAllCmd = new Cmd(() => { _collapsed.Clear(); SaveCollapsed(); Rebuild(); }); CollapseAllCmd = new Cmd(() => { void Walk(GroupNode<ServerItem> n) { foreach (var c in n.Children) { _collapsed.Add(c.Path); Walk(c); } } if (_lastRoot is not null) Walk(_lastRoot); SaveCollapsed(); Rebuild(); });
         // subscriptions
         AddSubCmd = Cmd.Async(async () => await AddSubscriptionFlow(new SubVM(), "Добавить подписку"));
         RemoveSubCmd = Cmd.Async(async () =>
@@ -423,7 +420,7 @@ public sealed class MainVM : Obs
                     foreach (var f in found)
                     {
                         var row = All.FirstOrDefault(x => x.StoredId == f.Server.Id); if (row is null) continue; ApplyStability(row); var captured = row;
-                        var item = new FoundItem { Name = row.Name, Country = row.Country, Proto = row.Proto, PingText = f.PingMs + " мс", Reused = f.Reused, StabilityText = row.StabilityText, StabilityKind = row.StabilityKind, SpeedText = row.Speed > 0 ? $"{row.Speed:0.0} МБ/с" : "…", ConnectCmd = new Cmd(() => { vm.RequestClose?.Invoke(); SelectedRow = Rows.FirstOrDefault(r => r.Server == captured) ?? SelectedRow; ConnectSelectedCmd.Execute(null); }) };
+                        var item = new FoundItem { Name = row.Name, Country = row.Country, Proto = row.Proto, PingText = f.PingMs + " мс", Reused = f.Reused, StabilityText = row.StabilityText, StabilityKind = row.StabilityKind, SpeedText = row.Speed > 0 ? $"{row.Speed:0.0} МБ/с" : "…", ConnectCmd = Cmd.Async(() => { vm.RequestClose?.Invoke(); if (Rows.FirstOrDefault(r => r.Server == captured) is { } shown) SelectedRow = shown; return ConnectToAsync(captured); }, e => ShowToast("Ошибка: " + e.Message)) };
                         vm.Items.Add(item); items.Add((item, f.Server.Id)); OnPingFromSearch(row, f.PingMs);
                     }
                     vm.Changed(); vm.Status = found.Count == 0 ? "Рабочих серверов не нашлось" : $"Нашлось рабочих: {found.Count}. Измеряю скорость…";
@@ -553,8 +550,32 @@ public sealed class MainVM : Obs
     string _toast = "", _toastAct = ""; bool _toastOn; int _toastGen; Action? _toastAction;
     /// The notifications on screen (the window draws them): the time by level and length of the text, a pause under the mouse and while the window is not active, no stacking of the same one, four at most.
     public ToastQueue Toasts { get; } = new();
+    // The live connections of the dashboard: the busiest of the reading of the Clash API that the app already takes every two seconds (no extra request); empty while no tunnel runs.
+    readonly Kvn.Services.LiveFlowTracker _flowTracker = new(); readonly object _flowGate = new();
+    public IReadOnlyList<Kvn.Services.LiveFlow> Flows { get; private set; } = Array.Empty<Kvn.Services.LiveFlow>();
+    public event Action? FlowsChanged;
+    void LiveFlowsRead(System.Text.Json.JsonElement root, double seconds) { IReadOnlyList<Kvn.Services.LiveFlow> flows; lock (_flowGate) flows = _flowTracker.Observe(root, seconds); _post(() => { Flows = flows; FlowsChanged?.Invoke(); }); }
+    /// Render runs only (tools/win10_scene_shots.ps1): the live connections of a REAL recorded answer of the Clash API (the file the tests use), run through the real tracker on two consecutive readings so they have speeds, shown as if the tunnel carried them.
+    public void ShowRecordedFlowsForRender(string? recordingPath)
+    {
+        if (string.IsNullOrEmpty(recordingPath) || !System.IO.File.Exists(recordingPath)) return;
+        var rec = (System.Text.Json.Nodes.JsonArray)System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(recordingPath))!;
+        IReadOnlyList<Kvn.Services.LiveFlow> best = Array.Empty<Kvn.Services.LiveFlow>(); double bestSpeed = -1;   // the pair of consecutive real readings in which the connections moved the most
+        for (int i = 1; i < rec.Count; i++)
+        {
+            var tracker = new Kvn.Services.LiveFlowTracker(); IReadOnlyList<Kvn.Services.LiveFlow> flows = Array.Empty<Kvn.Services.LiveFlow>();
+            foreach (var k in new[] { i - 1, i }) { using var doc = System.Text.Json.JsonDocument.Parse(rec[k]!["payload"]!.ToJsonString()); flows = tracker.Observe(doc.RootElement, rec[k]!["at"]!.GetValue<double>()); }
+            double sum = flows.Sum(f => f.BytesPerSecond); if (sum > bestSpeed) { bestSpeed = sum; best = flows; }
+        }
+        Flows = best; FlowsChanged?.Invoke();
+    }
+    void ClearFlows() { lock (_flowGate) _flowTracker.Reset(); if (Flows.Count == 0) return; Flows = Array.Empty<Kvn.Services.LiveFlow>(); FlowsChanged?.Invoke(); }
     /// Set by the window: a notification does not run out in a window nobody looks at.
     public bool WindowActive { get; set; } = true;
+    /// Whether the window can be seen (shown and not minimized): the pictures animate only then, whatever the keyboard focus is (`AnimationPolicy`). Set by the window.
+    public bool WindowVisible { get; private set; } = true;
+    public event Action? WindowVisibleChanged;
+    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); }
     Timer? _toastTimer;
     public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "ShowToast", detailMs: 15);
@@ -580,7 +601,19 @@ public sealed class MainVM : Obs
     public void SetSelectedRows(IEnumerable<ServerRow> rows) { _multi = rows.Where(r => !r.IsHeader && r.Server is not null).ToList(); Raise(nameof(MultiCount), nameof(PingAllText), nameof(SpeedAllText), nameof(MultiHint)); }
     public string MultiHint => _multi.Count > 1 ? $"Выбрано серверов: {_multi.Count}" : "";
     List<StoredServer> MultiStored() => _multi.Select(r => _lib.State.Servers.FirstOrDefault(x => x.Id == r.Server!.StoredId)).Where(x => x is not null).Select(x => x!).ToList();
-    public Cmd PingManyCmd => new(() => { var t = MultiStored(); if (t.Count == 0) return; var due = t.Where(x => MayMeasure(x.Id, Kvn.Services.Measurements.MeasureKind.Ping)).ToList(); if (due.Count == 0) { ShowToast("Все выбранные серверы измерены меньше часа назад: их числа оставлены как есть"); return; } _pinger.Request(due); ShowToast($"Проверяю задержку выбранных серверов: {due.Count}" + (due.Count < t.Count ? $" (ещё {t.Count - due.Count} измерены меньше часа назад)" : "")); });
+    /// Esc: stops whatever check is running (the ping queue, the speed pass, the working-server search). True when something was stopped.
+    public bool StopChecks()
+    {
+        bool any = _pinger.Busy || _speed.Busy || _findCts is not null; if (!any) return false;
+        _pinger.Cancel(); _speed.Cancel(); try { _findCts?.Cancel(); } catch (ObjectDisposedException) { } ShowToast("Проверки остановлены"); return true;
+    }
+    /// The Delete key: asks first (a server added by hand is only its link; removing it cannot be undone).
+    public async Task DeleteSelectedConfirmedAsync()
+    {
+        if (Selected is not { } s || Dialogs is null) return;
+        if (await Dialogs.Confirm("Удалить сервер?", $"«{s.Name}» будет убран из списка.", "Удалить")) DeleteCmd.Execute(null);
+    }
+    public Cmd PingManyCmd => new(() => { var t = MultiStored(); if (t.Count == 0) return; var due = t.Where(x => MayMeasure(x.Id, Kvn.Services.Measurements.MeasureKind.Ping)).ToList(); if (due.Count == 0) { ShowToast("Все выбранные серверы измерены меньше часа назад: их числа оставлены как есть"); return; } int queued = RequestPings(due, announceEach: due.Count <= 8); if (queued > 0) ShowToast($"Проверяю задержку выбранных серверов: {queued}" + (due.Count < t.Count ? $" (ещё {t.Count - due.Count} измерены меньше часа назад)" : "")); });
     public Cmd SpeedManyCmd => Cmd.Async(() => SpeedAsync(_multi.Select(r => r.Server!).ToList()), e => ShowToast("Ошибка: " + e.Message));
     public Cmd FavoriteManyCmd => new(() =>
     {
@@ -649,8 +682,8 @@ public sealed class MainVM : Obs
             new KV[] { new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»") })
         {
             History = Kvn.Core.ServerHistoryVM.Build(Book, s.StoredId),
-            ConnectCmd = new Cmd(() => { SelectedRow = row; ConnectSelectedCmd.Execute(null); page?.RequestClose?.Invoke(); }),
-            PingCmd = new Cmd(() => { SelectedRow = row; PingSelectedCmd.Execute(null); }),
+            ConnectCmd = Cmd.Async(() => { if (row is not null) SelectedRow = row; page?.RequestClose?.Invoke(); return ConnectToAsync(s); }, e => ShowToast("Ошибка: " + e.Message)),
+            PingCmd = Cmd.Async(() => { if (row is not null) SelectedRow = row; return PingOneAsync(s); }, e => ShowToast("Ошибка: " + e.Message)),
             FavoriteCmd = new Cmd(() => { ToggleFavoriteCmd.Execute(s); page?.Refresh(); }),
             CopyCmd = new Cmd(() => { CopyRequested?.Invoke(s.LinkText); ShowToast("Ссылка скопирована"); }),
             DeleteCmd = new Cmd(() => { SelectedRow = row; DeleteCmd.Execute(null); page?.RequestClose?.Invoke(); }),
@@ -801,13 +834,41 @@ public sealed class MainVM : Obs
         if (!_rttNoted.TryGetValue(o.Id, out var noted) || DateTime.UtcNow - noted > TimeSpan.FromMinutes(10)) { _rttNoted[o.Id] = DateTime.UtcNow; Book.Add(o.Id, Kvn.Services.Measurements.MeasureKind.ToServer, row.ToServer, true, "self"); }   // the passive reading is kept at most every ten minutes
         if (_rttLogged != o.Id) { _rttLogged = o.Id; Log("INFO", "rtt", $"«{row.Name}»: до сервера {ms} мс (по статистике соединения в ядре Windows, без отправки пакетов; соединений: {o.Connections})"); }
     }
+    /// Checks THIS server (the one a button names), whatever the table shows: a server in a collapsed group has no row, so it can never be reached through the selection.
+    public async Task PingOneAsync(ServerItem s)
+    {
+        if (State == ConnState.On && s == CurrentServer) { await MeasurePing(); ShowToast($"{s.Name}: {(s.PingText.Length > 0 ? s.PingText : "не измерен")}"); return; }
+        if (_lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId) is { } st) { RequestPings(new[] { st }, announceEach: true); }
+    }
+    // ---- the one door for every ping request (owner 2026-12-01: "fix it architecturally… show the ping right away… each one on its own line right when it finishes checking") ----
+    // The owner's journal: six Hysteria2 servers were «checked» with a tunnel up, each waited 10-20 s only to be turned down, and the screen showed nothing. Now the policy (`ProbePolicy`) judges every server FIRST:
+    // a server it turns down shows «н/д» in its row at once (reason on hover, a line in the journal) and is never queued; the others show «…» and get their number in their own row the moment their own check ends.
+    /// Whether the other servers are checked from inside the running tunnel (the person's setting): the tunnel must be up for that.
+    public Func<bool> TunnelProbes { get; set; } = null!;
+    bool _announceEach;
+    /// Returns how many servers were queued for a real check.
+    int RequestPings(IReadOnlyList<StoredServer> servers, bool announceEach)
+    {
+        bool viaTunnel = TunnelProbes(); var go = new List<StoredServer>(); int refused = 0; string reason = "";
+        foreach (var s in servers)
+        {
+            var row = All.FirstOrDefault(x => x.StoredId == s.Id); var verdict = ProbePolicy.Judge(PlanNode.From(s.ToImported(), s.Id), viaTunnel);
+            if (verdict.Measurable) { if (row is not null) { row.PingNote = ""; row.PingBusy = true; } go.Add(s); continue; }
+            refused++; if (reason.Length == 0) reason = verdict.Reason; string name = row?.Name ?? s.Name;
+            if (row is not null) { row.PingBusy = false; row.PingNote = verdict.Reason; }
+            Log("INFO", "ping", $"«{name}»: не измерен ({verdict.Reason})"); if (announceEach) ShowToast($"{name}: н/д. {Tip(verdict)}");
+        }
+        if (refused > 0 && !announceEach) ShowToast($"Не будут измерены: {refused}. {reason}. {Tip(new ProbeVerdict(false, servers.Count > 0 && reason.Contains("через туннель") ? Refusal.UdpViaTunnel : Refusal.ConnectOnly, reason))}");
+        _announceEach = announceEach && go.Count > 0; if (go.Count > 0) _pinger.Request(go); return go.Count;
+    }
+    static string Tip(ProbeVerdict v) => v.Why == Refusal.UdpViaTunnel ? $"{v.Reason}. Отключите VPN и повторите." : v.Why == Refusal.ConnectOnly ? $"{v.Reason}: нажмите на сервер и подключитесь." : v.Reason;
     void OnPingMeasured(PingOutcome o)
     {
-        var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return;
+        var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return; row.PingBusy = false;
         if (o.Result.State != ProbeResult.Unmeasured) Book.Add(row.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, o.Result.State == ProbeResult.Ok ? o.Result.PingMs ?? 0 : 0, o.Result.State == ProbeResult.Ok, o.Result.ViaTunnel ? "tunnel" : "direct", o.Result.State == ProbeResult.Ok ? "" : o.Result.Reason);
-        if (o.Result.State == ProbeResult.Ok) { row.PingViaTunnel = o.Result.ViaTunnel; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel); }
-        else if (o.Result.State == ProbeResult.NoAnswer) { row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); }
-        else { Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_pingTotal <= 1) ShowToast(o.Result.Reason); }
+        if (o.Result.State == ProbeResult.Ok) { row.PingNote = ""; row.PingViaTunnel = o.Result.ViaTunnel; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel); if (_announceEach) ShowToast($"{row.Name}: {row.PingText}"); }
+        else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
+        else { row.PingNote = o.Result.Reason; Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_announceEach) ShowToast($"{row.Name}: н/д. {o.Result.Reason}"); }
         RefreshTop();
     }
     // ---- speed test: one server at a time through its own temporary core, random order, a pause between servers ----
@@ -850,9 +911,12 @@ public sealed class MainVM : Obs
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
     async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _sup.DisconnectAsync(); }
-    async Task Connect()
+    /// Connects to THIS server (the one a button names), whatever the table shows: a server in a collapsed group or behind a filter has no row, so it can never be reached through the selection (found on the owner's journal 2026-12-01: «Подключиться» on a found server did nothing).
+    public Task ConnectToAsync(ServerItem server) => ConnectToAsyncImpl!(server);
+    Func<ServerItem, Task>? ConnectToAsyncImpl;
+    async Task Connect(ServerItem? chosen = null)
     {
-        var s = Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault();
+        var s = chosen ?? Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault();
         if (s == null) { ShowToast("Сначала добавьте подписку или сервер"); Navigate?.Invoke("servers/subs"); return; }
         var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); if (stored == null) { ShowToast("Сервер не найден"); return; }
         CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
@@ -907,6 +971,7 @@ public sealed class MainVM : Obs
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "OnLinkState (смена состояния соединения)", detailMs: 15);
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
+        if (s != LinkState.On) ClearFlows();
         Raise(nameof(TrayTitle), nameof(TraySub));
         if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);
         if (s == LinkState.Connecting) { foreach (var o in All) { o.ConnectProgress = 0; o.ConnectStage = ""; } ConnectStageText = ""; } else ConnectStageText = "";
@@ -1094,6 +1159,8 @@ public sealed class MainVM : Obs
     // ---------- servers ----------
     public List<ServerItem> All { get; }
     readonly HashSet<string> _collapsed = new();
+    /// Writes the collapsed groups to the settings (the file is saved a moment later, once): the paths are made of the group values, so they stay the same after a refresh and a restart. At most 500 are kept.
+    void SaveCollapsed() { Cfg.CollapsedGroups = _collapsed.OrderBy(p => p, StringComparer.Ordinal).Take(500).ToList(); SaveSettings(); }
     string _search = ""; int _protoFilter; bool _favOnly; string _srcFilter = "", _countryFilter = "", _coreFilter = "", _statusFilter = ""; ServerItem? _sel; ServerRow? _selRow;
     string _count = "";
     /// One collection for the life of the page: a rebuild applies only the inserts, moves and removals (see `Rebuild`), so the table keeps its rows, selection and scroll position.
@@ -1134,7 +1201,7 @@ public sealed class MainVM : Obs
         var first = keys.FirstOrDefault(); var next = first is not null && first.Column == column ? new SortKey(column, !first.Descending) : new SortKey(column, false);
         keys.RemoveAll(k => k.Column == column); keys.Insert(0, next); Cfg.SortBy = SortKey.Join(keys.Take(3));
     });
-    string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : (i + 1).ToString()); }
+    string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : "\u2002" + (i + 1)); }   // an en space before the sort level: the triangle glyph comes from a symbol font whose ink is wider than its advance, a digit right after it overlapped the arrow
     public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
     void RaiseMarks() => Raise(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
     // ---- the other filters of the list (every one optional; "" = any) ----
@@ -1191,7 +1258,7 @@ public sealed class MainVM : Obs
         if (Cards.Count > 0) { Cards.Clear(); Crumbs.Clear(); Raise(nameof(HasCards)); }
         foreach (var (header, item, depth) in ServerGrouping.Flatten(root, _collapsed))
         {
-            if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Level == GroupLevel.Country ? CountryNames.Title(header.Value == "—" ? "" : header.Value) : header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); Rebuild(); })); }
+            if (header is not null) { var path = header.Path; rows.Add(HeaderOf(path, header.Level == GroupLevel.Country ? CountryNames.Title(header.Value == "—" ? "" : header.Value) : header.Value, header.Count, !_collapsed.Contains(path), header.Depth, () => { if (!_collapsed.Add(path)) _collapsed.Remove(path); SaveCollapsed(); Rebuild(); })); }
             else rows.Add(RowOf(item!, depth));
         }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
@@ -1243,7 +1310,7 @@ public sealed class MainVM : Obs
         // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».
         if (CurrentServer is null && prevCurrent is not null && State != ConnState.Off) CurrentServer = All.FirstOrDefault(s => s.Address == prevCurrent.Address && s.Port == prevCurrent.Port && s.Proto == prevCurrent.Proto) ?? prevCurrent;
         ApplyActive();
-        Columns.FitName(All.Select(x => x.Name));   // the name column is as wide as the usual names of THIS list need
+        Columns.FitName(All.Select(x => x.Name)); Columns.FitAll(All);   // the name column is as wide as the usual names of THIS list need
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();

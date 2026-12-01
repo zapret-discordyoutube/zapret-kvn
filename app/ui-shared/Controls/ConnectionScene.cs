@@ -31,8 +31,9 @@ public sealed class ConnectionScene : UserControl
         return $"рисование картинки подключения: {n} кадров за минуту (из них «живых», при трафике или наведении: {lively}), в среднем {ticks * f / n:0.##} мс на кадр, самый долгий {worst * f:0.#} мс, всего {ticks * f:0} мс = {ticks * f / 600:0.#} % одного ядра";
     }
 
-    const double SceneH = 290, LineY = 104, BtnY = 136, BtnR = 36, DialR = 112, DialCy = 252, NodeHalf = 26, LevelCap = 125_000_000, LevelFloor = 2.0, BurstS = 0.9;
-    const int DialTicks = 61, BtnTicks = 60, Cells = 20, MaxChevrons = 16;
+    // The button is the HUB of the gauge (owner 2026-12-01: it hung between the line and the gauge, "not in the middle and not all the way at the bottom"): the needle starts under it; the line above has its own gate marker where the wave turns from raw to locked.
+    const double SceneH = 316, LineY = 104, BtnY = 266, BtnR = 36, DialR = 112, DialCy = 266, NodeHalf = 26, LevelCap = 125_000_000, LevelFloor = 2.0, BurstS = 0.9;
+    const int DialTicks = 61, BtnTicks = 60, Cells = 20, WavePts = 150, MaxBeads = 14;
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
     readonly Canvas _c = new() { Height = SceneH };
@@ -41,21 +42,34 @@ public sealed class ConnectionScene : UserControl
     bool _hover, _pressed, _running, _loaded, _timerMode; Microsoft.UI.Dispatching.DispatcherQueueTimer? _calmTimer;
 
     // pieces
-    readonly Line _line = new(); readonly WPath _ruler = new();
-    readonly Rectangle _pcBox = new(), _pcFill = new(), _srvBox = new(), _sweep = new(); readonly Border _flagBox = new() { Width = 36, Height = 36, Visibility = Visibility.Collapsed }; readonly Image _flagImg = new() { Stretch = Stretch.UniformToFill }; readonly FontIcon _srvGlyph = new() { Glyph = "\uE774", FontSize = 20 };
+    readonly Line _line = new(); readonly Polyline _waveRaw = new(), _waveLock = new(), _waveGlow = new(); readonly Ellipse[] _beads = new Ellipse[MaxBeads]; readonly Ellipse _beadRing = new(); readonly Rectangle _gate = new() { Width = 3, Height = 34 }; readonly TextBlock _directLabel = new() { Text = "МИМО ТУННЕЛЯ", FontFamily = Mono, FontSize = 9, Opacity = 0 };
+    readonly Rectangle _pcBox = new(), _pcFill = new(), _srvBox = new(); readonly Border _flagBox = new() { Width = 36, Height = 36, Visibility = Visibility.Collapsed }; readonly Image _flagImg = new() { Stretch = Stretch.UniformToFill }; readonly FontIcon _srvGlyph = new() { Glyph = "\uE774", FontSize = 20 };
     readonly TextBlock _capL = new() { Text = "ЭТОТ ПК", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center }, _capR = new() { Text = "СЕРВЕР", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _stateText = new() { FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold }, _num = new() { FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "—" }, _unit = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "МБИТ/С ↓" }, _up = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold };
     readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; static readonly double[] LabelMbit = { 0, 1, 10, 50, 100, 250, 500, 1000 }; readonly TextBlock[] _dialLabels = new TextBlock[LabelMbit.Length]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
-    readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new(); readonly Polygon[] _chev = new Polygon[MaxChevrons];
-    readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
+    readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
+    readonly SolidColorBrush _beadEdge = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
     int _lastDialOn = -1, _lastBtnOn = -1, _lastCells = -1, _lastBtnHead = -1; double _lastNeedle = -999, _lastNum = -1, _lastUp = -1; string _lastStateText = "";
     Point _l, _r; Color _inkC, _mutedC, _blueC, _iceC;
+    // the wave (`WaveField`), the ripples of the pointer and of the connect, and one bead per live connection
+    double _x0, _x1, _wavePhase, _hoverAmp, _bandX, _ptrX = -1, _ptrY = -1, _lastRippleAt = -10; bool _inBand;
+    readonly List<WaveField.Ripple> _ripples = new();
+    IReadOnlyList<Kvn.Services.LiveFlow> _flows = Array.Empty<Kvn.Services.LiveFlow>(); readonly Dictionary<string, double> _beadS = new(); readonly List<(double X, double Y)> _beadXY = new(); readonly List<Kvn.Services.LiveFlow> _beadFlow = new(); int _tip = -1; string _tipId = "";
+    void AddRipple(double x, double amp, double now) { _ripples.Add(new WaveField.Ripple(x, now, amp)); if (_ripples.Count > 12) _ripples.RemoveAt(0); _lastRippleAt = now; }
+    /// The pointer is over the line (not over the button): the wave answers it.
+    bool InBand(Point p) => _x1 > _x0 && p.X >= _x0 && p.X <= _x1 && Math.Abs(p.Y - LineY) < 64 && !InButton(p);
 
     public ConnectionScene()
     {
         Content = _c; Height = SceneH; IsTabStop = true; UseSystemFocusVisuals = false;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, "Кнопка подключения");
-        _line.StrokeThickness = 1; _line.Stroke = _faint; _c.Children.Add(_line); _ruler.Stroke = _faint; _ruler.StrokeThickness = 1; _c.Children.Add(_ruler);
+        _line.StrokeThickness = 1; _line.Stroke = _faint; _c.Children.Add(_line);
+        // the wave and the live connections ride under everything else
+        _waveGlow.Stroke = _blue; _waveGlow.StrokeThickness = 7; _waveGlow.Opacity = 0; _waveGlow.StrokeLineJoin = PenLineJoin.Round; _waveRaw.StrokeThickness = 2; _waveRaw.StrokeLineJoin = PenLineJoin.Round; _waveLock.StrokeThickness = 2.2; _waveLock.StrokeLineJoin = PenLineJoin.Round;
+        foreach (var w in new UIElement[] { _waveGlow, _waveRaw, _waveLock }) { w.IsHitTestVisible = false; _c.Children.Add(w); }
+        _gate.IsHitTestVisible = false; _gate.Fill = _muted; _c.Children.Add(_gate);   // where the traffic goes into the tunnel
+        for (int i = 0; i < MaxBeads; i++) { _beads[i] = new Ellipse { Width = 6, Height = 6, Opacity = 0, IsHitTestVisible = false, Stroke = _beadEdge, StrokeThickness = 1.4 }; _c.Children.Add(_beads[i]); }
+        _beadRing.Stroke = _ink; _beadRing.StrokeThickness = 1.4; _beadRing.Opacity = 0; _beadRing.IsHitTestVisible = false; _c.Children.Add(_beadRing); _directLabel.Foreground = _muted; _directLabel.IsHitTestVisible = false; _c.Children.Add(_directLabel);
         _pcBox.StrokeThickness = 2; _pcBox.Stroke = _ink; _pcBox.Width = _pcBox.Height = NodeHalf * 2; _pcFill.Fill = _ink; _pcFill.Width = _pcFill.Height = 28; _srvBox.StrokeThickness = 2; _srvBox.Stroke = _blue; _srvBox.Width = _srvBox.Height = NodeHalf * 2;
         foreach (var e in new UIElement[] { _pcBox, _pcFill, _srvBox }) _c.Children.Add(e);
         _flagBox.Child = _flagImg; _c.Children.Add(_flagBox); _srvGlyph.Foreground = _blue; _c.Children.Add(_srvGlyph); _c.Children.Add(_capL); _c.Children.Add(_capR);
@@ -67,14 +81,12 @@ public sealed class ConnectionScene : UserControl
         _ring.StrokeThickness = 2.5; _ring.Stroke = _ink; _disc.Fill = _discFill; _disc.Stroke = _stroke; _disc.StrokeThickness = 1.2; _c.Children.Add(_disc); _c.Children.Add(_ring);
         for (int i = 0; i < BtnTicks; i++) { _btn[i] = new Line { StrokeThickness = i % 5 == 0 ? 1.8 : 1.2, Stroke = _muted }; _c.Children.Add(_btn[i]); }
         foreach (var p in new[] { _iconArc, _iconLine }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; p.Stroke = _ink; _icon.Children.Add(p); } _c.Children.Add(_icon);
-        for (int i = 0; i < MaxChevrons; i++) { _chev[i] = new Polygon { Points = { new Point(-9, -9), new Point(2, 0), new Point(-9, 9), new Point(-4, 0) }, Fill = _ink, Opacity = 0 }; _c.Children.Add(_chev[i]); }
-        _sweep.Width = 2; _sweep.Height = 70; _sweep.Fill = _blue; _sweep.Opacity = 0; _c.Children.Add(_sweep);
         _focus.StrokeThickness = 2; _focus.StrokeDashArray = new DoubleCollection { 1, 2 }; _focus.Stroke = _ink; _focus.Visibility = Visibility.Collapsed; _c.Children.Add(_focus);
         SizeChanged += (_, e) => Layout(e.NewSize.Width);
         Loaded += (_, _) => { _loaded = true; Recolor(); Layout(ActualWidth); Kick(); };
         Unloaded += (_, _) => { _loaded = false; Stop(); };
         ActualThemeChanged += (_, _) => { Recolor(); ResetCaches(); Kick(); };
-        PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; SetCursor(false); Kick(); };
+        PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; _inBand = false; _ptrX = -1; if (_tip >= 0) { _tip = -1; _tipId = ""; ToolTipService.SetToolTip(this, null); SetO(_beadRing, 0); } SetCursor(false); Kick(); };
         KeyDown += (_, e) => { if (e.Key is VirtualKey.Enter or VirtualKey.Space) { _vm?.ConnectCmd.Execute(null); e.Handled = true; } };
         GotFocus += (_, _) => { _focus.Visibility = FocusState == FocusState.Keyboard ? Visibility.Visible : Visibility.Collapsed; };
         LostFocus += (_, _) => _focus.Visibility = Visibility.Collapsed;
@@ -82,7 +94,9 @@ public sealed class ConnectionScene : UserControl
 
     public void Attach(MainVM vm)
     {
-        _vm = vm; vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор"));
+        _vm = vm; vm.WindowVisibleChanged += () => { if (vm.WindowVisible) Kick(); else Stop(); }; if (!vm.WindowVisible) Stop();
+        vm.FlowsChanged += () => { _flows = vm.Flows; var alive = new HashSet<string>(_flows.Select(f => f.Id)); foreach (var k in _beadS.Keys.Where(k => !alive.Contains(k)).ToList()) _beadS.Remove(k); Kick(); }; _flows = vm.Flows;
+        vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор"));
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
@@ -95,7 +109,7 @@ public sealed class ConnectionScene : UserControl
     void SetState(string s)
     {
         if (s == _state) return;
-        if (s == "on" && _state != "on") _burstAt = _clock.Elapsed.TotalSeconds; else if (s != "on") _burstAt = -10;
+        if (s == "on" && _state != "on") { _burstAt = _clock.Elapsed.TotalSeconds; AddRipple(_x0, 30, _burstAt); AddRipple(_w / 2, 16, _burstAt + 0.0); } else if (s != "on") _burstAt = -10;
         _state = s; Kick();
     }
 
@@ -105,6 +119,7 @@ public sealed class ConnectionScene : UserControl
     {
         _inkC = Dark ? Color.FromArgb(255, 236, 231, 221) : Color.FromArgb(255, 27, 27, 27); _mutedC = Dark ? Color.FromArgb(255, 96, 98, 108) : Color.FromArgb(255, 160, 162, 170);
         _blueC = Dark ? Color.FromArgb(255, 91, 108, 255) : Color.FromArgb(255, 50, 70, 220); _iceC = Dark ? Color.FromArgb(255, 150, 170, 255) : Color.FromArgb(255, 70, 90, 235);
+        _waveGlow.StrokeThickness = Dark ? 7 : 4; _beadEdge.Color = Dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 255, 255, 255);   // a thin ring in the colour of the card keeps a bead readable on the wave
         _ink.Color = _inkC; _muted.Color = _mutedC; _blue.Color = _blueC; _ice.Color = _iceC; _faint.Color = Color.FromArgb(Dark ? (byte)70 : (byte)90, _inkC.R, _inkC.G, _inkC.B); _discFill.Color = Color.FromArgb(Dark ? (byte)120 : (byte)30, _inkC.R, _inkC.G, _inkC.B); _stroke.Color = Color.FromArgb(60, _inkC.R, _inkC.G, _inkC.B);
     }
     void ResetCaches() { _lastDialOn = _lastBtnOn = _lastCells = _lastBtnHead = -1; _lastNeedle = _lastNum = _lastUp = -999; _lastStateText = ""; }
@@ -120,8 +135,7 @@ public sealed class ConnectionScene : UserControl
         if (w < 50) return; _w = w; double cx = w / 2; double side = Math.Max(64, Math.Min(w * 0.09, 110)); _l = new Point(side, LineY); _r = new Point(w - side, LineY);
         Move(_pcBox, _l.X - NodeHalf, LineY - NodeHalf); Move(_pcFill, _l.X - 14, LineY - 14); Move(_srvBox, _r.X - NodeHalf, LineY - NodeHalf); Move(_flagBox, _r.X - 18, LineY - 18); Move(_srvGlyph, _r.X - 10, LineY - 12);
         double cw = Math.Min(260, Math.Max(100, Math.Min(_l.X * 2 - 8, (w - _r.X) * 2 + 80))); _capL.Width = cw; _capR.Width = cw; Move(_capL, _l.X - cw / 2, LineY + NodeHalf + 10); Move(_capR, _r.X - cw / 2, LineY + NodeHalf + 10);
-        double x0 = _l.X + 40, x1 = _r.X - 40; _line.X1 = x0; _line.X2 = x1; _line.Y1 = _line.Y2 = LineY; var g = new GeometryGroup();
-        for (int k = 0; k <= 180; k++) { double x = x0 + (x1 - x0) * k / 180, len = k % 10 == 0 ? 8 : 3; g.Children.Add(new LineGeometry { StartPoint = new Point(x, LineY + 16), EndPoint = new Point(x, LineY + 16 + len) }); } _ruler.Data = g;
+        double x0 = _l.X + 40, x1 = _r.X - 40; _x0 = x0; _x1 = x1; _line.X1 = x0; _line.X2 = x1; _line.Y1 = _line.Y2 = LineY; Move(_directLabel, x0, LineY + 40); Move(_gate, cx - 1.5, LineY - 17);
         Move(_stateText, 24, 14); Move(_num, 20, SceneH - 74); Move(_unit, 24 + 8 + 0, SceneH - 84 + 2); Move(_up, 24 + 8 + 0, SceneH - 34);
         for (int i = 0; i < Cells; i++) Move(_cells[i], w - 24 - 160 + i * 8, 16);
         // the dial under the button
@@ -144,12 +158,28 @@ public sealed class ConnectionScene : UserControl
     // ---- input ----
     bool InButton(Point p) => Math.Sqrt(Math.Pow(p.X - _w / 2, 2) + Math.Pow(p.Y - BtnY, 2)) <= BtnR + 8;
     void SetCursor(bool hand) => ProtectedCursor = InputSystemCursor.Create(hand ? InputSystemCursorShape.Hand : InputSystemCursorShape.Arrow);
-    void OnMove(object s, PointerRoutedEventArgs e) { bool h = InButton(e.GetCurrentPoint(this).Position); if (h != _hover) { _hover = h; SetCursor(h); Kick(); } }
-    void OnDown(object s, PointerRoutedEventArgs e) { if (InButton(e.GetCurrentPoint(this).Position)) { _pressed = true; CapturePointer(e.Pointer); Focus(FocusState.Pointer); LayoutIcon(); Kick(); } }
+    void OnMove(object s, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(this).Position; bool h = InButton(p); if (h != _hover) { _hover = h; SetCursor(h); Kick(); }
+        bool band = InBand(p); double now = _clock.Elapsed.TotalSeconds;
+        if (band) { double dx = _ptrX < 0 ? 0 : Math.Abs(p.X - _ptrX); _hoverAmp = Math.Min(14, _hoverAmp + dx * 0.35); _bandX = p.X; if (dx > 3 && now - _lastRippleAt > 0.16) AddRipple(p.X, 4 + Math.Min(10, dx * 0.6), now); }
+        _ptrX = p.X; _ptrY = p.Y; if (band != _inBand) _inBand = band; if (band || _hoverAmp > 0.05) Kick(); UpdateTip(p);
+    }
+    /// The bead under the pointer gets a ring and a tooltip: who opened the connection, where to, how fast, through the tunnel or past it.
+    void UpdateTip(Point p)
+    {
+        int at = WaveField.Nearest(_beadXY, p.X, p.Y, 11);
+        if (at == _tip && (at < 0 || _beadFlow[at].Id == _tipId)) return; _tip = at;
+        if (at < 0) { _tipId = ""; ToolTipService.SetToolTip(this, null); SetO(_beadRing, 0); return; }
+        var f = _beadFlow[at]; _tipId = f.Id; ToolTipService.SetToolTip(this, WaveField.Describe(f.Exe, f.Host, f.BytesPerSecond, f.Tunnel));
+    }
+    void OnDown(object s, PointerRoutedEventArgs e) { if (InBand(e.GetCurrentPoint(this).Position)) { AddRipple(e.GetCurrentPoint(this).Position.X, 26, _clock.Elapsed.TotalSeconds); Kick(); } if (InButton(e.GetCurrentPoint(this).Position)) { _pressed = true; CapturePointer(e.Pointer); Focus(FocusState.Pointer); LayoutIcon(); Kick(); } }
     void OnUp(object s, PointerRoutedEventArgs e) { bool was = _pressed; _pressed = false; ReleasePointerCapture(e.Pointer); LayoutIcon(); if (was && InButton(e.GetCurrentPoint(this).Position)) _vm?.ConnectCmd.Execute(null); Kick(); }
 
     // ---- the drive ----
-    void Kick() { if (_timerMode) { StopTimer(); _running = false; } if (_loaded && !_running) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
+    /// The window can be seen. When it cannot (hidden in the tray, minimized) no frame is scheduled at all; the window tells the view-model, which tells this control (`AnimationPolicy`).
+    bool Visible => _vm is null || _vm.WindowVisible;
+    void Kick() { if (_timerMode) { StopTimer(); _running = false; } if (_loaded && !_running && Visible) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
     void StopTimer() { _calmTimer?.Stop(); _timerMode = false; }
     void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } StopTimer(); }
     void ToTimer(double interval)
@@ -158,11 +188,11 @@ public sealed class ConnectionScene : UserControl
         CompositionTarget.Rendering -= OnFrame; _calmTimer ??= CreateCalmTimer(); _calmTimer.Interval = TimeSpan.FromSeconds(interval); _timerMode = true; _calmTimer.Start();
     }
     Microsoft.UI.Dispatching.DispatcherQueueTimer CreateCalmTimer() { var t = DispatcherQueue.CreateTimer(); t.IsRepeating = true; t.Tick += (_, _) => OnCalmTick(); return t; }
-    bool IsLively(double now) => _level > LiveLevel || _pressed || _hover || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1;
-    double CalmInterval() => _vm is { WindowActive: false } ? 1.0 / 5 : 1.0 / (GpuInfo.Hardware ? 20 : 6);
+    bool IsLively(double now) => _level > LiveLevel || _pressed || _hover || _inBand || _hoverAmp > 0.15 || _ripples.Count > 0 || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1;
+    double CalmInterval() => AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, GpuInfo.Hardware);
     void OnCalmTick()
     {
-        if (!_timerMode) return; if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
+        if (!_timerMode) return;
         double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now); long ft0 = Stopwatch.GetTimestamp(); Frame(false); long ft = Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
         if (!_running) return;
         if (lively || _state != "on") { StopTimer(); CompositionTarget.Rendering += OnFrame; _lastS = now; }
@@ -170,8 +200,7 @@ public sealed class ConnectionScene : UserControl
     }
     void OnFrame(object? s, object e)
     {
-        if (XamlRoot is { IsHostVisible: false }) { _lastS = _clock.Elapsed.TotalSeconds; return; }
-        double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now); double interval = lively ? (_vm is { WindowActive: false } ? 1.0 / 10 : 1.0 / 30) : _state == "on" ? CalmInterval() : 1.0 / 30;
+        double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now); double interval = lively || _state != "on" ? AnimationPolicy.Interval(AnimationPolicy.Drive.Lively, GpuInfo.Hardware) : CalmInterval();
         if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; long ft0 = Stopwatch.GetTimestamp(); Frame(false); long ft = Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
         if (_running && !lively && _state == "on" && now - _burstAt > BurstS + 0.1) ToTimer(CalmInterval());
     }
@@ -180,6 +209,22 @@ public sealed class ConnectionScene : UserControl
     static void SetF(Shape s, Brush b) { if (!ReferenceEquals(s.Fill, b)) s.Fill = b; }
     static void SetO(UIElement e, double v) { if (e.Opacity != v) e.Opacity = v; }
     static void SetText(TextBlock t, string s) { if (t.Text != s) t.Text = s; }
+
+    /// One bead per live connection (the busiest, from the reading the app already takes every two seconds): it rides the wave from this PC toward the server, faster and bigger the more it moves; a connection that goes past the tunnel runs on its own lane below.
+    void Beads(double now, double dt, double cx, bool on)
+    {
+        _beadXY.Clear(); _beadFlow.Clear(); bool anyDirect = false; int n = on ? Math.Min(_flows.Count, MaxBeads) : 0;
+        for (int i = 0; i < MaxBeads; i++)
+        {
+            var b = _beads[i]; if (i >= n) { SetO(b, 0); continue; }
+            var f = _flows[i]; double s0 = _beadS.TryGetValue(f.Id, out var sv) ? sv : 0, s = (s0 + dt * WaveField.BeadSpeed(f.BytesPerSecond)) % 1.0; _beadS[f.Id] = s;
+            double x = _x0 + (_x1 - _x0) * s, r = WaveField.BeadRadius(f.BytesPerSecond), y = f.Tunnel ? LineY + WaveField.Y(x, _x0, _x1, cx, _level, _wavePhase, now, _ripples) : LineY + 30;
+            if (!f.Tunnel) anyDirect = true; if (Math.Abs(b.Width - r * 2) > 0.01) b.Width = b.Height = r * 2;
+            Move(b, x - r, y - r); SetF(b, f.Tunnel ? (x > cx ? _ice : _ink) : _muted); SetO(b, f.BytesPerSecond > 0 ? 1 : 0.5); _beadXY.Add((x, y)); _beadFlow.Add(f);
+        }
+        if (_tip >= 0 && _tip < _beadXY.Count && _beadFlow[_tip].Id == _tipId) { var (bx, by) = _beadXY[_tip]; double rr = WaveField.BeadRadius(_beadFlow[_tip].BytesPerSecond) + 5; if (Math.Abs(_beadRing.Width - rr * 2) > 0.01) _beadRing.Width = _beadRing.Height = rr * 2; Move(_beadRing, bx - rr, by - rr); SetO(_beadRing, 1); } else SetO(_beadRing, 0);
+        SetO(_directLabel, anyDirect ? 0.7 : 0);
+    }
 
     void Frame(bool force)
     {
@@ -196,22 +241,26 @@ public sealed class ConnectionScene : UserControl
         int head = conn ? (int)(now * 80) % BtnTicks : -1, btnOn = conn ? -2 : (int)Math.Round(_level * BtnTicks);
         if (btnOn != _lastBtnOn || head != _lastBtnHead) { for (int i = 0; i < BtnTicks; i++) SetB(_btn[i], conn ? (((i - head + BtnTicks) % BtnTicks) < 14 ? _blue : _muted) : (i < btnOn && _level > 0.004 ? _blue : _muted)); _lastBtnOn = btnOn; _lastBtnHead = head; }
         SetB(_ring, on || conn ? _blue : _ink); _ring.StrokeThickness = _hover || _pressed ? 3.4 : 2.5; SetO(_disc, _hover ? 1 : 0.8);
-        // chevrons along the ruled line: how many and how fast follow the traffic (before the button the colour of the text, after it blue)
-        _phase = (_phase + dt * (on ? 0.05 + 0.55 * _level : conn ? 0.25 : 0)) % 1; int n = on ? 3 + (int)(10 * _level) : conn ? 3 : 0; double x0 = _l.X + 40, x1 = _r.X - 40;
-        for (int i = 0; i < MaxChevrons; i++)
+        // the wave: ragged before the button, clean after it; the pointer and the connect add ripples; one bead per live connection rides it
+        double x0 = _x0, x1 = _x1;
+        if (x1 - x0 > 50)
         {
-            var ch = _chev[i]; if (i >= n) { SetO(ch, 0); continue; }
-            double t = (_phase + (double)i / Math.Max(1, n)) % 1, x = x0 + (x1 - x0) * t; Move(ch, x, LineY); SetF(ch, x > cx || conn ? _ice : _ink); SetO(ch, Math.Min(1, Math.Min(t * 12, (1 - t) * 12)) * (conn ? 0.7 : 1));
+            _wavePhase += dt * (on ? 1.2 + 6.0 * _level : conn ? 3.0 : 0.6); _ripples.RemoveAll(r => now - r.At > WaveField.RippleLife); _hoverAmp *= Math.Exp(-dt * 3.2); if (_hoverAmp < 0.02) _hoverAmp = 0;
+            double hAmp = _inBand ? Math.Max(_hoverAmp, 3.5) : _hoverAmp, hoverX = hAmp > 0 ? _bandX : double.NaN, lvl = on ? _level : 0;
+            var raw = new PointCollection(); var lockp = new PointCollection(); var glowp = new PointCollection(); int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
+            for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { lockp.Add(pt); glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
+            _waveRaw.Points = raw; _waveLock.Points = lockp; _waveGlow.Points = glowp;
+            SetF(_gate, on || conn ? _blue : _muted); SetB(_waveRaw, on ? _ink : _muted); SetB(_waveLock, on || conn ? _ice : _muted); SetO(_waveGlow, on ? (0.18 + 0.4 * _level) * (Dark ? 1 : 0.4) : 0);   // on a light background the same glow is a fat tube: thinner and fainter
+            Beads(now, dt, cx, on);
         }
-        // the connect sweep: one blue bar from this PC to the server
-        double bp = (now - _burstAt) / BurstS; if (bp >= 0 && bp <= 1) { double e = 1 - Math.Pow(1 - bp, 3); Move(_sweep, x0 + (x1 - x0) * e, LineY - 35); SetO(_sweep, 1 - bp); } else SetO(_sweep, 0);
+        double bp = (now - _burstAt) / BurstS;
         // texts
         string st = on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
         if (Math.Abs(down - _lastNum) > 0.04 || (!on && _lastNum != -2)) { _lastNum = on ? down : -2; SetText(_num, on ? $"{down:0.0}" : "—"); double w = on ? 24 + _num.Text.Length * 31 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
         if (Math.Abs(upv - _lastUp) > 0.04 || (!on && _lastUp != -2)) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{upv:0.0} ↑" : ""); }
         SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, on || conn ? _blue : _muted);
         var iconBrush = _ink; if (_iconArc.Stroke != iconBrush) { _iconArc.Stroke = iconBrush; _iconLine.Stroke = iconBrush; }
-        if (!force && _state == "off" && bp > 1 && !_hover && !_pressed && _level < 0.002) Stop();
+        if (!force && _state == "off" && bp > 1 && !_hover && !_pressed && !_inBand && _hoverAmp < 0.05 && _ripples.Count == 0 && _level < 0.002) Stop();
     }
 }
 #endif
