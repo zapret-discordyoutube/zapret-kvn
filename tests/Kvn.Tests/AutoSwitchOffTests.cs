@@ -47,6 +47,25 @@ public class AutoSwitchOffTests
         await sup.DisconnectAsync(); return (log, kept, state, sb.Id.Length > 0);
     }
 
+    /// The owner's journal of 2026-12-01: a subscription refresh moved the selection to a dead Hysteria2 line, the app restarted onto it with the FULL start wait (12 s) and no other line was tried. Moved the way a click is, the dead line is left for the next one.
+    [RealCoreFact]
+    public async Task A_restart_onto_another_dead_line_goes_on_with_a_live_one_like_a_click_does()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var d = Path.Combine(Path.GetTempPath(), "kvn-aswr-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        using var live = new LocalHysteria(bundle, "live"); using var dead = new LocalHysteria(bundle, "dead"); using var spare = new LocalHysteria(bundle, "spare");
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sLive = lib.AddLink(live.Link); var sDead = lib.AddLink(dead.Link); var sSpare = lib.AddLink(spare.Link);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings(AutoSwitch: true)) { NetworkPoll = TimeSpan.FromMinutes(5) };
+        var log = new List<string>(); sup.Log += l => { lock (log) log.Add(l); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await sup.ConnectAsync(sLive, TunnelMode.Proxy, manual: true, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);
+        dead.Kill();   // the line the refresh selects does not answer
+        await sup.SwitchAsync(sDead, TunnelMode.Proxy, manual: false, ct: cts.Token);   // what `ReconnectToSelected` now does when the selected server is another one
+        string[] lines; lock (log) lines = log.ToArray();
+        Assert.Equal(LinkState.On, svc.State); Assert.NotEqual(sDead.Id, svc.Current!.Id); Assert.Contains(lines, l => l.Contains("[start-fallback]")); Assert.True(sup.Book.InBackoff(sDead.Id, DateTime.UtcNow));
+        await sup.DisconnectAsync();
+    }
+
     [RealCoreFact]
     public async Task With_the_switch_off_a_dead_active_server_is_never_replaced_by_the_app()
     {

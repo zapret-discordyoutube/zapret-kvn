@@ -373,7 +373,10 @@ public sealed class MainVM : Obs
         var stored = _lib.Selected; Log("INFO", "subs", "Выбранный сервер изменился в подписке: перезапускаю соединение");
         if (stored is null) { await _sup.DisconnectAsync(); return; }
         CurrentServer = All.FirstOrDefault(x => x.StoredId == stored.Id) ?? CurrentServer;
-        try { await _sup.ReconnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
+        var mode = Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy;
+        // A refresh that moved the selection to ANOTHER server is a new line, not a restart of the same one: it goes the way a click does (the short start waits, the next line when it does not come up). On the owner's PC a dead Hysteria2 line selected this way held the connection for 12 s (2026-12-01).
+        bool otherLine = _conn.Current is { } now && now.Id != stored.Id;
+        try { if (otherLine) await _sup.SwitchAsync(stored, mode, manual: false); else await _sup.ReconnectAsync(stored, mode); }
         catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось переподключиться: " + e.Message); }
     }
 
