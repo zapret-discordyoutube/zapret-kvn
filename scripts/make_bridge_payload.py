@@ -4,8 +4,8 @@
         --version 0.9.1 --out /root/bridge-payload-0.9.1
 
 Папку принимает ``scripts/release_windows.py --bridge-dir`` и ``build.py`` (``bridge-payload`` в корне
-репозитория). Версия сборки (``assembly``) — четыре числа: ею новое приложение подтверждает себя, это
-``UpdateSettings.InstalledVersion()`` нового приложения; по умолчанию ``<версия>.0``.
+репозитория). Версия подтверждения (``assembly``) — та, что стоит в записи обновления нового приложения (в 0.9.1 — три числа):
+по умолчанию равна ``--version``.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ DESCRIPTOR_NAME = "bridge.json"
 def make(setup: Path, version: str, assembly: str, out: Path) -> dict:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit(f"версия вида X.Y.Z, получено {version!r}")
-    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", assembly):
-        raise SystemExit(f"версия сборки вида X.Y.Z.W, получено {assembly!r}")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", assembly):
+        raise SystemExit(f"версия подтверждения вида X.Y.Z или X.Y.Z.W, получено {assembly!r}")
     if not setup.is_file() or setup.suffix.lower() != ".exe":
         raise SystemExit(f"нет установщика: {setup}")
     if out.exists() and any(out.iterdir()):
@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--assembly", default="")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    print(json.dumps(make(args.setup, args.version, args.assembly or f"{args.version}.0", args.out), indent=1))
+    print(json.dumps(make(args.setup, args.version, args.assembly or args.version, args.out), indent=1))
     return 0
 
 

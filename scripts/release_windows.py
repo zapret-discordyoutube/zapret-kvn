@@ -201,8 +201,8 @@ def validate_bridge_dir(directory: str | os.PathLike[str]) -> dict[str, Any]:
         raise ReleaseError(f"bridge directory must hold exactly {BRIDGE_DESCRIPTOR} and its setup, found {names}")
     if int(descriptor.get("schema") or 0) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", str(descriptor.get("version") or "")):
         raise ReleaseError("bridge descriptor has an unknown schema or a bad version")
-    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", str(descriptor.get("assembly") or "")):
-        raise ReleaseError("bridge descriptor needs a four-part assembly version")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", str(descriptor.get("assembly") or "")):
+        raise ReleaseError("bridge descriptor needs a three- or four-part confirmation version")
     if setup.stat().st_size != int(descriptor.get("size") or -1) or sha256(setup) != str(descriptor.get("sha256") or ""):
         raise ReleaseError("bridge setup does not match its descriptor (size or SHA-256)")
     return {**descriptor, "dir": str(folder)}

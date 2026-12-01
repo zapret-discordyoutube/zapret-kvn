@@ -119,7 +119,7 @@ class FakeHost(bridge.Host):
         self.calls.append(("start", Path(command[0]).name, str(cwd)))
         if str(cwd).endswith("Zapret KVN") and self.confirm:
             self.new_app_running = True
-            (Path(cwd) / "update" / "ok").write_text("0.9.1.0", encoding="utf-8")
+            (Path(cwd) / "update" / "ok").write_text("0.9.1", encoding="utf-8")
         elif str(cwd).endswith("Zapret KVN"):
             self.new_app_running = True
         return FakeProcess()
@@ -157,7 +157,7 @@ class BridgeCase(unittest.TestCase):
         setup = self.base / SETUP_NAME
         setup.write_bytes(bytes(range(256)) * 4096)
         payload = self.base / "payload"
-        self.descriptor = make_bridge_payload.make(setup, "0.9.1", "0.9.1.0", payload)
+        self.descriptor = make_bridge_payload.make(setup, "0.9.1", "0.9.1", payload)
         self.payload = payload
         bridge_folder = self.app / "bridge"
         bridge_folder.mkdir()
@@ -187,7 +187,7 @@ class DescriptorTests(BridgeCase):
     def test_descriptor_is_read_from_the_real_tool_output(self):
         descriptor = bridge.read_descriptor(self.app)
         self.assertEqual(descriptor.version, "0.9.1")
-        self.assertEqual(descriptor.assembly, "0.9.1.0")
+        self.assertEqual(descriptor.assembly, "0.9.1")
         self.assertEqual(descriptor.sha256, bridge.file_sha256(self.app / "bridge" / SETUP_NAME))
 
     def test_a_build_without_a_bridge_folder_is_an_ordinary_update(self):
@@ -209,7 +209,7 @@ class MigrationTests(BridgeCase):
         self.assertEqual((self.app / "data" / "state.enc").read_text("utf-8"), '{"servers": []}')
         # запись «применено»: ключи как у AppSwap.Write нового приложения
         journal = json.loads((root / "update" / "journal.json").read_text("utf-8"))
-        self.assertEqual(journal, {"phase": "swapped", "version": "0.9.1.0", "attempts": 0, "bad_version": "", "apply_at": ""})
+        self.assertEqual(journal, {"phase": "swapped", "version": "0.9.1", "attempts": 0, "bad_version": "", "apply_at": ""})
         # автозапуск Python-версии выключен, свой задания мост не создаёт
         self.assertIn(("schtasks", "/Change", "/TN", bridge.PYTHON_TASK_NAME, "/DISABLE"), host.calls)
         self.assertFalse([call for call in host.calls if call[:2] == ("schtasks", "/Create")])
@@ -291,6 +291,14 @@ class MigrationTests(BridgeCase):
         moved_screen.return_to_python(self.app, state, FakeHost(self.base))
         later = dataclasses.replace(self.plan, version="0.8.146")
         self.assertIsNone(bridge.maybe_migrate(later, host=FakeHost(self.base)))
+
+
+class VersionTests(unittest.TestCase):
+    def test_three_and_four_part_spellings_are_one_version(self):
+        self.assertTrue(bridge.same_version("0.9.1", "0.9.1.0"))
+        self.assertTrue(bridge.same_version("0.9.1.0", "0.9.1"))
+        self.assertFalse(bridge.same_version("0.9.1", "0.9.1.1"))
+        self.assertFalse(bridge.same_version("", ""))
 
 
 class StateAndScreenTests(BridgeCase):

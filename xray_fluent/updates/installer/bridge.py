@@ -114,7 +114,7 @@ class Skip(Exception):
 @dataclass(frozen=True)
 class Descriptor:
     version: str  # «0.9.1»: так называет себя установщик (Major.Minor.Build)
-    assembly: str  # «0.9.1.0»: версия сборки, которой новое приложение подтверждает себя
+    assembly: str  # «0.9.1.0»: версия, под которой новое приложение пишет подтверждение (три или четыре числа)
     setup: str  # имя файла установщика в папке bridge
     size: int
     sha256: str
@@ -322,6 +322,18 @@ def write_swapped_journal(root: Path, assembly: str) -> None:
     (update / "journal.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def same_version(left: str, right: str) -> bool:
+    """«0.9.1» и «0.9.1.0» — одна версия: у нового приложения она пишется то тремя, то четырьмя числами."""
+
+    def trimmed(text: str) -> tuple[int, ...]:
+        parts = list(version_key(text))
+        while len(parts) > 3 and parts[-1] == 0:
+            parts.pop()
+        return tuple(parts)
+
+    return bool(str(left).strip()) and trimmed(left) == trimmed(right)
+
+
 def confirmation(root: Path) -> str:
     try:
         return (Path(root) / "update" / "ok").read_text(encoding="utf-8").strip()
@@ -487,7 +499,7 @@ class Migration:
         started = host.clock()
         while True:
             elapsed = host.clock() - started
-            if confirmation(target) == self.descriptor.assembly:
+            if same_version(confirmation(target), self.descriptor.assembly):
                 return
             if elapsed >= CONFIRM_WAIT_S:
                 raise BridgeError(bs.CODE_NOCONFIRM, f"новое приложение не подтвердило себя за {CONFIRM_WAIT_S:.0f} с")
