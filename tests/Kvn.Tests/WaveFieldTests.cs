@@ -58,7 +58,10 @@ public class WaveFieldTests
         for (int i = 0; i < rec.Count; i++) { using var doc = JsonDocument.Parse(rec[i]!["payload"]!.ToJsonString()); speeds.AddRange(t.Observe(doc.RootElement, rec[i]!["at"]!.GetValue<double>(), 100).Select(f => f.BytesPerSecond)); }
         Assert.Contains(speeds, s => s > 0); var sorted = speeds.OrderBy(x => x).ToList();
         for (int i = 1; i < sorted.Count; i++) { Assert.True(WaveField.BeadSpeed(sorted[i]) >= WaveField.BeadSpeed(sorted[i - 1])); Assert.True(WaveField.BeadRadius(sorted[i]) >= WaveField.BeadRadius(sorted[i - 1])); }
-        Assert.InRange(WaveField.BeadSpeed(0), 0.04, 0.04001); Assert.InRange(WaveField.BeadSpeed(1e9), 0.259, 0.2601); Assert.InRange(WaveField.BeadRadius(0), 3.2, 3.2001); Assert.InRange(WaveField.BeadRadius(1e12), 6.99, 7.0001);
+        Assert.InRange(WaveField.BeadSpeed(0), 0.04, 0.04001); Assert.InRange(WaveField.BeadSpeed(1e9), 0.259, 0.2601); Assert.InRange(WaveField.BeadRadius(0), 4.5, 4.5001); Assert.InRange(WaveField.BeadRadius(1e12), 7.99, 8.0001);
+        // new connections of one page do not pile up at the PC: the real flow ids of the recording start at spread, stable positions
+        var starts = rec.SelectMany(r => { using var d = JsonDocument.Parse(r!["payload"]!.ToJsonString()); return t.Observe(d.RootElement, r["at"]!.GetValue<double>(), 100).Select(f => f.Id).ToList(); }).Distinct().Select(WaveField.BeadStart).ToList();
+        Assert.All(starts, v => Assert.InRange(v, 0, 0.8)); Assert.True(starts.Count > 3 && starts.Max() - starts.Min() > 0.3, "the beads of the recorded connections must not start on one spot"); Assert.Equal(WaveField.BeadStart("a1"), WaveField.BeadStart("a1"));
     }
 
     [Fact]

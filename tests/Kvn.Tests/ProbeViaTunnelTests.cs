@@ -47,9 +47,9 @@ public class ProbeViaTunnelTests
         }
     }
     [RealCoreFact]
-    public void A_hysteria_server_is_not_checked_through_the_tunnel_and_says_why()
+    public void A_hysteria_server_is_checked_through_the_tunnel_only_with_a_relay_and_says_why_otherwise()
     {
-        var node = Real("hysteria2"); Assert.Contains("UDP", LatencyProbe.ViaTunnelReason(node));
+        var node = Real("hysteria2"); Assert.Contains("UDP", LatencyProbe.ViaTunnelReason(node)); Assert.Equal("", LatencyProbe.ViaTunnelReason(node, relay: true));
         var real = Real("vless"); Assert.Equal("", LatencyProbe.ViaTunnelReason(real));
     }
 

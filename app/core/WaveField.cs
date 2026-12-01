@@ -30,8 +30,15 @@ public static class WaveField
     /// How fast a connection's bead travels the line, in line lengths per second: a trickle drifts, a busy flow runs (logarithmic: 20 MB/s is not 10000 times faster than 2 KB/s).
     public static double BeadSpeed(double bytesPerSecond) => 0.04 + 0.22 * Math.Clamp(Math.Log10(1 + Math.Max(0, bytesPerSecond) / 2000) / 4, 0, 1);
 
-    /// Bead radius in px: 3.2 for a trickle up to 7 for a heavy flow (big enough to read as a connection, not as dust).
-    public static double BeadRadius(double bytesPerSecond) => 3.2 + 3.8 * Math.Clamp(Math.Log10(1 + Math.Max(0, bytesPerSecond) / 1000) / 4, 0, 1);
+    /// Bead radius in px: 4.5 for a trickle up to 8 for a heavy flow (a real run showed 3-px beads vanish on the wave; this is big enough to read as a connection, not as dust).
+    public static double BeadRadius(double bytesPerSecond) => 4.5 + 3.5 * Math.Clamp(Math.Log10(1 + Math.Max(0, bytesPerSecond) / 1000) / 4, 0, 1);
+
+    /// Where a NEW connection's bead starts on the wave (0..0.8 of the way), from its id: connections that open together (a page opens six) would all start at the PC and sit on top of each other, so they are spread. Stable for an id, no randomness.
+    public static double BeadStart(string id)
+    {
+        uint h = 2166136261; foreach (var c in id ?? "") h = (h ^ c) * 16777619;
+        return (h % 1000) / 1000.0 * 0.8;
+    }
 
     /// The bead under the pointer: the nearest one within `reach` px, or -1.
     public static int Nearest(IReadOnlyList<(double X, double Y)> beads, double px, double py, double reach)

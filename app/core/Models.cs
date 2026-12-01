@@ -338,12 +338,16 @@ public sealed class Settings : Obs
     /// Start with Windows (a scheduled task with the highest rights; see Autostart).
     public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
     /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).
-    public bool AutoReconnect { get => _autoReconnect; set => Set(ref _autoReconnect, value); }
+    public bool AutoReconnect { get => _autoReconnect; set { if (Set(ref _autoReconnect, value)) Raise(nameof(ShowReconnectRules), nameof(ShowDeadServerRules)); } }
+    /// What the page shows depends on what is on (owner 2026-12-01: a setting that works only under another switch is hidden while that one is off, otherwise the page is cluttered and hard to understand): the rules under «Переподключаться самому» ...
+    [System.Text.Json.Serialization.JsonIgnore] public bool ShowReconnectRules => _autoReconnect;
+    /// ... and the rules that need also «Менять мёртвый сервер».
+    [System.Text.Json.Serialization.JsonIgnore] public bool ShowDeadServerRules => _autoReconnect && _autoSwitch;
     public bool ReconnectOnNetworkChange { get => _netChange; set => Set(ref _netChange, value); }
     /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced.
-    public bool AutoSwitch { get => _autoSwitch; set => Set(ref _autoSwitch, value); }
+    public bool AutoSwitch { get => _autoSwitch; set { if (Set(ref _autoSwitch, value)) Raise(nameof(ShowDeadServerRules)); } }
     // The automatic ways the app acts by itself, each with its own switch and numbers (Settings → «Автоматика»; the defaults are what the app always did).
-    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true, _presence = true;
+    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true;
     /// Seconds between two automatic switches of the settled line (the anti-flutter).
     public int CooldownSeconds { get => _cooldown; set => Set(ref _cooldown, Math.Clamp(value, 10, 600)); }
     /// A line connected a moment ago that answers nothing through the tunnel is left at once.
@@ -363,8 +367,6 @@ public sealed class Settings : Obs
     public int SelfPingMinMinutes { get => _selfMin; set => Set(ref _selfMin, Math.Clamp(value, 1, 120)); } public int SelfPingMaxMinutes { get => _selfMax; set => Set(ref _selfMax, Math.Clamp(value, 2, 240)); }
     /// «До сервера»: the round trip read from the Windows statistics of the tunnel's own connection (nothing is sent).
     public bool PassiveRtt { get => _passiveRtt; set => Set(ref _passiveRtt, value); }
-    /// The program holds the long question to the statistics server, so the site counts it (needs «Обновлять программу самой»).
-    public bool SharePresence { get => _presence; set => Set(ref _presence, value); }
     public bool SubscriptionsAutoUpdate { get => _subsAuto; set => Set(ref _subsAuto, value); }
     public bool SubscriptionsCheckOnStartup { get => _subsStartup; set => Set(ref _subsStartup, value); }
     /// How often the app looks which subscriptions are due, minutes (5..1440).

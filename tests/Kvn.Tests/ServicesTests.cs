@@ -447,7 +447,7 @@ public class PingTests
         PlanNode Node(params string[] schemes) => PlanNode.From(lib.State.Servers.First(s => schemes.Contains(s.Scheme)).ToImported(), "x");
         var vless = Node("vless"); foreach (bool tunnel in new[] { false, true }) Assert.True(ProbePolicy.Judge(vless, tunnel).Measurable, "a TCP server is measurable with or without a tunnel");
         var hy = Node("hysteria2", "hy2"); Assert.True(ProbePolicy.Judge(hy, viaTunnel: false).Measurable);
-        Assert.False(ProbePolicy.Judge(hy, viaTunnel: true, relay: true).Measurable, "Hysteria2 through the relay is not proven yet: it must say so, not try and fail");
+        Assert.True(ProbePolicy.Judge(hy, viaTunnel: true, relay: true).Measurable, "Hysteria2 is checked through a live tunnel by the gasket relay (its relay config keeps the password since 2026-12-01)");
         var refused = ProbePolicy.Judge(hy, viaTunnel: true); Assert.False(refused.Measurable); Assert.Equal(Refusal.UdpViaTunnel, refused.Why); Assert.Contains("через туннель", refused.Reason);
         var awg = Node("awg", "wireguard"); foreach (bool tunnel in new[] { false, true }) { var v = ProbePolicy.Judge(awg, tunnel); Assert.False(v.Measurable); Assert.Equal(Refusal.ConnectOnly, v.Why); Assert.Contains("только подключением", v.Reason); }
     }
@@ -546,7 +546,7 @@ public class PingTests
     /// Owner 2026-12-01: "why can't we? we need to make it work". A REAL tunnel (a real VLESS server) is up; a real Hysteria2 server and a real NaiveProxy server are checked THROUGH it, each by its own native core and a gasket relay that
     /// carries the core's UDP or TCP through the tunnel's SOCKS port. The number is the real round trip of the native core (handshake and a request), and no temporary core outlives its measurement. The Naive key is a private file, never printed.
     [RealCoreFact]
-    public async Task NaiveProxy_is_measured_by_its_own_core_directly_and_through_a_live_tunnel_by_a_gasket_relay_and_Hysteria2_through_it_is_only_recorded()
+    public async Task NaiveProxy_and_Hysteria2_are_measured_by_their_own_cores_directly_and_through_a_live_tunnel_by_a_gasket_relay()
     {
         var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
         var vless = PlanNode.From(lib.State.Servers.First(s => s.Scheme == "vless").ToImported(), "x"); var hysteria = lib.State.Servers.Where(s => s.Scheme is "hysteria2" or "hy2").Select(s => PlanNode.From(s.ToImported(), s.Id)).ToList();
@@ -555,15 +555,17 @@ public class PingTests
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-relay-" + Guid.NewGuid().ToString("N")[..8]);
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, vless, new SystemPlanEnvironment(bundle, work), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(240)); await session.StartAsync(plan, cts.Token);
-        var report = new List<string>(); int measured = 0;
+        var report = new List<string>(); int measured = 0, hy2Through = 0;
         try
         {
             Assert.True(session.SocksPort > 0 && session.HttpPort > 0);
             foreach (var h in hysteria.Take(3))
             {
                 var direct = await probe.ProbeNodeAsync(h, ct: cts.Token); report.Add($"hy2 DIRECT (control): {direct.State} {direct.PingMs} ms {direct.Reason}");
-                var r = await probe.ProbeNodeAsync(h, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"hy2 through the tunnel (policy refuses): {r.State} {r.Reason}"); Assert.Equal(ProbeResult.Unmeasured, r.State);   // the policy says so at once, no core is started
+                var r = await probe.ProbeNodeAsync(h, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"hy2 through the tunnel: {r.State} {r.PingMs} ms {r.Reason}");
+                if (direct.State == ProbeResult.Ok) { Assert.True(r.State == ProbeResult.Ok && r.ViaTunnel, "Hysteria2 that answers directly must answer through the live tunnel by its own core and the relay (it got the decoy page while the relay dropped the password): " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); hy2Through++; }
             }
+            Assert.True(hy2Through > 0 || hysteria.Count == 0, "no real Hysteria2 server was measured through the tunnel: " + string.Join("; ", report));
             if (naive is not null)
             {
                 var nd = await probe.ProbeNodeAsync(naive, ct: cts.Token); report.Add($"naive DIRECT (control): {nd.State} {nd.PingMs} ms {nd.Reason}");
@@ -571,7 +573,6 @@ public class PingTests
                 var r = await probe.ProbeNodeAsync(naive, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"naive via relay: {r.State} {r.PingMs} ms {r.Reason}");
                 Assert.True(r.State == ProbeResult.Ok, "NaiveProxy through the tunnel: " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); Assert.True(r.ViaTunnel);
             }
-            // Hysteria2 through the relay is recorded, not asserted: the server answers the relayed auth with its decoy page (HTTP 301) even when the relay leaves directly; see the note in docs/design/probe-through-tunnel.md
         }
         finally { await session.StopAsync(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "relay: " + string.Join(" | ", report.Select(r => r.Length > 160 ? r[..160] : r).Select(r => r.Replace('\n', ' ').Replace('\r', ' '))) + Environment.NewLine); }
         await Task.Delay(700); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest", "sing-box-relay", "naive-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());   // no temporary core and no relay outlives its measurement

@@ -70,7 +70,7 @@ Files in `stats-captures/`: `trial-replies.txt` (every request and the real repl
 
 ## 6. Asks to the app session
 
-None needed for this stage: the words, the four-part version, `via=files`, `dl` and `why=swap` are all accepted as sent. One thing to check on the app side: `StartReleaseWatcher` is switched on by `Cfg.AutoUpdate && Cfg.SharePresence`, while `stats-protocol.md` says only «Обновлять программу самой»; the two texts should say the same.
+None needed for this stage: the words, the four-part version, `via=files`, `dl` and `why=swap` are all accepted as sent. Settled 2026-12-01 (owner): presence and reports are always sent and have no switch; `StartReleaseWatcher` runs unconditionally and a grant triggers a check only when `Cfg.AutoUpdate` is on.
 
 ## 7. Implementation status (2026-12-01)
 

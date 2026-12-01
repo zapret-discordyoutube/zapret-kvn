@@ -50,7 +50,7 @@ public sealed class ConnectionScene : UserControl
     readonly TextBlock _stateText = new() { FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold }, _num = new() { FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "—" }, _unit = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "МБИТ/С ↓" }, _up = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold };
     readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; static readonly double[] LabelMbit = { 0, 1, 10, 50, 100, 250, 500, 1000 }; readonly TextBlock[] _dialLabels = new TextBlock[LabelMbit.Length]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
     readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
-    readonly SolidColorBrush _beadEdge = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
+    readonly SolidColorBrush _beadEdge = new(), _amber = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
     int _lastDialOn = -1, _lastBtnOn = -1, _lastCells = -1, _lastBtnHead = -1; double _lastNeedle = -999, _lastNum = -1, _lastUp = -1; string _lastStateText = "";
     Point _l, _r; Color _inkC, _mutedC, _blueC, _iceC;
     // the wave (`WaveField`), the ripples of the pointer and of the connect, and one bead per live connection
@@ -122,7 +122,7 @@ public sealed class ConnectionScene : UserControl
     {
         _inkC = Dark ? Color.FromArgb(255, 236, 231, 221) : Color.FromArgb(255, 27, 27, 27); _mutedC = Dark ? Color.FromArgb(255, 96, 98, 108) : Color.FromArgb(255, 160, 162, 170);
         _blueC = Dark ? Color.FromArgb(255, 91, 108, 255) : Color.FromArgb(255, 50, 70, 220); _iceC = Dark ? Color.FromArgb(255, 150, 170, 255) : Color.FromArgb(255, 70, 90, 235);
-        _waveGlow.StrokeThickness = Dark ? 7 : 4; _beadEdge.Color = Dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 255, 255, 255);   // a thin ring in the colour of the card keeps a bead readable on the wave
+        _waveGlow.StrokeThickness = Dark ? 7 : 4; _beadEdge.Color = Dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 255, 255, 255); _amber.Color = Dark ? Color.FromArgb(255, 255, 176, 32) : Color.FromArgb(255, 214, 112, 0);   /* a bead is a different colour from both halves of the wave (white/ice on white/blue was invisible on a real run, 2026-12-01) */   // a thin ring in the colour of the card keeps a bead readable on the wave
         _ink.Color = _inkC; _muted.Color = _mutedC; _blue.Color = _blueC; _ice.Color = _iceC; _faint.Color = Color.FromArgb(Dark ? (byte)70 : (byte)90, _inkC.R, _inkC.G, _inkC.B); _discFill.Color = Color.FromArgb(Dark ? (byte)120 : (byte)30, _inkC.R, _inkC.G, _inkC.B); _stroke.Color = Color.FromArgb(60, _inkC.R, _inkC.G, _inkC.B);
     }
     void ResetCaches() { _lastDialOn = _lastBtnOn = _lastCells = _lastBtnHead = -1; _lastNeedle = _lastNum = _lastUp = -999; _lastStateText = ""; }
@@ -220,10 +220,10 @@ public sealed class ConnectionScene : UserControl
         for (int i = 0; i < MaxBeads; i++)
         {
             var b = _beads[i]; if (i >= n) { SetO(b, 0); continue; }
-            var f = _flows[i]; double s0 = _beadS.TryGetValue(f.Id, out var sv) ? sv : 0, s = (s0 + dt * WaveField.BeadSpeed(f.BytesPerSecond)) % 1.0; _beadS[f.Id] = s;
+            var f = _flows[i]; double s0 = _beadS.TryGetValue(f.Id, out var sv) ? sv : WaveField.BeadStart(f.Id), s = (s0 + dt * WaveField.BeadSpeed(f.BytesPerSecond)) % 1.0; _beadS[f.Id] = s;
             double x = _x0 + (_x1 - _x0) * s, r = WaveField.BeadRadius(f.BytesPerSecond), y = f.Tunnel ? LineY + WaveField.Y(x, _x0, _x1, cx, _level, _wavePhase, now, _ripples) : LineY + 30;
             if (!f.Tunnel) anyDirect = true; if (Math.Abs(b.Width - r * 2) > 0.01) b.Width = b.Height = r * 2;
-            Move(b, x - r, y - r); SetF(b, f.Tunnel ? (x > cx ? _ice : _ink) : _muted); SetO(b, f.BytesPerSecond > 0 ? 1 : 0.5); _beadXY.Add((x, y)); _beadFlow.Add(f);
+            Move(b, x - r, y - r); SetF(b, f.Tunnel ? _amber : _muted); SetO(b, f.BytesPerSecond > 0 ? 1 : 0.5); _beadXY.Add((x, y)); _beadFlow.Add(f);
         }
         if (_tip >= 0 && _tip < _beadXY.Count && _beadFlow[_tip].Id == _tipId) { var (bx, by) = _beadXY[_tip]; double rr = WaveField.BeadRadius(_beadFlow[_tip].BytesPerSecond) + 5; if (Math.Abs(_beadRing.Width - rr * 2) > 0.01) _beadRing.Width = _beadRing.Height = rr * 2; Move(_beadRing, bx - rr, by - rr); SetO(_beadRing, 1); } else SetO(_beadRing, 0);
         SetO(_directLabel, anyDirect ? 0.7 : 0);

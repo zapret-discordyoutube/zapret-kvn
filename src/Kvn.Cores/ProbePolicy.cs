@@ -14,7 +14,7 @@ public readonly record struct ProbeVerdict(bool Measurable, Refusal Why, string 
 public static class ProbePolicy
 {
     /// `viaTunnel`: a tunnel is up and the other servers are checked from inside it (the person's setting), which a UDP transport cannot do.
-    /// `relay`: the live tunnel offers a SOCKS port, so a gasket relay can carry the temporary core's TCP through it: NaiveProxy is checked that way (its own native core, sing-box only carries the bytes; proven on a real server). Hysteria2 is not yet (see `LatencyProbe.ViaTunnelReason`).
+    /// `relay`: the live tunnel offers a SOCKS port, so a gasket relay can carry the temporary core's TCP through it: NaiveProxy and Hysteria2 are checked that way (their own native cores, sing-box only carries the bytes; Naive proven on a real server, Hysteria2 see `docs/design/probe-through-tunnel.md`).
     public static ProbeVerdict Judge(PlanNode node, bool viaTunnel, bool relay = false)
     {
         var connectOnly = LatencyProbe.UnmeasurableReason(node); if (connectOnly.Length > 0) return new(false, Refusal.ConnectOnly, connectOnly);

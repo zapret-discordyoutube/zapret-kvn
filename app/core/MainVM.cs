@@ -394,10 +394,10 @@ public sealed class MainVM : Obs
             var text = await Kvn.Services.Updates.ReleaseRoutes.RunAsync(timeout, agent, TunnelProxyPort, http => http.GetStringAsync(url, ct), m => _post(() => Log("INFO", "update", m)));
             return JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("the server answered something the program cannot read");
         }
-        _watch = new Kvn.Services.Updates.ReleaseWatcher(Kvn.Services.Updates.UpdateSettings.Channel, version, Ask, () => Cfg.AutoUpdate && Cfg.SharePresence, () => Kvn.Services.Updates.ScreenState.FullscreenActive(),
+        _watch = new Kvn.Services.Updates.ReleaseWatcher(Kvn.Services.Updates.UpdateSettings.Channel, version, Ask, () => true, () => Kvn.Services.Updates.ScreenState.FullscreenActive(),
             () => new Kvn.Services.Updates.WatchActivity(Kvn.Services.Updates.ScreenState.FullscreenActive() ? "fullscreen" : WindowShown ? "window" : "tray", _conn.State == LinkState.On, Kvn.Services.Updates.ScreenState.CurrentCode()),
             () => Kvn.Services.Updates.UpdateReports.Pending(dir), _ => Kvn.Services.Updates.UpdateReports.Delivered(dir),
-            v => _post(() => Updates.CheckCmd.Execute(null)), v => { }, m => Log("INFO", "update", m));
+            v => _post(() => { if (Cfg.AutoUpdate) Updates.CheckCmd.Execute(null); }), v => { }, m => Log("INFO", "update", m));
         _ = Task.Run(() => Kvn.Services.Updates.ReleaseWatcher.Supervise(c => _watch.RunAsync(c), m => _post(() => Log("INFO", "update", m)), TimeSpan.FromSeconds(30), _watchCts.Token));
     }
 

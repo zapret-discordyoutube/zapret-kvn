@@ -58,9 +58,9 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     {
         switch (node.Core)
         {
-            // Hysteria2: the relay machinery below carries its UDP through the tunnel (proven with a real DNS answer) and the QUIC and TLS handshake completes, but the server answers the relayed auth with its decoy page (HTTP 301), even when the
-            // relay leaves directly. Until that is understood (docs/design/probe-through-tunnel.md) the app says so instead of trying and failing: the relay is not used for it.
-            case ProtocolCore.Hysteria: return "Hysteria2 идёт по UDP: через туннель его пока не проверить";
+            // Hysteria2 is UDP: through a live tunnel it is checked by its own official client behind the gasket relay (a loopback UDP `direct` inbound that carries the datagrams through the tunnel's SOCKS port). It used to be refused here because
+            // every relayed auth got the server's decoy page (HTTP 301): the relay config had overwritten the server URI and with it the password. Fixed 2026-12-01 (docs/design/probe-through-tunnel.md); without a relay it is still not checkable.
+            case ProtocolCore.Hysteria: return relay ? "" : "Hysteria2 идёт по UDP: через туннель его можно проверить только через ретранслятор";
             case ProtocolCore.Naive: return relay ? "" : "NaiveProxy через туннель проверяется только через ретранслятор: у туннеля нет порта SOCKS";
             case ProtocolCore.Xray:
                 if (node.Outbound["streamSettings"] is JsonObject stream && (XrayOutbound.TlsOverQuic(stream) || (stream["network"]?.ToString() ?? "").Trim().ToLowerInvariant() is "kcp" or "mkcp")) return "Этот транспорт идёт по UDP: через туннель его не проверить";
@@ -330,8 +330,10 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             if (node.Core == ProtocolCore.Naive) { var key = NaiveKeyOf(node)!; relayTarget = (target == host ? key.Host : target, key.Port, "tcp"); config["host-resolver-rules"] = $"MAP {key.Host} 127.0.0.1:{relayPort}"; }
             else
             {
-                relayTarget = (target, node.Port, "udp"); config["server"] = $"127.0.0.1:{relayPort}";
-                var tls = config["tls"] as JsonObject ?? new JsonObject(); config["tls"] = tls; tls.TryAdd("sni", host);   // the certificate is checked against the real name, not against 127.0.0.1
+                // Only the host and port of the server URI move to the relay: its user info IS the Hysteria2 password and its query carries the rest (obfuscation, ports). Replacing the whole value with "127.0.0.1:port" sent NO password and the server
+                // answered every relayed auth with its decoy page (HTTP 301): the cause of the Hysteria2 «н/д» through a tunnel (found 2026-12-01). The SNI stays the real name, so the certificate is checked against it, not against 127.0.0.1.
+                relayTarget = (target, node.Port, "udp"); config = Kvn.Runtime.HysteriaConfig.RelayServerConfig(config, "127.0.0.1", relayPort);
+                var tls = config["tls"] as JsonObject ?? new JsonObject(); config["tls"] = tls; tls.TryAdd("sni", host);
             }
         }
         var configFile = Path.Combine(Path.GetTempPath(), "probe_" + Guid.NewGuid().ToString("N")[..10] + ".json");
