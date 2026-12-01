@@ -1366,6 +1366,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     if not phase_done(state, "assets_verified"):
         release_dir, manifest = collect_assets(version, commit)
         mark_phase(state, "assets_verified", manifest=str(release_dir / "stable-manifest.json"))
+    if args.stop_after == "assets_verified":
+        # Проверка выпуска на win10 теми же файлами, что потом уйдут людям: до тега и публикации.
+        log(f"stopped after assets_verified; resume with the same command (without --stop-after): {release_dir}")
+        return {"status": "stopped", "version": version, "commit": commit, "release_dir": str(release_dir)}
     manifest = read_json(Path(state["manifest"]))
     verify_gate_manifest(manifest, "stable", version, commit)
     # В выпуск идут файлы сборки и подписанный список выпуска.
@@ -1467,6 +1471,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--bridge-dir",
         metavar="DIR",
         help="make this the bridge release: DIR holds bridge.json and the signed setup of the new app",
+    )
+    parser.add_argument(
+        "--stop-after",
+        choices=["assets_verified"],
+        help="stop after the gates, the copied assets and the signed list, before the tag and any publication",
     )
     parser.add_argument(
         "--abandon",
