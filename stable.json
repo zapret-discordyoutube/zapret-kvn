@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "product": "zapret-kvn",
+  "channel": "stable",
+  "version": "0.9.1",
+  "issued": 1796155979,
+  "manifest": "update-manifest.json",
+  "mirrors": [
+    "https://git.zapret.moe/zapretkvn/zapret-kvn/releases/download/v0.9.1/"
+  ],
+  "withdrawn": [],
+  "rollout": 100,
+  "key": "kvn-2026a",
+  "notes": "release-notes.md",
+  "notes_sha256": "4b608369315cabf91ddd791473684c47bdf6105994f13aa92ccfe857b8240e23"
+}
