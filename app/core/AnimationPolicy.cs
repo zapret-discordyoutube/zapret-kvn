@@ -18,7 +18,7 @@ public static class AnimationPolicy
     public static double Interval(Drive drive, bool gpu) => drive switch
     {
         Drive.Lively => 1.0 / 30,
-        Drive.Calm => gpu ? 1.0 / 20 : 1.0 / 6,
+        Drive.Calm => gpu ? 1.0 / 12 : 1.0 / 8,   // the wave at rest moves slowly: on the owner's PC 16 frames a second cost ~5% of a core, 12 look the same
         _ => double.PositiveInfinity,
     };
 }

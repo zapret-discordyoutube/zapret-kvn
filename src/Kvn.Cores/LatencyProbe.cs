@@ -43,7 +43,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         switch (node.Core)
         {
             case ProtocolCore.Amnezia: return "AmneziaWG проверяется только подключением";
-            case ProtocolCore.Naive: return "NaiveProxy проверяется только подключением";
+            case ProtocolCore.Naive: return NaiveKeyOf(node) is null ? "NaiveProxy запускается только из исходного ключа naive+https://" : "";
             case ProtocolCore.Xray:
                 var tls = NodeValidation.Problem(new ImportedNode(node.Name, node.Scheme, node.Server, node.Port, node.Link, node.Outbound));
                 return tls is not null && node.Outbound["streamSettings"]?["tlsSettings"] is not null ? $"Тест для {node.Name} пропущен: Xray 26.x не поддерживает allowInsecure без pcs." : "";
@@ -54,11 +54,14 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     }
 
     /// Why this server cannot be checked THROUGH the live tunnel (its transport is UDP, which a TCP-only local proxy cannot carry); empty = it can.
-    public static string ViaTunnelReason(PlanNode node)
+    public static string ViaTunnelReason(PlanNode node, bool relay = false)
     {
         switch (node.Core)
         {
-            case ProtocolCore.Hysteria: return "Hysteria2 идёт по UDP: через туннель его не проверить";
+            // Hysteria2: the relay machinery below carries its UDP through the tunnel (proven with a real DNS answer) and the QUIC and TLS handshake completes, but the server answers the relayed auth with its decoy page (HTTP 301), even when the
+            // relay leaves directly. Until that is understood (docs/design/probe-through-tunnel.md) the app says so instead of trying and failing: the relay is not used for it.
+            case ProtocolCore.Hysteria: return "Hysteria2 идёт по UDP: через туннель его пока не проверить";
+            case ProtocolCore.Naive: return relay ? "" : "NaiveProxy через туннель проверяется только через ретранслятор: у туннеля нет порта SOCKS";
             case ProtocolCore.Xray:
                 if (node.Outbound["streamSettings"] is JsonObject stream && (XrayOutbound.TlsOverQuic(stream) || (stream["network"]?.ToString() ?? "").Trim().ToLowerInvariant() is "kcp" or "mkcp")) return "Этот транспорт идёт по UDP: через туннель его не проверить";
                 return "";
@@ -73,6 +76,8 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     const string ViaTag = "via-tunnel";
     static JsonObject ViaXrayOutbound(int viaPort) => new() { ["tag"] = ViaTag, ["protocol"] = "http", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = "127.0.0.1", ["port"] = viaPort }) } };
     static JsonObject ViaSingboxOutbound(int viaPort) => new() { ["type"] = "http", ["tag"] = ViaTag, ["server"] = "127.0.0.1", ["server_port"] = viaPort };
+
+    static NaiveKey? NaiveKeyOf(PlanNode node) { try { return NaiveKey.Parse((node.Link ?? "").Trim()); } catch (NaiveKeyException) { return null; } }
 
     public static bool IsHysteriaLink(PlanNode node) => (node.Outbound["type"]?.ToString() ?? "").Trim().ToLowerInvariant() == "hysteria2" && (node.Link ?? "").Trim().Split(':')[0].ToLowerInvariant() is "hy2" or "hysteria2" && HysteriaUri.Invalid(node.Link) is null;
 
@@ -163,12 +168,12 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     /// Latency of one server. A first attempt goes to the address from the trusted DNS; if it did not get through, one more attempt where the core resolves the name itself
     /// (in TUN mode through the DNS of sing-box): a one-time failure of the pinned address is not taken for a dead server.
-    public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default, int viaPort = 0)
+    public async Task<ProbeResult> ProbeNodeAsync(PlanNode node, bool ipv6First = false, CancellationToken ct = default, int viaPort = 0, int viaSocksPort = 0)
     {
-        var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct, viaPort);
+        var first = await ProbeOnceAsync(node, useTrustedAddress: true, ct, viaPort, viaSocksPort);
         if (StrictFamily() is not null) return first;   // a strict family has no «second attempt where the core resolves the name itself»
         if (first.State != ProbeResult.NoAnswer || first.Reason == NameMissing || ct.IsCancellationRequested || IPAddress.TryParse(node.Server.Trim('[', ']'), out _)) return first;
-        var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct, viaPort);
+        var second = await ProbeOnceAsync(node, useTrustedAddress: false, ct, viaPort, viaSocksPort);
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
@@ -247,12 +252,28 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     public const string NameMissing = "имя сервера не существует";
 
-    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct, int viaPort = 0) => WarpEntryActive && viaPort <= 0 ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct), ViaTunnel: viaPort > 0), ct, viaPort);
+    /// The one-run logins of the temporary naive listeners, by port (the measure callback needs them).
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, (string User, string Pass)> NaiveLogins = new();
+    /// NaiveProxy is checked the way its connection is proven: a real HTTPS request through its SOCKS5 listener (`Socks5Probe`); the best of the warm requests is the number.
+    async Task<ProbeResult> NaiveRttAsync(int port, bool viaTunnel, CancellationToken ct)
+    {
+        if (!NaiveLogins.TryRemove(port, out var login)) return new ProbeResult(ProbeResult.Unmeasured, Reason: "нет входа во временное ядро NaiveProxy");
+        double best = double.MaxValue; string? failure = null;
+        for (int i = 0; i < WarmRequests; i++)
+        {
+            var clock = Stopwatch.StartNew(); var outcome = await Socks5Probe.HttpsAsync(port, login.User, login.Pass, ProbeHost, ProbePath, RequestTimeout, ct);
+            if (outcome is null) best = Math.Min(best, clock.Elapsed.TotalMilliseconds); else { failure = outcome; if (i == 0) break; }
+        }
+        if (best < double.MaxValue) return new ProbeResult(ProbeResult.Ok, (int)Math.Round(best), ViaTunnel: viaTunnel);
+        throw new IOException(failure ?? "нет ответа");
+    }
+
+    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct, int viaPort = 0, int viaSocksPort = 0) => WarpEntryActive && viaPort <= 0 ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => node.Core == ProtocolCore.Naive ? await NaiveRttAsync(port, viaPort > 0, ct) : new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct), ViaTunnel: viaPort > 0), ct, viaPort, viaSocksPort);
 
     /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
-    async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct, int viaPort = 0)
+    async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct, int viaPort = 0, int viaSocksPort = 0)
     {
-        var verdict = ProbePolicy.Judge(node, viaPort > 0); if (!verdict.Measurable) return new ProbeResult(ProbeResult.Unmeasured, Reason: verdict.Reason);   // the same rule the table and the queue ask first
+        var verdict = ProbePolicy.Judge(node, viaPort > 0, viaSocksPort > 0); if (!verdict.Measurable) return new ProbeResult(ProbeResult.Unmeasured, Reason: verdict.Reason);   // the same rule the table and the queue ask first
         var host = (node.Server ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || node.Port <= 0) return new ProbeResult(ProbeResult.Unmeasured, Reason: "у сервера нет адреса");
         List<string> addresses; bool v6 = Ipv6First(); int? strict = StrictFamily();
         if (!useTrustedAddress) addresses = new() { host };   // the core resolves the name itself
@@ -283,6 +304,14 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
                     exe = PrepareCopy(bundle.Xray, Path.Combine(speedTestDirectory, "xray-speedtest.exe")); config = XrayConfig(node, port, host, addresses, v6, viaPort); args = new[] { "run", "-c" }; env = new() { ["XRAY_LOCATION_ASSET"] = bundle.Directory }; break;
                 case ProtocolCore.Hysteria:
                     exe = PrepareCopy(bundle.Hysteria, Path.Combine(speedTestDirectory, "hysteria-speedtest.exe")); config = HysteriaConfig(node, port, host, addresses, v6); args = new[] { "--disable-update-check", "--log-level", "error", "client", "--config" }; break;
+                case ProtocolCore.Naive:
+                    {   // the stock naive.exe, from the node's own key (the same one the connection uses), with a loopback HTTP listener: a request through it is a real request through the server
+                        var key = NaiveKeyOf(node) ?? throw new ArgumentException("ключ naive+https:// не разобрать");
+                        exe = PrepareCopy(bundle.Naive, Path.Combine(speedTestDirectory, "naive-speedtest.exe")); string user = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), pass = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12)).ToLowerInvariant(); NaiveLogins[port] = (user, pass);
+                        config = new JsonObject { ["listen"] = $"socks://{user}:{pass}@127.0.0.1:{port}", ["proxy"] = key.ProxyUrl }; args = Array.Empty<string>();   // the connection's own listener (a SOCKS5 with a login of this run only)
+                        if (addresses.Count > 0 && addresses[0] != key.Host) config["host-resolver-rules"] = $"MAP {key.Host} {(addresses[0].Contains(':') ? $"[{addresses[0]}]" : addresses[0])}";   // the trusted address, like the connection
+                        break;
+                    }
                 default:
                     exe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-speedtest.exe")); config = SingboxConfig(node, port, host, addresses, v6, viaPort); args = new[] { "run", "--disable-color", "-c" }; break;
             }
@@ -290,14 +319,44 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidCastException or NotPortedException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "конфиг ядра не собрать: " + e.Message); }
         catch (CoreMissingException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "нет ядра для этого протокола"); }
 
+        // Through a live tunnel the native core's own packets cannot ride the local HTTP proxy (Hysteria2 is UDP, naive is not a proxy client). A gasket relay (a temporary sing-box) listens on loopback and forwards to the real server
+        // THROUGH the tunnel's SOCKS port; the native core is pointed at the loopback address and keeps the server's name for TLS. The provider sees the tunnel only, never a connection to the server being checked.
+        int relayPort = 0; (string Host, int Port, string Network) relayTarget = default;
+        if (viaPort > 0 && viaSocksPort > 0 && node.Core is ProtocolCore.Hysteria or ProtocolCore.Naive)
+        {
+            relayPort = FreePort();
+            // the relay forwards to the SAME address the direct check would use (the trusted DoH answer): a name handed to the tunnel is resolved by the tunnel's exit with its own DNS and can land on another host (the real server answered 301 from a web site)
+            string target = addresses.Count > 0 ? addresses[0] : host;
+            if (node.Core == ProtocolCore.Naive) { var key = NaiveKeyOf(node)!; relayTarget = (target == host ? key.Host : target, key.Port, "tcp"); config["host-resolver-rules"] = $"MAP {key.Host} 127.0.0.1:{relayPort}"; }
+            else
+            {
+                relayTarget = (target, node.Port, "udp"); config["server"] = $"127.0.0.1:{relayPort}";
+                var tls = config["tls"] as JsonObject ?? new JsonObject(); config["tls"] = tls; tls.TryAdd("sni", host);   // the certificate is checked against the real name, not against 127.0.0.1
+            }
+        }
         var configFile = Path.Combine(Path.GetTempPath(), "probe_" + Guid.NewGuid().ToString("N")[..10] + ".json");
-        using var job = new JobObject(); ManagedProcess? proc = null;
+        using var job = new JobObject(); ManagedProcess? proc = null; Process? gasket = null; string? gasketFile = null;
+        var said = new System.Collections.Concurrent.ConcurrentQueue<string>();   // the last lines the relay and the native core printed: when a check through the tunnel fails, the reason says what they said
+        void Hear(string who, string? line) { if (!string.IsNullOrWhiteSpace(line)) { said.Enqueue(who + ": " + (line.Length > 160 ? line[..160] : line)); while (said.Count > 4) said.TryDequeue(out _); } }
         try
         {
             await File.WriteAllTextAsync(configFile, config.ToJsonString(), ct);
+            if (relayPort > 0)
+            {
+                var gasketExe = PrepareCopy(bundle.SingBox, Path.Combine(speedTestDirectory, "sing-box-relay.exe")); gasketFile = Path.Combine(Path.GetTempPath(), "relay_" + Guid.NewGuid().ToString("N")[..10] + ".json");
+                await File.WriteAllTextAsync(gasketFile, GasketConfig(relayTarget.Network, relayPort, relayTarget.Host, relayTarget.Port, viaSocksPort).ToJsonString(), ct);
+                var gpsi = new ProcessStartInfo(gasketExe) { WorkingDirectory = cwd, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                foreach (var a in new[] { "run", "--disable-color", "-c", gasketFile }) gpsi.ArgumentList.Add(a);
+                gasket = new Process { StartInfo = gpsi }; gasket.OutputDataReceived += (_, e) => Hear("ретранслятор", e.Data); gasket.ErrorDataReceived += (_, e) => Hear("ретранслятор", e.Data); gasket.Start(); job.Assign(gasket); gasket.BeginOutputReadLine(); gasket.BeginErrorReadLine();
+                var until = DateTime.UtcNow + CoreStartTimeout; bool up = false;
+                while (!ct.IsCancellationRequested && DateTime.UtcNow < until) { if (gasket.HasExited) break; if (relayTarget.Network == "udp") { await Task.Delay(500, ct); up = !gasket.HasExited; break; } if (PortOpen(relayPort)) { up = true; break; } await Task.Delay(50, ct); }
+                try { File.Delete(gasketFile); } catch (IOException) { }
+                if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
+                if (!up) return new ProbeResult(ProbeResult.Unmeasured, Reason: "ретранслятор через туннель не запустился");
+            }
             var psi = new ProcessStartInfo(exe) { WorkingDirectory = cwd, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args.Append(configFile)) psi.ArgumentList.Add(a); if (env is not null) foreach (var (k, v) in env) psi.Environment[k] = v;
-            using var process = new Process { StartInfo = psi, EnableRaisingEvents = true }; process.Start(); job.Assign(process); process.BeginOutputReadLine(); process.BeginErrorReadLine();
+            using var process = new Process { StartInfo = psi, EnableRaisingEvents = true }; process.OutputDataReceived += (_, e) => { if (relayPort > 0) Hear("ядро", e.Data); }; process.ErrorDataReceived += (_, e) => { if (relayPort > 0) Hear("ядро", e.Data); }; process.Start(); job.Assign(process); process.BeginOutputReadLine(); process.BeginErrorReadLine();
             try
             {
                 var deadline = DateTime.UtcNow + CoreStartTimeout; bool ready = false;
@@ -306,13 +365,22 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
                 if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
                 if (!ready) return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро не запустилось");
                 try { return await measure(port); }
-                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { var why = e.InnerException?.Message ?? e.Message; return viaPort > 0 ? new ProbeResult(ProbeResult.Unmeasured, Reason: "не ответил через туннель (мог быть недоступен с выхода туннеля, а не мёртв): " + why, ViaTunnel: true) : new ProbeResult(ProbeResult.NoAnswer, Reason: why); }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested) { var why = e.InnerException?.Message ?? e.Message; if (relayPort > 0) await Task.Delay(500);   /* the last lines of the relay and of the core arrive a moment after the failure */  return viaPort > 0 ? new ProbeResult(ProbeResult.Unmeasured, Reason: "не ответил через туннель (мог быть недоступен с выхода туннеля, а не мёртв): " + why + (relayPort > 0 && said.LastOrDefault() is { } last ? " [" + last + "]" : ""), ViaTunnel: true) : new ProbeResult(ProbeResult.NoAnswer, Reason: why); }
             }
-            finally { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
+            finally { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } try { if (gasket is { HasExited: false }) gasket.Kill(true); } catch (InvalidOperationException) { } }
         }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро: " + e.Message); }
-        finally { try { File.Delete(configFile); } catch (IOException) { } if (proc is not null) await proc.DisposeAsync(); }
+        finally { try { File.Delete(configFile); } catch (IOException) { } if (gasketFile is not null) { try { File.Delete(gasketFile); } catch (IOException) { } } gasket?.Dispose(); if (proc is not null) await proc.DisposeAsync(); }
     }
+
+    /// The gasket relay: a temporary sing-box with ONE `direct` inbound on loopback that forwards (TCP or UDP) to the real server through the live tunnel's SOCKS port. The name is passed on as a name, so the tunnel's own side resolves it.
+    public static JsonObject GasketConfig(string network, int listenPort, string host, int port, int viaSocksPort) => new()
+    {
+        ["log"] = new JsonObject { ["level"] = "warn" },
+        ["inbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "relay-in", ["listen"] = "127.0.0.1", ["listen_port"] = listenPort, ["network"] = network, ["override_address"] = host, ["override_port"] = port }),
+        ["outbounds"] = new JsonArray(new JsonObject { ["type"] = "socks", ["tag"] = "via-tunnel", ["server"] = "127.0.0.1", ["server_port"] = viaSocksPort, ["version"] = "5" }),
+        ["route"] = new JsonObject { ["final"] = "via-tunnel" },
+    };
 
     static bool PortOpen(int port) { try { using var c = new TcpClient(); return c.ConnectAsync("127.0.0.1", port).Wait(500); } catch (Exception e) when (e is AggregateException or SocketException) { return false; } }
 

@@ -33,7 +33,7 @@ public sealed class ConnectionScene : UserControl
 
     // The button is the HUB of the gauge (owner 2026-12-01: it hung between the line and the gauge, "not in the middle and not all the way at the bottom"): the needle starts under it; the line above has its own gate marker where the wave turns from raw to locked.
     const double SceneH = 316, LineY = 104, BtnY = 266, BtnR = 36, DialR = 112, DialCy = 266, NodeHalf = 26, LevelCap = 125_000_000, LevelFloor = 2.0, BurstS = 0.9;
-    const int DialTicks = 61, BtnTicks = 60, Cells = 20, WavePts = 150, MaxBeads = 14;
+    const int DialTicks = 61, BtnTicks = 60, Cells = 20, WavePts = 110, MaxBeads = 14;
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
     readonly Canvas _c = new() { Height = SceneH };
@@ -247,9 +247,9 @@ public sealed class ConnectionScene : UserControl
         {
             _wavePhase += dt * (on ? 1.2 + 6.0 * _level : conn ? 3.0 : 0.6); _ripples.RemoveAll(r => now - r.At > WaveField.RippleLife); _hoverAmp *= Math.Exp(-dt * 3.2); if (_hoverAmp < 0.02) _hoverAmp = 0;
             double hAmp = _inBand ? Math.Max(_hoverAmp, 3.5) : _hoverAmp, hoverX = hAmp > 0 ? _bandX : double.NaN, lvl = on ? _level : 0;
-            var raw = new PointCollection(); var lockp = new PointCollection(); var glowp = new PointCollection(); int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
-            for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { lockp.Add(pt); glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
-            _waveRaw.Points = raw; _waveLock.Points = lockp; _waveGlow.Points = glowp;
+            var raw = new PointCollection(); var lockp = new PointCollection(); var glowp = new PointCollection(); bool glowOn = on && _level > 0.12; int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
+            for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { lockp.Add(pt); if (glowOn) glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
+            _waveRaw.Points = raw; _waveLock.Points = lockp; if (on && _level > 0.12) _waveGlow.Points = glowp;   // the glow of a calm wave is invisible: its points are not rewritten
             SetF(_gate, on || conn ? _blue : _muted); SetB(_waveRaw, on ? _ink : _muted); SetB(_waveLock, on || conn ? _ice : _muted); SetO(_waveGlow, on ? (0.18 + 0.4 * _level) * (Dark ? 1 : 0.4) : 0);   // on a light background the same glow is a fat tube: thinner and fainter
             Beads(now, dt, cx, on);
         }

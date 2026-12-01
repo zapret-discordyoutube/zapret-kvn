@@ -29,8 +29,8 @@ public class AnimationPolicyTests
         Assert.Equal(AnimationPolicy.Drive.Lively, AnimationPolicy.Decide(true, true, lively: true));
         Assert.Equal(AnimationPolicy.Drive.Calm, AnimationPolicy.Decide(true, true, lively: false));
         Assert.Equal(1.0 / 30, AnimationPolicy.Interval(AnimationPolicy.Drive.Lively, gpu: false));
-        Assert.Equal(1.0 / 20, AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, gpu: true));
-        Assert.Equal(1.0 / 6, AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, gpu: false));
+        Assert.Equal(1.0 / 12, AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, gpu: true));
+        Assert.Equal(1.0 / 8, AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, gpu: false));
     }
 
     [Fact]

@@ -140,8 +140,8 @@ public sealed class MainVM : Obs
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = _probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
-        TunnelProbes = () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On;
-        _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0);
+        TunnelProbes = () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On; TunnelRelay = () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On && _conn.SocksPort > 0;
+        _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0, viaSocksPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.SocksPort : 0);
         _speed = new SpeedService(probe, gate);
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
         _rtt = new ServerRttSampler(() => _conn.State == LinkState.On && _conn.Current is { } c ? new ServerRttSampler.Target(c.Id, c.Server, c.Port) : null,
@@ -845,6 +845,8 @@ public sealed class MainVM : Obs
     // a server it turns down shows «н/д» in its row at once (reason on hover, a line in the journal) and is never queued; the others show «…» and get their number in their own row the moment their own check ends.
     /// Whether the other servers are checked from inside the running tunnel (the person's setting): the tunnel must be up for that.
     public Func<bool> TunnelProbes { get; set; } = null!;
+    /// The tunnel offers a SOCKS port: Hysteria2 and NaiveProxy can then be checked through it by a gasket relay (`LatencyProbe.GasketConfig`).
+    public Func<bool> TunnelRelay { get; set; } = () => false;
     bool _announceEach;
     /// Returns how many servers were queued for a real check.
     int RequestPings(IReadOnlyList<StoredServer> servers, bool announceEach)
@@ -852,7 +854,7 @@ public sealed class MainVM : Obs
         bool viaTunnel = TunnelProbes(); var go = new List<StoredServer>(); int refused = 0; string reason = "";
         foreach (var s in servers)
         {
-            var row = All.FirstOrDefault(x => x.StoredId == s.Id); var verdict = ProbePolicy.Judge(PlanNode.From(s.ToImported(), s.Id), viaTunnel);
+            var row = All.FirstOrDefault(x => x.StoredId == s.Id); var verdict = ProbePolicy.Judge(PlanNode.From(s.ToImported(), s.Id), viaTunnel, TunnelRelay());
             if (verdict.Measurable) { if (row is not null) { row.PingNote = ""; row.PingBusy = true; } go.Add(s); continue; }
             refused++; if (reason.Length == 0) reason = verdict.Reason; string name = row?.Name ?? s.Name;
             if (row is not null) { row.PingBusy = false; row.PingNote = verdict.Reason; }

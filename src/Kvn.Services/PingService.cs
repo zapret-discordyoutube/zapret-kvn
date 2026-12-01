@@ -41,7 +41,7 @@ public sealed record PingOutcome(string ServerId, ProbeResult Result);
 /// Port of `network/ping_service.py`: a queue of measurements with deduplication. Identical servers (same address, port and connection settings) are measured by ONE
 /// connection and all get the result (a subscription often repeats a server under different names); the order is random, not the list's; one connection at a time and a
 /// pause of the gate between servers of a pass; a pass can be cancelled, the servers still in the queue are not touched.
-public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?> currentRoute, ProbeGate? gate = null, Func<TimeSpan>? pause = null, Func<int>? viaTunnelPort = null) : IDisposable
+public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?> currentRoute, ProbeGate? gate = null, Func<TimeSpan>? pause = null, Func<int>? viaTunnelPort = null, Func<int>? viaSocksPort = null) : IDisposable
 {
     sealed record Target(string Id, string Endpoint, PlanNode Node, int SessionPort);
     readonly ProbeGate _gate = gate ?? new(); readonly Func<TimeSpan> _pause = pause ?? (() => ProbeGate.SweepPause());
@@ -116,7 +116,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                     using var span = Kvn.Domain.Tracing.Timed("пинг", $"замер «{target.Node.Name}» ({(target.SessionPort > 0 ? "через соединение" : (viaTunnelPort?.Invoke() ?? 0) > 0 ? "временное ядро через туннель" : "своё временное ядро")})", detailMs: 100, slowMs: 8000);
                     result = target.SessionPort > 0
                         ? await TrySession(target.SessionPort, ct) ?? await probe.ProbeNodeAsync(target.Node, ct: ct)
-                        : await probe.ProbeNodeAsync(target.Node, ct: ct, viaPort: viaTunnelPort?.Invoke() ?? 0);   // another server while a tunnel is up: THROUGH the tunnel, when the person has that on
+                        : await probe.ProbeNodeAsync(target.Node, ct: ct, viaPort: viaTunnelPort?.Invoke() ?? 0, viaSocksPort: viaSocksPort?.Invoke() ?? 0);   // another server while a tunnel is up: THROUGH the tunnel, when the person has that on
                 }
                 catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
                 finally { _gate.Turn.Release(); }
@@ -135,7 +135,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
     }
 
     /// Whether probing this target opens a connection (and so needs the pause before it): false when the probe is turned down by a rule first.
-    bool TouchesNetwork(Target target) => target.SessionPort > 0 || ProbePolicy.Judge(target.Node, (viaTunnelPort?.Invoke() ?? 0) > 0).Measurable;
+    bool TouchesNetwork(Target target) => target.SessionPort > 0 || ProbePolicy.Judge(target.Node, (viaTunnelPort?.Invoke() ?? 0) > 0, (viaSocksPort?.Invoke() ?? 0) > 0).Measurable;
 
     /// The connected server is measured through its own tunnel: the path is already proven, and a second core next to a running TUN could give a false "dead".
     static async Task<ProbeResult?> TrySession(int port, CancellationToken ct)

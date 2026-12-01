@@ -447,6 +447,7 @@ public class PingTests
         PlanNode Node(params string[] schemes) => PlanNode.From(lib.State.Servers.First(s => schemes.Contains(s.Scheme)).ToImported(), "x");
         var vless = Node("vless"); foreach (bool tunnel in new[] { false, true }) Assert.True(ProbePolicy.Judge(vless, tunnel).Measurable, "a TCP server is measurable with or without a tunnel");
         var hy = Node("hysteria2", "hy2"); Assert.True(ProbePolicy.Judge(hy, viaTunnel: false).Measurable);
+        Assert.False(ProbePolicy.Judge(hy, viaTunnel: true, relay: true).Measurable, "Hysteria2 through the relay is not proven yet: it must say so, not try and fail");
         var refused = ProbePolicy.Judge(hy, viaTunnel: true); Assert.False(refused.Measurable); Assert.Equal(Refusal.UdpViaTunnel, refused.Why); Assert.Contains("через туннель", refused.Reason);
         var awg = Node("awg", "wireguard"); foreach (bool tunnel in new[] { false, true }) { var v = ProbePolicy.Judge(awg, tunnel); Assert.False(v.Measurable); Assert.Equal(Refusal.ConnectOnly, v.Why); Assert.Contains("только подключением", v.Reason); }
     }
@@ -487,6 +488,93 @@ public class PingTests
         Assert.Contains(100, percents); Assert.Contains(percents, p => p is > 0 and < 100);   // the row shows progress while the download runs
         await Task.Delay(500); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "speed: " + string.Join(", ", report) + Environment.NewLine);
+    }
+
+    [RealDataFact]
+    public async Task Diagnostic_the_structure_of_a_real_Hysteria2_client_config_names_only()
+    {
+        var lib = await LibAsync(Paths()); var node = PlanNode.From(lib.State.Servers.First(s => s.Scheme is "hysteria2" or "hy2").ToImported(), "x");
+        var config = LatencyProbe.HysteriaConfig(node, 12345, node.Server, new[] { "192.0.2.1" });
+        static IEnumerable<string> Names(System.Text.Json.Nodes.JsonNode? n, string path) { if (n is System.Text.Json.Nodes.JsonObject o) foreach (var (k, v) in o) { if (v is System.Text.Json.Nodes.JsonObject) foreach (var x in Names(v, path + k + ".")) yield return x; else yield return path + k + "=" + (k is "server" ? "<server>" : k is "sni" ? "<sni>" : v is System.Text.Json.Nodes.JsonValue jv && jv.TryGetValue<bool>(out var b) ? b.ToString() : v is System.Text.Json.Nodes.JsonValue jn && jn.TryGetValue<int>(out var i) ? i.ToString() : "<text>"); } }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "hy2 config: " + string.Join(", ", Names(config, "")) + " | link-params: " + string.Join(",", new Uri(node.Link.Trim()).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')[0])) + Environment.NewLine);
+    }
+
+    [RealCoreFact]
+    public async Task Diagnostic_every_real_naive_test_key_checked_directly_by_the_new_probe_names_only()
+    {
+        var paths = Paths(); var probe = Probe(paths, out _); var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"); var report = new List<string>();
+        foreach (var file in Directory.GetFiles(dir, "kvn-test-naive-*").OrderBy(f => f))
+        {
+            var text = File.ReadAllText(file).Trim(); string name = Path.GetFileName(file)["kvn-test-naive-".Length..];
+            try
+            {
+                var node = PlanNode.From(Kvn.Import.LinkParser.ParseSingle(text), "n"); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); var r = await probe.ProbeNodeAsync(node, ct: cts.Token);
+                report.Add($"{name}: {r.State} {r.PingMs} ms {(r.State == ProbeResult.Ok ? "" : r.Reason[..Math.Min(70, r.Reason.Length)])}");
+            }
+            catch (Exception e) when (e is Kvn.Import.LinkParseException or ArgumentException or FormatException) { report.Add($"{name}: not a key ({e.GetType().Name})"); }
+        }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "naive keys: " + string.Join(" | ", report) + Environment.NewLine);
+        Assert.Contains(report, l => l.Contains(": ok "));
+    }
+
+    /// Does the live tunnel carry UDP through its SOCKS port at all? A real DNS query (SOCKS5 UDP ASSOCIATE, RFC 1928) to a public resolver, through a real tunnel: the basis of the relay for Hysteria2.
+    [RealCoreFact]
+    public async Task The_live_tunnel_carries_UDP_through_its_SOCKS_port()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var vless = PlanNode.From(lib.State.Servers.First(s => s.Scheme == "vless").ToImported(), "x");
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-udp-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, vless, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        try
+        {
+            using var control = new System.Net.Sockets.TcpClient(); await control.ConnectAsync("127.0.0.1", session.SocksPort, cts.Token); var stream = control.GetStream();
+            await stream.WriteAsync(new byte[] { 5, 1, 0 }, cts.Token); var buf = new byte[262]; Assert.Equal(2, await stream.ReadAsync(buf.AsMemory(0, 2), cts.Token)); Assert.Equal(0, buf[1]);   // no authentication
+            await stream.WriteAsync(new byte[] { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 }, cts.Token); int n = await stream.ReadAsync(buf.AsMemory(0, 10), cts.Token); Assert.True(n == 10 && buf[1] == 0, $"UDP ASSOCIATE refused: reply {buf[1]}");
+            int relayPort = (buf[8] << 8) | buf[9]; using var udp = new System.Net.Sockets.UdpClient(); udp.Connect("127.0.0.1", relayPort);
+            var query = new byte[] { 0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, (byte)'e', (byte)'x', (byte)'a', (byte)'m', (byte)'p', (byte)'l', (byte)'e', 3, (byte)'c', (byte)'o', (byte)'m', 0, 0, 1, 0, 1 };
+            var datagram = new byte[] { 0, 0, 0, 1, 1, 1, 1, 1, 0, 53 }.Concat(query).ToArray(); string outcome = "no reply";
+            for (int attempt = 0; attempt < 3 && outcome == "no reply"; attempt++)
+            {
+                await udp.SendAsync(datagram, cts.Token); var reply = udp.ReceiveAsync(cts.Token).AsTask(); if (await Task.WhenAny(reply, Task.Delay(3000, cts.Token)) == reply) { var data = reply.Result.Buffer; outcome = data.Length > 10 + 12 && data[10] == 0x12 && data[11] == 0x34 ? "dns answer" : "other reply"; }
+            }
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "udp through the tunnel: " + outcome + Environment.NewLine);
+            Assert.Equal("dns answer", outcome);
+        }
+        finally { await session.StopAsync(); }
+    }
+
+    /// Owner 2026-12-01: "why can't we? we need to make it work". A REAL tunnel (a real VLESS server) is up; a real Hysteria2 server and a real NaiveProxy server are checked THROUGH it, each by its own native core and a gasket relay that
+    /// carries the core's UDP or TCP through the tunnel's SOCKS port. The number is the real round trip of the native core (handshake and a request), and no temporary core outlives its measurement. The Naive key is a private file, never printed.
+    [RealCoreFact]
+    public async Task NaiveProxy_is_measured_by_its_own_core_directly_and_through_a_live_tunnel_by_a_gasket_relay_and_Hysteria2_through_it_is_only_recorded()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var vless = PlanNode.From(lib.State.Servers.First(s => s.Scheme == "vless").ToImported(), "x"); var hysteria = lib.State.Servers.Where(s => s.Scheme is "hysteria2" or "hy2").Select(s => PlanNode.From(s.ToImported(), s.Id)).ToList();
+        var naiveFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "kvn-test-naive-rufristal-key"); PlanNode? naive = null;
+        if (File.Exists(naiveFile)) { var imported = Kvn.Import.LinkParser.ParseSingle(File.ReadAllText(naiveFile).Trim()); naive = PlanNode.From(imported, "naive"); }
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-relay-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, vless, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(240)); await session.StartAsync(plan, cts.Token);
+        var report = new List<string>(); int measured = 0;
+        try
+        {
+            Assert.True(session.SocksPort > 0 && session.HttpPort > 0);
+            foreach (var h in hysteria.Take(3))
+            {
+                var direct = await probe.ProbeNodeAsync(h, ct: cts.Token); report.Add($"hy2 DIRECT (control): {direct.State} {direct.PingMs} ms {direct.Reason}");
+                var r = await probe.ProbeNodeAsync(h, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"hy2 through the tunnel (policy refuses): {r.State} {r.Reason}"); Assert.Equal(ProbeResult.Unmeasured, r.State);   // the policy says so at once, no core is started
+            }
+            if (naive is not null)
+            {
+                var nd = await probe.ProbeNodeAsync(naive, ct: cts.Token); report.Add($"naive DIRECT (control): {nd.State} {nd.PingMs} ms {nd.Reason}");
+                Assert.True(nd.State == ProbeResult.Ok, "NaiveProxy checked directly (no tunnel) by its own core: " + nd.State + " " + nd.Reason); Assert.InRange(nd.PingMs!.Value, 1, 20000);
+                var r = await probe.ProbeNodeAsync(naive, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"naive via relay: {r.State} {r.PingMs} ms {r.Reason}");
+                Assert.True(r.State == ProbeResult.Ok, "NaiveProxy through the tunnel: " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); Assert.True(r.ViaTunnel);
+            }
+            // Hysteria2 through the relay is recorded, not asserted: the server answers the relayed auth with its decoy page (HTTP 301) even when the relay leaves directly; see the note in docs/design/probe-through-tunnel.md
+        }
+        finally { await session.StopAsync(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "relay: " + string.Join(" | ", report.Select(r => r.Length > 160 ? r[..160] : r).Select(r => r.Replace('\n', ' ').Replace('\r', ' '))) + Environment.NewLine); }
+        await Task.Delay(700); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest", "sing-box-relay", "naive-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());   // no temporary core and no relay outlives its measurement
     }
 
     [RealCoreFact]
