@@ -2,6 +2,8 @@
 param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min', [string]$Zapret = 'C:\Users\privacy\kvn-zapret-src\zapret', [switch]$Light)   # -Light: only the file pack and the signed list (no installer, no portable zip): for a Dev build that clients update by files (clients from Dev 23 on)
 $ErrorActionPreference = 'Stop'
 $Next = 'C:\Users\privacy\kvn-next'; $Root = "$Next\app"; $out = "$Next\dist"; $log = "$out\pack.log"; $ver = $Version
+# the channel of this package: a version with -devN is Dev, any other is stable (it is written into app\channel.txt and names the product of the signed list)
+$channel = if ($ver -match '-dev\d+$') { 'dev' } else { 'stable' }; $product = if ($channel -eq 'stable') { 'zapret-kvn' } else { 'zapret-kvn-next' }
 # 0.9.0-dev2 -> assembly/file version 0.9.0.2: the Dev line numbers its builds in the fourth part, so the updater sees dev2 as newer than dev1 (0.9.0.0)
 $asmVer = if ($ver -match '^(\d+\.\d+\.\d+)-dev(\d+)$') { "$($Matches[1]).$($Matches[2])" } else { $ver -replace '-.*$','' }
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $log }
@@ -13,6 +15,7 @@ try {
   Set-Location "$Root\winui"
   L 'publish app'; & dotnet publish Spike.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained true -p:PublishReadyToRun=true "-p:Version=$asmVer" -nologo -v:m -o "$out\stage\app" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   if (-not (Test-Path "$out\stage\app\ZapretKVN.exe")) { throw 'app publish failed' }
+  [System.IO.File]::WriteAllText("$out\stage\app\channel.txt", $channel)   # no newline, no BOM: the app reads the word
   $before = (Get-ChildItem "$out\stage\app" -Recurse -File | Measure-Object Length -Sum).Sum
   Get-ChildItem "$out\stage\app" -Directory | Where-Object { $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]+)*$' -and $_.Name -notmatch '^(en|en-US|ru|ru-RU)$' } | Remove-Item -Recurse -Force
   Get-ChildItem "$out\stage\app" -Recurse -Include *.pdb | Remove-Item -Force
@@ -47,7 +50,7 @@ try {
   }
   # the file-level update: the pack of every file of app\ and the list to be signed (the signature is made on CT 201 with the owner's key, tools/publish_dev_release.py)
   $env:KVN_PACK_CACHE = 'C:\Users\privacy\kvn-pack-cache'   # compressed files are kept by content hash: only what changed is compressed again
-  L 'pack files (the list to sign)'; $ptArgs = @("$out\stage\app", "$out\release", $asmVer, "zapret-kvn-next", "dev", "kvn-2026a"); if (-not $Light) { $ptArgs += "$out\ZapretKVN-Setup-$ver.exe" }; & dotnet run --project "$Root\packtool" -c Release -- @ptArgs 2>&1 | ForEach-Object { L ([string]$_) }
+  L 'pack files (the list to sign)'; $ptArgs = @("$out\stage\app", "$out\release", $asmVer, $product, $channel, "kvn-2026a"); if (-not $Light) { $ptArgs += "$out\ZapretKVN-Setup-$ver.exe" }; & dotnet run --project "$Root\packtool" -c Release -- @ptArgs 2>&1 | ForEach-Object { L ([string]$_) }
   if (-not (Test-Path "$out\release\update-manifest.json")) { throw 'the file list was not made' }
   Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup|portable' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"
   # keep this build's release files in one folder (the next pack wipes dist\): the publish tool and the update check read them from here

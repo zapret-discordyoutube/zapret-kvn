@@ -450,3 +450,21 @@ public class ApplyAtLoginTests : IDisposable
         AppSwap.MarkStaged(_root, "0.9.0.13"); Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(_root, loginStart: false)); Assert.Equal("new", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt")));
     }
 }
+
+/// The channel of a build comes from `app\channel.txt` (written by the pack): stable names the product of the old line, anything else, a missing or a damaged file is Dev, so a Dev copy can never be handed a stable list by mistake.
+public class UpdateChannelFileTests
+{
+    [Fact]
+    public void The_channel_file_decides_and_every_doubt_is_dev()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-channel-" + Guid.NewGuid().ToString("N")[..6]); Directory.CreateDirectory(dir);
+        Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));                                   // no file
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "stable"); Assert.Equal("stable", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), " Stable\r\n"); Assert.Equal("stable", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));   // a newline or a capital does not matter
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "dev"); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "production"); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));       // not a known word
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), ""); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.Channel); Assert.Equal("zapret-kvn-next", Kvn.Services.Updates.UpdateSettings.Product);     // the test folder has no file: Dev
+        try { Directory.Delete(dir, true); } catch (IOException) { }
+    }
+}

@@ -213,7 +213,9 @@ def main() -> int:
         print("dry run: pointer written to", out, "nothing uploaded")
         return 0
 
-    prerelease = args.channel == "dev"
+    # EVERY release of the new app is a pre-release object, stable too: `releases/latest` of this repository is what the OLD Python apps read, and it must stay the Python line (the bridge) until the owner says otherwise. The new app never reads `latest`, it reads the signed pointer.
+    prerelease = True
+    kind = "Dev" if args.channel == "dev" else "stable"
     body = args.notes.read_text(encoding="utf-8")
     def publish_host(host: Host) -> bool:
         if args.pointer_only:   # the files are already there: check them, publish nothing new
@@ -226,7 +228,7 @@ def main() -> int:
                 return False
         try:
             target = head_of_pointer_branch(host) or host.call("GET", f"/repos/{host.repo}")["default_branch"]
-            release = host.call("POST", f"/repos/{host.repo}/releases", {"tag_name": args.tag, "target_commitish": target, "name": f"{version} ({'Dev' if prerelease else 'stable'})", "body": body, "draft": True, "prerelease": prerelease})
+            release = host.call("POST", f"/repos/{host.repo}/releases", {"tag_name": args.tag, "target_commitish": target, "name": f"{version} ({kind})", "body": body, "draft": True, "prerelease": prerelease})
             for name in sorted(names):
                 host.upload(release, folder / name)
                 print(f"{host.name}: uploaded {name} {(folder / name).stat().st_size}")

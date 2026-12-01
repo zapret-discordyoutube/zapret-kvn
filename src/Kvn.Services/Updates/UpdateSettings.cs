@@ -5,7 +5,11 @@ namespace Kvn.Services.Updates;
 /// halves are the owner's, never in the repository); a release is accepted only with a signed list made with one of them.
 public static class UpdateSettings
 {
-    public const string Product = "zapret-kvn-next", Channel = "dev";
+    /// The update channel of THIS build: `stable` or `dev`, written into `app\channel.txt` by the pack (a Dev package says dev, a stable one says stable); a copy without the file is a Dev build, the safe default (it can never be handed a stable list by mistake, and a stable copy never sees a Dev list).
+    public static string Channel { get; } = ReadChannel(AppContext.BaseDirectory);
+    /// The product of the signed lists and of the pointer of the channel: the Dev line is its own product, the stable line carries the name the old app had (`zapret-kvn`), so the signed lists stay the same kind.
+    public static string Product { get; } = Channel == "stable" ? "zapret-kvn" : "zapret-kvn-next";
+    public static string ReadChannel(string folder) { try { return File.ReadAllText(Path.Combine(folder, "channel.txt")).Trim().ToLowerInvariant() == "stable" ? "stable" : "dev"; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "dev"; } }
     public const string FeedUrl = "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=10";
     /// The pointer files of a channel (docs/design/update-system-v2.md): raw files of the branch `update-channels` of the repository on Forgejo and on its GitHub mirror, both asked at once; the newest valid pointer wins.
     public static readonly IReadOnlyList<string> PointerSources = new[] { "https://git.zapret.moe/zapretkvn/zapret-kvn/raw/branch/update-channels/", "https://raw.githubusercontent.com/zapret-discordyoutube/zapret-kvn/update-channels/" };
