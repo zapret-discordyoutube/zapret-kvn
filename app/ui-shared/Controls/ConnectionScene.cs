@@ -42,7 +42,9 @@ public sealed class ConnectionScene : UserControl
     bool _hover, _pressed, _running, _loaded, _timerMode; Microsoft.UI.Dispatching.DispatcherQueueTimer? _calmTimer;
 
     // pieces
-    readonly Line _line = new(); readonly Polyline _waveRaw = new(), _waveLock = new(), _waveGlow = new(); readonly Ellipse[] _beads = new Ellipse[MaxBeads]; readonly Ellipse _beadRing = new(); readonly Rectangle _gate = new() { Width = 3, Height = 34 }; readonly TextBlock _directLabel = new() { Text = "МИМО ТУННЕЛЯ", FontFamily = Mono, FontSize = 9, Opacity = 0 };
+    readonly Line _line = new(); readonly Polyline _waveRaw = new(), _waveLock = new(), _waveGlow = new();
+    // The three point lists of the wave are made ONCE and refilled every frame: a new list per frame (three of them, 110 points each, about 980 frames a minute) left about 4 MB a minute of native memory waiting for the collector on the owner's PC (2026-12-01).
+    readonly PointCollection _ptsRaw = new(), _ptsLock = new(), _ptsGlow = new(); bool _glowFilled; readonly Ellipse[] _beads = new Ellipse[MaxBeads]; readonly Ellipse _beadRing = new(); readonly Rectangle _gate = new() { Width = 3, Height = 34 }; readonly TextBlock _directLabel = new() { Text = "МИМО ТУННЕЛЯ", FontFamily = Mono, FontSize = 9, Opacity = 0 };
     readonly Rectangle _pcBox = new(), _pcFill = new(), _srvBox = new(); readonly Border _flagBox = new() { Width = 36, Height = 36, Visibility = Visibility.Collapsed }; readonly Image _flagImg = new() { Stretch = Stretch.UniformToFill }; readonly FontIcon _srvGlyph = new() { Glyph = "\uE774", FontSize = 20 };
     readonly TextBlock _capL = new() { Text = "ЭТОТ ПК", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center }, _capR = new() { Text = "СЕРВЕР", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _stateText = new() { FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold }, _num = new() { FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "—" }, _unit = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "МБИТ/С ↓" }, _up = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold };
@@ -66,6 +68,7 @@ public sealed class ConnectionScene : UserControl
         _line.StrokeThickness = 1; _line.Stroke = _faint; _c.Children.Add(_line);
         // the wave and the live connections ride under everything else
         _waveGlow.Stroke = _blue; _waveGlow.StrokeThickness = 7; _waveGlow.Opacity = 0; _waveGlow.StrokeLineJoin = PenLineJoin.Round; _waveRaw.StrokeThickness = 2; _waveRaw.StrokeLineJoin = PenLineJoin.Round; _waveLock.StrokeThickness = 2.2; _waveLock.StrokeLineJoin = PenLineJoin.Round;
+        _waveRaw.Points = _ptsRaw; _waveLock.Points = _ptsLock; _waveGlow.Points = _ptsGlow;
         foreach (var w in new UIElement[] { _waveGlow, _waveRaw, _waveLock }) { w.IsHitTestVisible = false; _c.Children.Add(w); }
         _gate.IsHitTestVisible = false; _gate.Fill = _muted; _c.Children.Add(_gate);   // where the traffic goes into the tunnel
         for (int i = 0; i < MaxBeads; i++) { _beads[i] = new Ellipse { Width = 6, Height = 6, Opacity = 0, IsHitTestVisible = false, Stroke = _beadEdge, StrokeThickness = 1.4 }; _c.Children.Add(_beads[i]); }
@@ -247,9 +250,9 @@ public sealed class ConnectionScene : UserControl
         {
             _wavePhase += dt * (on ? 1.2 + 6.0 * _level : conn ? 3.0 : 0.6); _ripples.RemoveAll(r => now - r.At > WaveField.RippleLife); _hoverAmp *= Math.Exp(-dt * 3.2); if (_hoverAmp < 0.02) _hoverAmp = 0;
             double hAmp = _inBand ? Math.Max(_hoverAmp, 3.5) : _hoverAmp, hoverX = hAmp > 0 ? _bandX : double.NaN, lvl = on ? _level : 0;
-            var raw = new PointCollection(); var lockp = new PointCollection(); var glowp = new PointCollection(); bool glowOn = on && _level > 0.12; int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
+            var raw = _ptsRaw; var lockp = _ptsLock; var glowp = _ptsGlow; raw.Clear(); lockp.Clear(); bool glowOn = on && _level > 0.12; if (glowOn || _glowFilled) glowp.Clear(); _glowFilled = glowOn; int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
             for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { lockp.Add(pt); if (glowOn) glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
-            _waveRaw.Points = raw; _waveLock.Points = lockp; if (on && _level > 0.12) _waveGlow.Points = glowp;   // the glow of a calm wave is invisible: its points are not rewritten
+            /* the glow of a calm wave is invisible: its points are not filled */
             SetF(_gate, on || conn ? _blue : _muted); SetB(_waveRaw, on ? _ink : _muted); SetB(_waveLock, on || conn ? _ice : _muted); SetO(_waveGlow, on ? (0.18 + 0.4 * _level) * (Dark ? 1 : 0.4) : 0);   // on a light background the same glow is a fat tube: thinner and fainter
             Beads(now, dt, cx, on);
         }

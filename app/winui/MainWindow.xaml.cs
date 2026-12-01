@@ -468,6 +468,16 @@ public sealed partial class MainWindow : Window
             await Shot("6-switched", 500);
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_SOAK_MIN") is { Length: > 0 } soakText && double.TryParse(soakText, out var soakMinutes))
+        {   // memory soak (tools/win10_scene_memory.ps1): connected, dashboard open, a trickle of traffic for N minutes; the private memory of the process every 15 s, and after a full collection at the end (garbage waiting for the collector against memory really kept)
+            Open("dashboard"); await Task.Delay(1200); var soakRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = soakRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            using var self = System.Diagnostics.Process.GetCurrentProcess(); var soakLog = Path.Combine(dir, "soak.log"); var started = DateTime.UtcNow; int tick = 0;
+            string Line(string label) { self.Refresh(); return $"{(DateTime.UtcNow - started).TotalSeconds:0} s {label}: private {self.PrivateMemorySize64 / 1048576.0:0.0} MB, working {self.WorkingSet64 / 1048576.0:0.0} MB, managed {GC.GetTotalMemory(false) / 1048576.0:0.0} MB, gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, frames {Kvn.Ui.Controls.ConnectionScene.FramesDrawn}, state {_vm.State}"; }
+            File.AppendAllText(soakLog, Line("start") + "\n");
+            while ((DateTime.UtcNow - started).TotalMinutes < soakMinutes) { _vm.PreviewTraffic(0.4, 0.1); await Task.Delay(220); if (++tick % 68 == 0) File.AppendAllText(soakLog, Line("run") + "\n"); }   // 68 ticks of 220 ms: about every 15 s
+            File.AppendAllText(soakLog, Line("end, before a full collection") + "\n"); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(1500); File.AppendAllText(soakLog, Line("end, after a full collection") + "\n"); return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_SCENE") == "1")
         {   // the dashboard picture through a real connection at different traffic speeds (a screenshot of an animation: each speed is given time for the smoothed levels and the phases to settle)
             Open("dashboard"); await Task.Delay(1200); var first = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = first[2]; _vm.ConnectSelectedCmd.Execute(null);
