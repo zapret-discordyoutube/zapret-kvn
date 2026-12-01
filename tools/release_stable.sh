@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")/.."
 VER="$1"; [ -n "$VER" ] || { echo "usage: release_stable.sh 0.9.1"; exit 2; }
 case "$VER" in *-*) echo "a stable version has no suffix"; exit 2;; esac
-ASM="$VER.0"; [ "$(echo "$VER" | tr -cd . | wc -c)" -ge 3 ] && ASM="$VER"; NOTES="docs/release/stable-$VER-notes.md"; LOG="/tmp/release-stable-$VER.log"
+ASM="$VER"; NOTES="docs/release/stable-$VER-notes.md"; LOG="/tmp/release-stable-$VER.log"
 [ -f "$NOTES" ] || { echo "missing $NOTES"; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "the tree is not committed: release what is committed"; git status --short | head; exit 2; }
 T0=$(date +%s); step() { echo "[$(( $(date +%s) - T0 )) s] $1"; }

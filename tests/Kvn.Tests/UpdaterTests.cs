@@ -177,6 +177,21 @@ public class UpdaterTests : IDisposable
         Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
     }
 
+    /// A STABLE release is three-part («0.9.1») in the signed list and the journal, the running app reports the assembly's four parts («0.9.1.0»): the confirmation must still reach the launcher, or the first stable-to-stable update would be rolled back. The journal is the real swap journal of a real package layout.
+    [Fact]
+    public void A_three_part_stable_version_is_confirmed_by_the_four_part_assembly_version()
+    {
+        foreach (var (listed, running) in new[] { ("0.9.1", "0.9.1.0"), ("0.9.2", "0.9.2.0"), ("0.9.0.41", "0.9.0.41") })
+        {
+            var root = Path.Combine(_work, "confirm-" + Guid.NewGuid().ToString("N")[..6]); var app = AppSwap.AppPath(root); Directory.CreateDirectory(app); File.WriteAllText(Path.Combine(root, AppSwap.LauncherName), "launcher");
+            Directory.CreateDirectory(Path.Combine(root, AppSwap.Prev)); AppSwap.Write(root, new SwapJournal("swapped", listed));
+            var files = new Kvn.Services.Updates.FileUpdater(app, _work); Assert.NotNull(files.Root);
+            files.Confirm("0.0.1.0"); Assert.False(File.Exists(Path.Combine(root, AppSwap.UpdateDir, AppSwap.OkName)), "another version must not confirm");
+            files.Confirm(running); Assert.Equal(listed, File.ReadAllText(Path.Combine(root, AppSwap.UpdateDir, AppSwap.OkName)).Trim());
+            Assert.Equal(SwapOutcome.Confirmed, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
+        }
+    }
+
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string file, IntPtr hFile, uint flags);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
 
