@@ -2,9 +2,9 @@
 
 Owner decision 2026-11-27: the Windows application is rewritten in C# (.NET 10, WinUI 3), as ONE process: UI and logic together,
 no Python, no separate backend service. Goals: faster (start, switching, UI never blocked), architecturally clean, fewer bugs.
-The current Python app (`../windows`) keeps shipping until the new one is stable; this project does not touch it.
+The previous Python app is kept in the branch `python-legacy` of this repository (tag `python-final`); it no longer changes.
 
-## Non-negotiable rules carried over (owner decisions, see `../AGENTS.md` and `../windows/docs/RUNTIME_MODULES.md`)
+## Non-negotiable rules carried over (owner decisions; the Python-side module notes are in `docs/RUNTIME_MODULES.md` of the branch `python-legacy`)
 
 1. **Native cores, sing-box is the gasket (2026-11-04).** Every protocol runs on its own complete native core: VLESS, VMess, Trojan -> Xray;
    Hysteria2 -> Hysteria; WireGuard/AWG -> Amnezia; Naive -> stock naive; the rest -> sing-box. sing-box alone owns TUN, routing, DNS,
@@ -61,7 +61,7 @@ and are killed with it (job object), which also fixes the stray-helper class of 
 - **M3 connect (slice 1 done 2026-11-27, proxy mode):** `Kvn.Cores` session starts the real Xray sidecar or Hysteria sidecar and the sing-box front inside a kill-on-close job object; real pages came through the real VLESS and Hysteria2 servers on win10 (VLESS: connected in 805 ms, first page 614 ms; Hysteria2: 761 ms, 732 ms), no leftover processes, secret-bearing configs deleted. **Slice 2 done 2026-11-27:** TUN mode and AmneziaWG. TUN: the session waits for the Wintun adapter to be Up with an IPv4 address (1.6 s on the real VLESS server), keeps the 4 s restart gap, retries sing-box up to 3 times, and treats an adapter that is absent or not Up as released (70 ms after the stop; the killed core leaves a down ghost in the list for a long time, so waiting for it to vanish cost every disconnect the full timeout). Proven by a real test under a watchdog: `example.com` fetched with no proxy setting, the public address changes, then after the stop the address is back and no core is left (`tools/tun_run.ps1`, `tools/tun_watch.ps1`, gated by `KVN_E2E_TUN=1` and `KVN_TUN_WATCHDOG`). AmneziaWG: the config goes to the helper's stdin (the private key never touches the disk), events are JSON lines matched by identity (`AmneziaEventReader`), the physical uplink comes from `GetBestInterfaceEx` (`PhysicalUplink`), and the lazy handshake is triggered by a SOCKS5 probe wave and proven by the helper's own stats; real server: connected in 1.7 s, a real page loads. **Parallel start:** the sidecar and the sing-box front come up at the same time (the front's outbound connects lazily), so a connect takes the slower of the two, not the sum. Measured on the real servers, sequential to parallel: VLESS 805 to 427 ms, Hysteria2 761 to 377 ms, AmneziaWG 1743 to 1119 ms, TUN 1610 to 894 ms; the first failure cancels the other and teardown stops the front first. Open in M3: peer-name resolution through bootstrap DoH (the system resolver is used now), WinDivert release, Naive, restart-free server switching, TUN with Hysteria2 and AmneziaWG (the TUN test covers VLESS only). supervise sing-box + Xray/Hysteria/Amnezia/Naive; TUN and proxy modes; a real page through the chain on win10.
 - **M4 features:** selection/probes, WARP entry, IPv6-first, masking (Zapret/winws2), service slots, routing editor, diagnostics.
 - **M5 product:** installer + updater (decided later), reports, migration, tour, localisation (Russian UI), accessibility.
-- **M6 beta** next to the Python app, then the stable release flow of `../AGENTS.md` (same gates).
+- **M6 beta** next to the Python app, then the stable release flow (same gates: clean main, production signing, host gates, immutable assets).
 
 ## Open decisions
 
