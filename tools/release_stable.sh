@@ -23,7 +23,7 @@ ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f 
 step "copy the files"
 DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
 for f in package-$ASM.pack update-manifest.json SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
-grep -q '"product": "zapret-kvn"' "$DIR/update-manifest.json" && grep -q '"channel": "stable"' "$DIR/update-manifest.json" || { echo "the signed list is not a stable list: refusing"; exit 5; }
+grep -Eq '"product": *"zapret-kvn"' "$DIR/update-manifest.json" && grep -Eq '"channel": *"stable"' "$DIR/update-manifest.json" || { echo "the signed list is not a stable list: refusing"; exit 5; }
 step "publish"
 python3 tools/publish_release.py --channel stable --tag "v$VER" --dir "$DIR" --notes "$NOTES" | tail -8
 step "published (no Telegram post: it comes with the bridge); the files stay in $DIR for the bridge"
