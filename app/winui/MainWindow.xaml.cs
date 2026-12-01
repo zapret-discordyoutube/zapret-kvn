@@ -50,6 +50,16 @@ public sealed partial class MainWindow : Window
         _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
+        // the system file picker for the state file of the old app (the app runs elevated: where the picker does not open, the person types or pastes the path, and the page says so)
+        _vm.PickPythonStateFile = async () =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this)); picker.FileTypeFilter.Add(".enc"); picker.FileTypeFilter.Add("*");
+                return (await picker.PickSingleFileAsync())?.Path;
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { _vm.ShowToast("Окно выбора файла не открылось: вставьте путь к файлу в поле"); return null; }
+        };
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
         _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
@@ -504,6 +514,17 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         _vm.PreviewHistory(_vm.SelectedRow?.Server); _vm.DetailsCmd.Execute(null); await Task.Delay(1500); { var sv = FindScroll(PageLayer as DependencyObject) ?? FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 560, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history.png")); sv?.ChangeView(null, 1400, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history-list.png")); } CloseFullPage(); await Task.Delay(400);
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_PYSTATE") is { Length: > 0 } pyDir)   // the page of the import from the old app, on the REAL recorded state files of the Python app: readable, and protected by a password
+        {
+            // the readable file is the REAL recorded settings of the Python app with the real servers of this render (links written to a temporary file only, never kept) so the page shows a real count
+            var recorded = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(pyDir, "python-state.plain.real.json")))!; var nodes = new System.Text.Json.Nodes.JsonArray(); int k = 0;
+            foreach (var item in _vm.All.Where(x => x.LinkText.Length > 0).Take(14)) nodes.Add(new System.Text.Json.Nodes.JsonObject { ["id"] = item.StoredId, ["name"] = item.Name, ["link"] = item.LinkText, ["subscription_id"] = k % 5 == 4 ? "" : "s1", ["is_favorite"] = k++ % 4 == 0 });
+            recorded["nodes"] = nodes; recorded["subscriptions"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = "s1", ["name"] = "Подписка из прежнего приложения", ["url"] = "https://example.invalid/sub" });
+            var withServers = Path.Combine(Path.GetTempPath(), "kvn-shot-python-state-" + Guid.NewGuid().ToString("N")[..6] + ".json"); File.WriteAllText(withServers, recorded.ToJsonString());
+            foreach (var (file, name) in new[] { (withServers, "python-import"), (Path.Combine(pyDir, "python-state.xfenc1.real.txt"), "python-import-password") })
+            { var pvm = new Kvn.Core.PythonImportVM(new[] { file }); _ = ShowPage("Перенос из прежнего приложения", DialogContent.For(pvm), null, "Закрыть"); await Task.Delay(1100); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300); }
+            try { File.Delete(withServers); } catch (IOException) { }
+        }
         Open("servers/list"); await Task.Delay(700); _ = _vm.PreviewFindWorking(); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-find-working.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400); _vm.PreviewSubscriptionCards(); Open("servers/subs"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-subs-states.png"));
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));

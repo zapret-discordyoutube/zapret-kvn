@@ -239,6 +239,8 @@ public sealed class Settings : Obs
     /// The columns of the server table (width and shown-or-not of each), as `ServerColumns.Save` writes them.
     /// The groups of the server list the person collapsed (their paths, `/source:Name/country:NL`): remembered between runs, a refresh or a restart does not open them again.
     public List<string> CollapsedGroups { get; set; } = new();
+    /// The offer to bring the old app's data over was shown once (it is not repeated at every start; the Settings entry stays).
+    public bool PythonImportAsked { get; set; }
     string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }

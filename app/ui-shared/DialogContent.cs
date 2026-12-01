@@ -20,6 +20,7 @@ public static class DialogContent
         ServicePickVM => new Dialogs.ServicePickDialog { DataContext = vm },
         ServerPageVM => new Dialogs.ServerPageDialog { DataContext = vm },
         FindWorkingVM => new Dialogs.FindWorkingDialog { DataContext = vm },
+        PythonImportVM => new Dialogs.PythonImportDialog { DataContext = vm },
         _ => throw new ArgumentException("no dialog for " + vm.GetType().Name),
     };
 }

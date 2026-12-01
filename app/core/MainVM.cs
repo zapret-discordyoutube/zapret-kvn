@@ -8,6 +8,7 @@ using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
+using Kvn.Services.Migration;
 using Kvn.Services.Reports;
 using Kvn.Services.Servers;
 using Kvn.Services.Sharing;
@@ -123,7 +124,7 @@ public sealed class MainVM : Obs
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
-        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); OfferPythonImport(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) Updates.StartAuto();
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
@@ -398,6 +399,34 @@ public sealed class MainVM : Obs
             () => Kvn.Services.Updates.UpdateReports.Pending(dir), _ => Kvn.Services.Updates.UpdateReports.Delivered(dir),
             v => _post(() => Updates.CheckCmd.Execute(null)), v => { }, m => Log("INFO", "update", m));
         _ = Task.Run(() => Kvn.Services.Updates.ReleaseWatcher.Supervise(c => _watch.RunAsync(c), m => _post(() => Log("INFO", "update", m)), TimeSpan.FromSeconds(30), _watchCts.Token));
+    }
+
+    // ---------- the old app's data (owner 2026-12-01: "the importer window"): found, read, shown, then brought over ----------
+    /// Opens the system file picker for the state file; set by the window.
+    public Func<Task<string?>>? PickPythonStateFile { get; set; }
+    public Cmd PythonImportCmd => Cmd.Async(ShowPythonImport, e => ShowToast("Ошибка: " + e.Message));
+    public async Task ShowPythonImport()
+    {
+        if (Dialogs is null) return;
+        var found = await Task.Run(() => PythonDataFinder.Find(_paths.DataDirectory)); Cfg.PythonImportAsked = true; SaveSettings();
+        var vm = new PythonImportVM(found) { PickFile = PickPythonStateFile };
+        vm.Apply = read =>
+        {
+            var (subs, servers) = PythonImport.Apply(_lib, read.Plan!); int taken = PythonSettingsImport.Apply(read.State!, Cfg); SyncFromLibrary(); Rebuild(); SaveSettings();
+            Log("INFO", "перенос", $"из прежнего приложения: подписок {subs}, серверов {servers}, настроек {taken}, не перенесено {read.Plan!.Skipped.Count}");
+            return $"Перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Подписки обновятся сами по расписанию, а «Обновить все» сделает это сразу.";
+        };
+        await Dialogs.Edit("Перенос из прежнего приложения", vm, "");
+    }
+    /// At the first start of a copy that has found an old app: one offer, once (the Settings entry stays for later).
+    void OfferPythonImport()
+    {
+        if (Cfg.PythonImportAsked) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(6)); var found = PythonDataFinder.Find(_paths.DataDirectory); if (found.Count == 0) return;
+            _post(() => { Cfg.PythonImportAsked = true; SaveSettings(); ShowToast("Нашёлся прежний Zapret KVN: перенести подписки, серверы и настройки?", "Перенести", () => _ = ShowPythonImport()); });
+        });
     }
 
     // ---------- «Найти рабочий» (owner decisions 2026-11-30: direct from this PC, quiet, one check per address, at most three at once, stop after three good, never connects by itself) ----------
