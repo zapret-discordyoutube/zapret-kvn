@@ -42,6 +42,18 @@ public class ReleaseWatcherTests
         now = TimeSpan.FromMinutes(3); Assert.Contains("hold=15", w.BuildQuery(false, out _));   // later a busy program asks short, too
     }
 
+    /// The three answers the LIVE server gives a dev program (2026-12-01, after it learned the signed pointer of the new app; asked as `known=0.9.0.30` plain, the same with `busy=1`, and `known=0.9.0.40`): a grant, a hold because the program is busy, and «nothing newer».
+    [Fact]
+    public void The_live_servers_grant_busy_hold_and_nothing_newer_are_read_as_they_should_for_a_dev_program()
+    {
+        var released = new List<string>(); var w = Make("dev", "0.9.0.30", (_, _, _) => Task.FromResult(new JsonObject()), released: released);
+        Assert.False(w.Accept(Real("wait-reply.dev-busy.real.json"))); Assert.Empty(released);                          // busy: the program waits, nothing is installed
+        Assert.True(w.Accept(Real("wait-reply.dev-grant.real.json"))); Assert.Equal(new[] { "0.9.0.40" }, released);     // a grant: once
+        Assert.False(w.Accept(Real("wait-reply.dev-grant.real.json"))); Assert.Single(released);
+        var current = Make("dev", "0.9.0.40", (_, _, _) => Task.FromResult(new JsonObject()), released: released); Assert.False(current.Accept(Real("wait-reply.dev-current.real.json"))); Assert.Single(released);
+        Assert.Equal("dev", ((string?)Real("wait-reply.dev-grant.real.json")["channel"]));
+    }
+
     [Fact]
     public void A_loop_that_fails_or_ends_by_itself_is_written_down_and_started_again_until_it_is_cancelled()
     {
