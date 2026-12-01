@@ -489,6 +489,19 @@ public sealed partial class MainWindow : Window
             }
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_LIVE") == "1")
+        {   /* the dashboard through a REAL connection and REAL traffic: the harness downloads through the tunnel's own HTTP proxy, nothing is previewed or replayed, so the wave, the beads and the live connections are what the core really reports */
+            Open("dashboard"); await Task.Delay(1200); var liveRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = liveRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            var liveLog = Path.Combine(dir, "live.log"); File.AppendAllText(liveLog, $"state={_vm.State} proxy={_vm.Cfg.ProxyHttpPort}\n");
+            using var stop = new CancellationTokenSource(); var handler = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"), UseProxy = true }; using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+            var urls = new[] { "https://speed.cloudflare.com/__down?bytes=300000000", "https://speed.cloudflare.com/__down?bytes=300000001", "https://www.google.com/", "https://www.wikipedia.org/", "https://github.com/", "https://www.youtube.com/" };
+            var workers = urls.Select((u, n) => Task.Run(async () => { var buf = new byte[65536]; while (!stop.IsCancellationRequested) { try { using var resp = await http.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, stop.Token); using var st = await resp.Content.ReadAsStreamAsync(stop.Token); while (await st.ReadAsync(buf, stop.Token) > 0) { } } catch (Exception) { } if (n >= 2) await Task.Delay(1500, CancellationToken.None); } })).ToList();
+            for (int k = 0; k < 6; k++) { await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-live-{k}.png")); File.AppendAllText(liveLog, $"k={k} state={_vm.State} flows={_vm.Flows.Count} down={_vm.DownValue} up={_vm.UpValue}\n"); }
+            stop.Cancel(); try { await Task.WhenAll(workers); } catch (Exception) { }
+            File.AppendAllText(liveLog, "--- the app journal of the run (last 60 lines) ---\n" + string.Join("\n", _vm.LogVisible.TakeLast(60).Select(l => $"{l.Time} {l.Level} {l.Source}: {l.Text}")) + "\n");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
         {
             Open("updates"); await Task.Delay(1200);
@@ -503,7 +516,11 @@ public sealed partial class MainWindow : Window
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
         Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
-        await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ShowTextOnPage("Сообщать сайту статистики"); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
+        await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
+        /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
+        _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));
+        _vm.Cfg.AutoReconnect = true; _vm.Cfg.AutoSwitch = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Менять мёртвый сервер"); await Save(Path.Combine(dir, $"{theme}-settings-switch-off.png"));
+        _vm.Cfg.AutoSwitch = true; await Task.Delay(300);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
