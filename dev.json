@@ -3,9 +3,10 @@
   "product": "zapret-kvn-next",
   "channel": "dev",
   "version": "0.9.0.41",
-  "issued": 1796147103,
+  "issued": 1796148500,
   "manifest": "update-manifest.json",
   "mirrors": [
+    "https://github.com/zapret-discordyoutube/zapret-kvn/releases/download/v0.9.0-dev41/",
     "https://git.zapret.moe/zapretkvn/zapret-kvn/releases/download/v0.9.0-dev41/"
   ],
   "withdrawn": [],
