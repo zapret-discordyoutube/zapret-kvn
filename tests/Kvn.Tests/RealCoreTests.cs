@@ -222,9 +222,9 @@ public class RealCoreTests
         Assert.Contains("Example Domain", page); Assert.DoesNotContain(log, l => l.Contains("[hysteria][stage=address_family]")); Assert.Equal(6, family); Assert.True(seconds < 8, $"{seconds:0.0} s");
     }
 
-    /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY` or `~/.config/kvn-test-naive-key-win`. Never printed.
+    /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY`, else the first that exists of `~/.config/kvn-test-naive-rufristal-key` (a live exit, 2026-12-01), `kvn-test-naive-key-win`, `kvn-test-naive-key` (the last one went dead on 2026-12-01: the stock client fails its TLS too). Never printed.
     public static string? NaiveKeyFile => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY") is { Length: > 0 } e ? e
-        : new[] { "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);
+        : new[] { "kvn-test-naive-rufristal-key", "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);
 
     [RealNaiveFact]
     public async Task Real_NaiveProxy_key_brings_a_real_page_through_the_stock_naive_client_and_sing_box_in_proxy_mode()

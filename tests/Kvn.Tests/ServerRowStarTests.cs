@@ -3,6 +3,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// The star of a row no longer binds to the page's view-model through the element tree (a binding per row of a big list): the item carries its own command.
+[Xunit.Collection("KVN_SHOT_DATA")]   // builds a MainVM: the item commands reach the LAST view-model built in the process, and the data folder variable is process-wide: one after another, never in parallel
 public class ServerRowStarTests
 {
     [Fact]

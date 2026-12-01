@@ -4,6 +4,7 @@ namespace Kvn.Tests;
 
 /// How the server table behaves with a very large list: the REAL server names of the owner's state (1964) multiplied up to thousands of servers (distinct addresses), every rebuild timed.
 /// The timings go to a log file next to the test run; the bounds are loose (a loaded machine must not fail them) and say «a keystroke or a click stays well under a second».
+[Xunit.Collection("KVN_SHOT_DATA")]   // builds a MainVM: the item commands reach the LAST view-model built in the process, and the data folder variable is process-wide: one after another, never in parallel
 public class ServerListScaleTests
 {
     static List<ServerItem> Servers(int count)
