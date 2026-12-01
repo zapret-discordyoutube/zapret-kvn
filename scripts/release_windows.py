@@ -181,6 +181,66 @@ def read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+# ── мост на новое приложение (последний выпуск Python-версии) ──────────────
+
+BRIDGE_DESCRIPTOR = "bridge.json"
+# Выпуск, который везёт установщик нового приложения; None — обычный выпуск. Задаётся в execute().
+BRIDGE: dict[str, Any] | None = None
+
+
+def validate_bridge_dir(directory: str | os.PathLike[str]) -> dict[str, Any]:
+    """Папка моста: ровно ``bridge.json`` и названный в нём установщик, размер и SHA-256 сходятся."""
+    folder = Path(directory).resolve()
+    descriptor_path = folder / BRIDGE_DESCRIPTOR
+    if not descriptor_path.is_file():
+        raise ReleaseError(f"bridge directory has no {BRIDGE_DESCRIPTOR}: {folder}")
+    descriptor = read_json(descriptor_path)
+    setup = folder / str(descriptor.get("setup") or "")
+    names = sorted(path.name for path in folder.iterdir())
+    if names != sorted([BRIDGE_DESCRIPTOR, setup.name]) or not setup.is_file():
+        raise ReleaseError(f"bridge directory must hold exactly {BRIDGE_DESCRIPTOR} and its setup, found {names}")
+    if int(descriptor.get("schema") or 0) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", str(descriptor.get("version") or "")):
+        raise ReleaseError("bridge descriptor has an unknown schema or a bad version")
+    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", str(descriptor.get("assembly") or "")):
+        raise ReleaseError("bridge descriptor needs a four-part assembly version")
+    if setup.stat().st_size != int(descriptor.get("size") or -1) or sha256(setup) != str(descriptor.get("sha256") or ""):
+        raise ReleaseError("bridge setup does not match its descriptor (size or SHA-256)")
+    return {**descriptor, "dir": str(folder)}
+
+
+def push_bridge_to_windows(bridge: dict[str, Any] | None) -> None:
+    """Положить установщик моста в рабочую папку win10 (``bridge-payload``, вне Git) или убрать старый."""
+    remote = rf"{WINDOWS_ROOT}\bridge-payload"
+    run(
+        ["ssh", WINDOWS_HOST, "powershell", "-NoProfile", "-Command",
+         f"Remove-Item -LiteralPath '{remote}' -Recurse -Force -ErrorAction SilentlyContinue; "
+         + ("New-Item -ItemType Directory -Force -Path '" + remote + "' | Out-Null" if bridge else "")],
+        timeout=120,
+    )
+    if bridge is None:
+        return
+    folder = Path(bridge["dir"])
+    for name in (BRIDGE_DESCRIPTOR, str(bridge["setup"])):
+        run(["scp", "-q", folder / name, f"{WINDOWS_HOST}:{WINDOWS_SCP_ROOT}/bridge-payload/{name}"], timeout=1800)
+    log(f"bridge payload on {WINDOWS_HOST}: {bridge['setup']} ({bridge['size']} bytes)")
+
+
+def verify_bridge_in_list(files: list[dict[str, Any]], bridge: dict[str, Any] | None) -> None:
+    """Подписываемый список файлов называет установщик моста с той же суммой — или моста нет вовсе."""
+    entries = {str(item["path"]): item for item in files if str(item["path"]).startswith("bridge/")}
+    if bridge is None:
+        if entries:
+            raise ReleaseError(f"release is not a bridge release but the build holds {sorted(entries)}")
+        return
+    setup = entries.get(f"bridge/{bridge['setup']}")
+    descriptor = entries.get(f"bridge/{BRIDGE_DESCRIPTOR}")
+    if setup is None or descriptor is None or set(entries) != {f"bridge/{bridge['setup']}", f"bridge/{BRIDGE_DESCRIPTOR}"}:
+        raise ReleaseError(f"signed file list does not name exactly the bridge setup and descriptor: {sorted(entries)}")
+    if setup["sha256"] != bridge["sha256"] or int(setup["size"]) != int(bridge["size"]):
+        raise ReleaseError("signed file list names a different bridge setup than the one validated")
+    log(f"signed list names the bridge setup {bridge['setup']} sha256={bridge['sha256'][:12]}")
+
+
 def parse_version(value: str) -> tuple[int, int, int]:
     match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", value.strip())
     if match is None:
@@ -667,6 +727,7 @@ def sign_release(directory: Path, version: str) -> None:
         except (zipfile.BadZipFile, OSError) as exc:
             raise ReleaseError(f"release ZIP cannot be unpacked for the signed file list: {exc}") from exc
         built = build_store(tree, directory, version, keys)
+        verify_bridge_in_list(built["files"], BRIDGE)
         raw_path, signature_path = update_sign.make(
             key_path=SIGNING_KEY_PATH,
             product=keys.PRODUCT,
@@ -1172,6 +1233,7 @@ def load_or_create_state(args: argparse.Namespace, changes: list[str]) -> dict[s
         "previous_tag": tag,
         "changes": changes,
         "telegram": not args.no_telegram,
+        "bridge_dir": str(Path(args.bridge_dir).resolve()) if args.bridge_dir else "",
     }
     atomic_json(STATE_PATH, state)
     return state
@@ -1230,6 +1292,8 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     require_clean_main()
     run(["git", "fetch", "origin", "main", "--tags"])
     if args.preflight:
+        if args.bridge_dir:
+            validate_bridge_dir(args.bridge_dir)
         version = preflight(args.version, changes, not args.no_telegram)
         return {"status": "ready", "version": version}
 
@@ -1238,6 +1302,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     changes = list(state["changes"])
     telegram = bool(state["telegram"])
     forgejo = Forgejo.load()
+    global BRIDGE
+    BRIDGE = validate_bridge_dir(state["bridge_dir"]) if state.get("bridge_dir") else None
+    if args.bridge_dir and str(Path(args.bridge_dir).resolve()) != state.get("bridge_dir"):
+        raise ReleaseError("--bridge-dir conflicts with the active release state")
 
     if not phase_done(state, "source_prepared"):
         if forgejo.release_by_tag(version) is not None:
@@ -1282,6 +1350,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     release_dir = RELEASE_ROOT / f"v{version}"
     release_dir.mkdir(parents=True, exist_ok=True)
     if not phase_done(state, "dev_verified"):
+        push_bridge_to_windows(BRIDGE)
         powershell_bootstrap("dev", commit, version)
         manifest = copy_manifest("dev", version, release_dir / "dev-manifest.json")
         verify_gate_manifest(manifest, "dev", version, commit)
@@ -1290,6 +1359,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     if not phase_done(state, "stable_verified"):
         if forgejo.release_by_tag(version) is not None:
             raise ReleaseError(f"Forgejo release v{version} appeared before stable build")
+        push_bridge_to_windows(BRIDGE)
         powershell_bootstrap("stable", commit, version)
         mark_phase(state, "stable_verified")
 
@@ -1392,6 +1462,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-telegram",
         action="store_true",
         help="publish Forgejo stable but do not send the installer to Telegram",
+    )
+    parser.add_argument(
+        "--bridge-dir",
+        metavar="DIR",
+        help="make this the bridge release: DIR holds bridge.json and the signed setup of the new app",
     )
     parser.add_argument(
         "--abandon",

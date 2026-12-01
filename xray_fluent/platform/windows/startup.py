@@ -182,6 +182,16 @@ def repair(enabled: bool) -> None:
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     try:
+        # После переезда на новое приложение автозапуск Python-версии выключен намеренно (мост
+        # ``updates/installer/bridge``): сверка не должна включать его обратно. Вернуться человек
+        # может кнопкой экрана «переехал» — она сама включает задание.
+        from ...updates import bridge_state
+
+        if bridge_state.moved_away(Path(sys.executable).resolve().parent):
+            return
+    except Exception:
+        _log.debug("Запись о переезде не прочитана", exc_info=True)
+    try:
         apply(enabled)
     except Exception as error:
         _log.warning("Не удалось сверить автозапуск: %s", error)

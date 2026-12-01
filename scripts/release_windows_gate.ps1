@@ -272,7 +272,7 @@ function Assert-CleanPayload([string]$Root) {
         throw "Clean release payload is missing: $portable"
     }
 
-    $allowedTopLevel = @("ZapretKVN.exe", "_internal", "assets", "core", "data", "zapret")
+    $allowedTopLevel = @("ZapretKVN.exe", "_internal", "assets", "bridge", "core", "data", "zapret")
     $unexpectedTopLevel = @(
         Get-ChildItem -LiteralPath $portable -Force |
             Where-Object { $allowedTopLevel -notcontains $_.Name }
@@ -370,9 +370,11 @@ function New-StableAssets([string]$Root, [string]$ReleaseVersion) {
     }
     Push-Location -LiteralPath $portable
     try {
-        Invoke-Native $sevenZip @("a", "-bd", "-t7z", "-mx=5", "-sfx", $sfx, "*")
+        # Установщик нового приложения (мост, папка bridge) нужен только обновляющимся программам: он едет
+        # в zip, который скачивает обновление, а не в exe и 7z для людей.
+        Invoke-Native $sevenZip @("a", "-bd", "-t7z", "-mx=5", "-sfx", $sfx, "*", "-x!bridge")
         Invoke-Native $sevenZip @("a", "-bd", "-tzip", "-mx=5", $zip, "*")
-        Invoke-Native $sevenZip @("a", "-bd", "-t7z", "-mx=5", $archive, "*")
+        Invoke-Native $sevenZip @("a", "-bd", "-t7z", "-mx=5", $archive, "*", "-x!bridge")
     }
     finally {
         Pop-Location
@@ -382,6 +384,14 @@ function New-StableAssets([string]$Root, [string]$ReleaseVersion) {
     [IO.File]::WriteAllText($checksum, "$zipHash`n", [Text.Encoding]::ASCII)
     foreach ($testFile in @($sfx, $zip, $archive, $releaseCore)) {
         Invoke-Native $sevenZip @("t", "-bd", $testFile)
+    }
+    # Сборка-мост: описание моста есть в zip и нет в exe и 7z.
+    if (Test-Path -LiteralPath (Join-Path $portable "bridge\bridge.json")) {
+        foreach ($pair in @(@($zip, $true), @($sfx, $false), @($archive, $false))) {
+            $listing = (& $sevenZip l -slt -bd $pair[0] | Out-String)
+            $found = $listing -match '(?m)^Path = bridge\\bridge\.json\r?$'
+            if ($found -ne $pair[1]) { throw "Bridge payload in $($pair[0]): expected $($pair[1]), found $found" }
+        }
     }
 
     return @($outputs | ForEach-Object {

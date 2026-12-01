@@ -42,6 +42,11 @@ CORE_DIR = ROOT / "core"
 ZAPRET_DIR = ROOT / "zapret"
 DATA_TEMPLATES_DIR = ROOT / "data" / "templates"
 ASSETS_DIR = ROOT / "assets"
+# Мост на новое приложение (последний выпуск Python-версии): установщик нового приложения и его
+# описание лежат здесь НЕ в Git (файл в сотни мегабайт), а кладутся перед сборкой выпуска. Без этой папки
+# сборка обычная, без моста. См. xray_fluent/updates/installer/bridge.py.
+BRIDGE_PAYLOAD_DIR = ROOT / "bridge-payload"
+BRIDGE_DESCRIPTOR = "bridge.json"
 APP_ICON = ASSETS_DIR / "app_icon.ico"
 TEMPLATE_UPDATE_BUNDLE_NAME = "template-update"
 CORE_LOCK_PATH = ROOT / "scripts" / "core-lock.windows-x64.json"
@@ -61,7 +66,7 @@ SINGBOX_RULE_SET_RELATIVE_PATHS = (
 # logs and generated runtime files) belongs to an installed copy and must
 # never become part of a new release.
 PAYLOAD_TOP_LEVEL_NAMES = frozenset(
-    {"ZapretKVN.exe", "_internal", "assets", "core", "data", "zapret"}
+    {"ZapretKVN.exe", "_internal", "assets", "bridge", "core", "data", "zapret"}
 )
 PAYLOAD_DATA_NAMES = frozenset({"templates"})
 
@@ -329,6 +334,35 @@ def stage_singbox_rule_sets(
 
 
 # ------------------------------------------------------------------
+def stage_bridge_payload(payload: Path = BRIDGE_PAYLOAD_DIR, app_dir: Path | None = None) -> bool:
+    """Положить в сборку установщик нового приложения (мост); True — положили.
+
+    В папке должны лежать ровно ``bridge.json`` и установщик, который он называет; размер и SHA-256
+    сверяются здесь же: подписанный список выпуска потом подпишет те самые байты.
+    """
+    app_dir = app_dir or APP_DIR
+    if not payload.is_dir():
+        return False
+    descriptor_path = payload / BRIDGE_DESCRIPTOR
+    if not descriptor_path.is_file():
+        raise RuntimeError(f"Bridge payload has no {BRIDGE_DESCRIPTOR}: {payload}")
+    descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
+    setup = payload / str(descriptor.get("setup") or "")
+    names = sorted(path.name for path in payload.iterdir())
+    if names != sorted([BRIDGE_DESCRIPTOR, setup.name]) or not setup.is_file():
+        raise RuntimeError(f"Bridge payload must hold exactly {BRIDGE_DESCRIPTOR} and its setup, found: {names}")
+    digest = hashlib.sha256()
+    with setup.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    if setup.stat().st_size != int(descriptor.get("size") or -1) or digest.hexdigest() != str(descriptor.get("sha256") or ""):
+        raise RuntimeError("Bridge setup does not match its descriptor (size or SHA-256)")
+    target = app_dir / "bridge"
+    _print(f"Staging bridge setup -> {target}")
+    _copy_tree_strict(payload, target)
+    return True
+
+
 def ensure_venv() -> None:
     if VENV_PYTHON.exists():
         _print(f"venv OK: {VENV_PYTHON}")
@@ -422,6 +456,7 @@ def build_exe() -> None:
     # generated copy outside data/ so the updated executable can safely merge
     # shipped templates and untouched active configs on first launch.
     stage_template_update_bundle()
+    stage_bridge_payload()
 
     assert_clean_payload()
 

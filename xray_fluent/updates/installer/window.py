@@ -23,6 +23,7 @@ from ...constants import APP_ICON_PATH
 from ...ui.theme import surface_color, token_pair
 from . import phrases
 from .plan import InstallPlan
+from .bridge import BridgeStage
 from .runner import Stage
 
 _WIDTH = 460
@@ -42,12 +43,14 @@ _STAGE_SPAN = {
     Stage.WAIT_APP: (0.55, 0.62),
     Stage.SWAP: (0.62, 0.72),
     Stage.START: (0.72, 1.0),
+    BridgeStage.MIGRATE: (0.72, 0.99),
 }
 _STAGE_TEXT = {
     Stage.PREPARE: "Готовим файлы новой версии",
     Stage.WAIT_APP: "Ждём, пока закроется прежняя версия",
     Stage.SWAP: "Заменяем файлы",
     Stage.START: "Запускаем новую версию",
+    BridgeStage.MIGRATE: "Переносим вас в новое приложение Zapret KVN",
     Stage.DONE: "Обновление установлено",
     Stage.ROLLBACK: "Не получилось — возвращаем прежнюю версию",
     Stage.FAILED: "Прежняя версия возвращена, причина — на странице «Обновления»",

@@ -47,3 +47,4 @@ cache.db
 
 # Generated GeoIP payload (prepared only by build tooling)
 /assets/geoip/
+/bridge-payload/

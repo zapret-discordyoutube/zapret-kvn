@@ -183,6 +183,15 @@ class UpdateSignal(QObject):
         with self._lock:
             return dict(self._report)
 
-    def _report_delivered(self, _report: dict) -> None:
+    def _report_delivered(self, report: dict) -> None:
         with self._lock:
             self._report = {}
+        if "bridge" in report:
+            # Итог моста на новое приложение дошёл до сервера: повторять его незачем.
+            try:
+                from ..constants import BASE_DIR
+                from . import bridge_state
+
+                bridge_state.mark_reported(BASE_DIR)
+            except Exception:
+                pass

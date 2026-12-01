@@ -428,6 +428,13 @@ def main() -> int:
     install_translations(app)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(QIcon(str(APP_ICON_PATH)))
+    # После переезда на новое приложение (последний выпуск Python-версии, «мост»): один экран
+    # с выбором — открыть новое приложение или вернуться к этому.
+    from xray_fluent.updates import moved_screen
+
+    if moved_screen.offer(app, BASE_DIR) == moved_screen.QUIT:
+        _bootstrap_logger.info("Moved to the new application; exiting")
+        return 0
     tray_available = QSystemTrayIcon.isSystemTrayAvailable()
     app.setQuitOnLastWindowClosed(not tray_available)
 

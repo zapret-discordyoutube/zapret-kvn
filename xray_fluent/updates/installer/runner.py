@@ -17,6 +17,7 @@ from pathlib import Path
 from zapret_update import apply, processes
 from zapret_update.apply import Stage, failure_code
 
+from . import bridge
 from .plan import InstallPlan
 
 _log = logging.getLogger("xray_fluent.update_installer")
@@ -166,12 +167,49 @@ def disarm_stall_dump(dump: StallDump | None) -> None:
 
 
 def run_install(plan: InstallPlan, report: Report | None = None) -> bool:
-    """Установить обновление; при любой ошибке вернуть прежнюю версию."""
+    """Установить обновление; при любой ошибке вернуть прежнюю версию.
+
+    Сборка-мост после обычной замены файлов ещё переносит человека в новое приложение
+    (``bridge.maybe_migrate``): отдельной сделкой, со своим откатом. Окно обновления
+    остаётся на экране до её конца, поэтому «готово» от общего ядра придерживается.
+    """
     dump = arm_stall_dump(Path(plan.app_dir))
+    held: list[float] = []
+
+    def forward(stage, fraction: float) -> None:
+        if stage is Stage.DONE:
+            held.append(fraction)
+        elif report is not None:
+            report(stage, fraction)
+
+    snapshot = _attempt_snapshot(Path(plan.app_dir))
     try:
-        return apply.run_apply(core_plan(plan), KvnHooks(), report)
+        ok = apply.run_apply(core_plan(plan), KvnHooks(), forward)
+        if ok:
+            _migrate(plan, report, snapshot)
+        if held and report is not None:
+            report(Stage.DONE, held[-1])
+        return ok
     finally:
         disarm_stall_dump(dump)
+
+
+def _attempt_snapshot(app_dir: Path) -> bytes | None:
+    try:
+        return (app_dir / "data" / "runtime" / bridge.ATTEMPT_FILE_NAME).read_bytes()
+    except OSError:
+        return None
+
+
+def _migrate(plan: InstallPlan, report: Report | None, snapshot: bytes | None) -> None:
+    try:
+        state = bridge.maybe_migrate(plan, report, attempt_snapshot=snapshot)
+        if state is not None and state.migrated:
+            # Python-приложение больше не запустится само, а серверу, раздающему версию по ступеням, нужно
+            # узнать, что она дошла: говорим за него.
+            bridge.send_arrival_report(plan, state, snapshot)
+    except Exception:  # noqa: BLE001 — обычное обновление к этому моменту уже установлено
+        _log.exception("Переезд на новое приложение не выполнен")
 
 
 def _startup_log(plan: apply.ApplyPlan) -> Path:

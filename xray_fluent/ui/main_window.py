@@ -2338,9 +2338,9 @@ class MainWindow(FluentWindow):
         except Exception:
             self.controller._logger.exception("[update] Не удалось прочитать запись об обновлении")
             return None
+        self._add_bridge_report(outcome)
         if outcome is None:
             return None
-        self._previous_update_report = outcome.report
         if outcome.updated:
             self.controller._logger.info("[update] Приложение обновлено до v%s", APP_VERSION)
             self.updates_page.set_app_status(f"Приложение обновлено до v{APP_VERSION}")
@@ -2350,6 +2350,19 @@ class MainWindow(FluentWindow):
                 outcome.version, outcome.attempts, MAX_AUTO_ATTEMPTS,
             )
         return outcome.resume
+
+    def _add_bridge_report(self, outcome) -> None:
+        """Итог переезда на новое приложение (если он был) уходит серверу вместе с итогом обновления."""
+
+        report = dict(outcome.report) if outcome is not None and outcome.report else {}
+        try:
+            from ..constants import BASE_DIR
+            from ..updates import bridge_state
+
+            report.update(bridge_state.report_params(BASE_DIR))
+        except Exception:
+            self.controller._logger.exception("[update] Итог переезда не прочитан")
+        self._previous_update_report = report or None
 
     def _consume_update_error_log(self) -> None:
         error_log = LOG_DIR / "update_error.log"
