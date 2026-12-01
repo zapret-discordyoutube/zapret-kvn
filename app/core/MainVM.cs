@@ -387,14 +387,14 @@ public sealed class MainVM : Obs
         var dir = _paths.DataDirectory; _watchCts = new CancellationTokenSource(); string agent = "ZapretKVN-next/" + version;
         async Task<JsonObject> Ask(string url, TimeSpan timeout, CancellationToken ct)
         {
-            var text = await Kvn.Services.Updates.ReleaseRoutes.RunAsync(timeout, agent, TunnelProxyPort, http => http.GetStringAsync(url, ct), _ => { });
+            var text = await Kvn.Services.Updates.ReleaseRoutes.RunAsync(timeout, agent, TunnelProxyPort, http => http.GetStringAsync(url, ct), m => _post(() => Log("INFO", "update", m)));
             return JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("the server answered something the program cannot read");
         }
         _watch = new Kvn.Services.Updates.ReleaseWatcher(Kvn.Services.Updates.UpdateSettings.Channel, version, Ask, () => Cfg.AutoUpdate && Cfg.SharePresence, () => Kvn.Services.Updates.ScreenState.FullscreenActive(),
             () => new Kvn.Services.Updates.WatchActivity(Kvn.Services.Updates.ScreenState.FullscreenActive() ? "fullscreen" : WindowShown ? "window" : "tray", _conn.State == LinkState.On, Kvn.Services.Updates.ScreenState.CurrentCode()),
             () => Kvn.Services.Updates.UpdateReports.Pending(dir), _ => Kvn.Services.Updates.UpdateReports.Delivered(dir),
             v => _post(() => Updates.CheckCmd.Execute(null)), v => { }, m => Log("INFO", "update", m));
-        _ = Task.Run(() => _watch.RunAsync(_watchCts.Token));
+        _ = Task.Run(() => Kvn.Services.Updates.ReleaseWatcher.Supervise(c => _watch.RunAsync(c), m => _post(() => Log("INFO", "update", m)), TimeSpan.FromSeconds(30), _watchCts.Token));
     }
 
     // ---------- «Найти рабочий» (owner decisions 2026-11-30: direct from this PC, quiet, one check per address, at most three at once, stop after three good, never connects by itself) ----------

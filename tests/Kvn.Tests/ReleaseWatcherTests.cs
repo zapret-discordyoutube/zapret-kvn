@@ -7,8 +7,8 @@ namespace Kvn.Tests;
 public class ReleaseWatcherTests
 {
     static JsonObject Real(string name) => (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", name)))!;
-    static ReleaseWatcher Make(string channel, string known, ReleaseWatcher.Ask ask, Func<WatchActivity?>? act = null, Func<bool>? busy = null, Func<IReadOnlyDictionary<string, string>>? report = null, Action<IReadOnlyDictionary<string, string>>? delivered = null, Func<TimeSpan>? clock = null, Func<TimeSpan, CancellationToken, Task>? delay = null, List<string>? released = null)
-        => new(channel, known, ask, () => true, busy ?? (() => false), act ?? (() => null), report ?? (() => new Dictionary<string, string>()), delivered ?? (_ => { }), v => released?.Add(v), _ => { }, _ => { }, clock, delay);
+    static ReleaseWatcher Make(string channel, string known, ReleaseWatcher.Ask ask, Func<WatchActivity?>? act = null, Func<bool>? busy = null, Func<IReadOnlyDictionary<string, string>>? report = null, Action<IReadOnlyDictionary<string, string>>? delivered = null, Func<TimeSpan>? clock = null, Func<TimeSpan, CancellationToken, Task>? delay = null, List<string>? released = null, Action<string>? log = null)
+        => new(channel, known, ask, () => true, busy ?? (() => false), act ?? (() => null), report ?? (() => new Dictionary<string, string>()), delivered ?? (_ => { }), v => released?.Add(v), _ => { }, log ?? (_ => { }), clock, delay);
 
     [Fact]
     public void The_real_server_replies_for_both_channels_are_no_permission_for_a_dev_build()
@@ -40,6 +40,26 @@ public class ReleaseWatcherTests
         var probe = w.BuildQuery(true, out var r1); Assert.StartsWith(ReleaseWatcher.WaitUrl + "?channel=dev&known=0.9.0.33&hold=0", probe); Assert.Contains("&busy=1", probe); Assert.Contains("&act=tray&run=1&scr=5p", probe); Assert.Contains("&prev=0.9.0.32&took=71&via=files&dl=8400", probe); Assert.Equal(4, r1.Count);
         Assert.Contains("hold=45", w.BuildQuery(false, out _));                             // in the first two minutes the question is held short
         now = TimeSpan.FromMinutes(3); Assert.Contains("hold=15", w.BuildQuery(false, out _));   // later a busy program asks short, too
+    }
+
+    [Fact]
+    public void A_loop_that_fails_or_ends_by_itself_is_written_down_and_started_again_until_it_is_cancelled()
+    {
+        var log = new List<string>(); var delays = new List<TimeSpan>(); int runs = 0; var cts = new CancellationTokenSource();
+        ReleaseWatcher.Supervise(ct => { runs++; if (runs == 1) throw new InvalidOperationException("boom"); if (runs == 2) return Task.CompletedTask; cts.Cancel(); ct.ThrowIfCancellationRequested(); return Task.CompletedTask; },
+            log.Add, TimeSpan.FromSeconds(30), cts.Token, (t, _) => { delays.Add(t); return Task.CompletedTask; }).GetAwaiter().GetResult();
+        Assert.Equal(3, runs); Assert.Contains(log, l => l.Contains("failed") && l.Contains("InvalidOperationException") && l.Contains("boom")); Assert.Contains(log, l => l.Contains("ended by itself"));
+        Assert.Equal(new[] { TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30) }, delays);   // a pause before each start again, none after the end
+    }
+
+    [Fact]
+    public void The_watcher_says_when_it_starts_and_whether_it_is_on_and_every_tenth_failure_not_only_the_first()
+    {
+        var log = new List<string>(); int calls = 0; var cts = new CancellationTokenSource();
+        var w = Make("dev", "0.9.0.37", (url, _, _) => { calls++; if (calls >= 22) { cts.Cancel(); return Task.FromResult(new JsonObject()); } throw new HttpRequestException("blocked"); }, log: log.Add, delay: (t, ct) => Task.CompletedTask);
+        w.RunAsync(cts.Token).GetAwaiter().GetResult();
+        Assert.Contains(log, l => l.Contains("started") && l.Contains("channel dev") && l.Contains("0.9.0.37"));
+        Assert.Equal(3, log.Count(l => l.Contains("unavailable")));   // the 1st, the 10th and the 20th failure
     }
 
     [Fact]

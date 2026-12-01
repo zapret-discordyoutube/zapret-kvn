@@ -46,9 +46,24 @@ public sealed class ReleaseWatcher
     }
     static bool SafeBool(Func<bool> f) { try { return f(); } catch (Exception) { return false; } }
 
+    /// Keeps the loop alive (2026-12-01: the stats site never counted the owner's PC for a whole day while the app said nothing; the loop was started as a forgotten task, so a fault or an early end was invisible and final).
+    /// Whatever ends `run` (a fault, a quiet return) is written down and the loop starts again after `pause`; only the cancellation ends it.
+    public static async Task Supervise(Func<CancellationToken, Task> run, Action<string> log, TimeSpan pause, CancellationToken ct, Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        delay ??= (t, c) => Task.Delay(t, c); int restarts = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            try { await run(ct); if (ct.IsCancellationRequested) return; log("update: the watcher of the server ended by itself: it is started again"); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { log($"update: the watcher of the server failed ({e.GetType().Name}: {e.Message}): it is started again"); }
+            restarts++; try { await delay(pause, ct); } catch (OperationCanceledException) { return; }
+            if (restarts > 1000) return;   // a loop that cannot stay up for 1000 tries is not restarted for ever
+        }
+    }
+
     public async Task RunAsync(CancellationToken ct)
     {
-        int failures = 0;
+        int failures = 0; _log($"update: the watcher of the server started (channel {_channel}, known version {_known}, {(SafeBool(_enabled) ? "on" : "off: needs «Обновлять программу самой» and «делиться присутствием»")})");
         while (!ct.IsCancellationRequested)
         {
             try
@@ -58,10 +73,11 @@ public sealed class ReleaseWatcher
                 try { var url = BuildQuery(probe, out report); answer = await _ask(url, probe ? ProbeTimeout : ReadTimeout, ct); }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
-                    _probed = false; Reachable = false; failures++; if (failures == 1) _log($"update: the update queue of the server is unavailable ({e.Message}): the program checks by itself");
+                    _probed = false; Reachable = false; failures++; if (failures == 1 || failures % 10 == 0) _log($"update: the update queue of the server is unavailable ({e.Message}), try {failures}: the program checks by itself");
                     await _delay(FailurePause(failures), ct); continue;
                 }
                 if (report.Count > 0) { try { _delivered(report); } catch (Exception) { } }
+                if (!probe && _clock() - started >= TimeSpan.FromSeconds(5)) _log($"update: the server answered the held question after {(_clock() - started).TotalSeconds:0} s: no news");
                 failures = 0; Reachable = true; if (probe) { _probed = true; _log("update: waiting for the server's signal about a new version"); }
                 bool allowed = Accept(answer); if (probe || allowed) continue;
                 if (_clock() - started < QuickAnswer) await _delay(QuickAnswerPause, ct);   // an honest «no news» comes no sooner than the hold: a quick empty answer is a fault, and without a pause it would flood the server
