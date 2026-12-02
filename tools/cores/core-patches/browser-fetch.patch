@@ -1,6 +1,6 @@
 diff --git a/cmd/sing-box/cmd_tools_browser_fetch.go b/cmd/sing-box/cmd_tools_browser_fetch.go
 new file mode 100644
-index 0000000..47cae1a
+index 0000000000000000000000000000000000000000..47cae1a9690330a024191a71a7527e4eb1f6d893
 --- /dev/null
 +++ b/cmd/sing-box/cmd_tools_browser_fetch.go
 @@ -0,0 +1,74 @@
@@ -80,7 +80,7 @@ index 0000000..47cae1a
 +}
 diff --git a/common/browserfetch/browserfetch.go b/common/browserfetch/browserfetch.go
 new file mode 100644
-index 0000000..2561a72
+index 0000000000000000000000000000000000000000..2561a728d2aba8b8d11d53a11f2f5c8d5cc01b7a
 --- /dev/null
 +++ b/common/browserfetch/browserfetch.go
 @@ -0,0 +1,170 @@
@@ -256,7 +256,7 @@ index 0000000..2561a72
 +}
 diff --git a/common/browserfetch/browserfetch_stub.go b/common/browserfetch/browserfetch_stub.go
 new file mode 100644
-index 0000000..6b1df2d
+index 0000000000000000000000000000000000000000..6b1df2d1feefccb1a5b61fec40561659d5ffe18e
 --- /dev/null
 +++ b/common/browserfetch/browserfetch_stub.go
 @@ -0,0 +1,29 @@
@@ -291,7 +291,7 @@ index 0000000..6b1df2d
 +}
 diff --git a/common/browserfetch/dns_answer.go b/common/browserfetch/dns_answer.go
 new file mode 100644
-index 0000000..2807c98
+index 0000000000000000000000000000000000000000..2807c98cd142c9c3b082091f7b1532b314514fb2
 --- /dev/null
 +++ b/common/browserfetch/dns_answer.go
 @@ -0,0 +1,267 @@
@@ -564,7 +564,7 @@ index 0000000..2807c98
 +}
 diff --git a/common/browserfetch/engine_other.go b/common/browserfetch/engine_other.go
 new file mode 100644
-index 0000000..75966e6
+index 0000000000000000000000000000000000000000..75966e655de71125d97432ce8a8b421d9c401fb3
 --- /dev/null
 +++ b/common/browserfetch/engine_other.go
 @@ -0,0 +1,67 @@
@@ -637,7 +637,7 @@ index 0000000..75966e6
 +}
 diff --git a/common/browserfetch/engine_unix.go b/common/browserfetch/engine_unix.go
 new file mode 100644
-index 0000000..8ef9da4
+index 0000000000000000000000000000000000000000..8ef9da4691943bd54dccc4468ed683a66ceaad62
 --- /dev/null
 +++ b/common/browserfetch/engine_unix.go
 @@ -0,0 +1,154 @@
@@ -797,7 +797,7 @@ index 0000000..8ef9da4
 +}
 diff --git a/common/browserfetch/socket_control_unix.go b/common/browserfetch/socket_control_unix.go
 new file mode 100644
-index 0000000..76a85e2
+index 0000000000000000000000000000000000000000..76a85e268dead5bde4483411fb1a0cfa5606b543
 --- /dev/null
 +++ b/common/browserfetch/socket_control_unix.go
 @@ -0,0 +1,30 @@
@@ -833,7 +833,7 @@ index 0000000..76a85e2
 +}
 diff --git a/common/browserfetch/types.go b/common/browserfetch/types.go
 new file mode 100644
-index 0000000..2b3f95b
+index 0000000000000000000000000000000000000000..2b3f95b623db6b908f7688a4370a9475df9ce6b0
 --- /dev/null
 +++ b/common/browserfetch/types.go
 @@ -0,0 +1,94 @@
@@ -933,7 +933,7 @@ index 0000000..2b3f95b
 +}
 diff --git a/common/browserfetch/zapret_browserfetch_test.go b/common/browserfetch/zapret_browserfetch_test.go
 new file mode 100644
-index 0000000..cff4155
+index 0000000000000000000000000000000000000000..cff41550dca36309ed521a0d2910fcc845676d73
 --- /dev/null
 +++ b/common/browserfetch/zapret_browserfetch_test.go
 @@ -0,0 +1,155 @@
@@ -1094,7 +1094,7 @@ index 0000000..cff4155
 +}
 diff --git a/common/browserfetch/zapret_socket_control_test.go b/common/browserfetch/zapret_socket_control_test.go
 new file mode 100644
-index 0000000..dd8c073
+index 0000000000000000000000000000000000000000..dd8c0735e6a52cf709aa99b9f4566cbe035987d7
 --- /dev/null
 +++ b/common/browserfetch/zapret_socket_control_test.go
 @@ -0,0 +1,127 @@
@@ -1227,7 +1227,7 @@ index 0000000..dd8c073
 +}
 diff --git a/experimental/libbox/browser_fetch.go b/experimental/libbox/browser_fetch.go
 new file mode 100644
-index 0000000..5e106d6
+index 0000000000000000000000000000000000000000..5e106d6e6f4a8530abd79bdfb385cebbe2fa803c
 --- /dev/null
 +++ b/experimental/libbox/browser_fetch.go
 @@ -0,0 +1,19 @@

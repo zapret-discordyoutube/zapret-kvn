@@ -3,12 +3,12 @@
   "platform": "windows-x64",
   "singbox_build": {
     "module": "github.com/shtorm-7/sing-box-extended",
-    "version": "v1.14.3-extended-2.7.3",
-    "commit": "d9442d14b19ddd02605bf3ee893a171947038e19",
-    "module_sum": "h1:Jo0rEFOGXZt+2QEkx0wSQPBDg750I4ad1oSKvOtCe5E=",
-    "module_go_mod_sum": "h1:sg62CEdWhkOVVDDI3fA01dd82eoZuZKSlLY0oKAUHmc=",
-    "zip_sha256": "1750269540d76400418997c52758fa283f98842ba3263faa3ebd9047bf02681e",
-    "udp_manifest_sha256": "3a8695a81f6e4d744cd8ce58af63a4ca77fb63c7e25f7d61e4db69fbd42e1a8d"
+    "version": "v1.14.6-extended-2.7.4",
+    "commit": "ec8956ae07d2c0103b19d56b02f0c798e802a68b",
+    "module_sum": "h1:fn/tYPP7lYCm8Sss0fMU2UttYsuRsfiI6Mcs3yEANEo=",
+    "module_go_mod_sum": "h1:c0JSBLqVfYjbdVlXCmljzfSVQF/tQFIrXT+VazYCGiM=",
+    "zip_sha256": "785a9b436f7e58d33e1d398275cc0e1662678a0bbc3f355148005c7207e28748",
+    "udp_manifest_sha256": "67f93bcf9299aea4cf908c2af03e10da020bb6c2bfa6485660461c33a9e7978e"
   },
   "amnezia": {
     "id": "amnezia",
@@ -33,20 +33,20 @@
   "sources": [
     {
       "id": "sing-box-extended",
-      "version": "v1.14.3-extended-2.7.3",
-      "archive": "sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
-      "url": "https://github.com/shtorm-7/sing-box-extended/releases/download/v1.14.3-extended-2.7.3/sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
-      "sha256": "8f09a2df4829789daed34f43f81adfe137a59ab09568ee82c110bd9cd7c1144d",
+      "version": "v1.14.6-extended-2.7.4",
+      "archive": "sing-box-1.14.6-extended-2.7.4-windows-amd64-purego.zip",
+      "url": "https://github.com/shtorm-7/sing-box-extended/releases/download/v1.14.6-extended-2.7.4/sing-box-1.14.6-extended-2.7.4-windows-amd64-purego.zip",
+      "sha256": "4ede2bbabf9f6072944aa8cdeb28b594f12e8dc2411f7584787701188c6f52f8",
       "files": [
         { "match": "(^|/)libcronet\\.dll$", "target": "libcronet.dll" },
         { "match": "(^|/)LICENSE$", "target": "LICENSE-sing-box-extended.txt" }
       ],
       "repository": "shtorm-7/sing-box-extended",
       "channel": "stable",
-      "release_tag": "v1.14.3-extended-2.7.3",
+      "release_tag": "v1.14.6-extended-2.7.4",
       "release_prerelease": false,
-      "asset_name": "sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
-      "asset_size": 42834419
+      "asset_name": "sing-box-1.14.6-extended-2.7.4-windows-amd64-purego.zip",
+      "asset_size": 43270277
     },
     {
       "id": "xray-core",

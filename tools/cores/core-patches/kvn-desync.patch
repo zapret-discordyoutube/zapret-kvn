@@ -1,16 +1,16 @@
 diff --git a/adapter/inbound.go b/adapter/inbound.go
-index c3efc1a055775e36b842c42ae110dd906c8d7493..4be7ed3d84e31ff828d3b789efbe5b994bcef3a3 100644
+index 7c5c69ce4018f5bc12e5ea47c9f21fc254583fed..2743922cc1077098275bf430987c1c2ad2b19694 100644
 --- a/adapter/inbound.go
 +++ b/adapter/inbound.go
-@@ -6,6 +6,7 @@ import (
- 	"net/netip"
+@@ -7,6 +7,7 @@ import (
  	"time"
  
+ 	"github.com/sagernet/sing-box/common/interrupt"
 +	"github.com/sagernet/sing-box/common/kvndesync"
  	"github.com/sagernet/sing-box/common/tlsspoof"
  	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/log"
-@@ -84,6 +85,7 @@ type InboundContext struct {
+@@ -87,6 +88,7 @@ type InboundContext struct {
  	TLSRecordFragment         bool
  	TLSSpoof                  string
  	TLSSpoofMethod            tlsspoof.Method
@@ -1185,10 +1185,10 @@ index 0000000000000000000000000000000000000000..e5f6639fd68c23eb4bb343bff78eb488
 +	}
 +}
 diff --git a/option/rule_action.go b/option/rule_action.go
-index a81634d112845f671c83648c38ad3a22c5425f98..a73e6298c9298ae0fbf1f087d75475b67abc5f43 100644
+index 50e799367a3222e46cd93725c7795a56cc08272f..24415fd4141a01eb6082d16e7fea60c92bfa68bd 100644
 --- a/option/rule_action.go
 +++ b/option/rule_action.go
-@@ -194,6 +194,8 @@ type RawRouteOptionsActionOptions struct {
+@@ -180,6 +180,8 @@ type RawRouteOptionsActionOptions struct {
  	TLSRecordFragment        bool               `json:"tls_record_fragment,omitempty"`
  	TLSSpoof                 string             `json:"tls_spoof,omitempty"`
  	TLSSpoofMethod           string             `json:"tls_spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
@@ -1198,10 +1198,10 @@ index a81634d112845f671c83648c38ad3a22c5425f98..a73e6298c9298ae0fbf1f087d75475b6
  
  type RouteOptionsActionOptions RawRouteOptionsActionOptions
 diff --git a/route/conn.go b/route/conn.go
-index 6a288f11937ce4ef81606751f819b456d8b2fb4e..793bf1537714e914b5d6c755c0e3ef27cb38f197 100644
+index 899bf1b8ef3bc6c95147be0430c62ce9101e0aca..3ea30db21d18f95be0fc17a3e8333c5274aaa975 100644
 --- a/route/conn.go
 +++ b/route/conn.go
-@@ -13,6 +13,7 @@ import (
+@@ -15,6 +15,7 @@ import (
  
  	"github.com/sagernet/sing-box/adapter"
  	"github.com/sagernet/sing-box/common/dialer"
@@ -1209,7 +1209,7 @@ index 6a288f11937ce4ef81606751f819b456d8b2fb4e..793bf1537714e914b5d6c755c0e3ef27
  	"github.com/sagernet/sing-box/common/sniff"
  	tf "github.com/sagernet/sing-box/common/tlsfragment"
  	"github.com/sagernet/sing-box/common/tlsspoof"
-@@ -132,6 +133,12 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
+@@ -143,6 +144,12 @@ func (m *ConnectionManager) NewConnection(ctx context.Context, this N.Dialer, co
  	if metadata.TLSFragment || metadata.TLSRecordFragment {
  		remoteConn = tf.NewConn(remoteConn, ctx, metadata.TLSFragment, metadata.TLSRecordFragment, metadata.TLSFragmentFallbackDelay)
  	}
@@ -1223,10 +1223,10 @@ index 6a288f11937ce4ef81606751f819b456d8b2fb4e..793bf1537714e914b5d6c755c0e3ef27
  		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoofMethod, metadata.TLSSpoof)
  		if spoofErr != nil {
 diff --git a/route/route.go b/route/route.go
-index 356299087ffa5c255907b7b3ea30e242a1ac66ec..6212c3c13da4b2c0f7c7929b3700e15ff69f93e3 100644
+index 3f5a65b795f74d0064b71f4e1a890cb0b8dc604a..b3aba7c817548969b98c892e926fda42f9da7e1b 100644
 --- a/route/route.go
 +++ b/route/route.go
-@@ -681,6 +681,9 @@ match:
+@@ -689,6 +689,9 @@ match:
  				metadata.TLSSpoof = routeOptions.TLSSpoof
  				metadata.TLSSpoofMethod = routeOptions.TLSSpoofMethod
  			}
@@ -1237,18 +1237,18 @@ index 356299087ffa5c255907b7b3ea30e242a1ac66ec..6212c3c13da4b2c0f7c7929b3700e15f
  		switch action := currentRule.Action().(type) {
  		case *R.RuleActionSniff:
 diff --git a/route/rule/rule_action.go b/route/rule/rule_action.go
-index d30336c82259c54572940f3ef1c26d8f9c831554..d5e53110f33552a41b82e2c2c4e280b15b812596 100644
+index 8816efba0afeb1eaece93c420ed109f7408adfd9..2abe2400b3449ae0981131e7d2d9781bdad86fda 100644
 --- a/route/rule/rule_action.go
 +++ b/route/rule/rule_action.go
-@@ -10,6 +10,7 @@ import (
+@@ -9,6 +9,7 @@ import (
+ 	"time"
  
  	"github.com/sagernet/sing-box/adapter"
- 	"github.com/sagernet/sing-box/common/dialer"
 +	"github.com/sagernet/sing-box/common/kvndesync"
  	"github.com/sagernet/sing-box/common/sniff"
  	"github.com/sagernet/sing-box/common/tlsspoof"
  	C "github.com/sagernet/sing-box/constant"
-@@ -29,6 +30,10 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
+@@ -27,6 +28,10 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
  	if err != nil {
  		return RuleActionRouteOptions{}, err
  	}
@@ -1259,7 +1259,7 @@ index d30336c82259c54572940f3ef1c26d8f9c831554..d5e53110f33552a41b82e2c2c4e280b1
  	var overrideGateway *netip.Addr
  	if options.OverrideGateway != "" {
  		parsed := M.ParseAddr(options.OverrideGateway)
-@@ -48,6 +53,7 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
+@@ -46,6 +51,7 @@ func newRuleActionRouteOptions(options option.RawRouteOptionsActionOptions) (Rul
  		TLSRecordFragment:         options.TLSRecordFragment,
  		TLSSpoof:                  spoof,
  		TLSSpoofMethod:            spoofMethod,
@@ -1267,7 +1267,7 @@ index d30336c82259c54572940f3ef1c26d8f9c831554..d5e53110f33552a41b82e2c2c4e280b1
  	}, nil
  }
  
-@@ -244,6 +250,7 @@ type RuleActionRouteOptions struct {
+@@ -220,6 +226,7 @@ type RuleActionRouteOptions struct {
  	TLSRecordFragment         bool
  	TLSSpoof                  string
  	TLSSpoofMethod            tlsspoof.Method
@@ -1275,7 +1275,7 @@ index d30336c82259c54572940f3ef1c26d8f9c831554..d5e53110f33552a41b82e2c2c4e280b1
  }
  
  func (r *RuleActionRouteOptions) Type() string {
-@@ -299,6 +306,9 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
+@@ -275,6 +282,9 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
  		descriptions = append(descriptions, F.ToString("tls-spoof=", r.TLSSpoof))
  		descriptions = append(descriptions, F.ToString("tls-spoof-method=", r.TLSSpoofMethod.String()))
  	}

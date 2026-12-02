@@ -1,13 +1,8 @@
 diff --git a/common/dialer/resolve.go b/common/dialer/resolve.go
-index 21fe38d5cf9ba135abfa6bda053460ee7ccb15b8..f59fc908124ac71745ff69df1622f71b890eafaf 100644
+index 5d8f849508170341c4c3938e8eb321b162bc0f53..1a86fb78d7ff4238804b7faab5d79187c7072595 100644
 --- a/common/dialer/resolve.go
 +++ b/common/dialer/resolve.go
-@@ -3,10 +3,12 @@ package dialer
- import (
- 	"context"
- 	"net"
-+	"net/netip"
- 	"sync"
+@@ -8,6 +8,7 @@ import (
  	"time"
  
  	"github.com/sagernet/sing-box/adapter"
@@ -15,15 +10,14 @@ index 21fe38d5cf9ba135abfa6bda053460ee7ccb15b8..f59fc908124ac71745ff69df1622f71b
  	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/log"
  	"github.com/sagernet/sing/common/bufio"
-@@ -105,12 +107,33 @@ func (d *resolveDialer) DialContext(ctx context.Context, network string, destina
+@@ -103,12 +104,33 @@ func (d *resolveDialer) DialContext(ctx context.Context, network string, destina
  		return nil, err
  	}
  	if d.parallel {
--		return N.DialParallel(ctx, d.dialer, network, destination, addresses, d.queryOptions.Strategy == C.DomainStrategyPreferIPv6, d.fallbackDelay)
 +		if d.queryOptions.Strategy == C.DomainStrategyPreferIPv6 {
 +			return dialRemembered(ctx, d.dialer, network, destination, addresses, d.fallbackDelay)
 +		}
-+		return N.DialParallel(ctx, d.dialer, network, destination, addresses, false, d.fallbackDelay)
+ 		return N.DialParallel(ctx, d.dialer, network, destination, addresses, addresses[0].Is6(), d.fallbackDelay)
  	} else {
  		return N.DialSerial(ctx, d.dialer, network, destination, addresses)
  	}
@@ -48,19 +42,18 @@ index 21fe38d5cf9ba135abfa6bda053460ee7ccb15b8..f59fc908124ac71745ff69df1622f71b
 +}
 +
  func (d *resolveDialer) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
- 	err := d.initialize()
+ 	conn, destinationAddress, err := d.ListenPacketWithDestination(ctx, destination)
  	if err != nil {
-@@ -124,6 +147,10 @@ func (d *resolveDialer) ListenPacket(ctx context.Context, destination M.Socksadd
+@@ -134,6 +156,9 @@ func (d *resolveDialer) ListenPacketWithDestination(ctx context.Context, destina
  	if err != nil {
- 		return nil, err
+ 		return nil, netip.Addr{}, err
  	}
 +	if d.queryOptions.Strategy == C.DomainStrategyPreferIPv6 {
-+		// One socket, no race: IPv4 stays first unless IPv6 worked for this name.
 +		addresses = familymemory.Default.OrderPacket(ctx, destination.Fqdn, addresses, true)
 +	}
- 	conn, destinationAddress, err := N.ListenSerial(ctx, d.dialer, destination, addresses)
- 	if err != nil {
- 		return nil, err
+ 	return N.ListenSerial(ctx, d.dialer, destination, addresses)
+ }
+ 
 diff --git a/common/dialer/zapret_family_test.go b/common/dialer/zapret_family_test.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..ee8f37070c3de78f052685068914c4bebe0abe24
@@ -563,7 +556,7 @@ index 0000000000000000000000000000000000000000..f6ad16a47bd274a13efd99ad4d1ee04c
 +	group.Wait()
 +}
 diff --git a/protocol/direct/outbound.go b/protocol/direct/outbound.go
-index af8826b892c22a8322ab96fb9876edb805d672ba..4664c5fe82234c5d03c7fa015c714eacda638bcf 100644
+index 1c50dd68994b4f2306f85f88e8622fd915239b62..b3ab3d24cc8f72a64132132d39ce1cc1d6b45645 100644
 --- a/protocol/direct/outbound.go
 +++ b/protocol/direct/outbound.go
 @@ -10,6 +10,7 @@ import (
@@ -571,27 +564,26 @@ index af8826b892c22a8322ab96fb9876edb805d672ba..4664c5fe82234c5d03c7fa015c714eac
  	"github.com/sagernet/sing-box/adapter/outbound"
  	"github.com/sagernet/sing-box/common/dialer"
 +	"github.com/sagernet/sing-box/common/familymemory"
+ 	"github.com/sagernet/sing-box/common/iponly"
  	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/log"
- 	"github.com/sagernet/sing-box/option"
-@@ -223,7 +224,23 @@ func (h *Outbound) DialParallel(ctx context.Context, network string, destination
+@@ -258,7 +259,22 @@ func (h *Outbound) DialParallel(ctx context.Context, network string, destination
  	case N.NetworkUDP:
  		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
  	}
--	return dialer.DialParallelNetwork(ctx, h.dialer, network, destination, destinationAddresses, len(destinationAddresses) > 0 && destinationAddresses[0].Is6(), nil, nil, nil, h.fallbackDelay)
-+	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, nil, nil, nil, h.fallbackDelay)
+-	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, nil, nil, nil, 0)
++	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, nil, nil, nil, 0)
 +}
 +
-+// dialParallelRemembered races the families like upstream (IPv6 first when the
-+// resolver put it first) and, for a name resolved IPv6-first, starts on the
-+// family that last worked for it and remembers the winner (common/familymemory).
++// dialParallelRemembered races the families like upstream (IPv6 first when the resolver put it first) and, for a name
++// resolved IPv6-first, starts on the family that last worked for it and remembers the winner (common/familymemory).
++// Upstream 1.14.6 takes the primary family from the first address, so the memory only reorders the list.
 +func (h *Outbound) dialParallelRemembered(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
-+	preferIPv6 := len(destinationAddresses) > 0 && destinationAddresses[0].Is6()
-+	remembered := preferIPv6 && destination.IsDomain()
++	remembered := len(destinationAddresses) > 0 && destinationAddresses[0].Is6() && destination.IsDomain()
 +	if remembered {
-+		preferIPv6 = familymemory.Default.PreferIPv6(destination.Fqdn, true)
++		destinationAddresses = familymemory.Default.Order(destination.Fqdn, destinationAddresses, true)
 +	}
-+	conn, err := dialer.DialParallelNetwork(ctx, h.dialer, network, destination, destinationAddresses, preferIPv6, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
++	conn, err := h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
 +	if err == nil && remembered {
 +		dialer.RememberSucceeded(destination.Fqdn, conn)
 +	}
@@ -599,17 +591,17 @@ index af8826b892c22a8322ab96fb9876edb805d672ba..4664c5fe82234c5d03c7fa015c714eac
  }
  
  func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
-@@ -240,7 +257,7 @@ func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, dest
+@@ -275,7 +291,7 @@ func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, dest
  	case N.NetworkUDP:
  		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
  	}
--	return dialer.DialParallelNetwork(ctx, h.dialer, network, destination, destinationAddresses, len(destinationAddresses) > 0 && destinationAddresses[0].Is6(), networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
+-	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
 +	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
  }
  
  func (h *Outbound) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.PacketConn, netip.Addr, error) {
 diff --git a/route/network.go b/route/network.go
-index a9dacbf4f12b8d43daa401bcc6a52966f6fec67d..c14f9e37d2315529ad371973b86e5ec7bb131654 100644
+index 7275edefabe2f1975b0d124764dbada1e569634f..be32a042045bcbd170dcb595d8b4f4c9b3d2e2ec 100644
 --- a/route/network.go
 +++ b/route/network.go
 @@ -13,6 +13,7 @@ import (

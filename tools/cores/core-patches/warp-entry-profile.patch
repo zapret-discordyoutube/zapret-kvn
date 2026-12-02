@@ -259,7 +259,7 @@ index 0000000000000000000000000000000000000000..441a4d34da5775bbd55c20ea9a52c15a
 +}
 diff --git a/protocol/warp/profile_cache_test.go b/protocol/warp/profile_cache_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..70c83d7a574763c88df050290ca6ec1660a40480
+index 0000000000000000000000000000000000000000..bdd84468e53956ae5516ddeba1bf4f24a7d067b9
 --- /dev/null
 +++ b/protocol/warp/profile_cache_test.go
 @@ -0,0 +1,69 @@
