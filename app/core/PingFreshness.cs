@@ -1,0 +1,27 @@
+namespace Kvn.Core;
+
+/// Rules around a measured ping that must never make a number vanish without a reason (found with the Android session, 2026-12-02: a failed re-check replaced the last good value by «таймаут», a repeat of the mass check measured servers again that had answered a minute ago, and a long run
+/// went on probing after dozens of silent servers). Pure, so they are tested alone; the view-model only carries them out.
+public static class PingFreshness
+{
+    /// A server measured this recently, WHETHER IT ANSWERED OR NOT, is not measured again by a repeated «Ping all» (a single, named check always runs): the owner's rule that a server is probed at most once per 10 minutes (the probes must not make the servers
+    /// conspicuous), and it makes a stopped round resumable: the next press goes straight to the servers not yet tried instead of probing the same silent ones again. Same number as the Android app.
+    public static readonly TimeSpan SkipIfMeasuredWithin = TimeSpan.FromMinutes(10);
+    /// This many silent servers IN A ROW stop a mass check: the problem is the network, the VPN or the block, not the servers one by one.
+    public const int SilentStreakStops = 8;
+
+    public static string Ago(TimeSpan age)
+        => age < TimeSpan.FromMinutes(1) ? "только что" : age < TimeSpan.FromHours(1) ? $"{(int)age.TotalMinutes} мин назад" : age < TimeSpan.FromDays(2) ? $"{(int)age.TotalHours} ч назад" : $"{(int)age.TotalDays} дн назад";
+
+    /// «последний ответ 142 мс, 7 мин назад», or empty when the server never answered.
+    public static string LastGoodNote(int? ms, TimeSpan? age) => ms is > 0 and < 9999 && age is { } a ? $"последний ответ {ms} мс, {Ago(a)}" : "";
+}
+
+/// Counts silent servers in a row during one mass check.
+public sealed class SilentStreak
+{
+    int _run;
+    public void Reset() => _run = 0;
+    /// `true` when this answer completes a streak long enough to stop the pass.
+    public bool Note(bool answered) { if (answered) { _run = 0; return false; } return ++_run >= PingFreshness.SilentStreakStops && (_run = 0) == 0; }
+}

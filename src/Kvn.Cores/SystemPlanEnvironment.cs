@@ -9,6 +9,8 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
 {
     const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     /// Set by the connection service from the settings; the planner asks for these two ports first.
+    /// Ports a core could not bind at an earlier try (see `LocalPortFailure`): never offered again by this service.
+    public ISet<int> AvoidPorts { get; set; } = new HashSet<int>();
     public (int Socks, int Http) RequestedProxyPorts { get; set; } = (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
     public SpeedTestPaths SpeedTest { get; } = new(System.IO.Path.Combine(dataDirectory, "speedtest", "xray-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "hysteria-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "sing-box-speedtest.exe"));
 
@@ -18,11 +20,11 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
         try { var l = new TcpListener(address, port) { ExclusiveAddressUse = true }; l.Start(); l.Stop(); return true; } catch (SocketException) { return false; }
     }
 
-    public bool IsLocalPortFree(string listen, int port) => TryBind(IPAddress.TryParse(listen, out var a) ? a : IPAddress.Loopback, port);
+    public bool IsLocalPortFree(string listen, int port) => !AvoidPorts.Contains(port) && TryBind(IPAddress.TryParse(listen, out var a) ? a : IPAddress.Loopback, port);
 
     public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false)
     {
-        excluded ??= new HashSet<int>(); var candidates = new List<int>(); if (preferred > 0) candidates.Add(preferred);
+        excluded = excluded is null ? new HashSet<int>(AvoidPorts) : new HashSet<int>(excluded.Concat(AvoidPorts)); var candidates = new List<int>(); if (preferred > 0) candidates.Add(preferred);
         foreach (var p in portRange ?? Enumerable.Range(preferred, 100)) if (p != preferred) candidates.Add(p);
         foreach (var p in candidates) if (p > 0 && !excluded.Contains(p) && TryBind(IPAddress.Loopback, p)) return p;
         if (allowEphemeralFallback)   // Hyper-V/WinNAT may reserve a whole range: ask Windows for a usable dynamic port instead

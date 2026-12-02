@@ -47,6 +47,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// What the setting says now: "auto" (IPv6 first), "v4" (off, or strict IPv4) or "v6".
     public string FamilyMode => StrictFamily.Length > 0 ? StrictFamily : ServerIpv6First ? "auto" : "v4";
     /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
+    /// Local ports a core could not bind (see `Kvn.Cores.LocalPortFailure`): the next plan does not offer them. Kept for the life of the service, a few numbers at most.
+    readonly HashSet<int> _avoidPorts = new(); readonly object _avoidGate = new();
+    HashSet<int> AvoidSnapshot() { lock (_avoidGate) return new HashSet<int>(_avoidPorts); }
+    public void AvoidPort(int port) { lock (_avoidGate) { if (_avoidPorts.Count < 64) _avoidPorts.Add(port); } }
     public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
     public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
     public int SocksPort => _session?.SocksPort ?? 0;
@@ -300,7 +304,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     else await zapret.PrepareAsync(node, _connectCts.Token);
                 }
                 Stage(0.18, "Обход и маскировка готовы");
-                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort) };
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot() };
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();

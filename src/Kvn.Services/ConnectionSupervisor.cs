@@ -61,20 +61,33 @@ public sealed class ConnectionSupervisor : IDisposable
             for (int lines = 1; ; lines++)
             {
                 _startLine = lines;
-                try { await ConnectOnceAsync(server, mode, manual, ct); return; }
-                catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
+                for (int local = 0; ; local++)
                 {
-                    List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                    var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
-                    var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
-                    Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
-                    Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+                    try { await ConnectOnceAsync(server, mode, manual, ct); return; }
+                    // a core that could not bind a LOCAL port (the Clash API, a proxy port) is not the line's failure: the same line is tried again with that port avoided, the server is neither shelved nor left (tester 2026-12-02)
+                    catch (Kvn.Cores.SessionException busy) when (busy.Kind == Kvn.Cores.LocalPortFailure.Kind && local < LocalPortRetries && !ct.IsCancellationRequested)
+                    {
+                        if (busy.Data["port"] is int port) _conn.AvoidPort(port);
+                        Log?.Invoke($"[local-port] {busy.Message}: повторяю с другим портом ({local + 1} из {LocalPortRetries}), сервер «{server.Name}» тут ни при чём");
+                        await Task.Delay(700, ct); continue;
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
+                    {
+                        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
+                        var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
+                        var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
+                        Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
+                        Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+                        break;
+                    }
                 }
             }
         }
         finally { _startLine = LineFailover.StartFallbackLines; }   // any other connect (a restart of the same line, a network change) keeps the full wait
     }
 
+    /// How often the same line is started again when a core could not bind a local port.
+    public const int LocalPortRetries = 3;
     int _startLine = 1;
     /// Whether the start waits of THIS connect are short: while another line can be tried (the failed one goes on to the next); the full waits on the last line of the click or when there is no other line.
     bool ShortStartWanted(StoredServer server)
@@ -87,7 +100,7 @@ public sealed class ConnectionSupervisor : IDisposable
     bool StartFallbackPossible(Exception e, int lines)
     {
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || lines >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
-        if (!(e is Kvn.Cores.SessionException { Kind: not "FamilyUnavailable" } || e is Kvn.Cores.BootstrapDnsException)) return false;
+        if (!(e is Kvn.Cores.SessionException { Kind: not ("FamilyUnavailable" or Kvn.Cores.LocalPortFailure.Kind) } || e is Kvn.Cores.BootstrapDnsException)) return false;
         lock (_lib.State) return _lib.State.Servers.Count >= 2;
     }
 

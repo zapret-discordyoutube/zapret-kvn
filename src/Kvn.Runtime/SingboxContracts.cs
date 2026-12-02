@@ -72,9 +72,24 @@ public static class SingboxContracts
     {
         var experimental = EnsureObject(payload, "experimental");
         int port;
-        try { port = env.FindFreePort(ClashApiPort, Enumerable.Range(ClashApiPort, 500)); }
+        try { port = env.FindFreePort(ClashApiPort, Enumerable.Range(ClashApiPort, 500), PortsUsedIn(payload)); }   // never a port the same config already gives to a listener or a relay
         catch (InvalidOperationException) { experimental.Remove("clash_api"); if (experimental.Count == 0) payload.Remove("experimental"); return 0; }
         EnsureObject(experimental, "clash_api")["external_controller"] = $"127.0.0.1:{port}"; return port;
+    }
+
+    /// Every port number the config already uses (listeners, relays, servers): two roles must never get the same port from two separate «is it free» tests, nothing is held between them.
+    static ISet<int> PortsUsedIn(JsonNode? node)
+    {
+        var used = new HashSet<int>();
+        void Walk(JsonNode? n)
+        {
+            switch (n)
+            {
+                case JsonObject o: foreach (var (key, value) in o) { if (key is "listen_port" or "server_port" or "port" && value is JsonValue v && v.TryGetValue<int>(out var number) && number > 0) used.Add(number); Walk(value); } break;
+                case JsonArray a: foreach (var item in a) Walk(item); break;
+            }
+        }
+        Walk(node); return used;
     }
 
     /// Every TUN launch gets a fresh `xftun` adapter name; the speed-test helper is kept out of the tunnel.

@@ -222,6 +222,26 @@ public class RealCoreTests
         Assert.Contains("Example Domain", page); Assert.DoesNotContain(log, l => l.Contains("[hysteria][stage=address_family]")); Assert.Equal(6, family); Assert.True(seconds < 8, $"{seconds:0.0} s");
     }
 
+    /// A tester's PC 2026-12-02: the internal Clash API port could not be bound by sing-box and the app took a healthy server for dead. With the REAL sing-box and a REAL VLESS node of the test person: the Clash API port is held by another listener (exactly what «Only one usage of each
+    /// socket address» means), the real core dies at start and the session must say «LocalPort» with that port, not a generic core failure that would shelve the server.
+    [RealCoreFact]
+    public async Task A_real_core_that_cannot_bind_its_clash_port_fails_as_a_local_port_problem_and_not_as_a_server_problem()
+    {
+        var imported = RealData.ImportAll(); int index = imported.FindIndex(x => x.source == "vless"); Assert.True(index >= 0); var node = PlanNode.From(imported[index].node, $"real-{index}");
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-lp-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
+        var holder = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); holder.Start(); int busy = ((System.Net.IPEndPoint)holder.LocalEndpoint).Port;   // another program on the port
+        try
+        {
+            var experimental = (System.Text.Json.Nodes.JsonObject)((System.Text.Json.Nodes.JsonObject)plan["singbox_config"]!)["experimental"]!; ((System.Text.Json.Nodes.JsonObject)experimental["clash_api"]!)["external_controller"] = $"127.0.0.1:{busy}";
+            await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var failure = await Assert.ThrowsAsync<SessionException>(() => session.StartAsync(plan, cts.Token));
+            Assert.Equal(LocalPortFailure.Kind, failure.Kind); Assert.Equal(busy, failure.Data["port"]); Assert.Contains(busy.ToString(), failure.Message);
+        }
+        finally { holder.Stop(); }
+        await Task.Delay(500); Assert.Equal(0, CoreProcessesRunning(bundle.Directory));   // nothing is left running
+    }
+
     /// A real NaiveProxy key of the test person (the bot issues it for a day or two): `KVN_TEST_NAIVE_KEY`, else the first that exists of `~/.config/kvn-test-naive-rufristal-key` (a live exit, 2026-12-01), `kvn-test-naive-key-win`, `kvn-test-naive-key` (the last one went dead on 2026-12-01: the stock client fails its TLS too). Never printed.
     public static string? NaiveKeyFile => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY") is { Length: > 0 } e ? e
         : new[] { "kvn-test-naive-rufristal-key", "kvn-test-naive-key-win", "kvn-test-naive-key" }.Select(n => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", n)).FirstOrDefault(File.Exists);

@@ -904,15 +904,20 @@ public sealed class MainVM : Obs
     int RequestPings(IReadOnlyList<StoredServer> servers, bool announceEach)
     {
         bool viaTunnel = TunnelProbes(); var go = new List<StoredServer>(); int refused = 0; string reason = "";
+        int skippedFresh = 0; if (!announceEach) _silentStreak.Reset();
         foreach (var s in servers)
         {
-            var row = All.FirstOrDefault(x => x.StoredId == s.Id); var verdict = ProbePolicy.Judge(PlanNode.From(s.ToImported(), s.Id), viaTunnel, TunnelRelay());
+            var row = All.FirstOrDefault(x => x.StoredId == s.Id);
+            // a repeated «Ping all» does not measure again what answered a moment ago (a single, named check always runs)
+            if (!announceEach && Book.Last(s.Id, Kvn.Services.Measurements.MeasureKind.Ping) is { } recent && DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(recent.T) < PingFreshness.SkipIfMeasuredWithin) { skippedFresh++; continue; }
+            var verdict = ProbePolicy.Judge(PlanNode.From(s.ToImported(), s.Id), viaTunnel, TunnelRelay());
             if (verdict.Measurable) { if (row is not null) { row.PingNote = ""; row.PingBusy = true; } go.Add(s); continue; }
             refused++; if (reason.Length == 0) reason = verdict.Reason; string name = row?.Name ?? s.Name;
             if (row is not null) { row.PingBusy = false; row.PingNote = verdict.Reason; }
             Log("INFO", "ping", $"«{name}»: не измерен ({verdict.Reason})"); if (announceEach) ShowToast($"{name}: н/д. {Tip(verdict)}");
         }
         if (refused > 0 && !announceEach) ShowToast($"Не будут измерены: {refused}. {reason}. {Tip(new ProbeVerdict(false, servers.Count > 0 && reason.Contains("через туннель") ? Refusal.UdpViaTunnel : Refusal.ConnectOnly, reason))}");
+        if (skippedFresh > 0 && go.Count == 0 && refused == 0) ShowToast($"Все серверы ({skippedFresh}) проверены меньше 10 минут назад: заново не проверяю. Один сервер можно проверить кнопкой в его строке.");
         _announceEach = announceEach && go.Count > 0; if (go.Count > 0) _pinger.Request(go); return go.Count;
     }
     static string Tip(ProbeVerdict v) => v.Why == Refusal.UdpViaTunnel ? $"{v.Reason}. Отключите VPN и повторите." : v.Why == Refusal.ConnectOnly ? $"{v.Reason}: нажмите на сервер и подключитесь." : v.Reason;
@@ -921,10 +926,18 @@ public sealed class MainVM : Obs
         var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return; row.PingBusy = false;
         if (o.Result.State != ProbeResult.Unmeasured) Book.Add(row.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, o.Result.State == ProbeResult.Ok ? o.Result.PingMs ?? 0 : 0, o.Result.State == ProbeResult.Ok, o.Result.ViaTunnel ? "tunnel" : "direct", o.Result.State == ProbeResult.Ok ? "" : o.Result.Reason);
         if (o.Result.State == ProbeResult.Ok) { row.PingNote = ""; row.PingViaTunnel = o.Result.ViaTunnel; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel); if (_announceEach) ShowToast($"{row.Name}: {row.PingText}"); }
-        else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
+        else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.LastGoodNote = LastGoodNoteOf(row.StoredId); row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
         else { row.PingNote = o.Result.Reason; Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_announceEach) ShowToast($"{row.Name}: н/д. {o.Result.Reason}"); }
+        if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && !_announceEach && _silentStreak.Note(o.Result.State == ProbeResult.Ok) && _pinger.Busy)
+        {   // a mass check where server after server stays silent: the network, the VPN or a block, not the servers one by one; going on only burns the pause between probes
+            int left = _pinger.Cancel(); Log("WARN", "ping", $"проверка остановлена: {PingFreshness.SilentStreakStops} серверов подряд не ответили, не проверено {left}");
+            ShowToast($"Первые {PingFreshness.SilentStreakStops} серверов подряд не ответили, остальные ({left}) не проверяю. Проверьте интернет, VPN или Zapret и повторите.");
+        }
         RefreshTop();
     }
+    readonly SilentStreak _silentStreak = new();
+    /// «последний ответ 142 мс, 7 мин назад» from the measurement book, or empty.
+    string LastGoodNoteOf(string storedId) { var g = Book.LastGood(storedId, Kvn.Services.Measurements.MeasureKind.Ping); return g is null ? "" : PingFreshness.LastGoodNote((int)g.Value, DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(g.T)); }
     // ---- speed test: one server at a time through its own temporary core, random order, a pause between servers ----
     int _speedDone, _speedTotal; bool _speeding; readonly List<string> _speedSkipped = new();
     public string SpeedAllText => _speeding ? $"Остановить ({_speedDone} из {_speedTotal})" : _multi.Count > 1 ? $"Тест выбранных ({_multi.Count})" : "Тест скорости";
@@ -1356,7 +1369,7 @@ public sealed class MainVM : Obs
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
         {
-            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p;   // what was measured is remembered with the server, a fresher value of this run wins
+            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p; if (item.Ping >= 9999) item.LastGoodNote = LastGoodNoteOf(st.Id);   // what was measured is remembered with the server, a fresher value of this run wins; a timeout keeps the last real answer in its hover text
             ApplyStability(item); All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);

@@ -156,6 +156,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         {
             var tail = Tail(); await TearDownAsync(); State = SessionState.Failed;
             if (e is SessionException) throw;
+            if (LocalPortFailure.Detect(tail.Append(e.Message)) is { } busyPort) { var failure = new SessionException(LocalPortFailure.Kind, LocalPortFailure.Message(busyPort), tail, e); failure.Data["port"] = busyPort; throw failure; }   // a local port could not be bound: not the server's failure
             throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
         }
     }

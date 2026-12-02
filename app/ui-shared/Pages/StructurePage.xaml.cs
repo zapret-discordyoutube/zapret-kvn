@@ -144,8 +144,17 @@ public partial class StructurePage : UserControl, IPage
             }
             default:
             {
-                var tb = new TextBox { Text = row.Text, PlaceholderText = unknown ? "значение в формате JSON" : row.Hint, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily("Consolas"), MinHeight = 70, MaxHeight = 260, IsEnabled = row.Editable || unknown };
-                ScrollViewer.SetHorizontalScrollBarVisibility(tb, ScrollBarVisibility.Auto); ScrollViewer.SetVerticalScrollBarVisibility(tb, ScrollBarVisibility.Auto); tb.LostFocus += (_, _) => { row.Text = tb.Text; row.Commit(); }; editor = tb; break;
+                /* a list of values (18 process names of one rule): ALL of them must be on screen and editable. A TextBox separates lines with \r, the view-model with \n (the owner saw one line of 18, 2026-12-02): both ways are normalised, the box is as tall as its content up to a scrolling maximum, and it fills its column. */
+                var lineCount = Math.Max(1, row.Text.Split('\n').Length);
+                var tb = new TextBox { AcceptsReturn = true, PlaceholderText = unknown ? "значение в формате JSON" : row.Hint, TextWrapping = TextWrapping.NoWrap, FontFamily = new FontFamily("Consolas"), MinHeight = Math.Clamp(lineCount * 22 + 20, 70, 320), MaxHeight = 320, MinWidth = 320, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = row.Editable || unknown };
+                tb.Text = row.Text.Replace("\r\n", "\n").Replace('\n', '\r');   /* AFTER AcceptsReturn: a TextBox that is still single-line cuts the text at the first line break (the owner saw one process of 18, 2026-12-02) */
+                ScrollViewer.SetHorizontalScrollBarVisibility(tb, ScrollBarVisibility.Auto); ScrollViewer.SetVerticalScrollBarVisibility(tb, ScrollBarVisibility.Auto); tb.LostFocus += (_, _) => { row.Text = tb.Text.Replace("\r\n", "\n").Replace('\r', '\n'); row.Commit(); };
+                if (row.Kind == Kvn.Routing.EditorKind.List)
+                {
+                    var count = new TextBlock { FontSize = 12, Opacity = 0.65, Margin = new Thickness(0, 2, 0, 0) }; void Recount() { var n = tb.Text.Split('\r', '\n').Count(x => x.Trim().Length > 0); count.Text = $"Значений: {n} (по одному на строку)"; }
+                    Recount(); tb.TextChanged += (_, _) => Recount(); var withCount = new StackPanel { Spacing = 0 }; withCount.Children.Add(tb); withCount.Children.Add(count); editor = withCount; break;
+                }
+                editor = tb; break;
             }
         }
         var line = new Grid { ColumnSpacing = 6 }; line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

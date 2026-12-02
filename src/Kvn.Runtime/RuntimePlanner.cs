@@ -157,7 +157,7 @@ public static class RuntimePlanner
         NaiveKey key;
         try { key = NaiveKey.Parse((node.Link ?? "").Trim()); }
         catch (NaiveKeyException e) { throw new ArgumentException("NaiveProxy запускается только из исходного ключа naive+https://. Импортируйте ключ заново. " + e.Message); }
-        int relayPort; try { relayPort = env.FindFreePort(NaiveSidecarRelayPort, allowEphemeralFallback: true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для NaiveProxy."); }
+        int relayPort; try { relayPort = env.FindFreePort(NaiveSidecarRelayPort, null, Taken(sel, clash), true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для NaiveProxy."); }
         var (user, password) = env.LoopbackCredentials("naive", 24);
         ((JsonArray)SingboxContracts.EnsureArray(runtime, "outbounds"))[proxyIndex] = new JsonObject { ["type"] = "socks", ["tag"] = "proxy", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost };
         EnsureProcessDirectRoute(runtime, env.Path("NAIVE_PATH_DEFAULT"));
@@ -199,6 +199,10 @@ public static class RuntimePlanner
         for (int i = 0; i < items.Count; i++) if (items[i] is JsonObject o && (o["tag"]?.ToString() ?? "") == tag) { items[i] = payload; return; }
         items.Add(payload);
     }
+    /// Every local port this plan has already given to a listener: the proxy ports, the Clash API and what the caller adds. Each choice of a port is a separate «is it free» test with nothing held in between, so a role must name what the others took.
+    /// Found on a tester's PC 2026-12-02: with 19085..19179 unusable (a Windows/Hyper-V reserved block) the Clash API and the Xray sidecar API both took the first usable port, 19180; Xray bound it first and sing-box died with «Only one usage of each socket address».
+    static ISet<int> Taken(ProxyPortSelection sel, int clash, params int[] more) { var taken = new HashSet<int> { sel.SocksPort, sel.HttpPort }; if (clash > 0) taken.Add(clash); foreach (var m in more) taken.Add(m); return taken; }
+
     static JsonArray Arr(params string[] v) => new(v.Select(x => (JsonNode?)x).ToArray());
 
     /// `_plan_hybrid_runtime`: VLESS/VMess/Trojan on the native Xray core behind two loopback relays, dialled through a protect inbound.
@@ -207,9 +211,9 @@ public static class RuntimePlanner
         int relayPort, protectPort, apiPort;
         try
         {
-            relayPort = env.FindFreePort(SingboxXrayRelayPort, allowEphemeralFallback: true);
-            protectPort = env.FindFreePort(SsProtectPortStart, Enumerable.Range(SsProtectPortStart, SsProtectPortEnd - SsProtectPortStart), new HashSet<int> { relayPort }, true);
-            apiPort = env.FindFreePort(19085, null, new HashSet<int> { relayPort, protectPort }, true);
+            relayPort = env.FindFreePort(SingboxXrayRelayPort, null, Taken(sel, clash), true);
+            protectPort = env.FindFreePort(SsProtectPortStart, Enumerable.Range(SsProtectPortStart, SsProtectPortEnd - SsProtectPortStart), Taken(sel, clash, relayPort), true);
+            apiPort = env.FindFreePort(19085, null, Taken(sel, clash, relayPort, protectPort), true);
         }
         catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободные локальные TCP-порты для гибридного режима sing-box + Xray."); }
         var protectPassword = env.LoopbackCredentials("protect", 24).Password;
@@ -349,8 +353,8 @@ public static class RuntimePlanner
         if (unsupported.Count > 0) throw new ArgumentException("Amnezia client relay does not support endpoint fields: " + string.Join(", ", unsupported));
         var endpoint = new JsonObject(); foreach (var key in AmneziaEndpointFields) if (raw[key] is { } v) endpoint[key] = v.DeepClone();
         if (!endpoint.ContainsKey("mtu")) endpoint["mtu"] = 1280;
-        int relayPort = env.FindFreePort(11819, allowEphemeralFallback: true);
-        int dnsPort = env.FindFreePort(11829, allowEphemeralFallback: true); if (dnsPort == relayPort) dnsPort = env.FindFreePort(dnsPort + 1, allowEphemeralFallback: true);
+        int relayPort = env.FindFreePort(11819, null, Taken(sel, clash), true);
+        int dnsPort = env.FindFreePort(11829, null, Taken(sel, clash, relayPort), true);
         var (user, password) = env.LoopbackCredentials("amnezia-relay", 32);
         const string dnsTag = "__app_amnezia_dns";
         if (runtime["inbounds"] is JsonArray existing && existing.Any(i => i is JsonObject o && o["tag"]?.ToString() == dnsTag)) throw new ArgumentException("Reserved Amnezia DNS inbound tag is already in use");
@@ -372,7 +376,7 @@ public static class RuntimePlanner
     {
         var rawLink = (node.Link ?? "").Trim(); var scheme = rawLink.Contains(':') ? rawLink[..rawLink.IndexOf(':')].ToLowerInvariant() : rawLink.ToLowerInvariant();
         if (scheme is not ("hy2" or "hysteria2")) throw new ArgumentException("Hysteria2 можно запустить через официальное ядро только из исходной ссылки hy2:// или hysteria2://. Импортируйте сервер ссылкой.");
-        int relayPort; try { relayPort = env.FindFreePort(HysteriaSidecarRelayPort, allowEphemeralFallback: true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для Hysteria2."); }
+        int relayPort; try { relayPort = env.FindFreePort(HysteriaSidecarRelayPort, null, Taken(sel, clash), true); } catch (InvalidOperationException) { throw new ArgumentException("Не удалось подобрать свободный локальный TCP-порт для Hysteria2."); }
         var (user, password) = env.LoopbackCredentials("hysteria", 24);
         var outbounds = SingboxContracts.EnsureArray(runtime, "outbounds");
         outbounds[proxyIndex] = new JsonObject { ["type"] = "socks", ["tag"] = "proxy", ["server"] = ProxyHost, ["server_port"] = relayPort, ["username"] = user, ["password"] = password, ["inet4_bind_address"] = ProxyHost };

@@ -37,6 +37,8 @@ public sealed class MeasurementBook(string? path = null, Func<DateTime>? clock =
     public void Add(string id, string kind, double value, bool ok, string route = "", string note = "") => Add(id, new Sample(NowUnix, kind, value, ok, route, note));
 
     /// The newest raw sample of a kind, or null.
+    /// The newest answer that was a real one (`Ok`), whatever came after it.
+    public Sample? LastGood(string id, string kind) { lock (_gate) return _logs.TryGetValue(id, out var l) ? l.Raw.LastOrDefault(s => s.Kind == kind && s.Ok) : null; }
     public Sample? Last(string id, string kind) { lock (_gate) return _logs.TryGetValue(id, out var l) ? l.Raw.LastOrDefault(s => s.Kind == kind) : null; }
     public IReadOnlyList<Sample> History(string id, string kind, long since = 0) { lock (_gate) return _logs.TryGetValue(id, out var l) ? l.Raw.Where(s => s.Kind == kind && s.T >= since).ToList() : new List<Sample>(); }
     public IReadOnlyList<DayAggregate> Days(string id, string kind) { lock (_gate) return _logs.TryGetValue(id, out var l) ? l.Days.Where(d => d.Kind == kind).OrderBy(d => d.Day).ToList() : new List<DayAggregate>(); }

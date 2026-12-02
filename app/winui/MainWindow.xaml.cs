@@ -62,10 +62,19 @@ public sealed partial class MainWindow : Window
         };
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
-        _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
+        _tray.Open += () => DispatcherQueue.TryEnqueue(ToggleFromTray);   // a left click on the icon: hide a window that is shown, bring back one that is hidden or minimized (owner 2026-12-02)
         Kvn.Ui.TrayMenuWindow? trayMenu = null;
         _tray.RightClick += pt => DispatcherQueue.TryEnqueue(() => { trayMenu ??= new Kvn.Ui.TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
         _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
+        if (Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST") == "1")
+        {   /* proof for the toggle on a real window (tools/win10_tray_toggle.ps1): the same handler the tray calls, four times, the real visibility after each */
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(9000); var log = Path.Combine(Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST_LOG") ?? Path.GetTempPath(), "tray-toggle.log");
+                for (int i = 1; i <= 4; i++) { var tcs = new TaskCompletionSource<string>(); DispatcherQueue.TryEnqueue(() => { ToggleFromTray(); tcs.SetResult(AppWindow.IsVisible ? "visible" : "hidden"); }); File.AppendAllText(log, $"click {i}: {await tcs.Task}\n"); await Task.Delay(1500); }
+                DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
+            });
+        }
         _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
@@ -600,7 +609,8 @@ public sealed partial class MainWindow : Window
             }
             Open("routing/bypass"); await Task.Delay(1000); _vm.Routing.BypassText = "# адреса игр и сервисов\n24.105.0.0/18\n104.16.0.0/13, 2606:4700::/32\n192.168.1.0/24\nexample.com\n999.1.1.1"; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-bypass-errors.png"));
         }
-        if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }
+        if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.Selected = st.Items.FirstOrDefault(r => r.Title.Contains("qbittorrent", StringComparison.OrdinalIgnoreCase)); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-structure-process-list.png")); File.AppendAllText(Path.Combine(dir, "structure.log"), $"selected={st.Selected?.Title}\n"); if (Host.Content is DependencyObject pageRoot) File.AppendAllText(Path.Combine(dir, "structure.log"), "on-screen multi-line boxes (lines): " + string.Join(", ", Descendants<TextBox>(pageRoot).Where(b => b.AcceptsReturn).Select(b => b.Text.Split('\r').Length)) + "\n");
+            if (st.Form is { } fm) foreach (var g in fm.Groups) foreach (var r in g.Rows) File.AppendAllText(Path.Combine(dir, "structure.log"), $"field {r.Name} kind={r.Kind} textLines={r.Text.Split('\n').Length} item-value={(st.Selected?.Item.TryGetPropertyValue(r.Name, out var raw) == true ? (raw is System.Text.Json.Nodes.JsonArray ja ? "array[" + ja.Count + "]" : raw?.GetValueKind().ToString()) : "none")}\n"); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }
         { // the popup layer is not captured by RenderTargetBitmap: draw the same list with the same template
             SearchBox.Text = "riga";
             var lv = new ListView { ItemsSource = Hits("riga"), ItemTemplate = (DataTemplate)Root.Resources["HitTemplate"], Width = 600, SelectionMode = ListViewSelectionMode.None };
@@ -630,6 +640,22 @@ public sealed partial class MainWindow : Window
         if (Host.Content is DependencyObject root && Find(root) is { } v) { v.ChangeView(null, v.ScrollableHeight, null, true); await Task.Delay(500); }
     }
     /// Screenshot runs: bring the line with this text into view (a row of a long page).
+    /// Carries out `TrayClick.Decide` for a left click on the tray icon.
+    void ToggleFromTray()
+    {
+        var presenter = AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter; bool minimized = presenter?.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized;
+        switch (Kvn.Core.TrayClick.Decide(AppWindow.IsVisible, minimized))
+        {
+            case Kvn.Core.TrayClickAction.Hide: AppWindow.Hide(); break;
+            case Kvn.Core.TrayClickAction.RestoreAndShow: presenter?.Restore(); AppWindow.Show(); Activate(); break;
+            default: AppWindow.Show(); Activate(); break;
+        }
+    }
+
+    static IEnumerable<T> Descendants<T>(DependencyObject o) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t) yield return t; foreach (var d in Descendants<T>(c)) yield return d; }
+    }
     async Task ShowTextOnPage(string text)
     {
         TextBlock? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is TextBlock tb && tb.Text == text) return tb; if (Find(c) is { } r) return r; } return null; }
