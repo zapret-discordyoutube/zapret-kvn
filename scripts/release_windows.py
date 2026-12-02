@@ -132,6 +132,30 @@ class ReleaseError(RuntimeError):
     pass
 
 
+# A Python-format release cut AFTER the new app took over `main` of the repository (2026-12-02, owner: bridge v0.8.146 only): the remote `main` is the C# app and `python-legacy` no longer
+# exists there, so this mode never pushes or merges a branch. The release commit stays local, travels to win10 as a git bundle, and only the TAG is pushed (the Forgejo release and the
+# signed list need it). Set by the operator: KVN_LEGACY_RELEASE=1, on the local branch `python-legacy`.
+LEGACY = os.getenv("KVN_LEGACY_RELEASE") == "1"
+LEGACY_BRANCH = "python-legacy"
+LEGACY_BUNDLE_LOCAL = Path("/tmp/zapret-kvn-legacy-release.bundle")
+LEGACY_BUNDLE_WINDOWS = "C:/Users/privacy/zapret-kvn-legacy-release.bundle"
+LEGACY_REF = "refs/bundle/legacy-release"
+
+
+def fetch_origin() -> None:
+    """Refresh tags (and, outside legacy mode, `main`). Legacy mode never looks at the remote `main`: it is another program's history now."""
+    run(["git", "fetch", "origin", "--tags"] if LEGACY else ["git", "fetch", "origin", "main", "--tags"])
+
+
+def stage_legacy_commit(commit: str) -> None:
+    """Legacy mode: the release commit exists only here, so win10 gets it as a bundle (everything since the last release tag), not from the remote."""
+    base = latest_stable_tag()
+    run(["git", "update-ref", LEGACY_REF, commit])   # a bundle holds named refs only
+    LEGACY_BUNDLE_LOCAL.unlink(missing_ok=True)
+    run(["git", "bundle", "create", str(LEGACY_BUNDLE_LOCAL), LEGACY_REF, f"^{base}"])
+    run(["scp", "-q", str(LEGACY_BUNDLE_LOCAL), f"{WINDOWS_HOST}:{LEGACY_BUNDLE_WINDOWS}"])
+
+
 def log(message: str) -> None:
     print(f"[release] {message}", flush=True)
 
@@ -454,8 +478,9 @@ def mark_phase(state: dict[str, Any], phase: str, **updates: Any) -> None:
 
 
 def require_clean_main() -> None:
-    if output(["git", "branch", "--show-current"]) != "main":
-        raise ReleaseError("stable release must run on main")
+    wanted = LEGACY_BRANCH if LEGACY else "main"
+    if output(["git", "branch", "--show-current"]) != wanted:
+        raise ReleaseError(f"stable release must run on {wanted}")
     status = output(["git", "status", "--porcelain=v1", "--untracked-files=all"])
     if status:
         raise ReleaseError("working tree must be clean before starting the release:\n" + status)
@@ -527,15 +552,20 @@ def refresh_stable_geoip_lock(*, write: bool) -> None:
 
 def prepare_source(version: str, hold_cores: bool = False) -> str:
     require_clean_main()
-    run(["git", "fetch", "origin", "main", "--tags"])
+    fetch_origin()
     local_head = output(["git", "rev-parse", "HEAD"])
-    origin_main = output(["git", "rev-parse", "origin/main"])
-    ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", origin_main, local_head],
-        cwd=ROOT,
-    )
-    if ancestor.returncode != 0:
-        raise ReleaseError("local main does not contain origin/main; reconcile it first")
+    if LEGACY:
+        # the base of this line is its last release tag; the remote main is the new app and is never merged
+        if subprocess.run(["git", "merge-base", "--is-ancestor", latest_stable_tag(), local_head], cwd=ROOT).returncode != 0:
+            raise ReleaseError("HEAD does not contain the last release tag of this line")
+    else:
+        origin_main = output(["git", "rev-parse", "origin/main"])
+        ancestor = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", origin_main, local_head],
+            cwd=ROOT,
+        )
+        if ancestor.returncode != 0:
+            raise ReleaseError("local main does not contain origin/main; reconcile it first")
     previous_geoip = GEOIP_LOCK_PATH.read_bytes()
     refresh_stable_geoip_lock(write=True)
     try:
@@ -571,14 +601,18 @@ def prepare_source(version: str, hold_cores: bool = False) -> str:
     if str(CONSTANTS_PATH.relative_to(ROOT)) not in staged or not set(staged).issubset(allowed):
         raise ReleaseError(f"unexpected staged release files: {staged}")
     run(["git", "commit", "-m", f"release: prepare v{version}"])
-    run(["git", "push", "origin", "main"])
     commit = output(["git", "rev-parse", "HEAD"])
+    if LEGACY:
+        return commit   # nothing is pushed: the remote main is the new app; the tag (pushed after the gates) carries this commit
+    run(["git", "push", "origin", "main"])
     if output(["git", "rev-parse", "origin/main"]) != commit:
         raise ReleaseError("origin/main did not advance to the release commit")
     return commit
 
 
 def powershell_bootstrap(mode: str, commit: str, version: str) -> None:
+    if LEGACY:
+        stage_legacy_commit(commit)
     release_dir = rf"{WINDOWS_ROOT}\.cache\release\v{version}"
     manifest = rf"{release_dir}\{mode}-manifest.json"
     # The gate runs as a child process with process-level output redirection
@@ -603,8 +637,8 @@ def powershell_bootstrap(mode: str, commit: str, version: str) -> None:
         "$ErrorActionPreference='Stop';"
         f"$root='{WINDOWS_ROOT}';"
         "Set-Location -LiteralPath $root;"
-        "git fetch origin main --tags;"
-        f"git switch --detach {commit};"
+        + (f"git fetch '{LEGACY_BUNDLE_WINDOWS}' {LEGACY_REF};" if LEGACY else "git fetch origin main --tags;")
+        + f"git switch --detach {commit};"
         "if ($LASTEXITCODE -ne 0) { throw 'git switch failed' };"
         f"New-Item -ItemType Directory -Force -Path '{release_dir}' | Out-Null;"
         f"$gate = Start-Process -FilePath 'powershell' -ArgumentList @({gate_args}) "
@@ -1326,7 +1360,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     # This also guarantees that a failed fresh invocation cannot leave a state
     # file behind merely because the worktree was dirty.
     require_clean_main()
-    run(["git", "fetch", "origin", "main", "--tags"])
+    fetch_origin()
     if args.preflight:
         if args.bridge_dir:
             validate_bridge_dir(args.bridge_dir)
@@ -1350,9 +1384,9 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             raise ReleaseError(f"remote tag v{version} already exists")
         if current_app_version() == version:
             require_clean_main()
-            run(["git", "fetch", "origin", "main", "--tags"])
+            fetch_origin()
             commit = output(["git", "rev-parse", "HEAD"])
-            if output(["git", "rev-parse", "origin/main"]) != commit:
+            if not LEGACY and output(["git", "rev-parse", "origin/main"]) != commit:
                 raise ReleaseError(
                     "APP_VERSION already matches the candidate but HEAD is not origin/main"
                 )
@@ -1373,7 +1407,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
                 raise ReleaseError(
                     "APP_VERSION no longer matches the active release version"
                 )
-            if output(["git", "rev-parse", "origin/main"]) != head:
+            if not LEGACY and output(["git", "rev-parse", "origin/main"]) != head:
                 raise ReleaseError("push the source fix to origin/main before resuming")
             if output(["git", "ls-remote", "--tags", "origin", f"refs/tags/v{version}"]):
                 raise ReleaseError(f"remote tag v{version} already exists")
@@ -1452,13 +1486,13 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     elif not telegram and not phase_done(state, "telegram_published"):
         mark_phase(state, "telegram_published", telegram_skipped=True)
 
-    run(["git", "fetch", "origin", "main", "--tags"])
+    fetch_origin()
     # Follow-up commits on main during the release (e.g. runner fixes) are
     # legitimate: the published artifacts are pinned to the release commit by
     # the immutable tag. Finalization only requires that main still contains
     # the release commit, is synced with origin, and the tree is clean.
     local_head = output(["git", "rev-parse", "HEAD"])
-    if local_head != output(["git", "rev-parse", "origin/main"]):
+    if not LEGACY and local_head != output(["git", "rev-parse", "origin/main"]):
         raise ReleaseError("local main and origin/main diverged during release")
     contains = subprocess.run(
         ["git", "merge-base", "--is-ancestor", commit, local_head], cwd=ROOT
