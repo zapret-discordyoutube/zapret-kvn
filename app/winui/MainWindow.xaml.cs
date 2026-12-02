@@ -296,7 +296,7 @@ public sealed partial class MainWindow : Window
     /// The notifications are drawn by the list in the XAML; the mouse over one stops its count, and a window nobody looks at keeps them.
     void SetupToasts()
     {
-        ToastStack.DataContext = _vm;
+        ToastStack.DataContext = _vm; ImportBanner.DataContext = _vm;   /* the window hands the view-model to its parts one by one: without this the banner is always visible and its buttons do nothing (Dev 42, found by the owner 2026-12-02) */
         ToastItem? OwnerOf(object? source) { for (var d = source as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d is FrameworkElement { DataContext: ToastItem item }) return item; return null; }
         ToastStack.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerEntered()), true);
         ToastStack.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerLeft()), true);
@@ -487,6 +487,18 @@ public sealed partial class MainWindow : Window
                 for (int k = 0; k < 14; k++) { if (down >= 6 && _vm.Flows.Count == 0) _vm.ShowRecordedFlowsForRender(Environment.GetEnvironmentVariable("KVN_SHOT_FLOWS")); _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the recorded connections are put back whenever a reconnect cleared them   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
                 await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
             }
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_README") == "1")
+        {   /* the pictures of the public README: the real app and a real tunnel with real traffic, but every server is shown under a placeholder name and address (MainVM.AnonymiseForRender) */
+            _vm.DismissPythonImportCmd.Execute(null); _vm.AnonymiseForRender(); Open("dashboard"); await Task.Delay(1200); var rmRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = rmRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            using var stopRm = new CancellationTokenSource(); var handlerRm = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"), UseProxy = true }; using var httpRm = new HttpClient(handlerRm) { Timeout = TimeSpan.FromSeconds(60) };
+            var workersRm = new[] { "https://speed.cloudflare.com/__down?bytes=300000000", "https://speed.cloudflare.com/__down?bytes=300000001", "https://www.wikipedia.org/", "https://github.com/" }.Select((u, n) => Task.Run(async () => { var buf = new byte[65536]; while (!stopRm.IsCancellationRequested) { try { using var resp = await httpRm.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, stopRm.Token); using var st = await resp.Content.ReadAsStreamAsync(stopRm.Token); while (await st.ReadAsync(buf, stopRm.Token) > 0) { } } catch (Exception) { } if (n >= 2) await Task.Delay(1500, CancellationToken.None); } })).ToList();
+            for (int i = 0; i < 40 && _vm.DownValue < 5; i++) await Task.Delay(500);   /* wait for real throughput, then let the wave and the beads settle */
+            await Task.Delay(5000); _vm.DismissPythonImportCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(400); File.AppendAllText(Path.Combine(dir, "banner.log"), $"offer={_vm.PythonImportOffer} dismissed={_vm.Cfg.PythonImportDismissed} banner-visibility={ImportBanner.Visibility}\n"); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-readme-dashboard.png"));
+            Open("servers/list"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Save(Path.Combine(dir, $"{theme}-readme-servers.png"));
+            stopRm.Cancel(); try { await Task.WhenAll(workersRm); } catch (Exception) { }
             return;
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_LIVE") == "1")

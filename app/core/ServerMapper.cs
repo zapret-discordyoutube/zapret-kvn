@@ -6,7 +6,16 @@ namespace Kvn.Core;
 /// Stored (real) servers and subscriptions to what the screens show. All the knowledge about what a link means stays in the importer: this only reads the result.
 public static class ServerMapper
 {
+    /// RENDER MODE ONLY (`KVN_SHOT_README=1`, pictures for the public README): when set, every displayed server is masked HERE, at the one place where an item is built, so no rebuild from the library
+    /// (the connection selecting its server, a refresh) can bring a real name or address back onto the screen. The stored servers and every connection stay real. Never set by the app itself.
+    public static Action<ServerItem>? RenderMask;
+
     public static ServerItem From(StoredServer s, string group, int number)
+    {
+        var item = Build(s, group, number); RenderMask?.Invoke(item); return item;
+    }
+
+    static ServerItem Build(StoredServer s, string group, int number)
     {
         var o = s.Outbound; var proto = Proto(s, o);
         return new ServerItem

@@ -24,13 +24,22 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
         if (Root is null) throw new UpdateException("копия программы лежит не в папке пакета", "layout"); var manifest = signed.Manifest;
         var packUrl = signed.UrlOf(manifest.Pack?.Name ?? ""); if (packUrl.Length == 0) throw new UpdateException("в выпуске нет архива файлов, названного в списке", "feed");
         var stage = AppSwap.StagePath(Root); Directory.CreateDirectory(Path.Combine(Root, AppSwap.UpdateDir));
+        await StageGate.WaitAsync(ct).ConfigureAwait(false);   // one staging at a time for the whole program (see `StageGate`)
+        try
+        {
+        if (AppSwap.Read(Root) is { Phase: "staged" } done && ReleaseManifest.CompareVersions(done.Version, manifest.Version) == 0 && Directory.Exists(stage)) return;   // the staging that was running when this call arrived has just finished exactly this version
         AppSwap.InvalidateStaged(Root);   // from here on nothing is «staged» until the whole folder has been built and verified
         UpdateReports.Begin(dataDirectory, manifest.Version, UpdateSettings.InstalledVersion(), plan.FetchBytes);   // the clock of «took» for the statistics server starts here
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { Neighbours = neighbours ?? Array.Empty<Neighbour>(), WorkDirectory = Path.Combine(Root, AppSwap.UpdateDir, "peer-work") };
         await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, stage, progress, ct);
         File.WriteAllBytes(NextPath, signed.Raw); File.WriteAllText(NextPath + ".sig", signed.Signature);   // becomes the list the sharing serves once the new version has started
         AppSwap.MarkStaged(Root, manifest.Version, applyAt);
+        }
+        finally { StageGate.Release(); }
     }
+
+    /// The button of the update page, a second press and the automatic staging of a new version can all arrive at once: they must not work in the same folder at the same time (the owner's PC, 2026-12-02: three attempts within six seconds).
+    static readonly SemaphoreSlim StageGate = new(1, 1);
 
     /// The new version is staged: start the launcher, which waits for this process to end, swaps the folders and starts the new app. The caller exits right after.
     public void RequestRestart()

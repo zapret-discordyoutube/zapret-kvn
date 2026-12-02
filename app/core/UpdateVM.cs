@@ -135,7 +135,14 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     }
 
     /// By files: fetch what changed, verify, stage; `restart` also restarts into it now, otherwise the launcher swaps it at the next start of the program. Otherwise the installer.
+    bool _installing;
     async Task InstallCoreAsync(UpdateOffer offer, UpdatePlan? plan, bool restart)
+    {
+        if (_installing) return;   // a second press, or the automatic update while the button's one runs: the running one does the work
+        _installing = true; try { await InstallCoreOnceAsync(offer, plan, restart); } finally { _installing = false; }
+    }
+
+    async Task InstallCoreOnceAsync(UpdateOffer offer, UpdatePlan? plan, bool restart)
     {
         Busy = true; _failed = false;
         if (plan is { UseInstaller: false } && offer.Signed is { } signed)

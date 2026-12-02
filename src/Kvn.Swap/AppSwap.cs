@@ -20,6 +20,19 @@ public static class AppSwap
     /// Written only when the staged folder has been built AND verified against the signed list: the version it holds. A staged folder without it, or with another version, is never swapped in.
     public static string CompletePath(string root) => Path.Combine(root, UpdateDir, CompleteName);
     public static string StagePath(string root) => Path.Combine(root, UpdateDir, StageDir);
+
+    /// A stale `update\stage` (left by an aborted staging) is removed at the START of the launcher, when no file of the app is loaded: while the app runs, the hard links in it to its own loaded DLLs can be neither deleted nor renamed
+    /// (found on the owner's PC 2026-12-02: no update could be prepared any more). A folder that waits to be applied (journal phase `staged`) is never touched; the caller does not call this while the app runs.
+    public static void CleanStaleStage(string root)
+    {
+        try
+        {
+            var stage = StagePath(root); if (!Directory.Exists(stage) || Read(root) is { Phase: "staged" }) return;
+            try { Directory.Delete(stage, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            Directory.Move(stage, stage + ".old-" + Guid.NewGuid().ToString("N")[..8]);   // a folder that cannot be deleted may still be moved out of the way; `CleanLeftovers` deletes it later
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
     static string JournalPath(string root) => Path.Combine(root, UpdateDir, JournalName);
     static string OkPath(string root) => Path.Combine(root, UpdateDir, OkName);
 

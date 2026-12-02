@@ -192,6 +192,54 @@ public class UpdaterTests : IDisposable
         }
     }
 
+    /// The owner's PC 2026-12-02 (`Downloads\Zapret KVN`): after an aborted staging the old stage folder could be neither deleted nor renamed (it held links to loaded files), so no update could be prepared: «Access to the path '...\update\stage' is denied».
+    /// Here a real file of a real stage is held open exactly like a loaded DLL (no delete share): the retry for the same target must succeed and keep that file, because it is already what the signed list wants.
+    [RealPackagesFact]
+    public async Task A_retry_of_the_staging_survives_a_locked_file_that_is_already_right()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var stage = AppSwap.StagePath(root); var (dir, _) = Release.Value;
+        var plan = UpdatePlan.Make(manifest, Files(app)); var locked = Path.Combine(stage, plan.Keep.First().Path.Replace('/', '\\'));
+        using var hold = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read);   // what a mapped DLL does to its links
+        Assert.ThrowsAny<Exception>(() => Directory.Delete(stage, true)); Assert.ThrowsAny<Exception>(() => Directory.Move(stage, stage + ".try"));   // both ways of clearing the folder are refused, as on the owner's PC
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+        await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage);
+        Assert.True(Matches(stage, manifest), "the retried stage must equal the signed list, the locked file included");
+    }
+
+    /// A locked file that the new list wants DIFFERENT cannot be replaced while the program runs: the person is told to restart, and nothing half-built is announced.
+    [RealPackagesFact]
+    public async Task A_locked_file_that_the_new_list_wants_different_asks_for_a_restart()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var stage = AppSwap.StagePath(root); var (dir, _) = Release.Value;
+        var plan = UpdatePlan.Make(manifest, Files(app)); var keep = plan.Keep.OrderBy(e => e.Size).First(); var other = plan.Keep.OrderByDescending(e => e.Size).First();
+        var locked = Path.Combine(stage, keep.Path.Replace('/', '\\')); File.Delete(locked); File.Copy(Path.Combine(app, other.Path.Replace('/', '\\')), locked);   // real bytes of another real file: this path is now wrong
+        using var hold = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+        var failure = await Assert.ThrowsAsync<UpdateException>(() => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage));
+        Assert.Equal("stage", failure.Code); Assert.Contains("перезапустите", failure.Message);
+    }
+
+    /// The owner's PC 2026-12-02: three stagings within six seconds (the button, a second press, the automatic one) in the same folder ended in «Access denied», then «файл не сошёлся ... Accessibility.dll», and a half-built folder. Real package, real signed list:
+    /// a burst of simultaneous stagings must run one after another and end with a correct folder.
+    [RealPackagesFact]
+    public async Task A_burst_of_simultaneous_stagings_runs_one_at_a_time_and_ends_with_a_correct_folder()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var stage = AppSwap.StagePath(root); var (dir, _) = Release.Value;
+        var plan = UpdatePlan.Make(manifest, Files(app)); using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+        var burst = Enumerable.Range(0, 3).Select(_ => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage)).ToArray();
+        await Task.WhenAll(burst);
+        Assert.True(Matches(stage, manifest), "after a burst the stage folder equals the signed list");
+    }
+
+    /// The launcher clears a stale stage folder at the start (nothing is loaded yet) and never touches one that waits to be applied.
+    [RealPackagesFact]
+    public async Task The_launcher_clears_a_stale_stage_but_never_one_that_waits_to_be_applied()
+    {
+        var (root, _) = await RootWithStage(); var stage = AppSwap.StagePath(root);
+        Assert.Equal("staged", AppSwap.Read(root)!.Phase); AppSwap.CleanStaleStage(root); Assert.True(Directory.Exists(stage), "a staged update that waits for its turn must stay");
+        AppSwap.Write(root, new SwapJournal("confirmed", AppSwap.Read(root)!.Version)); AppSwap.CleanStaleStage(root); Assert.False(Directory.Exists(stage), "a stale stage folder goes at the start");
+    }
+
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string file, IntPtr hFile, uint flags);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
 

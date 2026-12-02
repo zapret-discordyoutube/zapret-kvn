@@ -424,6 +424,19 @@ public sealed class MainVM : Obs
     public bool PythonImportOffer { get => _pythonOffer; private set { if (_pythonOffer != value) { _pythonOffer = value; Raise(nameof(PythonImportOffer)); } } }
     bool _pythonOffer;
     public Cmd DismissPythonImportCmd => new(() => { Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings(); });
+    /// RENDER MODE ONLY (`KVN_SHOT_README=1`, pictures for the public README): replaces what is DISPLAYED for every server (name, address, SNI) with placeholders, so a published picture never shows the servers of a real subscription
+    /// (owner 2026-12-02: "the addresses need to be removed"). Display strings only: the stored servers and so every connection stay real. Never called by the app itself.
+    public void AnonymiseForRender()
+    {
+        ServerMapper.RenderMask = it =>
+        {
+            it.Name = $"Server {it.Id} \u00b7 {it.Proto}"; it.Sni = ""; it.LinkText = "";
+            it.Address = System.Net.IPAddress.TryParse(it.Address, out _) ? $"192.0.2.{it.Id}" : $"node-{it.Id}.example.com";
+        };
+        SyncFromLibrary(); Rebuild();
+    }
+    /// Render mode only: no toast of the run (they carry the stored server's real name) in a picture.
+    public void ClearToastsForRender() => Toasts.Items.Clear();
     /// Shows the banner without looking for an old app (render mode only).
     public void ShowPythonImportBannerForRender() => PythonImportOffer = true;
     void OfferPythonImport()

@@ -40,16 +40,23 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
 
     /// Always runs on the thread pool. The job clears the old folder, hard-links hundreds of files and hashes the whole new folder again; started from the window's thread (the update page does), the awaits below would bring all of that back to it and the window
     /// froze for as long as it took (3141 ms on the owner's PC, 2026-11-30). `Progress<T>` still reports on the thread that created it.
+    /// ONE staging per stage folder at a time (owner's PC 2026-12-02: the update button, a second press and the automatic background staging started within six seconds, and each cleared, linked into and hashed the folder while another did the same: «Access to the path ... is denied»
+    /// twice, then a bogus «файл не сошёлся со списком выпуска: Accessibility.dll» and 105 half-built files left behind). Later callers wait their turn and then rebuild from a clean folder.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> StageGates = new(StringComparer.OrdinalIgnoreCase);
     public Task StageAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress = null, CancellationToken ct = default)
-        => Task.Run(() => StageCoreAsync(plan, manifest, packUrl, installedDir, stageDir, progress, ct), CancellationToken.None);
+        => Task.Run(async () =>
+        {
+            var gate = StageGates.GetOrAdd(Path.GetFullPath(stageDir), _ => new SemaphoreSlim(1, 1)); await gate.WaitAsync(ct).ConfigureAwait(false);
+            try { await StageCoreAsync(plan, manifest, packUrl, installedDir, stageDir, progress, ct).ConfigureAwait(false); } finally { gate.Release(); }
+        }, CancellationToken.None);
 
     async Task StageCoreAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress, CancellationToken ct)
     {
         if (manifest.Pack is null) throw new UpdateException("в выпуске нет архива файлов", "feed");
         if (isTrustedUrl is not null && !isTrustedUrl(packUrl)) throw new UpdateException("адрес архива файлов не из списка доверенных", "url");
-        ClearStage(stageDir); Directory.CreateDirectory(stageDir);
-        foreach (var e in plan.Keep) Link(Path.Combine(installedDir, e.Path), Dest(stageDir, e.Path));
-        foreach (var (e, from) in plan.Reuse) Link(Path.Combine(installedDir, from), Dest(stageDir, e.Path));
+        ClearStage(stageDir, manifest); Directory.CreateDirectory(stageDir);
+        foreach (var e in plan.Keep) Link(Path.Combine(installedDir, e.Path), Dest(stageDir, e.Path), e);
+        foreach (var (e, from) in plan.Reuse) Link(Path.Combine(installedDir, from), Dest(stageDir, e.Path), e);
         long total = Math.Max(1, plan.FetchBytes), done = 0; var missing = new List<FileEntry>();
         // files with the same content (a bundle holds several) are fetched once and copied to the other names afterwards
         var wanted = plan.Fetch.GroupBy(e => e.Sha256).Select(g => g.First()).ToList(); var copies = plan.Fetch.GroupBy(e => e.Sha256).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1).Select(e => (First: g.First(), Copy: e))).ToList();
@@ -80,14 +87,30 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
 
     /// An earlier staging holds HARD LINKS to the files of the running app, and a file a process has mapped (a loaded DLL) cannot be deleted through any of its names: «Access to the path 'clrjit.dll' is denied» on the owner's PC (2026-11-29).
     /// So the old folder is moved out of the way (a directory with such links can be renamed) and what cannot be deleted yet is left for the next staging or the next start (`CleanLeftovers`).
-    static void ClearStage(string stageDir)
+    /// Found on the owner's PC 2026-12-02 (`Downloads\Zapret KVN`): after an aborted staging the RENAME was refused too («Access to the path '...\update\stage' is denied»), and no update could be prepared any more. The last resort is to RECONCILE the
+    /// folder with the new signed list instead of emptying it: delete what can be deleted, and keep a file that cannot (a link to a loaded file) only when it is already exactly what the new list wants, which is the usual case for a retry of the same target.
+    /// A locked file that the new list wants different needs the program to be restarted (the launcher clears a stale folder at the start, when nothing is loaded): the message says so.
+    static void ClearStage(string stageDir, Manifest manifest)
     {
         CleanLeftovers(stageDir); if (!Directory.Exists(stageDir)) return;
         try { Directory.Delete(stageDir, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var aside = stageDir + ".old-" + Guid.NewGuid().ToString("N")[..8];
         try { Directory.Move(stageDir, aside); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new UpdateException("не удалось убрать прежнюю подготовленную папку обновления: " + e.Message, "stage"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReconcileStage(stageDir, manifest, e); return; }
         try { Directory.Delete(aside, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static void ReconcileStage(string stageDir, Manifest manifest, Exception why)
+    {
+        var wanted = manifest.Files.ToDictionary(f => f.Path.Replace('/', '\\'), StringComparer.OrdinalIgnoreCase); var stuck = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).ToList())
+        {
+            var relative = Path.GetRelativePath(stageDir, file);
+            try { File.Delete(file); continue; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (wanted.TryGetValue(relative, out var entry) && Verify(file, entry)) continue;   // locked, and already what the new list wants: kept
+            stuck.Add(relative);
+        }
+        if (stuck.Count > 0) throw new UpdateException($"папка подготовки обновления занята загруженными файлами ({stuck.Count}, например {stuck[0]}): перезапустите программу и повторите, при запуске папка очистится. Причина: " + why.Message, "stage");
     }
 
     /// Folders moved aside by `ClearStage` that could not be deleted at the time (their files were loaded by the app that has since closed).
@@ -103,9 +126,11 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
 
     static string Dest(string stageDir, string relative) => Path.Combine(stageDir, relative.Replace('/', Path.DirectorySeparatorChar));
 
-    static void Link(string source, string dest)
+    /// A file that is already there and already right (a link kept by `ReconcileStage`, or by an earlier staging of the same target) is left alone: copying onto a hard link of itself would fail or damage the running app's own file.
+    static void Link(string source, string dest, FileEntry entry)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        if (File.Exists(dest) && Verify(dest, entry)) return;
         if (!CreateHardLinkW(dest, source, IntPtr.Zero)) File.Copy(source, dest, true);
     }
 
