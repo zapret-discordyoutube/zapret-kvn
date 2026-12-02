@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "platform": "windows-x64",
+  "singbox_build": {
+    "module": "github.com/shtorm-7/sing-box-extended",
+    "version": "v1.14.3-extended-2.7.3",
+    "commit": "d9442d14b19ddd02605bf3ee893a171947038e19",
+    "module_sum": "h1:Jo0rEFOGXZt+2QEkx0wSQPBDg750I4ad1oSKvOtCe5E=",
+    "module_go_mod_sum": "h1:sg62CEdWhkOVVDDI3fA01dd82eoZuZKSlLY0oKAUHmc=",
+    "zip_sha256": "1750269540d76400418997c52758fa283f98842ba3263faa3ebd9047bf02681e",
+    "udp_manifest_sha256": "3a8695a81f6e4d744cd8ce58af63a4ca77fb63c7e25f7d61e4db69fbd42e1a8d"
+  },
+  "amnezia": {
+    "id": "amnezia",
+    "repository": "amnezia-vpn/amneziawg-go",
+    "channel": "official-tags",
+    "version": "v3.1.20261116",
+    "commit": "08fe3d33bbb116be09a6183d02609311b8b0c9e8",
+    "module": "github.com/amnezia-vpn/amneziawg-go/v3",
+    "module_sum": "h1:/LZYudfChLgd1qmfKR9gaNg1z4xBW9hyS+Ij0MJNVzo=",
+    "module_go_mod_sum": "h1:YoPc6qcOZqD7TXZ1xpedD8Sx3aSKsxN05ZqEFmXDNHk=",
+    "sha256": "5bbd6c0e52a7a6030921efd7b194c581f205f2a6fc331b9b5a3b8e768edf5548",
+    "asset_size": 198712,
+    "release_prerelease": false,
+    "url": "https://github.com/amnezia-vpn/amneziawg-go/tree/08fe3d33bbb116be09a6183d02609311b8b0c9e8",
+    "toolchain": {
+      "version": "go1.27.3",
+      "archive": "go1.27.3.windows-amd64.zip",
+      "sha256": "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff",
+      "url": "https://go.dev/dl/go1.27.3.windows-amd64.zip"
+    }
+  },
+  "sources": [
+    {
+      "id": "sing-box-extended",
+      "version": "v1.14.3-extended-2.7.3",
+      "archive": "sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
+      "url": "https://github.com/shtorm-7/sing-box-extended/releases/download/v1.14.3-extended-2.7.3/sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
+      "sha256": "8f09a2df4829789daed34f43f81adfe137a59ab09568ee82c110bd9cd7c1144d",
+      "files": [
+        { "match": "(^|/)libcronet\\.dll$", "target": "libcronet.dll" },
+        { "match": "(^|/)LICENSE$", "target": "LICENSE-sing-box-extended.txt" }
+      ],
+      "repository": "shtorm-7/sing-box-extended",
+      "channel": "stable",
+      "release_tag": "v1.14.3-extended-2.7.3",
+      "release_prerelease": false,
+      "asset_name": "sing-box-1.14.3-extended-2.7.3-windows-amd64-purego.zip",
+      "asset_size": 42834419
+    },
+    {
+      "id": "xray-core",
+      "version": "v26.11.9",
+      "archive": "Xray-windows-64.zip",
+      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip",
+      "sha256": "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d",
+      "files": [
+        { "match": "(^|/)xray\\.exe$", "target": "xray.exe" },
+        { "match": "(^|/)geoip\\.dat$", "target": "geoip.dat" },
+        { "match": "(^|/)geosite\\.dat$", "target": "geosite.dat" },
+        { "match": "(^|/)LICENSE$", "target": "LICENSE-Xray.txt" }
+      ],
+      "repository": "XTLS/Xray-core",
+      "channel": "stable",
+      "release_tag": "v26.11.9",
+      "release_prerelease": false,
+      "asset_name": "Xray-windows-64.zip",
+      "asset_size": 16697596
+    },
+    {
+      "id": "hysteria",
+      "version": "app/v2.14.0",
+      "kind": "file",
+      "archive": "hysteria-windows-amd64.exe",
+      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.0/hysteria-windows-amd64.exe",
+      "sha256": "6ee18e99f826670a249ad20400c536900cb6fb5369237e30768df9032ac92d80",
+      "files": [
+        { "match": "^hysteria-windows-amd64\\.exe$", "target": "hysteria.exe" }
+      ],
+      "repository": "HyNetworks/hysteria",
+      "channel": "stable",
+      "release_tag": "app/v2.14.0",
+      "release_prerelease": false,
+      "asset_name": "hysteria-windows-amd64.exe",
+      "asset_size": 25683968
+    },
+    {
+      "id": "hysteria-license",
+      "version": "app/v2.14.0",
+      "archive": "hysteria-app-v2.14.0.zip",
+      "url": "https://github.com/HyNetworks/hysteria/archive/refs/tags/app/v2.14.0.zip",
+      "sha256": "a347b3ba44f80da9b942bbe1f7590e35d5e7462c38c2b576253a97b35840e314",
+      "files": [
+        { "match": "(^|/)app/LICENSE\\.md$", "target": "LICENSE-Hysteria.md" }
+      ]
+    },
+    {
+      "id": "naive",
+      "version": "v154.0.8037.49-5",
+      "archive": "naiveproxy-v154.0.8037.49-5-win-x64.zip",
+      "url": "https://github.com/klzgrad/naiveproxy/releases/download/v154.0.8037.49-5/naiveproxy-v154.0.8037.49-5-win-x64.zip",
+      "sha256": "36d14c117ed052c8d04d10a30db083423ad4e423c012c2ef2ca7286ec06afbbc",
+      "files": [
+        { "match": "(^|/)naive\\.exe$", "target": "naive.exe" },
+        { "match": "(^|/)LICENSE$", "target": "LICENSE-naive.txt" }
+      ],
+      "repository": "klzgrad/naiveproxy",
+      "channel": "stable",
+      "release_tag": "v154.0.8037.49-5",
+      "release_prerelease": false,
+      "asset_name": "naiveproxy-v154.0.8037.49-5-win-x64.zip",
+      "asset_size": 5273913
+    },
+    {
+      "id": "runetfreedom-routing-data",
+      "version": "89c5bab200074be961ed699d1e20d11fb0787404",
+      "archive": "russia-v2ray-rules-dat-89c5bab200074be961ed699d1e20d11fb0787404.zip",
+      "url": "https://github.com/runetfreedom/russia-v2ray-rules-dat/archive/89c5bab200074be961ed699d1e20d11fb0787404.zip",
+      "sha256": "e751e0d4d36a182af8918a750c704554bcefedd4f889b3ebfa83ef1548e4c2b4",
+      "files": [
+        { "match": "(^|/)geoip\\.dat$", "target": "geoip.dat" },
+        { "match": "(^|/)geosite\\.dat$", "target": "geosite.dat" },
+        { "match": "(^|/)sing-box/rule-set-geosite/geosite-ru-blocked\\.srs$", "target": "rule-set/geosite-ru-blocked.srs" },
+        { "match": "(^|/)sing-box/rule-set-geoip/geoip-ru-blocked\\.srs$", "target": "rule-set/geoip-ru-blocked.srs" },
+        { "match": "(^|/)sing-box/rule-set-geosite/geosite-category-ru\\.srs$", "target": "rule-set/geosite-category-ru.srs" },
+        { "match": "(^|/)sing-box/rule-set-geoip/geoip-ru\\.srs$", "target": "rule-set/geoip-ru.srs" }
+      ],
+      "repository": "runetfreedom/russia-v2ray-rules-dat",
+      "channel": "release",
+      "branch": "release",
+      "asset_size": 58422394
+    },
+    {
+      "id": "tun2socks",
+      "version": "v2.6.0",
+      "archive": "tun2socks-windows-amd64.zip",
+      "url": "https://github.com/xjasonlyu/tun2socks/releases/download/v2.6.0/tun2socks-windows-amd64.zip",
+      "sha256": "1429e2e3b1ea09052da2c65e5005538b5730d63da37e304f4ad6fd2698a66695",
+      "files": [
+        { "match": "(^|/)tun2socks-windows-amd64\\.exe$", "target": "tun2socks.exe" }
+      ]
+    },
+    {
+      "id": "wintun",
+      "version": "0.14.1",
+      "archive": "wintun-0.14.1.zip",
+      "url": "https://www.wintun.net/builds/wintun-0.14.1.zip",
+      "urls": [
+        "https://gitverse.ru/api/attachments/aeca8f04-19ff-4fc8-907c-dac9a9efa4be",
+        "https://www.wintun.net/builds/wintun-0.14.1.zip"
+      ],
+      "sha256": "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51",
+      "files": [
+        { "match": "(^|/)bin/amd64/wintun\\.dll$", "target": "wintun.dll" },
+        { "match": "(^|/)LICENSE\\.txt$", "target": "LICENSE-Wintun.txt" }
+      ]
+    }
+  ]
+}
