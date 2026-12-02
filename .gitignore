@@ -3,3 +3,5 @@ obj/
 *.user
 __pycache__/
 *.pyc
+/.memory/
+/docs/screens/
