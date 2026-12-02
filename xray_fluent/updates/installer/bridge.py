@@ -644,7 +644,7 @@ def arrival_params(
 
 
 def send_arrival_report(
-    plan: InstallPlan, state: bs.BridgeState, attempt_snapshot: bytes | None = None, attempts: int = 3
+    plan: InstallPlan, state: bs.BridgeState, attempt_snapshot: bytes | None = None, attempts: int = 2
 ) -> bool:
     """Один короткий вопрос серверу с отчётом; не вышло — отчёт остаётся на Python-приложение.
 
@@ -661,7 +661,7 @@ def send_arrival_report(
         query = urlencode({"channel": CHANNEL, "known": plan.version, "hold": "0", "run": "0", **params})
         for number in range(attempts):
             try:
-                _ask_server(f"{WAIT_URL}?{query}", 20.0)
+                _ask_server(f"{WAIT_URL}?{query}", 10.0)
             except Exception as error:  # noqa: BLE001 — сеть может быть закрыта: отчёт не повод падать
                 _log.info("Отчёт серверу не ушёл (попытка %d из %d): %s", number + 1, attempts, error)
                 time.sleep(3.0)
