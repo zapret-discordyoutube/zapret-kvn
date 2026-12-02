@@ -1391,7 +1391,7 @@ public sealed class MainVM : Obs
     /// The list on screen is always rebuilt from the saved library: one source of truth, nothing kept twice.
     public void SyncFromLibrary()
     {
-        var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = _lib.State.Subscriptions.ToDictionary(x => x.Id, x => x.Name); string? curId = CurrentServer?.StoredId; var prevCurrent = CurrentServer;
+        var pings = All.ToDictionary(s => s.StoredId, s => s.Ping); var subName = Kvn.Services.Subscriptions.SubscriptionLabels.Unique(_lib.State.Subscriptions.Select(x => (x.Id, x.Name))); string? curId = CurrentServer?.StoredId; var prevCurrent = CurrentServer;
         LogRedactor.Shared.Registry.RegisterServers(_lib.State.Servers.Select(x => (x.Id, x.Server)));   // from now on a server's address is masked in the file journal
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
