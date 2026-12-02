@@ -1,0 +1,568 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+namespace Kvn.Cores;
+
+public enum SessionState { Idle, Starting, Connected, Stopping, Failed }
+public sealed record SessionEvent(DateTime At, string Kind, string Text);
+
+/// A start or runtime failure with the redacted tail of the failing core's output.
+public sealed class SessionException(string kind, string message, IReadOnlyList<string> tail, Exception? inner = null) : Exception(message, inner)
+{
+    public string Kind { get; } = kind; public IReadOnlyList<string> Tail { get; } = tail;
+}
+
+/// One connection: starts the native sidecar, then the sing-box front, waits for real readiness, and watches every core for the rest of the
+/// session. Everything runs inside one job object, so no core outlives the app. Start is one async method with cancellation (no generator steps).
+public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory, BootstrapDns? dns = null) : IAsyncDisposable
+{
+    static readonly HashSet<string> SecretKeys = new() { "password", "pass", "private_key", "pre_shared_key", "header_protection_key", "publicKey", "shortId", "id", "obfs_password", "secret" };
+    readonly List<ManagedProcess> _cores = new(); readonly SecretRedactor _redactor = new(); JobObject? _job; CancellationTokenSource? _watchCts;
+    ManagedProcess? _xray; readonly List<string> _pruned = new(); readonly List<ManagedProcess> _helpers = new();
+    /// Where the per-slot copies of the native cores live (`<core>-slot-<id>.exe`); null = the helpers run the bundle's executables themselves.
+    public string? SlotHelperDirectory { get; set; }
+    /// Pool servers the Xray core refused at the start (their outbound tags); they are not in the running pool.
+    public IReadOnlyList<string> PrunedOutboundTags => _pruned;
+    /// The control port of the core did not answer, so the core was restarted with the selected server alone: a switch needs a restart for the rest of the session.
+    public bool SingleNodeXray { get; private set; }
+    public SessionState State { get; private set; } = SessionState.Idle;
+    public int SocksPort { get; private set; }
+    public int HttpPort { get; private set; }
+    /// The Wintun adapter name when the plan runs in TUN mode.
+    public string? TunInterface { get; private set; }
+    /// How long Windows took to remove the adapter after the stop; -1 = still there after the wait.
+    public long TunGoneAfterMs { get; private set; }
+    static readonly object TunGate = new(); static DateTime _lastTunStopUtc = DateTime.MinValue;
+    /// A new TUN may start no earlier than this long after the previous one stopped (Python measured: no gap fails almost always, 4 s never).
+    public static readonly TimeSpan TunRestartGap = TimeSpan.FromSeconds(4);
+    public event Action<SessionEvent>? Event;
+    public IReadOnlyList<string> Tail(int n = 30)
+    { ManagedProcess[] cs; lock (_cores) cs = _cores.ToArray(); return cs.SelectMany(c => c.Log.Tail(n).Select(l => $"[{c.Name}] {l}")).TakeLast(n).ToList();
+    }
+
+    readonly RuntimeErrors.RepeatedNoticeFilter _notices = new(); readonly HashSet<string> _noticeEngines = new();
+    /// A core's output line. Xray prints «The feature ... is deprecated» for every outbound of a pool: the first of a text goes to the log, the repeats are only counted (`FlushNoticeSummaries` says how many were hidden).
+    void CoreLine(string engine, string line)
+    {
+        if (RuntimeErrors.IsDeprecationNotice(line)) { lock (_noticeEngines) _noticeEngines.Add(engine); if (!_notices.FirstTime(engine, line)) return; }
+        else if (Journal is { } journal && RuntimeErrors.IsCoreErrorLine(line)) journal.Record(RuntimeErrors.CoreFailure(engine, "runtime", line));   // error evidence outside the bounded log (the support archive reads it)
+        Emit("log", $"[{engine}] {line}");
+    }
+    /// The app-wide journal of core error lines (lives for the whole run, not for one connection); null in tests that do not look at it.
+    public RuntimeErrors.Journal? Journal { get; set; }
+    /// The «N repeats hidden» lines, after a start.
+    public void FlushNoticeSummaries() { string[] engines; lock (_noticeEngines) engines = _noticeEngines.ToArray(); foreach (var engine in engines) foreach (var text in _notices.DrainSummary(engine)) Emit("log", text); }
+
+    void Emit(string kind, string text) => Event?.Invoke(new SessionEvent(DateTime.Now, kind, _redactor.Redact(text)));
+
+    static void CollectSecrets(JsonNode? node, SecretRedactor r)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                foreach (var (k, v) in o)
+                {
+                    if (SecretKeys.Contains(k) && v is JsonValue jv && jv.TryGetValue<string>(out var s)) r.Add(s);
+                    else if (k == "secrets" && v is JsonArray list) { foreach (var item in list) if (item is JsonValue iv && iv.TryGetValue<string>(out var t)) r.Add(t); }   // values a planner marked "never in a log"
+                    else CollectSecrets(v, r);
+                }
+                break;
+            case JsonArray a: foreach (var i in a) CollectSecrets(i, r); break;
+            case JsonValue v when v.TryGetValue<string>(out var text): CollectUriUserInfo(text, r); break;
+        }
+    }
+
+    /// `scheme://user:pass@host`: the userinfo of a URI inside a config (Hysteria2 carries its auth there).
+    static void CollectUriUserInfo(string text, SecretRedactor r)
+    {
+        int s = text.IndexOf("://", StringComparison.Ordinal); if (s < 0) return; int a = text.IndexOf('@', s + 3); int slash = text.IndexOfAny(new[] { '/', '?', '#' }, s + 3);
+        if (a < 0 || (slash >= 0 && slash < a)) return;
+        var info = text[(s + 3)..a]; r.Add(info); r.Add(Uri.UnescapeDataString(info)); foreach (var part in info.Split(':')) { r.Add(part); r.Add(Uri.UnescapeDataString(part)); }
+    }
+
+    string Write(string name, JsonNode config)
+    {
+        Directory.CreateDirectory(runtimeDirectory); var path = Path.Combine(runtimeDirectory, name);
+        File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false)); return path;
+    }
+
+    /// The core's own copy for one slot: its path is the identity of the slot's process in the routing rules (`process_path -> direct`) and in the per-program traffic, and nothing that works by the main helper's path touches it.
+    string PrepareHelperExe(string source, string coreName, string slotId)
+    {
+        if (string.IsNullOrEmpty(SlotHelperDirectory)) return source;
+        var target = Path.GetFullPath(Path.Combine(SlotHelperDirectory, $"{coreName}-slot-{slotId}.exe")); Directory.CreateDirectory(SlotHelperDirectory);
+        var from = new FileInfo(source); var to = new FileInfo(target);
+        if (!to.Exists || to.Length != from.Length || to.LastWriteTimeUtc != from.LastWriteTimeUtc) { File.Copy(source, target, overwrite: true); File.SetLastWriteTimeUtc(target, from.LastWriteTimeUtc); }
+        return target;
+    }
+
+    /// The native core of a service slot behind its loopback relay (Hysteria2 or Xray). A helper is NOT watched like the main cores: a slot never fails the main connection. It lives in the session's job object and ends with it.
+    public async Task<ManagedProcess> StartSlotHelperAsync(Kvn.Domain.ProtocolCore core, string slotId, JsonObject config, int relayPort, CancellationToken ct)
+    {
+        if (State != SessionState.Connected || _job is null) throw new InvalidOperationException("Сессия не запущена");
+        bool hysteria = core == Kvn.Domain.ProtocolCore.Hysteria; var coreName = hysteria ? "hysteria" : "xray";
+        CollectSecrets(config, _redactor);
+        var exe = PrepareHelperExe(hysteria ? bundle.Hysteria : bundle.Xray, coreName, slotId);
+        var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? (await PinHysteriaServerAsync(config, ct)).Config : config);
+        var args = hysteria ? new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" } : new[] { "run", "-c", cfg };
+        var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
+        process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
+        try { await Readiness.WaitTcpAsync("127.0.0.1", relayPort, process.Exited, TimeSpan.FromSeconds(15), coreName, ct); }
+        catch { await StopSlotHelperAsync(process); throw; }
+        return process;
+    }
+
+    public async Task StopSlotHelperAsync(ManagedProcess process) { lock (_helpers) _helpers.Remove(process); await process.DisposeAsync(); }
+
+    /// A core that failed to start leaves the session's list (the watcher must not take it for a core that died later).
+    async Task Discard(ManagedProcess process) { lock (_cores) _cores.Remove(process); await process.DisposeAsync(); }
+
+    ManagedProcess Launch(string name, string exe, params string[] args) => Launch(name, exe, false, args);
+
+    ManagedProcess Launch(string name, string exe, bool redirectStdin, params string[] args)
+    {
+        var p = ManagedProcess.Start(name, exe, args, Path.GetDirectoryName(exe)!, _job!, _redactor, redirectStdin);
+        p.Line += CoreLine; lock (_cores) _cores.Add(p); Emit("start", $"{name} запущен"); return p;
+    }
+
+    public async Task StartAsync(JsonObject plan, CancellationToken ct = default)
+    {
+        if (State is not (SessionState.Idle or SessionState.Failed)) throw new InvalidOperationException("Сессия уже запущена");
+        State = SessionState.Starting; _job = new JobObject(); _cores.Clear(); CollectSecrets(plan, _redactor);
+        try
+        {
+            var outcome = plan["outcome"]?.ToString();
+            if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar" or "naive_sidecar" or "native_singbox"))
+                throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
+            var front = Write("sing-box.json", plan["singbox_config"]!);
+            // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
+            if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
+            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
+            TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
+            // The front does not need the relay to be listening (its outbound connects lazily), so both come up at the same time: the start takes
+            // the slower of the two instead of their sum. The first failure cancels the other.
+            using var both = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var sidecarTask = StartSidecarAsync(plan, outcome, both.Token);
+            var frontTask = StartFrontAsync(front, clash, both.Token);
+            try { await Task.WhenAll(sidecarTask, frontTask); }
+            catch { both.Cancel(); try { await Task.WhenAll(sidecarTask, frontTask); } catch { } throw (sidecarTask.IsFaulted ? sidecarTask : frontTask.IsFaulted ? frontTask : sidecarTask.IsCanceled ? sidecarTask : frontTask).Exception?.InnerException ?? new OperationCanceledException(ct); }
+            // The front starts on an inert target; the selected member of the provider is pinned through the Clash API before the connection is declared up.
+            if (outcome == "native_singbox" && plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } selected && clash > 0) await SelectOutboundAsync(clash, "proxy", selected, ct);
+            if (outcome == "hybrid_xray_sidecar") await PinXrayPoolAsync(plan, ct);
+            State = SessionState.Connected; Emit("connected", "соединение поднято");
+            _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
+        }
+        catch (OperationCanceledException) { await TearDownAsync(); State = SessionState.Idle; throw; }
+        catch (Exception e)
+        {
+            var tail = Tail(); await TearDownAsync(); State = SessionState.Failed;
+            if (e is SessionException) throw;
+            throw new SessionException(e is CoreExitedException ? "CoreExited" : e is ReadinessTimeoutException ? "NotReady" : "StartFailed", e.Message, tail, e);
+        }
+    }
+
+    void WriteProviderFile(JsonNode config, JsonObject payload)
+    {
+        var provider = (config["providers"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(p => p["tag"]?.ToString() == "__app_nodes");
+        if (provider?["path"]?.ToString() is not { Length: > 0 } path) throw new SessionException("StartFailed", "в плане есть серверы пула, но нет файла провайдера", Array.Empty<string>());
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, payload.ToJsonString(), new System.Text.UTF8Encoding(false));
+    }
+
+    /// Fixes the Xray balancer on the selected server right after the start (the pool's balancer is random until then). A pool of one needs nothing. When the control port does not answer the core is restarted with
+    /// the selected server alone: a random server of a hundred is not acceptable, and a start with one server works without the port.
+    async Task PinXrayPoolAsync(JsonObject plan, CancellationToken ct)
+    {
+        var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!; var selected = plan["selected_outbound_tag"]?.ToString() ?? "";
+        if (selected.Length == 0 || XrayControl.PoolSize(config) < 2) return;
+        var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, sc["api_port"]!.GetValue<int>(), XrayControl.BalancerTag, selected, ct);
+        if (ok) return;
+        Emit("warn", $"[core-switch] xray: управляющий порт не ответил ({output}); ядро перезапускается с одним выбранным сервером, смена сервера теперь идёт перезапуском");
+        var reduced = XrayControl.SingleNodeConfig(config, selected) ?? throw new SessionException("StartFailed", "в пуле Xray нет выбранного сервера", Tail());
+        if (_xray is not null) await Discard(_xray);
+        var sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", reduced)); _xray = sidecar; sc["config"] = reduced; SingleNodeXray = true;
+        await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
+    }
+
+    /// The hot switch of the Xray pool (port of the hybrid branch of `_hot_switch_selected_node_steps`): the balancer of the running core is pinned to the other server, then sing-box moves its `proxy` selector to the
+    /// other loopback relay (`interrupt_exist_connections` cuts what flows through the old one, so every connection is rebuilt through the new server). Nothing is restarted. False means the caller must reconnect;
+    /// a refused cut-over puts the previous server back first.
+    public async Task<bool> SwitchXrayPoolAsync(JsonObject plan, string outboundTag, string previousTag, CancellationToken ct = default)
+    {
+        if (State != SessionState.Connected || SingleNodeXray || plan["xray_sidecar"] is not JsonObject sc) return false;
+        int api = sc["api_port"]?.GetValue<int>() ?? 0, clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; if (api <= 0 || clash <= 0) return false;
+        var relays = (plan["hybrid_relay_selector_tags"] as JsonArray)?.Select(x => x!.ToString()).ToList() ?? new(); var now = plan["hybrid_relay_selected_tag"]?.ToString() ?? "";
+        if (relays.Count < 2) { Emit("warn", "[core-switch] fallback: the relay generations are unavailable"); return false; }
+        var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, outboundTag, ct);
+        if (!ok) { Emit("warn", $"[core-switch] xray control plane rejected {outboundTag}: {output}"); return false; }
+        var next = relays.First(r => r != now);
+        try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0); }
+        catch (SessionException e)
+        {
+            Emit("warn", $"[core-switch] hybrid cut-over rejected ({e.Message}); restoring the previous Xray outbound");
+            if (previousTag.Length > 0 && previousTag != outboundTag) await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, previousTag, ct);
+            return false;
+        }
+        plan["hybrid_relay_selected_tag"] = next; plan["selected_outbound_tag"] = outboundTag; return true;
+    }
+
+    /// Port of `selector_api.select_outbound_when_ready`: PUT /proxies/<selector> {"name": tag}; a refused connection or a timeout means the control plane is not ready yet and is retried until the window ends;
+    /// an HTTP answer is authoritative and is never retried (the core is ready and refused the target: a restart cannot repair an invalid member).
+    public static async Task SelectOutboundAsync(int clashApiPort, string selector, string tag, CancellationToken ct, double windowSeconds = 12.0)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1) }; var deadline = DateTime.UtcNow.AddSeconds(windowSeconds); string last = "";
+        while (true)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{clashApiPort}/proxies/{Uri.EscapeDataString(selector)}") { Content = new StringContent(new JsonObject { ["name"] = tag }.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+                using var reply = await http.SendAsync(request, ct); if ((int)reply.StatusCode is >= 200 and < 300) return;
+                throw new SessionException("StartFailed", $"sing-box не принял выбранный сервер пула: HTTP {(int)reply.StatusCode}", Array.Empty<string>());
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { last = e.Message; }
+            if (DateTime.UtcNow >= deadline) throw new SessionException("NotReady", "sing-box не отвечает на выбор сервера пула: " + last, Array.Empty<string>());
+            await Task.Delay(250, ct);
+        }
+    }
+
+    /// The native core that owns the protocol, up and ready (its loopback relay accepts connections).
+    async Task StartSidecarAsync(JsonObject plan, string outcome, CancellationToken ct)
+    {
+        ManagedProcess sidecar;
+        switch (outcome)
+        {
+            case "hybrid_xray_sidecar":
+            {
+                // The pool holds every Xray server of the library: the core stops parsing at the first outbound it cannot build and names its tag. That server is taken out and the start is repeated
+                // (up to six times); what was refused is reported in `PrunedOutboundTags` so the caller keeps it out of the next pool.
+                var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!;
+                for (int attempt = 0; ; attempt++)
+                {
+                    sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", config)); _xray = sidecar;
+                    try { await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct); break; }
+                    catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException)
+                    {
+                        await Task.Delay(100, ct);   // the last lines of the core may still be on their way from the pipe
+                        var tag = XrayControl.FailedOutboundTag(sidecar.Log.Tail(80));
+                        if (tag.Length == 0 || attempt >= XrayControl.MaxPoolPruneRetries || !XrayControl.Prune(config, tag)) throw;
+                        _pruned.Add(tag); await Discard(sidecar);
+                        Emit("log", $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
+                    }
+                }
+                break;
+            }
+            case "hysteria_sidecar": await StartHysteriaAsync(plan["hysteria_sidecar"]!.AsObject(), ct); break;
+            case "naive_sidecar": await StartNaiveAsync(plan["naive_sidecar"]!.AsObject(), ct); break;
+            case "native_singbox": break;   // sing-box owns the protocol itself: there is no sidecar to start
+            default: await StartAmneziaAsync(plan["amnezia_sidecar"]!.AsObject(), ct); break;
+        }
+    }
+
+    /// The official Hysteria client resolves the server name with the system DNS, which on a network that forges answers gives "no such host" or a foreign address.
+    /// The trusted address goes into the client's server URI, the name stays in the SNI so the certificate is still checked against it.
+    /// `ipv6First` puts the IPv6 address first (the caller then watches the window and restarts over IPv4); `retryAddress` is the address of the second attempt.
+    async Task<(JsonNode Config, AddressPin? Pin)> PinHysteriaServerAsync(JsonObject config, CancellationToken ct, bool ipv6First = false, string? retryAddress = null)
+    {
+        if (dns is null || config["server"]?.ToString() is not { Length: > 0 } server) return (config, null);
+        var host = Kvn.Import.UrlSplit.Parse(server).Hostname; if (string.IsNullOrEmpty(host) || System.Net.IPAddress.TryParse(host, out _)) return (config, null);
+        try
+        {
+            var resolved = await dns.ResolveAsync(host, ct: ct); if (resolved.Source == "system" || resolved.Addresses.Count == 0) return (config, null);
+            var ordered = ServerFamily.OrderAddresses(host, OfStrictFamily(host, resolved.Addresses), ipv6First || StrictFamily == 6, ServerFamily.Memory).ToList();
+            var address = retryAddress is not null && ordered.Contains(retryAddress) ? retryAddress : ordered.First();
+            var pinned = (JsonObject)config.DeepClone(); var tls = pinned["tls"] as JsonObject ?? new JsonObject(); pinned["tls"] = tls; tls.TryAdd("sni", host);
+            pinned["server"] = ServerFamily.ReplaceServerHost(server, address);
+            Emit("log", $"[hysteria][stage=resolve] адрес сервера из доверенного DNS ({resolved.Source}), {(address.Contains(':') ? "IPv6" : "IPv4")}");
+            return (pinned, new AddressPin(host.ToLowerInvariant(), address, ordered, resolved.Source));
+        }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return (config, null); }
+    }
+
+    /// How long the first request through the Hysteria2 relay gets (the QUIC handshake happens on it: the client is lazy).
+    public static readonly TimeSpan DefaultHysteriaReadyWait = TimeSpan.FromSeconds(15);
+    /// The wait of THIS connect: the supervisor shortens it while another line can be tried (the same rule as `NaiveReadyWait`).
+    public TimeSpan HysteriaReadyWait { get; set; } = DefaultHysteriaReadyWait;
+
+    /// The official Hysteria client as a loopback SOCKS5 helper. Its listener opens at once and the server is only contacted on the first request, so
+    /// ready = one HTTPS request through the relay reached the internet (proves the server, the password and the path, like the Python manager's functional
+    /// readiness). With «IPv6 first» the trusted IPv6 address is pinned first and a server silent over it for `Ipv6FamilyWindow` is tried over IPv4.
+    async Task StartHysteriaAsync(JsonObject sc, CancellationToken ct)
+    {
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
+        string? retryAddress = null; (string Host, string Address)? failedFamily = null; PinnedFamily = null;
+        while (true)
+        {
+            var (config, pin) = await PinHysteriaServerAsync(sc["config"]!.AsObject(), ct, Ipv6First, retryAddress);
+            var cfg = Write("hysteria.json", config);
+            var proc = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
+            await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
+            string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null && StrictFamily is null ? other : null;
+            var errors = new Dictionary<string, string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); int turn = 0; bool retry = false;
+            while (clock.Elapsed < HysteriaReadyWait)
+            {
+                if (proc.Exited.IsCompleted) throw new CoreExitedException("Hysteria", proc.Exited.Result);
+                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
+                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                if (outcome is null)
+                {
+                    // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
+                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    Emit("log", $"[hysteria][stage=functional_ready] первый запрос через сервер прошёл за {clock.ElapsedMilliseconds} мс");
+                    return;
+                }
+                errors[host] = outcome;
+                if (fallback is not null && clock.Elapsed + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                await Task.Delay(1000, ct);
+            }
+            if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {HysteriaReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер Hysteria: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+            failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
+            Emit("log", $"[hysteria][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
+            await Discard(proc);
+        }
+    }
+
+    /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
+    /// expired key must not hold a connect for over a minute with no word).
+    public static readonly TimeSpan DefaultNaiveReadyWait = TimeSpan.FromSeconds(25);
+    /// The wait of THIS connect: the supervisor shortens it (owner 2026-11-29, «the same rule at start») when another line can be tried, so a line that answers nothing is left in seconds and not after the full wait.
+    public TimeSpan NaiveReadyWait { get; set; } = DefaultNaiveReadyWait;
+    static readonly (string Host, string Path)[] HttpsEndpoints = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };
+
+    /// The stock naive client as a loopback SOCKS5 helper. Its config holds the key's secret, so the file exists only while the process starts
+    /// (naive reads it at launch) and is deleted as soon as the relay listens or the start fails. Ready = one HTTPS request through naive reached
+    /// the internet, which proves the key is accepted and the path works (a bare listener proves neither).
+    async Task StartNaiveAsync(JsonObject sc, CancellationToken ct)
+    {
+        var baseConfig = (JsonObject)sc["config"]!.DeepClone(); baseConfig.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString();
+        string serverHost = sc["server_host"]?.ToString() ?? ""; AddressPin? pin = null; string? retryAddress = null; (string Host, string Address)? failedFamily = null;
+        PinnedFamily = null;
+        while (true)
+        {
+            var config = (JsonObject)baseConfig.DeepClone();
+            // The server's address from the trusted DoH goes to naive as `host-resolver-rules` (Chromium's `MAP name ip` keeps the SNI and the certificate check);
+            // without a trusted answer, or for an IPv6-only server with «IPv6 first» off, naive resolves the name itself. With «IPv6 first» the IPv6 address goes
+            // first (unless the memory says this name answered over IPv4 or not over IPv6) and a silent IPv6 is left for IPv4 after `Ipv6FamilyWindow`.
+            pin = await PinNaiveAddressAsync(serverHost, retryAddress, ct);
+            if (pin is not null)
+            {
+                config["host-resolver-rules"] = $"MAP {pin.Host} {(pin.IsV6 ? $"[{pin.Address}]" : pin.Address)}";
+                Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({pin.Source}), {(pin.IsV6 ? "IPv6" : "IPv4")}");
+            }
+            var cfg = Write("naive.json", config); ManagedProcess proc;
+            try
+            {
+                proc = Launch("naive", bundle.Naive, cfg);
+                await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
+            }
+            finally { try { File.Delete(cfg); } catch (IOException) { } }
+            string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
+            var errors = new Dictionary<string, string>(); var started = DateTime.UtcNow; var deadline = started + NaiveReadyWait; int turn = 0; bool retry = false;
+            while (DateTime.UtcNow < deadline)
+            {
+                if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
+                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
+                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                if (outcome is null)
+                {
+                    // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
+                    // so a wrong key never marks IPv6 as dead.
+                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
+                    return;
+                }
+                errors[host] = outcome;
+                // The next probe would start after the 1 s pause: give up on this family when that is past the window.
+                if (fallback is not null && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                await Task.Delay(1000, ct);
+            }
+            if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
+            failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
+            Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
+            await Discard(proc);
+        }
+    }
+
+    /// The trusted address naive is pinned to for this attempt, or null (nothing pinned: the name is left for naive to resolve).
+    async Task<AddressPin?> PinNaiveAddressAsync(string serverHost, string? retryAddress, CancellationToken ct)
+    {
+        if (dns is null || serverHost.Length == 0 || System.Net.IPAddress.TryParse(serverHost, out _)) return null;   // an address given as a literal needs no pin (a strict family with a literal of the other family is checked by the caller's plan)
+        try
+        {
+            var resolved = await dns.ResolveAsync(serverHost, ct: ct);
+            if (resolved.Source == "system") { if (StrictFamily is { } sf) throw new SessionException("FamilyUnavailable", $"Только IPv{sf}: адрес сервера не удалось узнать через доверенный DNS, а без него семейство не закрепить", Array.Empty<string>()); return null; }
+            var pin = ServerFamily.Pin(serverHost, OfStrictFamily(serverHost, resolved.Addresses), Ipv6First || StrictFamily == 6, retryAddress, ServerFamily.Memory);
+            return pin is null ? null : pin with { Source = resolved.Source };
+        }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return null; }
+    }
+
+    /// «IPv6 first»: the trusted IPv6 address is pinned first and a server that does not answer over it in this long is tried over IPv4 (the Hysteria2 helper uses the same window).
+    public static readonly TimeSpan Ipv6FamilyWindow = TimeSpan.FromSeconds(4);
+    /// The network has IPv6 and the setting is on: the app's own pinned addresses (Naive, Hysteria, Amnezia) try IPv6 first, like the cores' own race.
+    public bool Ipv6First { get; init; }
+    /// «Только IPv4» (4) / «Только IPv6» (6): the app-pinned helpers (Naive, Hysteria, Amnezia) get an address of THAT family only, never the other one, and a server with no such address is refused with a plain message. No fallback, no write to the family memory.
+    public int? StrictFamily { get; init; }
+    /// The addresses of the strict family (all of them when not strict); a server that has none is a refusal that names the family.
+    IEnumerable<string> OfStrictFamily(string host, IEnumerable<string> addresses)
+    {
+        if (StrictFamily is not { } f) return addresses;
+        var list = addresses.Where(a => System.Net.IPAddress.TryParse(a, out var ip) && (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 6 : 4) == f).ToList();
+        if (list.Count == 0) throw new SessionException("FamilyUnavailable", $"Только IPv{f}: у сервера нет адреса IPv{f} ({(f == 6 ? "в DNS нет записи AAAA" : "в DNS нет записи A")}), подключиться по другому семейству в этом режиме нельзя", Array.Empty<string>());
+        return list;
+    }
+    /// The family (4 or 6) of the address the connection to the server is pinned to, or null when the app did not pin one.
+    public int? PinnedFamily { get; private set; }
+
+    /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
+    public static readonly TimeSpan DefaultAmneziaHandshakeWait = TimeSpan.FromSeconds(12);
+    /// The wait of THIS connect for the WireGuard handshake: shortened by the supervisor while another line can be tried (the same rule as `NaiveReadyWait`).
+    public TimeSpan AmneziaHandshakeWait { get; set; } = DefaultAmneziaHandshakeWait;
+
+    /// zapret-amnezia.exe: the config goes to its stdin as one JSON line, it answers with JSON-line events; the loopback SOCKS5 relay is its front.
+    async Task StartAmneziaAsync(JsonObject sc, CancellationToken ct)
+    {
+        var payload = (JsonObject)sc["config"]!.DeepClone();
+        int relayPort = sc["relay_port"]!.GetValue<int>(); string user = sc["relay_username"]!.ToString(), pass = sc["relay_password"]!.ToString(), targetRef = sc["context"]?["ref"]?.ToString() ?? "";
+        const int session = 1, target = 1;
+        // Peer names become addresses before the core starts: the core would ask the physical adapter's plain DNS, which providers intercept and spoof.
+        // The trusted path first (DoH by IP, then the system resolver, then the remembered address); a name that stays unresolved is left to the core.
+        string? firstV4 = null, raceHost = null; PinnedFamily = null;
+        var peers = (payload["endpoint"]?["peers"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+        // The race of the first handshake over both families (the helper's `race_address`) only for a single peer, like the helper itself checks.
+        bool race = Ipv6First && peers.Count == 1;
+        foreach (var peer in peers)
+        {
+            var host = peer["address"]?.ToString()?.Trim() ?? ""; if (host.Length == 0) continue;
+            if (!System.Net.IPAddress.TryParse(host, out var literal))
+            {
+                try
+                {
+                    using var dnsCts = CancellationTokenSource.CreateLinkedTokenSource(ct); dnsCts.CancelAfter(TimeSpan.FromSeconds(8));
+                    IEnumerable<string> found = dns is not null ? (await dns.ResolveAsync(host, ct: dnsCts.Token)).Addresses
+                        : (await System.Net.Dns.GetHostAddressesAsync(host, dnsCts.Token)).Select(a => a.ToString());
+                    var ordered = ServerFamily.OrderAddresses(host, OfStrictFamily(host, found), race || StrictFamily == 6, ServerFamily.Memory).ToList();
+                    if (ordered.Count == 0) continue; peer["address"] = ordered[0]; literal = System.Net.IPAddress.Parse(ordered[0]);
+                    if (race && ServerFamily.OtherFamily(ordered, ordered[0]) is { } other) { peer["race_address"] = other; raceHost = host; if (firstV4 is null && !other.Contains(':')) firstV4 = other; }
+                }
+                catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { continue; }
+            }
+            if (firstV4 is null && literal.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) firstV4 = literal.ToString();
+        }
+        var uplink = await PhysicalUplink.ResolveAsync(firstV4, ct: ct);
+        payload["interface_index"] = uplink.InterfaceIndex; payload["bootstrap_dns"] = new JsonArray(uplink.Dns.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray());
+        payload["session_generation"] = session; payload["target_generation"] = target; payload["target_ref"] = targetRef;
+
+        var reader = new AmneziaEventReader(session, target, targetRef);
+        var relayReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handshake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proc = Launch("amnezia", bundle.Amnezia, true);
+        proc.Line += (_, line) =>
+        {
+            var e = reader.Read(line); if (e is null) return;
+            switch (e.Kind)
+            {
+                case AmneziaEventKind.RelayReady: relayReady.TrySetResult(); break;
+                case AmneziaEventKind.AddressFamily:
+                {
+                    int answered = e.Json is not null && e.Json.TryGetPropertyValue("family", out var fv) && fv is JsonValue fval && fval.TryGetValue<int>(out var fam) ? fam : 0;
+                    if (answered is not (4 or 6)) break;
+                    PinnedFamily = answered; Emit("log", $"[amnezia][stage=address_family] сервер ответил по {(answered == 6 ? "IPv6" : "IPv4")}, оставлено на этот сеанс");
+                    if (raceHost is not null) ServerFamily.Memory.Succeeded(raceHost, answered); break;
+                }
+                case AmneziaEventKind.Stats: if (AmneziaEventReader.HandshakeDone(e)) handshake.TrySetResult(); break;
+                case AmneziaEventKind.Fatal or AmneziaEventKind.HandshakeFailed: failed.TrySetResult($"[stage={e.Stage}] {e.Raw}"); break;
+            }
+        };
+        await proc.WriteLineAsync(payload.ToJsonString());   // the config holds the private key: it never touches the disk
+        async Task Await(Task what, TimeSpan limit, string label)
+        {
+            var done = await Task.WhenAny(what, failed.Task, proc.Exited, Task.Delay(limit, ct)); ct.ThrowIfCancellationRequested();
+            if (done == what) return;
+            if (done == failed.Task) throw new SessionException("CoreError", "Amnezia: " + failed.Task.Result, proc.Log.Tail(8).ToArray());
+            if (done == proc.Exited) throw new CoreExitedException("Amnezia", proc.Exited.Result);
+            throw new ReadinessTimeoutException(label, limit);
+        }
+        await Await(relayReady.Task, TimeSpan.FromSeconds(10), "Amnezia (локальный релей)");
+        await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(10), "Amnezia (SOCKS)", ct);
+        // The handshake is lazy: it starts with the first traffic, so send some. The wave only triggers it; the helper's own stats prove it.
+        foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
+            _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
+        var handshakeClock = System.Diagnostics.Stopwatch.StartNew();
+        await Await(handshake.Task, AmneziaHandshakeWait, "Amnezia (рукопожатие WireGuard)");
+        Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
+    }
+
+    /// sing-box front. In TUN mode: honour the restart gap, wait for the adapter, and retry a few times while Windows releases the previous one.
+    async Task StartFrontAsync(string configPath, int clashApiPort, CancellationToken ct)
+    {
+        int attempts = TunInterface is null ? 1 : 3;
+        for (int attempt = 1; ; attempt++)
+        {
+            if (TunInterface is not null)
+            {
+                TimeSpan wait; lock (TunGate) wait = _lastTunStopUtc + TunRestartGap - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            }
+            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", configPath, "-D", bundle.Directory);
+            try
+            {
+                using (Kvn.Domain.Tracing.Timed("подключение", "sing-box: ждём порты и API", detailMs: 0, slowMs: 8000)) {
+                await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
+                await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
+                if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
+                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct); }
+                return;
+            }
+            catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException && attempt < attempts && !ct.IsCancellationRequested)
+            {
+                Emit("retry", $"sing-box: попытка {attempt} не удалась ({e.Message}); жду освобождения TUN-адаптера");
+                await sing.StopAsync(); lock (_cores) _cores.Remove(sing); await Readiness.WaitTunGoneAsync(TunInterface!, TimeSpan.FromSeconds(10));
+                lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
+            }
+        }
+    }
+
+    /// One real HTTP request through the tunnel (the local HTTP proxy): proves the chain works end to end and measures its latency.
+    /// The UI uses it for the "connected" confirmation and as an honest ping through the tunnel.
+    public async Task<TimeSpan> ProbeAsync(string url = "http://cp.cloudflare.com/generate_204", TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{HttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
+        var clock = System.Diagnostics.Stopwatch.StartNew(); using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        if ((int)reply.StatusCode >= 400) throw new SessionException("ProbeFailed", $"Проверка через туннель: HTTP {(int)reply.StatusCode}", Tail());
+        return clock.Elapsed;
+    }
+
+    /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).
+    async Task WatchAsync(CancellationToken ct)
+    {
+        var any = await Task.WhenAny(_cores.Select(c => c.Exited.ContinueWith(_ => c, TaskScheduler.Default)));
+        if (ct.IsCancellationRequested || State != SessionState.Connected) return;
+        var dead = await any; State = SessionState.Failed; Emit("failed", $"{dead.Name} неожиданно завершился (код {dead.Exited.Result})");
+    }
+
+    async Task TearDownAsync()
+    {
+        using var teardown = Kvn.Domain.Tracing.Timed("подключение", "остановка ядер", detailMs: 0, slowMs: 3000);
+        _watchCts?.Cancel();
+        ManagedProcess[] helpers; lock (_helpers) { helpers = _helpers.ToArray(); _helpers.Clear(); }
+        ManagedProcess[] cores; lock (_cores) cores = _cores.ToArray();
+        // Every process is killed at once and all of them are waited for together: one after another a stubborn one cost its whole wait before the next was even asked (8 s to stop Naive + sing-box on the owner's PC), and a switch of server pays that every time.
+        foreach (var c in cores) c.CloseInput();   // closing stdin is the Amnezia helper's graceful stop
+        await Task.WhenAll(helpers.Concat(cores).Select(c => c.DisposeAsync().AsTask()));
+        lock (_cores) _cores.Clear(); _job?.Dispose(); _job = null;
+        if (TunInterface is not null)
+        {
+            var (gone, ms) = await Readiness.WaitTunGoneAsync(TunInterface, TimeSpan.FromSeconds(15)); lock (TunGate) _lastTunStopUtc = DateTime.UtcNow;
+            TunGoneAfterMs = gone ? ms : -1; Emit(gone ? "stop" : "warn", gone ? $"TUN-адаптер исчез через {ms} мс" : $"TUN-адаптер {TunInterface} всё ещё виден через {ms} мс");
+        }
+        try { if (Directory.Exists(runtimeDirectory)) Directory.Delete(runtimeDirectory, true); } catch (IOException) { } // configs hold secrets
+    }
+
+    public async Task StopAsync()
+    {
+        if (State == SessionState.Idle) return;
+        State = SessionState.Stopping; await TearDownAsync(); State = SessionState.Idle; Emit("stopped", "соединение остановлено");
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+}

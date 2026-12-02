@@ -1,50 +1,5 @@
-# Python
+bin/
+obj/
+*.user
 __pycache__/
 *.pyc
-*.pyo
-.venv/
-.cache/
-
-# PyInstaller
-build/
-dist/
-*.spec
-
-# Core binaries (downloaded by CI)
-core/
-
-# App data
-data/*
-!data/templates/
-!data/templates/**
-!data/routing/
-!data/routing/**
-
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# OS
-Thumbs.db
-desktop.ini
-.DS_Store
-
-# Logs
-*.log
-
-# Archives
-*.zip
-/.claude
-/docs/changelog
-/.agent
-/.codex
-CLAUDE.md
-HANDOFF.md
-sing-box.md
-cache.db
-
-# Generated GeoIP payload (prepared only by build tooling)
-/assets/geoip/
-/bridge-payload/

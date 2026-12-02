@@ -1,0 +1,485 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Kvn.Cores;
+using Kvn.Masking;
+using Kvn.Runtime;
+using Kvn.Slots;
+using Kvn.Zapret;
+namespace Kvn.Services;
+
+/// A server of the library with what the checks said about it (the slot choice reads it).
+public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null);
+
+public enum TunnelMode { Tun, Proxy }
+public enum LinkState { Off, Connecting, On, Stopping }
+
+/// The connection as the app sees it: pick a server and a mode, get a running tunnel, traffic readings, and a clean stop.
+/// Planning (template, ports, native core choice) is the runtime layer; processes are the cores layer; this class only sequences them.
+public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
+{
+    /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
+    public BootstrapDns Dns { get; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
+    readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
+    ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
+    public LinkState State { get; private set; } = LinkState.Off;
+    /// The server the running link (or the attempt) belongs to: THE source of truth for which row is highlighted. Every change is announced.
+    public StoredServer? Current { get => _current; private set { _current = value; CurrentChanged?.Invoke(value); } } StoredServer? _current;
+    public event Action<StoredServer?>? CurrentChanged;
+    public TunnelMode Mode { get; private set; }
+    public int HttpPort => _session?.HttpPort ?? 0;
+    /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
+    public string? TunInterface => _session?.TunInterface;
+    public DateTime? ConnectedAt { get; private set; }
+    /// The local SOCKS/HTTP ports of a TUN session listen on all addresses (devices of the home network use them); proxy mode always does.
+    public bool ShareLan { get; set; }
+    /// "IPv6 to the VPN server first": used only when the setting is on AND the network itself has IPv6 (else an attempt would only lose time).
+    public bool ServerIpv6First { get; set; } = true;
+    /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
+    public string StrictFamily { get; set; } = "";
+    /// Asked at every connect: true when another line can be tried, so a line that answers nothing is left sooner (the first request through a NaiveProxy key waits 5 s, the WireGuard handshake of Amnezia 8 s; the full waits otherwise). Hysteria needs no short wait: its start does not touch the server.
+    public Func<StoredServer, bool>? ShortStart { get; set; }
+    /// The short waits of a start while another line can be tried: naive/hysteria and amnezia (the person tunes them in Settings → «Автоматика»).
+    public Func<(TimeSpan Ready, TimeSpan Amnezia)>? ShortWaits { get; set; }
+    /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
+    public bool AppsIpv4Only { get; set; } = true;
+    /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
+    public event Action<StoredServer, FamilyAdviceKind>? FamilyAdviceReady;
+    /// What the setting says now: "auto" (IPv6 first), "v4" (off, or strict IPv4) or "v6".
+    public string FamilyMode => StrictFamily.Length > 0 ? StrictFamily : ServerIpv6First ? "auto" : "v4";
+    /// The local proxy ports the person chose (Settings; default 1390 SOCKS5+HTTP and 1391 HTTP) and the ports of the running session (they differ when a chosen port was busy).
+    public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
+    public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
+    public int SocksPort => _session?.SocksPort ?? 0;
+    /// Set false for tests and machines where the system proxy must stay untouched.
+    public bool ApplySystemProxy { get; set; } = true;
+    /// The person's switch «Системный прокси Windows»: off = the proxy ports still listen for programs that are set up by hand, but Windows' own proxy setting is not touched.
+    public bool SystemProxyEnabled { get; set; } = true;
+    public event Action<LinkState>? StateChanged;
+    /// The REAL stages of a connection attempt, from the start to the end: a share 0..1 that never goes back within an attempt, and the words for the stage (the row of the server, the dashboard and the tray show them).
+    public event Action<double, string>? Progress; double _stageShare;
+    readonly System.Diagnostics.Stopwatch _attemptWatch = new();
+    void Stage(double share, string text) { if (share > _stageShare) _stageShare = share; long at = _attemptWatch.ElapsedMilliseconds; Kvn.Domain.Tracing.Detail("подключение", () => $"{at} мс от начала попытки: {text} ({_stageShare:P0})"); Progress?.Invoke(_stageShare, text); }
+    public event Action<SessionEvent>? Log;
+    public event Action<TrafficSample>? Traffic;
+    /// The tunnel ended by itself (a core died): the reason, already cleaned up.
+    public event Action<string>? Dropped;
+    /// Zapret (winws2 + the rule for the selected server), if the app has one: brought to the rule of the server BEFORE any core starts, and stopped with the session.
+    public ZapretService? Zapret { get; private set; }
+    /// Something the person should read (a foreign Zapret next to ours, a conflict between Zapret and the tunnel).
+    public event Action<string>? Notice;
+    /// Our Zapret was in the way of the tunnel: its autostart must be switched off.
+    public event Action? ZapretConflict;
+    /// Masking ("Маскировка"): a connect runs a masked COPY of the server, built from the current settings (and the trial of "Подбор"). Null: no masking.
+    public MaskingRuntime? Masking { get; set; }
+    /// The WARP entry hop (owner decision 2026-11-25, default off): the folder with the account files (`warp-entry-profile.json` and its `.masque`); null = the hop is off. With it on the connection enters through Cloudflare WARP and the
+    /// provider never sees the server address.
+    public string? WarpDirectory { get; set; }
+    WarpHopHealth? _hop; readonly System.Diagnostics.Stopwatch _hopClock = new();
+    /// The WARP folder of THIS connect: null when the setting is off or the hop is suspended for this start (no account could be registered directly).
+    string? _warpActive; bool _registerWarpViaVpn; DateTime _warpDirectFailedAt = DateTime.MinValue;
+    public static readonly TimeSpan WarpDirectRetry = TimeSpan.FromSeconds(600), WarpMasqueBudget = TimeSpan.FromSeconds(12);
+    /// The account was registered through the running VPN: the connection has to restart so that it enters through the hop.
+    public event Action? WarpAccountRegistered;
+    /// A connect attempt ended (connected, failed or cancelled): the facts the client reports are made of.
+    public event Action<Kvn.Services.Reports.ConnectAttempt>? Attempt;
+    /// A new connect attempt began (its number): the notice of the previous failure leaves the screen.
+    public event Action<int>? AttemptStarted;
+    int _attemptNumber;
+    /// TEST AID for the CPU measurements (KVN_PERF_BISECT, never set in a normal run): T = no traffic stream, P = no per-program traffic polling.
+    static readonly string Bisect = Environment.GetEnvironmentVariable("KVN_PERF_BISECT") ?? "";
+    /// Core error lines of the whole run, for the support archive.
+    public Kvn.Cores.RuntimeErrors.Journal ErrorJournal { get; } = new();
+    /// Test seam: how the direct routes reach the API (null: the real ones). A test makes them fail like a provider that resets the request; the registration through the VPN stays real.
+    public WarpRequester? WarpDirectRequester { get; set; }
+    public const string WarpDirectFailed = "Не удалось зарегистрировать аккаунт WARP напрямую: провайдер блокирует запрос. Это подключение идёт без входа через WARP, адрес сервера на этот раз виден провайдеру. После подключения аккаунт будет зарегистрирован через VPN, и вход через WARP включится сам.";
+    public const string WarpViaVpnFailed = "Аккаунт WARP не удалось зарегистрировать и через VPN: подключение работает без входа через WARP. Попытка повторится при следующем подключении.";
+
+    /// The API host's addresses from the trusted DoH, asked only when a route is really tried (a worker thread, like Python's `resolve_bootstrap`).
+    Func<IEnumerable<string>> ApiAddresses(CancellationToken ct) => () => Dns.ResolveAsync(WarpApi.Host, ct: ct).GetAwaiter().GetResult().Addresses;
+    // ---- the hop that carries nothing is given up (owner 2026-11-27, mobile network): the connection restarts without it ----
+    DateTime _warpPauseUntil = DateTime.MinValue;
+    /// After a start with the entry that carried nothing the entry is not tried on the same network for this long; traffic is checked 25 s after the connect, then every 12 s, and three silent checks give the entry up
+    /// (so that the rotation through the other address blocks and ports of the core has the time it needs on a network that cuts some of them).
+    public TimeSpan WarpPause { get; set; } = TimeSpan.FromSeconds(600); public TimeSpan WarpProbeFirst { get; set; } = TimeSpan.FromSeconds(25); public TimeSpan WarpProbeRetry { get; set; } = TimeSpan.FromSeconds(12); public const int WarpProbeFailures = 3;
+    /// Test seam: how the probe asks "does traffic cross the connection?" (the real one is one request through the local HTTP proxy).
+    public Func<int, Task<bool>> WarpTrafficProbe { get; set; } = port => WarpHopHealth.TrafficPassesThroughAsync(port);
+    public event Action? WarpHopGaveUp;
+    public const string WarpGaveUp = "Вход через WARP не заработал в этой сети: туннель WARP не пропускает трафик. Подключение перезапускается без входа, адрес сервера на этот раз виден провайдеру. Вход снова будет пробоваться через 10 минут или в другой сети.";
+    /// The network changed: a pause earned on the old one says nothing about the new one.
+    public void NetworkChanged() => _warpPauseUntil = DateTime.MinValue;
+
+    async Task WatchWarpAsync(int port, StoredServer server, CancellationToken ct)
+    {
+        try
+        {
+            if (port <= 0) return; await Task.Delay(WarpProbeFirst, ct); int failures = 0;
+            while (State == LinkState.On && ReferenceEquals(Current, server) && _hop is not null)
+            {
+                if (await WarpTrafficProbe(port)) { WarpLog("[warp-entry] проверка: трафик через вход WARP проходит"); return; }
+                if (ct.IsCancellationRequested || State != LinkState.On) return;
+                WarpLog($"[warp-entry] проверка: трафик через вход WARP не прошёл ({++failures})");
+                if (failures >= WarpProbeFailures)
+                {
+                    _warpPauseUntil = DateTime.UtcNow + WarpPause;
+                    WarpLog("[warp-entry] туннель WARP не пропускает трафик ни по одному кандидату, подключаюсь без входа через WARP"); Notice?.Invoke(WarpGaveUp); WarpHopGaveUp?.Invoke(); return;
+                }
+                await Task.Delay(WarpProbeRetry, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    void WarpLog(string text) => Log?.Invoke(new SessionEvent(DateTime.Now, "warp", text));
+
+    /// Port of `_ensure_warp_account_steps`: before planning, make sure the account files exist (owner decision 2026-11-25). Direct routes first; when every one fails this start runs WITHOUT the hop and the
+    /// account is registered through the VPN as soon as it is up. Returns the folder of the account, or null for "no hop this time".
+    async Task<string?> PrepareWarpAsync(CancellationToken ct)
+    {
+        _registerWarpViaVpn = false; if (WarpDirectory is not { Length: > 0 } dir) return null;
+        if (DateTime.UtcNow < _warpPauseUntil) { WarpLog($"[warp-entry] вход через WARP приостановлен после отказа, ещё {(int)(_warpPauseUntil - DateTime.UtcNow).TotalSeconds} с"); return null; }   // a start with the entry carried nothing a moment ago on this network
+        var profile = Path.Combine(dir, WarpDelivery.AccountFile); var clock = System.Diagnostics.Stopwatch.StartNew(); WarpOutcome outcome;
+        if (WarpDelivery.AccountFileReady(profile)) { WarpLog("[warp-entry] вход через WARP включён, аккаунт WARP готов"); outcome = new(true, "cached", "account file is there"); }
+        else if (DateTime.UtcNow - _warpDirectFailedAt < WarpDirectRetry) outcome = new(false, "skipped", "the direct routes failed a moment ago");   // do not make this connect wait for every timeout again
+        else
+        {
+            outcome = await WarpRegistration.EnsureAccountAsync(profile, ApiAddresses(ct), requester: WarpDirectRequester, ct: ct); if (!outcome.Ok) _warpDirectFailedAt = DateTime.UtcNow;
+        }
+        if (outcome.Ok)
+        {
+            if (outcome.Route != "cached") WarpLog($"[warp-entry] аккаунт WARP зарегистрирован, путь: {outcome.Route}, {clock.ElapsedMilliseconds} мс");
+            // the second account, for the MASQUE tunnel the core falls back to where WireGuard is cut: waited for a short while, a blocked API is told by the budget
+            var masqueClock = System.Diagnostics.Stopwatch.StartNew();
+            var masque = await WarpMasqueAccount.EnsureAsync(profile, ApiAddresses(ct), budget: WarpMasqueBudget, requester: WarpDirectRequester, ct: ct);
+            if (masque.Route != "cached") WarpLog(masque.Ok ? $"[warp-entry] аккаунт MASQUE готов, путь: {masque.Route}, {masque.ElapsedMs} мс" : $"[warp-entry] аккаунт MASQUE не зарегистрирован ({masque.Route}: {masque.Detail}), {masqueClock.ElapsedMilliseconds} мс");
+            if (masque.Ok) return dir;
+        }
+        else WarpLog($"[warp-entry] аккаунт WARP не зарегистрировать напрямую ({outcome.Route}: {outcome.Detail}), {clock.ElapsedMilliseconds} мс");
+        _registerWarpViaVpn = true; Notice?.Invoke(WarpDirectFailed); return null;
+    }
+
+    /// Port of `_register_warp_via_vpn_steps`: the VPN is up, so the registration request leaves from the VPN server's address. Registered once and reused for good, the MASQUE account too.
+    async Task RegisterWarpViaVpnAsync(int httpPort, StoredServer server)
+    {
+        if (WarpDirectory is not { Length: > 0 } dir) return; var profile = Path.Combine(dir, WarpDelivery.AccountFile);
+        if (httpPort <= 0) { WarpLog("[warp-entry] нет локального порта HTTP, аккаунт WARP через VPN не зарегистрировать"); return; }
+        var proxy = $"http://127.0.0.1:{httpPort}"; var ct = _connectCts?.Token ?? CancellationToken.None;
+        try
+        {
+            var outcome = await WarpRegistration.EnsureAccountAsync(profile, proxyUrl: proxy, timeout: TimeSpan.FromSeconds(20), ct: ct);
+            if (outcome.Ok) { var masque = await WarpMasqueAccount.EnsureAsync(profile, proxyUrl: proxy, timeout: TimeSpan.FromSeconds(20), budget: TimeSpan.FromSeconds(40), ct: ct); if (!masque.Ok) { WarpLog($"[warp-entry] аккаунт MASQUE через VPN не зарегистрирован ({masque.Detail})"); outcome = new(false, masque.Route, masque.Detail); } }
+            if (!outcome.Ok) { WarpLog($"[warp-entry] аккаунт WARP через VPN не зарегистрирован ({outcome.Detail})"); Notice?.Invoke(WarpViaVpnFailed); return; }
+            if (State != LinkState.On || !ReferenceEquals(Current, server)) return;   // the connection changed meanwhile: the next connect finds the account
+            WarpLog("[warp-entry] аккаунт WARP зарегистрирован через VPN, перезапускаю подключение со входом через WARP"); _warpDirectFailedAt = DateTime.MinValue; Notice?.Invoke("Аккаунт WARP зарегистрирован: подключение перезапустится со входом через WARP.");
+            WarpAccountRegistered?.Invoke();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { WarpLog($"[warp-entry] аккаунт WARP через VPN: {e.GetType().Name}"); }
+    }
+
+    // ---- service slots (docs/SERVICE_SLOTS.md): a server per service next to the main one ----
+    /// Every server a slot may use, with what the last checks said about it. Null: no slots (their selectors in the JSON then follow the main server).
+    public Func<IReadOnlyList<SlotCandidate>>? SlotCandidates { get; set; }
+    /// The user's pins: slot id -> server id.
+    public Func<IReadOnlyDictionary<string, string>>? SlotPins { get; set; }
+    /// Servers that failed for a slot (a helper that did not start, a dead YouTube cluster): the next choice skips them until the app restarts or the user pins one again.
+    public Dictionary<string, HashSet<string>> SlotFailed { get; } = new();
+    /// The slots of the running connection; null while nothing runs.
+    public SlotRuntimeService? Slots { get; private set; }
+    public event Action? SlotsChanged;
+    /// Dead YouTube cache clusters the player still repeats requests to (the tracker reads the same list of connections as the per-program traffic): true when the YouTube slot took the event, so the main server is left alone. Null: no slot logic.
+    public Func<IReadOnlyList<string>, bool>? SlotTakesDeadClusters { get; set; }
+    /// Every reading of the connections of the running tunnel (the raw Clash API answer, seconds since the connect) with the dead clusters that the slot did NOT take (null = none): the smart check feeds on it.
+    public event Action<JsonElement, double, IReadOnlyList<string>?>? ConnectionsRead;
+    DeadVideoClusterTracker? _clusters;
+
+    static string ClusterEventLine(ClusterEvent e) => e.Kind switch
+    {
+        "dead" => $"[youtube] МЁРТВЫЙ КЛАСТЕР {e.Cluster}: {e.Flows} соединений без единого байта ответа за {e.SpanSec:0} с; сброс не поможет, плеер получает тот же кластер (другой сервер получает другой)",
+        "recovered" => $"[youtube] кластер {e.Cluster} снова отвечает (был мёртв {e.SpanSec:0} с)",
+        _ => $"[youtube] кластер {e.Cluster}: тихое соединение через {e.SpanSec:0} с после здорового не засчитано ({DeadVideoClusterTracker.ExcuseReason(e.SpanSec)})",
+    };
+
+    /// One reading of the Clash API connections: the tracker of dead YouTube clusters, then everyone who reads the connections.
+    void ObserveClusters(JsonElement root, double seconds, CancellationToken ct)
+    {
+        var tracker = _clusters; if (tracker is null) return;
+        // Only the connections of a YouTube video host become tree nodes (the tracker looks at no other, so the result is the same as with the whole list): a list of thousands of connections used to be built as a node tree every two seconds
+        var connections = new List<JsonNode?>();
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("connections", out var all) && all.ValueKind == JsonValueKind.Array)
+            foreach (var c in all.EnumerateArray()) if (MentionsVideoHost(c)) connections.Add(JsonNode.Parse(c.GetRawText()));
+        foreach (var e in tracker.Observe(seconds, connections)) Log?.Invoke(new SessionEvent(DateTime.Now, "youtube", ClusterEventLine(e)));
+        var active = tracker.ActiveDead(seconds); IReadOnlyList<string>? open = active.Count == 0 ? null : active;
+        if (open is not null && SlotTakesDeadClusters is { } takes && takes(open)) open = null;   // with the YouTube slot ticked the slot moves, not the main server
+        ConnectionsRead?.Invoke(root, seconds, open);
+    }
+    static bool MentionsVideoHost(JsonElement connection)
+    {
+        if (connection.ValueKind != JsonValueKind.Object || !connection.TryGetProperty("metadata", out var meta) || meta.ValueKind != JsonValueKind.Object) return false;
+        foreach (var key in new[] { "host", "sniffHost" }) if (meta.TryGetProperty(key, out var h) && h.ValueKind == JsonValueKind.String && h.GetString() is { } s && s.Contains("googlevideo", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+    public IReadOnlyList<SlotRuntimePlan> SlotPlans { get; private set; } = Array.Empty<SlotRuntimePlan>();
+    /// The nodes the running slots may be moved to (by server id).
+    public IReadOnlyDictionary<string, PlanNode>? SlotNodes { get; private set; }
+    string HelperExecutable(Kvn.Domain.ProtocolCore core, string slotId) => Path.GetFullPath(Path.Combine(paths.SlotHelperDirectory, $"{(core == Kvn.Domain.ProtocolCore.Hysteria ? "hysteria" : "xray")}-slot-{slotId}.exe"));
+    public static SlotNode ToSlotNode(SlotCandidate c) => new(c.Server.Id, c.Server.Server, PlanNode.From(c.Server.ToImported(), c.Server.Id).Core, c.IsAlive, c.SpeedMbps, c.PingMs);
+    /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
+    public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
+    JsonObject? _plan;
+    /// The history of traffic: a session is opened when the tunnel comes up and closed when it ends; the traffic of each program is written into it every two seconds.
+    public TrafficHistory? History { get; set; }
+    /// The programs' traffic of the running session, every two seconds (the list is the whole session so far).
+    public event Action<IReadOnlyList<ProcessTrafficSnapshot>>? ProcessStats;
+    public void AttachZapret(ZapretService zapret)
+    {
+        Zapret = zapret;
+        zapret.RuleLost += why => { if (State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(why); }); };   // fail closed: no tunnel without the rule it depends on
+        zapret.Notice += text => Notice?.Invoke(text);
+    }
+    /// Does the control site open by the ordinary path? In TUN mode that path is the tunnel.
+    static async Task<bool> TunnelOpensAsync()
+    {
+        try { using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5) }) { Timeout = TimeSpan.FromSeconds(6) }; using var r = await http.GetAsync("https://www.gstatic.com/generate_204", HttpCompletionOption.ResponseHeadersRead); return (int)r.StatusCode < 500; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
+    }
+    /// Timing of the stop, written straight from the worker thread (the UI queue may be blocked while the app exits).
+    public Action<string>? Trace { get; set; }
+
+    void Set(LinkState s) { if (s != LinkState.On) SetFamily(null); State = s; StateChanged?.Invoke(s); }
+
+    /// Over which address family the connection to the server runs (4 or 6), read from what the OS shows once connected; null = unknown or not connected.
+    public int? Family { get; private set; }
+    public event Action<int?>? FamilyChanged;
+    void SetFamily(int? family) { if (Family == family) return; Family = family; FamilyChanged?.Invoke(family); }
+
+    /// The first connections of a fresh session may not be in the table yet: ask at 3 and 12 s and take the first answer, then the family does not change under the connection.
+    async Task ObserveFamilyAsync(StoredServer server, int? pinned, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var wait in new[] { 3, 9 })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(wait), ct); if (State != LinkState.On || !ReferenceEquals(Current, server)) return;
+                if (await ConnectionFamily.ObserveAsync(server.Server, pinned, Dns, ct) is { } family) {
+                    // Remembered for the ping and the next start; IPv4 only when «IPv6 first» is on, so that a setting that was off does not leave an «IPv4 worked» note
+                    // behind that would hold IPv6 back for half an hour once it is turned on.
+                    if (StrictFamily.Length == 0 && (family == 6 || ServerIpv6First)) ServerFamily.Memory.Succeeded(server.Server, family);   // a strict choice is never written into the memory the automatic mode reads
+                    SetFamily(family); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"К серверу по {ConnectionFamily.Label(family)}")); return; }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// A previous run may have died with the system proxy on: put it back before anything else.
+    public void RecoverFromCrash() => _proxy.Restore();
+
+    public async Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (State != LinkState.Off) throw new InvalidOperationException("Уже подключено");
+            Set(LinkState.Connecting); Current = server; Mode = mode; _connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct); _stageShare = 0; _attemptWatch.Restart(); Stage(0.04, "Готовлю подключение"); Log?.Invoke(new SessionEvent(DateTime.Now, "start", $"Подключаюсь к серверу «{server.Name}» ({server.Server}), попытка {_attemptNumber + 1}"));   // the NAME next to the address (the file journal masks the address): an archive is readable without guessing
+            var attemptClock = System.Diagnostics.Stopwatch.StartNew(); long attemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); int attemptNumber = Interlocked.Increment(ref _attemptNumber); AttemptStarted?.Invoke(attemptNumber);
+            ConnectionSession? session = null;
+            try
+            {
+                _warpActive = await PrepareWarpAsync(_connectCts.Token); Stage(0.10, "Читаю настройки и шаблон");
+                paths.EnsureTemplate();
+                var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
+                var bundle = new CoreBundle(paths.CoreDirectory);
+                var node = PlanNode.From(server.ToImported(), server.Id);
+                if (Masking is { } masking)
+                {
+                    var notes = new List<string>(); var masked = masking.Mask(node, notes); bool changed = !ReferenceEquals(masked, node); node = masked;
+                    var line = masking.TrialLogLine ?? MaskingRuntime.Describe(masking.Current, changed ? 1 : 0, notes); if (line is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "masking", line));
+                }
+                if (Zapret is { } zapret)
+                {
+                    if (!zapret.Available) { if (zapret.Required(node)) throw new ZapretException("Не найден winws2.exe: обход Zapret для этого сервера включён, поэтому VPN не запускается"); }
+                    else await zapret.PrepareAsync(node, _connectCts.Token);
+                }
+                Stage(0.18, "Обход и маскировка готовы");
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort) };
+                string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
+                if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
+                var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, AppsIpv4Only) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, AppsIpv4Only);
+                var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
+                if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
+                {
+                    var all = candidates(); var nodes = all.Select(ToSlotNode).ToList(); var byId = all.ToDictionary(c => c.Server.Id);
+                    var slotIds = SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!);
+                    IReadOnlySet<string> Keys(SlotNode n) { var keys = new HashSet<string>(SlotAssigner.DefaultHostKeys(n)); if (!string.IsNullOrEmpty(n.Server)) foreach (var a in env.CachedAddresses(n.Server)) keys.Add(a); return keys; }
+                    var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys);
+                    var assigned = new Dictionary<string, SlotAssigned?>();
+                    foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
+                    bool helpersAllowed = mode == TunnelMode.Tun || _warpActive is not { Length: > 0 };
+                    slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable, strict);
+                    var reasons = assignments.Where(a => a.Reason.Length > 0).ToDictionary(a => a.SlotId, a => a.Reason);
+                    slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
+                    foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
+                }
+                SlotPlans = slotPlans; Stage(0.34, "План подключения собран");
+                if (_warpActive is { Length: > 0 } warpDir)
+                {
+                    var profile = Path.Combine(warpDir, WarpDelivery.AccountFile);
+                    WarpPlan.Apply(plan, profile, mode == TunnelMode.Tun, env, slotPlans.Where(p => p.Helper is not null).Select(p => HelperExecutable(p.Helper!.Core, p.SlotId))); _hop = new WarpHopHealth(); _hopClock.Restart();
+                    Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
+                }
+                else _hop = null;
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
+                await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
+                session.FlushNoticeSummaries();
+                if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
+                _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
+                if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
+                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); _proxy.Enable("127.0.0.1", session.HttpPort); }
+                ConnectedAt = DateTime.Now;
+                if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
+                {
+                    _clusters = new DeadVideoClusterTracker();
+                    _trafficCts = new CancellationTokenSource(); var token = _trafficCts.Token; if (!Bisect.Contains('T')) _traffic = Task.Run(() => TrafficMonitor.RunAsync(clash, s => Traffic?.Invoke(s), token));
+                    History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
+                    var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (root, seconds) => ObserveClusters(root, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
+                }
+                Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
+                { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
+                    Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
+                if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }
+                if (_registerWarpViaVpn) { var vpnPort = session.HttpPort; _ = Task.Run(() => RegisterWarpViaVpnAsync(vpnPort, server)); }
+                if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
+            }
+            catch (Exception attemptError)
+            {
+                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0));
+                if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
+                if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
+                _session = null; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
+            }
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// After a failed attempt: does the server have an IPv6 address (asked over DoH, never plain DNS), and is the family setting or the network what stands in the way? Only then the person is told; the answer is a sentence, never a change of a setting.
+    async Task AdviseFamilyAsync(StoredServer server)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var resolved = await Dns.ResolveAsync(server.Server, TimeSpan.FromSeconds(3), cts.Token, allowSystem: false);
+            var kind = Kvn.Services.FamilyAdvice.Decide(FamilyMode, UplinkIpv6.Has(), Kvn.Services.FamilyAdvice.HasIpv6(resolved.Addresses));
+            Log?.Invoke(new SessionEvent(DateTime.Now, "log", kind == FamilyAdviceKind.None ? "[family] совет по семейству адреса: не нужен" : $"[family] совет по семейству адреса: {kind}"));
+            if (kind != FamilyAdviceKind.None) FamilyAdviceReady?.Invoke(server, kind);
+        }
+        catch (Exception e) when (e is OperationCanceledException or System.Net.Sockets.SocketException or IOException) { }
+    }
+
+    void OnSessionEvent(SessionEvent e)
+    {
+        Log?.Invoke(e);
+        if (State == LinkState.Connecting) { if (e.Kind == "start") Stage(Math.Min(0.76, _stageShare + 0.12), e.Text); else if (e.Kind == "connected") Stage(0.80, "Соединение поднято, проверяю связь"); }
+        if (_hop is { } hop && e.Kind == "log")
+        {
+            if (hop.Timeline(e.Text, _hopClock.Elapsed.TotalSeconds) is { } step) Log?.Invoke(new SessionEvent(DateTime.Now, "warp", "[warp-entry] " + step));
+            if (hop.Observe(e.Text) is { } warning) Notice?.Invoke(warning);
+        }
+        if (e.Kind == "failed" && State == LinkState.On) _ = Task.Run(async () => { await DisconnectAsync(); Dropped?.Invoke(e.Text); });
+    }
+
+    /// The system proxy goes back first and synchronously: a dead proxy left behind is the worst failure (the user has no internet), so nothing may stand in front of it.
+    public void RestoreSystemProxy() { if (ApplySystemProxy) _proxy.Restore(); }
+
+    /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
+    public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
+
+    async Task DisconnectCoreAsync()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew(); void T(string s) => Trace?.Invoke($"стоп: {s} ({clock.ElapsedMilliseconds} мс)");
+        _connectCts?.Cancel();
+        await _gate.WaitAsync(); T("замок взят");
+        try
+        {
+            if (_session is null) { if (State != LinkState.Off) Set(LinkState.Off); return; }
+            Set(LinkState.Stopping);
+            _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; if (_processes is not null) await _processes; } catch { } _trafficCts = null; _traffic = null; _processes = null; History?.EndSession(); T("счётчик трафика остановлен");
+            if (ApplySystemProxy) _proxy.Restore();
+            var s = _session; _session = null; s.Event -= OnSessionEvent; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); await s.DisposeAsync(); T("ядра остановлены");
+            Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// Starts the helpers of the slots and pins their selectors. A slot never fails the main connection: whatever goes wrong here is a line in the log and the slot follows the main server.
+    async Task StartSlotsAsync(ConnectionSession session, JsonObject plan, IReadOnlyList<SlotRuntimePlan> plans, int clash, string mainId, Dictionary<string, PlanNode> nodes, TunnelMode mode, CancellationToken ct)
+    {
+        var providerTags = new Dictionary<string, string>(); if (plan["provider_payload"] is not null && plan["selector_tags"] is JsonObject tags) foreach (var kv in tags) providerTags[kv.Key] = kv.Value!.ToString();
+        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || _warpActive is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n);
+        slots.Log += text => Log?.Invoke(new SessionEvent(DateTime.Now, "slots", text)); slots.Changed += () => SlotsChanged?.Invoke();
+        slots.HelperFailed += (slot, node) => { lock (SlotFailed) { if (!SlotFailed.TryGetValue(slot, out var set)) SlotFailed[slot] = set = new(); set.Add(node); } };
+        Slots = slots; SlotNodes = nodes;
+        try { using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(TimeSpan.FromSeconds(60)); await slots.StartAsync(id => nodes.GetValueOrDefault(id), limit.Token); }
+        catch (Exception e) when (e is OperationCanceledException or SessionException or IOException or InvalidOperationException) { if (ct.IsCancellationRequested) throw; Log?.Invoke(new SessionEvent(DateTime.Now, "slots", $"[slots] запуск сервисов прерван: {e.Message}")); }
+    }
+
+    // ---- the Xray pool: servers the core refused stay out of the pool until their settings change (port of `_xray_pool_quarantine`) ----
+    readonly Dictionary<string, string> _xrayQuarantine = new();   // server id -> hash of the outbound that was refused
+    static string OutboundHash(StoredServer x) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(x.OutboundJson)));
+    bool XrayQuarantined(StoredServer x)
+    {
+        lock (_xrayQuarantine)
+        {
+            if (!_xrayQuarantine.TryGetValue(x.Id, out var hash)) return false;
+            if (hash == OutboundHash(x)) return true;
+            _xrayQuarantine.Remove(x.Id); return false;   // the server was edited or refreshed: it may be tried again
+        }
+    }
+
+    /// The core refused these pool servers at the start: they are quarantined and taken out of the plan. Throws when the refused one is the selected server (the person is told which).
+    void QuarantineRefused(JsonObject plan, IReadOnlyList<string> tags, StoredServer selected)
+    {
+        var byTag = new Dictionary<string, string>(); if (plan["selector_tags"] is JsonObject all) foreach (var kv in all) byTag[kv.Value!.ToString()] = kv.Key;
+        var servers = PoolProvider?.Invoke().ToDictionary(x => x.Id) ?? new(); var names = new List<string>(); bool selectedRefused = false;
+        foreach (var tag in tags)
+        {
+            if (!byTag.TryGetValue(tag, out var id)) continue;
+            if (servers.TryGetValue(id, out var refused)) lock (_xrayQuarantine) _xrayQuarantine[id] = OutboundHash(refused); else if (id == selected.Id) lock (_xrayQuarantine) _xrayQuarantine[id] = OutboundHash(selected);
+            names.Add(servers.TryGetValue(id, out var r) ? (r.Name.Length > 0 ? r.Name : id) : id);
+            ((JsonObject)plan["selector_tags"]!).Remove(id); if (plan["xray_sidecar"]?["outbound_pool_tags"] is JsonObject pool) pool.Remove(id);
+            if (id == selected.Id) selectedRefused = true;
+        }
+        if (names.Count == 0) return;
+        Log?.Invoke(new SessionEvent(DateTime.Now, "xray-pool", $"[xray-pool] ядро Xray не приняло серверы, они убраны из пула: {string.Join(", ", names.Take(5))}" + (names.Count > 5 ? $" и ещё {names.Count - 5}" : "")));
+        if (selectedRefused) throw new ArgumentException($"Xray не принял выбранный сервер «{selected.Name}»: его настройки не подходят текущему ядру. Выберите другой сервер или обновите подписку.");
+    }
+
+    /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front,
+    /// the session has no switchable pool, or a Zapret rule is in play: the new server's rule needs the full path). Two paths: the sing-box selector of its own pool (one Clash API call), and the Xray pool
+    /// (the balancer is pinned to the other server and sing-box moves to the other relay, see `ConnectionSession.SwitchXrayPoolAsync`).
+    public async Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default)
+    {
+        if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
+        if (Zapret is { } z && !z.IdleForSwitch) return false;
+        try
+        {
+            switch (_plan["outcome"]?.ToString())
+            {
+                case "native_singbox": await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0); break;
+                case "hybrid_xray_sidecar":
+                    var previous = Current is { } now && tags[now.Id] is { } was ? was.ToString() : "";
+                    if (!await _session.SwitchXrayPoolAsync(_plan, tag.ToString(), previous, ct)) return false;
+                    break;
+                default: return false;
+            }
+        }
+        catch (SessionException) { return false; }
+        Current = server; return true;
+    }
+
+    /// One real request through the running tunnel (the "ping" of the connected server).
+    public Task<TimeSpan> ProbeAsync(CancellationToken ct = default, TimeSpan? timeout = null) => (_session ?? throw new InvalidOperationException("Не подключено")).ProbeAsync(timeout: timeout, ct: ct);
+
+    public async ValueTask DisposeAsync() { await DisconnectAsync(); }
+}

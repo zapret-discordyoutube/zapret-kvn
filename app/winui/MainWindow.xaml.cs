@@ -1,0 +1,664 @@
+using Kvn.Core; using Kvn.Ui; using Kvn.Tray;
+using Microsoft.UI.Xaml; using Microsoft.UI.Xaml.Controls; using Microsoft.UI.Xaml.Input; using Microsoft.UI.Xaml.Media;
+using Windows.Foundation; using Windows.Graphics; using Windows.Graphics.Imaging; using Windows.Storage.Streams;
+using System.Runtime.InteropServices.WindowsRuntime;
+namespace Spike;
+
+public sealed partial class MainWindow : Window
+{
+    readonly Stack<string> _back = new(); bool _goingBack;
+    readonly MainVM _vm; readonly Dictionary<string, FrameworkElement> _pages = new(); readonly TrayIcon _tray = new(); bool _exiting; string _key = "";
+    readonly string[] _args = Environment.GetCommandLineArgs();
+    string? Arg(string n) { int i = Array.IndexOf(_args, n); return i >= 0 && i + 1 < _args.Length ? _args[i + 1] : null; }
+    public Grid RootGrid => Root;
+
+    public MainWindow()
+    {
+        InitializeComponent(); Title = "Zapret KVN"; try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
+        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        foreach (var n in Kvn.Ui.Nav.Items)
+        {
+            var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
+            // the tabs of a section are its nested items in the side menu (the tab row on top is gone)
+            if (n.Tabs is { Length: > 1 }) foreach (var tab in n.Tabs) item.MenuItems.Add(new NavigationViewItem { Content = tab.Title, Tag = n.Key + "/" + tab.Key });
+            NavView.MenuItems.Add(item);   // one list for every section: the footer area of the NavigationView is a small scroll box of its own, and «Настройки» opened there showed two of its items behind a scrollbar although the pane had plenty of room
+        }
+        NavView.SelectionChanged += (_, e) =>
+        {
+            if (e.SelectedItem is not NavigationViewItem i) return; var parts = ((string)i.Tag).Split('/'); var t = parts.Length > 1 ? parts[1] : _pendingTab; _pendingTab = null;
+            if (parts.Length == 1 && i.MenuItems.Count > 0)
+            {
+                // a section with tabs was chosen: show the tab it was on (the first one at the start), as the selected nested item
+                i.IsExpanded = true; var current = t ?? (_pages.TryGetValue(parts[0], out var pg) && pg is Kvn.Ui.Controls.TabHost th ? th.CurrentTab : "");
+                var child = i.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => ((string)c.Tag).EndsWith("/" + current)) ?? i.MenuItems.OfType<NavigationViewItem>().First(); NavView.SelectedItem = child; return;
+            }
+            Go(parts[0], t);
+        };
+        // A section with sub-pages is OPEN whenever the person is inside it, and a click on its name opens it (it never closes it): the sub-pages must always be one click away (owner, 2026-11-29).
+        NavigationViewItem? SectionOf(object? sel) => sel is not NavigationViewItem it ? null : NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(x => ReferenceEquals(x, it) || x.MenuItems.Contains(it));
+        void KeepSectionOpen() { if (SectionOf(NavView.SelectedItem) is { } sec && sec.MenuItems.Count > 0 && !sec.IsExpanded) sec.IsExpanded = true; }
+        NavView.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(KeepSectionOpen);
+        NavView.ItemInvoked += (_, e) => { if (e.InvokedItemContainer is NavigationViewItem inv && inv.MenuItems.Count > 0 && !((string)inv.Tag).Contains('/')) { inv.IsExpanded = true; DispatcherQueue.TryEnqueue(() => inv.IsExpanded = true); } };
+        NavView.Collapsed += (_, e) => { if (e.CollapsedItemContainer is NavigationViewItem closed && ReferenceEquals(SectionOf(NavView.SelectedItem), closed)) DispatcherQueue.TryEnqueue(() => closed.IsExpanded = true); };
+        SetupSearch();
+        ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+        bool win11 = Environment.OSVersion.Version.Build >= 22000;
+        if (win11) { try { SystemBackdrop = new MicaBackdrop(); Root.Background = null; } catch { } }
+        ApplyTheme(Arg("--theme") is { } t ? (t == "dark" ? 2 : 1) : _vm.Cfg.ThemeIndex);
+        _vm.Cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.ThemeIndex)) ApplyTheme(_vm.Cfg.ThemeIndex); if (e.PropertyName is nameof(Settings.AccentFollowsSystem) or nameof(Settings.AccentHex)) ApplyAccent(); };
+        if (!_vm.Cfg.AccentFollowsSystem) Root.Loaded += (_, _) => ApplyAccent();
+        _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
+        _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
+        _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
+        // the system file picker for the state file of the old app (the app runs elevated: where the picker does not open, the person types or pastes the path, and the page says so)
+        _vm.PickPythonStateFile = async () =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this)); picker.FileTypeFilter.Add(".enc"); picker.FileTypeFilter.Add("*");
+                return (await picker.PickSingleFileAsync())?.Path;
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { _vm.ShowToast("Окно выбора файла не открылось: вставьте путь к файлу в поле"); return null; }
+        };
+        _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
+        _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
+        _tray.Open += () => DispatcherQueue.TryEnqueue(() => { AppWindow.Show(); Activate(); });
+        Kvn.Ui.TrayMenuWindow? trayMenu = null;
+        _tray.RightClick += pt => DispatcherQueue.TryEnqueue(() => { trayMenu ??= new Kvn.Ui.TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
+        _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
+        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
+        AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
+        Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
+        SetupToasts(); 
+        if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
+        _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
+        NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); 
+        if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
+        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+    }
+
+    /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in
+    /// CoreMessagingXP.dll (stowed exception 0xC000027B, seen on Windows 10 with Windows App SDK 2.7), which can raise the "stopped working" dialog on exit. Ending the
+    /// process ourselves, after the cleanup, avoids that.
+    static void EndProcess() { try { System.Diagnostics.Process.GetCurrentProcess().Kill(); } catch (InvalidOperationException) { } }
+
+    TourLayer? _tour;
+
+    /// Where on the window the target of a tour step is: an item of the side menu (`nav:key`), a named element of the open page (`el:Name`) or the whole page (null). Null = not found (the tour then lights nothing).
+    Rect? LocateTarget(string? spec)
+    {
+        FrameworkElement? element = spec switch
+        {
+            null => Host,
+            _ when spec.StartsWith("nav:") => NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == spec[4..]),
+            _ when spec.StartsWith("el:") => FindByName(Host.Content as DependencyObject, spec[3..]),
+            _ => null,
+        };
+        if (element is null || element.ActualWidth < 2) return null;
+        try { var box = element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight)); return box; } catch (ArgumentException) { return null; }
+    }
+
+    static FrameworkElement? FindByName(DependencyObject? parent, string name)
+    {
+        if (parent is null) return null;
+        if (parent is FrameworkElement fe && fe.Name == name) return fe;
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++) { var found = FindByName(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i), name); if (found is not null) return found; }
+        return null;
+    }
+
+    void Go(string key, string? tab = null)
+    {
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack();
+        var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
+        if (!_pages.TryGetValue(key, out var p))
+        {
+            p = item.Tabs == null ? Kvn.Ui.Nav.CreateLeaf(key) : new Kvn.Ui.Controls.TabHost(item); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm);
+            if (item.Tabs != null && tab == null) ((Kvn.Ui.Controls.TabHost)p).Select(item.Tabs[0].Key);
+        }
+        if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
+        Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));   // later item: the page comes from the right; earlier: from the left
+    }
+    /// Jump to "group" or "group/tab" (from the global search, other pages, the tray).
+    void Open(string path)
+    {
+        var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
+        var top = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key); var target = top;
+        if (parts.Length > 1) { top.IsExpanded = true; target = top.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => (string)c.Tag == path) ?? top; }
+        if (NavView.SelectedItem == target) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = target; }
+    }
+    string? _pendingTab;
+
+    // ---- global search in the title bar (Ctrl+K): pages, tabs, servers; quick-jump list when empty ----
+    List<SearchHit> Pages(string q)
+    {
+        var l = new List<SearchHit>();
+        foreach (var it in Kvn.Ui.Nav.Items)
+        {
+            if (it.Tabs == null) { if (q.Length == 0 || it.Title.Contains(q, StringComparison.OrdinalIgnoreCase)) l.Add(new SearchHit { Title = it.Title, Sub = "Страница", Glyph = it.Glyph, Right = "Перейти", Run = () => Open(it.Key) }); continue; }
+            foreach (var t in it.Tabs) if (q.Length == 0 || t.Title.Contains(q, StringComparison.OrdinalIgnoreCase) || it.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+                l.Add(new SearchHit { Title = t.Title, Sub = "Страница · " + it.Title, Glyph = it.Glyph, Right = "Перейти", Run = () => Open(it.Key + "/" + t.Key) });
+        }
+        return l;
+    }
+    List<SearchHit> Hits(string q)
+    {
+        var hits = Pages(q); if (q.Length == 0) hits = hits.Take(8).ToList();
+        if (q.Length > 0) foreach (var s in _vm.All.Where(x => x.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Group.Contains(q, StringComparison.OrdinalIgnoreCase) || x.Address.Contains(q) || x.Proto.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(8).ToList())
+            { var srv = s; hits.Add(new SearchHit { Title = srv.Name, Sub = $"Сервер · {srv.Proto} · {srv.Group}", Glyph = "\uE774", FlagCode = srv.Country, Right = srv.PingText, Run = () => { _vm.FocusServer(srv); Open("servers/list"); } }); }
+        if (hits.Count == 0) hits.Add(new SearchHit { Title = "Ничего не найдено", Sub = "Попробуйте имя сервера, страницы или протокола", Glyph = "\uE721" });
+        return hits;
+    }
+    void ShowHits(string q) { SearchBox.ItemsSource = Hits(q); SearchBox.IsSuggestionListOpen = true; }
+    void SetupSearch()
+    {
+        SearchBox.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => { if (SearchBox.Text.Length == 0) ShowHits(""); }), true);   // quick-jump list only on click, never on its own
+        SearchBox.TabIndex = 50;   // keep first focus off the search box at startup
+        SearchBox.TextChanged += (s, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) ShowHits(s.Text.Trim()); };
+        SearchBox.SuggestionChosen += (s, e) => { if (e.SelectedItem is SearchHit h && h.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
+        SearchBox.QuerySubmitted += (s, e) => { var h = e.ChosenSuggestion as SearchHit ?? (s.ItemsSource as List<SearchHit>)?.FirstOrDefault(x => x.Run != null); if (h?.Run != null) { h.Run(); s.Text = ""; s.IsSuggestionListOpen = false; } };
+        // Ctrl+V anywhere outside a text box: a pasted subscription, key or link of any protocol opens the add window at once (in a text box the paste is the text box's own: it handles the key before this handler sees it)
+        Root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler(async (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.V || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            if (_vm.Tour.Active || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
+            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot); if (focused is TextBox or PasswordBox or RichEditBox or AutoSuggestBox or ComboBox or NumberBox) return;
+            try { var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent(); if (!content.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return; await _vm.PasteAsync(await content.GetTextAsync()); }
+            catch (Exception) { /* the clipboard is busy or holds something else: nothing to add */ }
+        }), false);
+        // F11: the whole screen and back (the window itself, with the title bar hidden, the way a browser does it)
+        if (Environment.GetEnvironmentVariable("KVN_UI_TRACE") == "1")   // test aid: where does a mouse press land? (never on in a normal run)
+            Root.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+            {
+                var pt = e.GetCurrentPoint(Root).Position; var hits = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(pt, Root).Take(3).Select(x => (x as FrameworkElement)?.Name is { Length: > 0 } n ? n : x.GetType().Name);
+                _vm.Log("INFO", "ui", $"нажатие мыши {pt.X:0},{pt.Y:0}: {string.Join(" > ", hits)}");
+            }), true);
+        TitleLogo.Tapped += (_, _) => Anim.Spin(TitleLogo);
+        // the version in the title bar: opens «Обновления» and starts the check at once
+        VersionChip.Tapped += (_, e) => { e.Handled = true; Open("updates"); if (_vm.Updates.CheckCmd.CanExecute(null)) _vm.Updates.CheckCmd.Execute(null); };
+        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
+        BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
+        // the shortcut hints of the accelerators of the window (they showed «Alt+Left» in a pop-up over whatever the pointer rested on) are off: the controls carry normal Russian tooltips instead
+        Root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(BackBtn, "Назад (Alt + ←)");
+        var backKey = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left, Modifiers = Windows.System.VirtualKeyModifiers.Menu }; backKey.Invoked += (_, e) => { e.Handled = true; GoBack(); }; Root.KeyboardAccelerators.Add(backKey);
+        var esc = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };   // Esc closes the open folder of the server list (not while a text box or a popup has the key)
+        esc.Invoked += (_, e) =>
+        {
+            // A hover tip is a popup too, but it never owns the key: only a real popup (a menu, a flyout, a drop-down list) does
+            var open = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Where(p => p.Child is not Microsoft.UI.Xaml.Controls.ToolTip).ToList();
+            var focus = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot);
+            _vm.Log("INFO", "ui", $"Esc: page={_page != null} chart={_vm.ChartOpen} key={_key} popups={string.Join(",", open.Select(p => p.Child?.GetType().Name))} focus={focus?.GetType().Name} inFolder={_vm.InFolder}");
+            if (_page != null || _vm.ChartOpen || _key != "servers" || open.Count > 0 || focus is TextBox or PasswordBox or AutoSuggestBox) return;
+            if (_vm.GoUp()) e.Handled = true;
+        }; Root.KeyboardAccelerators.Add(esc);
+        var full = new KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 }; full.Invoked += (_, e) => { e.Handled = true; ToggleFullScreen(); }; Root.KeyboardAccelerators.Add(full);
+        var k = new KeyboardAccelerator { Key = Windows.System.VirtualKey.K, Modifiers = Windows.System.VirtualKeyModifiers.Control }; k.Invoked += (_, e) => { SearchBox.Focus(FocusState.Keyboard); if (SearchBox.Text.Length == 0) ShowHits(""); e.Handled = true; }; Root.KeyboardAccelerators.Add(k);
+        // the other shortcuts of the whole window (the table is `Hotkeys`; the list's own keys are in the server page)
+        var journal = new KeyboardAccelerator { Key = Windows.System.VirtualKey.L, Modifiers = Windows.System.VirtualKeyModifiers.Control }; journal.Invoked += (_, e) => { Open("logs"); e.Handled = true; }; Root.KeyboardAccelerators.Add(journal);
+        var addServer = new KeyboardAccelerator { Key = Windows.System.VirtualKey.N, Modifiers = Windows.System.VirtualKeyModifiers.Control }; addServer.Invoked += (_, e) => { _vm.AddServerCmd.Execute(null); e.Handled = true; }; Root.KeyboardAccelerators.Add(addServer);
+    }
+    /// A custom title bar drags the window wherever the app has not said "clicks here are the app's": the back button, the status chip and the search box are declared as passthrough rectangles (in window pixels), so a mouse click reaches them.
+    void UpdateTitleBarPassthrough()
+    {
+        try
+        {
+            if (Root.XamlRoot is not { } xr) return; double scale = xr.RasterizationScale; var rects = new List<Windows.Graphics.RectInt32>();
+            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip })
+            {
+                if (el.ActualWidth <= 0) continue; var b = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
+                rects.Add(new Windows.Graphics.RectInt32((int)(b.X * scale), (int)(b.Y * scale), (int)Math.Ceiling(b.Width * scale), (int)Math.Ceiling(b.Height * scale)));
+            }
+            Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { /* the window is not ready yet: the next size change sets it */ }
+    }
+    /// The title-bar back button: closes the full-screen traffic chart first, else returns to the page the person came from.
+    void GoBack()
+    {
+        if (_page != null) { _page.Close(false); return; }
+        if (_vm.ChartOpen) { _vm.CloseChartCmd.Execute(null); return; }
+        if (_key == "servers" && _vm.GoUp()) return;   // an open folder of the server list closes first
+        if (_back.Count == 0) return;
+        _goingBack = true; try { Open(_back.Pop()); } finally { _goingBack = false; UpdateBack(); }
+    }
+    void UpdateBack() => BackBtn.IsEnabled = _page != null || _vm.ChartOpen || _back.Count > 0 || (_key == "servers" && _vm.InFolder);
+    void ToggleFullScreen()
+    {
+        var presenter = AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
+        AppWindow.SetPresenter(presenter);
+    }
+    /// The accent colour: the Windows one (the overrides are removed) or the chosen one (the seven accent resources are replaced). The Fluent brushes are resolved when a theme is applied, so the window's theme is switched there and back to make every control take the new colour.
+    void ApplyAccent()
+    {
+        var r = Application.Current.Resources; var shades = Kvn.Ui.AccentColors.Shades(Kvn.Ui.AccentColors.Parse(_vm.Cfg.AccentHex));
+        foreach (var kv in shades) { if (_vm.Cfg.AccentFollowsSystem) r.Remove(kv.Key); else r[kv.Key] = kv.Value; }
+        var theme = Root.RequestedTheme; Root.RequestedTheme = theme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark; Root.RequestedTheme = theme;
+    }
+    // status chip in the title bar (like the "Работает" chip in Zapret GUI)
+    SolidColorBrush? _dotBrush, _chipBrush; string _chipState = "";
+    /// The status line of the title bar: the colour of the state (grey off, amber connecting, green on), a dot that pulses while it works, a short pop when the state changes. A click on it starts or stops the VPN.
+    void UpdateStatus()
+    {
+        var on = _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
+        StatusText.Text = _vm.StateText; ToolTipService.SetToolTip(StatusBtn, on || busy ? "Нажмите, чтобы отключиться" : "Нажмите, чтобы подключиться");
+        if (_dotBrush == null)
+        {
+            _dotBrush = new SolidColorBrush(c); _chipBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(40, c.R, c.G, c.B));
+            StatusDot.Fill = _dotBrush; StatusChip.Background = _chipBrush; StatusChip.RenderTransform = new ScaleTransform();
+        }
+        else { Anim.ColorToArgb(_dotBrush, 255, c.R, c.G, c.B); Anim.ColorToArgb(_chipBrush, 40, c.R, c.G, c.B); }
+        var key = on ? "on" : busy ? "busy" : "off";
+        if (key == _chipState) return;
+        bool first = _chipState.Length == 0; _chipState = key;
+        if (key != "busy") Anim.Stop(StatusDot, "Opacity", 1); else Anim.Run(StatusDot, "Opacity", 1, 0.3, 600, loop: true, reverse: true);   // only a connection in progress pulses: an endless animation keeps the window drawing at the screen's refresh rate for as long as the VPN is up
+        if (!first && StatusChip.RenderTransform is ScaleTransform st) { Anim.Run(st, "ScaleX", 1, 1.1, 170, reverse: true); Anim.Run(st, "ScaleY", 1, 1.1, 170, reverse: true); }
+    }
+
+    void ApplyTheme(int i)
+    {
+        Root.RequestedTheme = i switch { 1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default };
+        bool dark = i == 2 || (i == 0 && Application.Current.RequestedTheme == ApplicationTheme.Dark); var fg = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
+        AppWindow.TitleBar.ButtonForegroundColor = fg; AppWindow.TitleBar.ButtonHoverForegroundColor = fg; UpdateStatus();
+    }
+    // ---- full-screen pages in place of dialogs ----
+    Kvn.Ui.Controls.FullPage? _page;
+    /// «Раздел › Вкладка» of the page that is open now: the front of every breadcrumb.
+    List<string> RootCrumbs()
+    {
+        var crumbs = new List<string>(); var item = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == _key); if (item == null) return crumbs; crumbs.Add(item.Title);
+        if (item.Tabs is { Length: > 1 } && _pages.TryGetValue(_key, out var p) && p is Kvn.Ui.Controls.TabHost th && item.Tabs.FirstOrDefault(t => t.Key == th.CurrentTab) is { } tab) crumbs.Add(tab.Title);
+        return crumbs;
+    }
+    /// Shows `body` as a page over the whole window under the title bar and waits until it is closed; true when the main action was taken.
+    async Task<bool> ShowPage(string title, FrameworkElement body, string? primary, string close, Func<bool>? onPrimary = null, Action<Action>? bindClose = null)
+    {
+        _page?.Close(false);
+        var crumbs = RootCrumbs(); crumbs.Add(title);
+        var page = new Kvn.Ui.Controls.FullPage(crumbs, body, primary, close, onPrimary); _page = page; bindClose?.Invoke(() => page.Close(false));
+        PageLayer.Children.Clear(); PageLayer.Children.Add(page); PageLayer.Visibility = Visibility.Visible; UpdateBack(); Anim.SlideIn(page, 0, 24, 240);
+        var ok = await page.Done;
+        if (ReferenceEquals(_page, page)) { _page = null; PageLayer.Visibility = Visibility.Collapsed; PageLayer.Children.Clear(); UpdateBack(); }
+        return ok;
+    }
+    /// Screenshot runs: close the page that is open.
+    void CloseFullPage() => _page?.Close(false);
+
+    Kvn.Ui.Pages.ChartOverlay? _overlay;
+    void ShowChart()
+    {
+        if (_vm.ChartOpen)
+        {
+            if (_overlay == null) { _overlay = new Kvn.Ui.Pages.ChartOverlay { DataContext = _vm }; _overlay.Attach(_vm); _overlay.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { _vm.CloseChartCmd.Execute(null); e.Handled = true; } }; Overlay.Content = _overlay; }
+            Overlay.Visibility = Visibility.Visible; Anim.SlideIn(_overlay, 0, 18, 260); _overlay.Focus(FocusState.Programmatic);
+        }
+        else { Overlay.Visibility = Visibility.Collapsed; }
+    }
+    /// The notifications are drawn by the list in the XAML; the mouse over one stops its count, and a window nobody looks at keeps them.
+    void SetupToasts()
+    {
+        ToastStack.DataContext = _vm;
+        ToastItem? OwnerOf(object? source) { for (var d = source as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d is FrameworkElement { DataContext: ToastItem item }) return item; return null; }
+        ToastStack.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerEntered()), true);
+        ToastStack.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerLeft()), true);
+        // a click on a notification closes it (they used to pile up over the buttons under them); a click on its own button does the button's job and is not a dismissal
+        ToastStack.Tapped += (s, e) => { var item = OwnerOf(e.OriginalSource); if (item is not null && e.OriginalSource is not Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) item.Dismiss(); };
+        Activated += (_, e) => _vm.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+        StartPerfLog(); Kvn.Domain.Tracing.Ready("окно построено");
+        if (_vm.Persist) _ = Task.Run(() =>
+        {   // another copy of the program already running (an old one that did not close, a second start): named in the journal so a «two copies» problem is visible at once
+            try
+            {
+                var others = System.Diagnostics.Process.GetProcessesByName("ZapretKVN").Where(x => x.Id != Environment.ProcessId).Select(x => { try { return $"№{x.Id} с {x.StartTime:HH:mm:ss}, {x.WorkingSet64 / 1048576} МБ"; } catch (Exception) { return $"№{x.Id}"; } }).ToList();
+                if (others.Count > 0) _vm.Log("WARN", "app", "Рядом уже работает другая копия программы: " + string.Join("; ", others));
+            }
+            catch (Exception) { }
+        });
+        Activated += FirstActivated;
+    }
+    bool _firstActivated; void FirstActivated(object s, Microsoft.UI.Xaml.WindowActivatedEventArgs e) { if (_firstActivated) return; _firstActivated = true; Kvn.Domain.Tracing.Ready("окно показано и получило фокус"); }
+
+    // One line a minute in the journal: how much CPU the app itself used, in what state the window and the connection were, and which graphics adapter the picture runs on. It lets a person (or a report) say what the
+    // app costs on THEIR machine without any tool: the same numbers as Task Manager, taken over a minute (the first measurement of 2026-11-29 showed 27 % of a core on a machine without a GPU).
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new(); Kvn.Core.UiWatchdog? _watchdog; long _perfSceneFrames; (int, int, int, TimeSpan) _perfGc; Dictionary<int, TimeSpan> _perfKids = new();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    void StartPerfLog()
+    {
+        if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();
+        using (var p0 = System.Diagnostics.Process.GetCurrentProcess()) _perfCpu = p0.TotalProcessorTime; _perfAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
+        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
+        _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
+        // The summary is gathered off the window thread: reading the threads and the other processes of the machine took about 0.3 s, and the watchdog caught it as a freeze of the window once a minute. Only what belongs to the window is read here.
+        _perfTimer.Tick += (_, _) =>
+        {
+            string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
+            string stateKey = _vm.StateKey, pageKey = _key; long drawnNow = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
+            _ = Task.Run(() =>
+            {
+            try
+            {
+                using var p = System.Diagnostics.Process.GetCurrentProcess(); var cpu = p.TotalProcessorTime; long now = System.Diagnostics.Stopwatch.GetTimestamp(); double wall = (now - _perfAt) / (double)System.Diagnostics.Stopwatch.Frequency;
+                double pct = wall > 1 ? (cpu - _perfCpu).TotalSeconds / wall * 100 : 0; _perfCpu = cpu; _perfAt = now;
+
+                // who spends it: the interface thread, the busiest other thread (by its system id) and the rest — a CPU number alone cannot say where it goes
+                double uiPct = 0, topPct = 0, restPct = 0; int topId = 0; var now2 = new Dictionary<int, double>();
+                foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; } else restPct += d; }
+                _perfThreads = now2;
+                // where the rest goes: the garbage collector, memory, how the window answered (the watchdog), and — in the detailed journal — what each core process used
+                var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
+                _perfGc = gc;
+                if (Kvn.Domain.Tracing.Detailed)
+                {
+                    var kids = new List<string>(); var seen = new Dictionary<int, TimeSpan>();
+                    foreach (var name in new[] { "sing-box", "xray", "hysteria", "naive", "zapret-amnezia", "winws2" })
+                        foreach (var kp in System.Diagnostics.Process.GetProcessesByName(name)) using (kp) { try { var t = kp.TotalProcessorTime; seen[kp.Id] = t; double d = _perfKids.TryGetValue(kp.Id, out var before) ? (t - before).TotalSeconds / Math.Max(1, wall) * 100 : 0; kids.Add($"{name} {d:0.#} %"); } catch (Exception) { } }
+                    _perfKids = seen; if (kids.Count > 0) Kvn.Domain.Tracing.Write("INFO", "perf", "ядра (доля одного ядра за минуту): " + string.Join(", ", kids));
+                }
+                if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) Kvn.Domain.Tracing.Write("INFO", "perf", polls);
+                if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) Kvn.Domain.Tracing.Write("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}"); _perfFrames = drawnNow;
+            }
+            catch (Exception) { }
+            });
+        };
+        _perfTimer.Start();
+    }
+
+    /// Everything the view model posts to the window runs here: an exception in one callback is written to the journal and to the app-error queue and the window carries on,
+    /// instead of escaping into the message loop (that ends the whole app with a stowed exception and no trace).
+    /// Another start of the program found this copy running: show the window (also from the tray or when minimised) instead of starting a second program.
+    public void ShowFromSecondLaunch()
+    {
+        _vm?.Log("INFO", "app", "Повторный запуск программы: показываю окно уже работающей копии");
+        AppWindow.Show(); if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore(); Activate();
+    }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, string> CallbackNames = new();
+    static string NameOf(Action a) => CallbackNames.GetOrAdd(a.Method, m => { var t = m.DeclaringType; while (t?.DeclaringType is not null && t.Name.StartsWith('<')) t = t.DeclaringType; return $"{t?.Name}.{m.Name}"; });
+    void Guarded(Action a)
+    {
+        using var span = Kvn.Domain.Tracing.Begin("окно", NameOf(a), detailMs: 30);   // what the window thread runs for the view model: a slow one names itself, and so does the one a stall finds it in
+        try { a(); }
+        catch (Exception e) { try { Kvn.Services.Reports.AppErrors.NoteCrash(e); _vm?.Log("ERROR", "app", "ошибка в обработчике окна: " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); } catch (Exception) { } }
+    }
+
+    async Task ShootAll(string dir)
+    {
+        
+        
+        Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
+        // Screenshot runs only: every third row that has a real stored ping is drawn as a ping taken through the tunnel (the mark is a flag on the row; no tunnel is up while photographing).
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_VIA") == "1") { int n = 0; foreach (var r in _vm.All.Where(x => x.Ping is > 0 and < 9999)) if (n++ % 3 == 0) r.PingViaTunnel = true; }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_TRAY") == "1")
+        {
+            await Task.Delay(1500);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-off.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); var da = Microsoft.UI.Windowing.DisplayArea.Primary; var wa = da.WorkArea; var ob = da.OuterBounds;
+              var lines = new List<string> { $"screen {ob.Width}x{ob.Height}, work area {wa.X},{wa.Y} {wa.Width}x{wa.Height} (taskbar takes the rest)" };
+              foreach (var pt in new[] { new System.Drawing.Point(wa.X + wa.Width - 120, wa.Y + wa.Height + Math.Max(4, (ob.Height - wa.Height) / 2)), new System.Drawing.Point(wa.X + wa.Width - 120, wa.Y + wa.Height + 2), new System.Drawing.Point(wa.X + 10, wa.Y + wa.Height + 6), new System.Drawing.Point(wa.X + wa.Width / 2, wa.Y - 4), new System.Drawing.Point(wa.X + wa.Width + 4, wa.Y + wa.Height / 2), new System.Drawing.Point(wa.X - 2, wa.Y + 40) })
+                  lines.Add(await tm.PlacementAsync(pt));
+              File.WriteAllLines(Path.Combine(dir, $"{theme}-tray-placement.txt"), lines); tm.Close(); }
+            _vm.ConnectCmd.Execute(null); await Task.Delay(700);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connecting.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            await Task.Delay(5000);
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-connected.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_BIGLIST") is { Length: > 0 } bigText && int.TryParse(bigText, out var bigCount))
+        {   // how long the real server page takes to open and to react with this many servers (names of the owner's state from the corpus, distinct addresses); every phase is timed to «the UI is idle again»
+            var log = Path.Combine(dir, "biglist.log"); Directory.CreateDirectory(dir);
+            async Task<double> UntilIdle(Action act)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew(); var idle = new TaskCompletionSource(); act();
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()); await idle.Task; return clock.Elapsed.TotalMilliseconds;
+            }
+            void Note(string what, double ms) => File.AppendAllText(log, $"{bigCount} servers, {what}: {ms:0} ms\n");
+            var names = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("KVN_BIGLIST_NAMES")!)).RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).Where(n => n.Trim().Length > 0).ToList();
+            string[] protos = { "VLESS WS", "VLESS gRPC", "VLESS Reality", "Hysteria2", "AmneziaWG", "VMess" }, countries = { "de", "nl", "fi", "ru", "pl", "us", "se", "gb" };
+            Open("dashboard"); await Task.Delay(1200);
+            _vm.All.Clear(); _vm.All.AddRange(Enumerable.Range(0, bigCount).Select(i => new Kvn.Core.ServerItem { Id = i, Name = names[i % names.Count], Country = countries[i % countries.Length], Group = "Подписка " + (i % 4), Proto = protos[i % protos.Length], Core = i % 6 == 3 ? "Hysteria" : "Xray", Address = "h" + i + ".example", Ping = i % 5 == 0 ? 0 : 20 + i % 300 }));
+            Note("the view-model builds the rows (group by country + type)", await UntilIdle(() => _vm.Cfg.GroupBy = "country+type")); Note("rows in the list", _vm.Rows.Count);
+            Note("open the page the first time, until idle", await UntilIdle(() => Open("servers/list")));
+            File.AppendAllText(log, $"{bigCount} servers, ROW HANDLER of the page after the first open: {Kvn.Ui.Pages.ServersPage.RowHandlerTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} ms in {Kvn.Ui.Pages.ServersPage.RowHandlerCalls} calls, {Kvn.Ui.Pages.ServersPage.RowsRealized} rows realized\n");
+            await Task.Delay(800);
+            if (true)
+            { var variantDir = Environment.GetEnvironmentVariable("KVN_ROW_VARIANTS") ?? "";   // which part of the row makes it slow: every variant of the real row template, the same reset (a search and its clearing) three times
+                ListView? FindTable(DependencyObject? o) { if (o is null) return null; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ListView lv && lv.Name == "Table") return lv; if (FindTable(c) is { } r) return r; } return null; }
+                var table = FindTable(Host.Content as DependencyObject);
+                async Task<double> ResetAverage() { double sum = 0; for (int k = 0; k < 5; k++) { sum += await UntilIdle(() => _vm.Search = "vless"); sum += await UntilIdle(() => _vm.Search = ""); await Task.Delay(200); } return sum / 10; }
+                async Task Warm() { for (int k = 0; k < 3; k++) { await UntilIdle(() => _vm.Search = "vless"); await UntilIdle(() => _vm.Search = ""); await Task.Delay(200); } }
+                await Warm(); File.AppendAllText(log, $"{bigCount} servers, SHIPPED template (the page's own), warm: {await ResetAverage():0} ms per reset\n");
+                foreach (var file in variantDir.Length == 0 ? Array.Empty<string>() : Directory.GetFiles(variantDir, "*.xaml").OrderBy(f => f).ToArray())
+                {
+                    if (table is null) { File.AppendAllText(log, "no table found\n"); break; }
+                    table.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(File.ReadAllText(file)); await Task.Delay(600);
+                    await Warm(); File.AppendAllText(log, $"{bigCount} servers, VARIANT {Path.GetFileNameWithoutExtension(file)}: {await ResetAverage():0} ms per reset\n");
+                }
+            }
+            Note("go to the dashboard and back to the page, until idle", await UntilIdle(() => Open("dashboard")) + await UntilIdle(() => Open("servers/list")));
+            await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-biglist.png"));
+            Note("one keystroke in the search box (\"vless\"), until idle", await UntilIdle(() => _vm.Search = "vless")); Note("search cleared, until idle", await UntilIdle(() => _vm.Search = ""));
+            Note("expand/collapse all, until idle", await UntilIdle(() => _vm.CollapseAllCmd.Execute(null)) + await UntilIdle(() => _vm.ExpandAllCmd.Execute(null)));
+            Note("scroll to the end of the list, until idle", await UntilIdle(() => { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, sv.ScrollableHeight, null, true); }));
+            {   // dragging the edge of the protocol column: what ONE pointer move costs (the model change, the save and the layout of the page), 60 moves back and forth, persistence on as in the real app
+                _vm.EnablePersistenceForMeasurement(Path.Combine(dir, "settings-drag.json")); var cols = _vm.Columns; var c = cols.Proto;
+                var right = new List<(Kvn.Core.ColumnState Col, double W)> { (cols.Address, cols.Address.Width), (cols.Ping, cols.Ping.Width), (cols.ToServer, cols.ToServer.Width), (cols.Speed, cols.Speed.Width) }; double startW = c.Width;
+                var steps = new List<double>(); for (int i = 0; i < 60; i++) { double dx = i % 2 == 0 ? 40 : -40; steps.Add(await UntilIdle(() => Kvn.Ui.Pages.ServersPage.ApplyDrag(cols, c, startW, right, dx))); }
+                steps.Sort(); File.AppendAllText(log, $"{bigCount} servers, DRAG of a column edge, one pointer move until idle: median {steps[steps.Count / 2]:0.0} ms, 95th {steps[(int)(steps.Count * 0.95)]:0.0} ms, worst {steps[^1]:0.0} ms ({1000.0 / Math.Max(1, steps[steps.Count / 2]):0} moves per second at the median)\n");
+            }
+            {   // a burst of journal lines into the OPEN Logs page (a connect writes hundreds): the flush on the window thread and the list reacting to it, until idle
+                Open("logs"); await Task.Delay(1200); var times = new List<double>();
+                for (int round = 0; round < 6; round++) { for (int i = 0; i < 400; i++) _vm.Log("INFO", "bench", $"строка журнала {round}/{i}: подключение, разбор ответа, проверка связи"); times.Add(await UntilIdle(() => _vm.FlushLogsNow())); await Task.Delay(300); }
+                times.Sort(); File.AppendAllText(log, $"{bigCount} servers, JOURNAL burst of 400 lines into the open Logs page, flush until idle: median {times[times.Count / 2]:0} ms, worst {times[^1]:0} ms\n");
+            }
+            File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")
+        {   // the rows of the server list through a real connection and a real switch: off, connecting, connected (green, in its own place), switching (amber + line), switched
+            Open("servers/list"); await Task.Delay(1500); var firstRows = _vm.Rows.Where(r => r.Server != null).Take(8).ToList();
+            async Task Shot(string name, int wait) { await Task.Delay(wait); await Save(Path.Combine(dir, $"{theme}-rows-{name}.png")); File.AppendAllText(Path.Combine(dir, "rows.log"), $"{name}: state={_vm.State} current={_vm.CurrentServer?.Name} flags={string.Join(",", _vm.All.Where(x => x.IsCurrent || x.IsTarget).Select(x => (x.IsCurrent ? "green:" : "amber:") + x.Name + ":" + x.ConnectProgress.ToString("0.00")))}\n"); }
+            await Shot("1-off", 0);
+            _vm.SelectedRow = firstRows[2]; _vm.ConnectSelectedCmd.Execute(null); await Shot("2-connecting", 250); await Shot("3-connecting-later", 500);
+            for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            await Shot("4-connected", 600);
+            _vm.SelectedRow = firstRows[4]; _vm.ConnectSelectedCmd.Execute(null); await Shot("5-switching", 150);
+            for (int i = 0; i < 40 && !(_vm.State == Kvn.Core.ConnState.On && _vm.All.Any(x => x.IsCurrent && x.Name == firstRows[4].Server!.Name)); i++) await Task.Delay(250);
+            await Shot("6-switched", 500);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SOAK_MIN") is { Length: > 0 } soakText && double.TryParse(soakText, out var soakMinutes))
+        {   // memory soak (tools/win10_scene_memory.ps1): connected, dashboard open, a trickle of traffic for N minutes; the private memory of the process every 15 s, and after a full collection at the end (garbage waiting for the collector against memory really kept)
+            Open("dashboard"); await Task.Delay(1200); var soakRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = soakRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            using var self = System.Diagnostics.Process.GetCurrentProcess(); var soakLog = Path.Combine(dir, "soak.log"); var started = DateTime.UtcNow; int tick = 0;
+            string Line(string label) { self.Refresh(); return $"{(DateTime.UtcNow - started).TotalSeconds:0} s {label}: private {self.PrivateMemorySize64 / 1048576.0:0.0} MB, working {self.WorkingSet64 / 1048576.0:0.0} MB, managed {GC.GetTotalMemory(false) / 1048576.0:0.0} MB, gc {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, frames {Kvn.Ui.Controls.ConnectionScene.FramesDrawn}, state {_vm.State}"; }
+            File.AppendAllText(soakLog, Line("start") + "\n");
+            while ((DateTime.UtcNow - started).TotalMinutes < soakMinutes) { _vm.PreviewTraffic(0.4, 0.1); await Task.Delay(220); if (++tick % 68 == 0) File.AppendAllText(soakLog, Line("run") + "\n"); }   // 68 ticks of 220 ms: about every 15 s
+            File.AppendAllText(soakLog, Line("end, before a full collection") + "\n"); GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(1500); File.AppendAllText(soakLog, Line("end, after a full collection") + "\n"); return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_SCENE") == "1")
+        {   // the dashboard picture through a real connection at different traffic speeds (a screenshot of an animation: each speed is given time for the smoothed levels and the phases to settle)
+            Open("dashboard"); await Task.Delay(1200); var first = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = first[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            foreach (var (name, down, up) in new[] { ("0-idle", 0.0, 0.0), ("1-trickle", 0.4, 0.1), ("2-browsing", 6.0, 1.0), ("3-download", 60.0, 4.0), ("4-saturated", 380.0, 40.0) })
+            {
+                for (int k = 0; k < 14; k++) { if (down >= 6 && _vm.Flows.Count == 0) _vm.ShowRecordedFlowsForRender(Environment.GetEnvironmentVariable("KVN_SHOT_FLOWS")); _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the recorded connections are put back whenever a reconnect cleared them   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
+                await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
+            }
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_LIVE") == "1")
+        {   /* the dashboard through a REAL connection and REAL traffic: the harness downloads through the tunnel's own HTTP proxy, nothing is previewed or replayed, so the wave, the beads and the live connections are what the core really reports */
+            Open("dashboard"); await Task.Delay(1200); var liveRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = liveRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            var liveLog = Path.Combine(dir, "live.log"); File.AppendAllText(liveLog, $"state={_vm.State} proxy={_vm.Cfg.ProxyHttpPort}\n");
+            using var stop = new CancellationTokenSource(); var handler = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"), UseProxy = true }; using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+            var urls = new[] { "https://speed.cloudflare.com/__down?bytes=300000000", "https://speed.cloudflare.com/__down?bytes=300000001", "https://www.google.com/", "https://www.wikipedia.org/", "https://github.com/", "https://www.youtube.com/" };
+            var workers = urls.Select((u, n) => Task.Run(async () => { var buf = new byte[65536]; while (!stop.IsCancellationRequested) { try { using var resp = await http.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, stop.Token); using var st = await resp.Content.ReadAsStreamAsync(stop.Token); while (await st.ReadAsync(buf, stop.Token) > 0) { } } catch (Exception) { } if (n >= 2) await Task.Delay(1500, CancellationToken.None); } })).ToList();
+            for (int k = 0; k < 6; k++) { await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-live-{k}.png")); File.AppendAllText(liveLog, $"k={k} state={_vm.State} flows={_vm.Flows.Count} down={_vm.DownValue} up={_vm.UpValue}\n"); }
+            stop.Cancel(); try { await Task.WhenAll(workers); } catch (Exception) { }
+            File.AppendAllText(liveLog, "--- the app journal of the run (last 60 lines) ---\n" + string.Join("\n", _vm.LogVisible.TakeLast(60).Select(l => $"{l.Time} {l.Level} {l.Source}: {l.Text}")) + "\n");
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
+        {
+            Open("updates"); await Task.Delay(1200);
+            _vm.Updates.PreviewBusy(0); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-looking.png"));
+            _vm.Updates.PreviewBusy(0.27); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-27.png"));
+            _vm.Updates.PreviewBusy(0.82); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-82.png"));
+            _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
+            return;
+        }
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png"));
+        _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
+        await Task.Delay(2600);
+        Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
+        Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
+        await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
+        /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
+        _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));
+        _vm.Cfg.AutoReconnect = true; _vm.Cfg.AutoSwitch = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Менять мёртвый сервер"); await Save(Path.Combine(dir, $"{theme}-settings-switch-off.png"));
+        _vm.Cfg.AutoSwitch = true; await Task.Delay(300);
+        /* the offer to bring the old app's data over: a banner above every page until imported or dismissed */
+        _vm.ShowPythonImportBannerForRender(); await Task.Delay(600); Open("dashboard"); await Task.Delay(1200); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-import-banner-dashboard.png"));
+        Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-import-banner-servers.png")); _vm.DismissPythonImportCmd.Execute(null); await Task.Delay(400);
+        Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
+        { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+        _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
+        _vm.Cfg.GroupBy = "type+country"; _vm.Cfg.GroupSmart = false; await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-grouped-plain.png"));
+        // A popup is not part of a render, so it is drawn as a card OVER the page it belongs to, where it really appears (owner 2026-12-01: a popup drawn as a page left huge empty strips at both sides; "I forbid ever making such empty spaces")
+        async Task ShotOverlay(FrameworkElement card, string file)
+        {
+            var under = Host.Content; Host.Content = null; var layer = new Grid(); if (under is UIElement u) layer.Children.Add(u); layer.Children.Add(card); Host.Content = layer;
+            await Task.Delay(1000); await Save(file); layer.Children.Clear(); Host.Content = under;
+        }
+        Open("servers/list"); await Task.Delay(900);
+        await ShotOverlay(new Border { Style = (Style)Application.Current.Resources["Card"], Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SolidBackgroundFillColorSecondaryBrush"], Width = 440, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 78, 24, 0), Child = new ScrollViewer { MaxHeight = 640, Content = Kvn.Ui.Pages.ViewFlyout.Content(_vm) } }, Path.Combine(dir, $"{theme}-view-panel.png"));
+        _vm.Cfg.GroupBy = "country+type"; _vm.Cfg.GroupSmart = true; _vm.Cfg.ListMode = "pages"; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-folders.png"));
+        if (_vm.Cards.Count > 0) { _vm.OpenGroupCmd.Execute(_vm.Cards[0]); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-folders-open.png")); }
+        _vm.CountryFilter = _vm.All.Count > 0 ? _vm.All[0].Country : ""; _vm.Cfg.ListMode = "tree"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-chips.png")); _vm.ClearFiltersCmd.Execute(null);
+        // the columns the person can choose: a narrower Protocol, Port / Transport / SNI shown, Address hidden
+        Open("servers/list"); await Task.Delay(500); _vm.Columns.Load("{\"proto\":{\"w\":96,\"v\":true},\"port\":{\"w\":70,\"v\":true},\"transport\":{\"w\":100,\"v\":true},\"sni\":{\"w\":190,\"v\":true},\"address\":{\"w\":150,\"v\":false}}"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-columns.png")); _vm.Columns.Reset();
+        _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
+        Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
+        _vm.PreviewHistory(_vm.SelectedRow?.Server); _vm.DetailsCmd.Execute(null); await Task.Delay(1500); { var sv = FindScroll(PageLayer as DependencyObject) ?? FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 560, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history.png")); sv?.ChangeView(null, 1400, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history-list.png")); } CloseFullPage(); await Task.Delay(400);
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_PYSTATE") is { Length: > 0 } pyDir)   // the page of the import from the old app, on the REAL recorded state files of the Python app: readable, and protected by a password
+        {
+            // the readable file is the REAL recorded settings of the Python app with the real servers of this render (links written to a temporary file only, never kept) so the page shows a real count
+            var recorded = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(pyDir, "python-state.plain.real.json")))!; var nodes = new System.Text.Json.Nodes.JsonArray(); int k = 0;
+            foreach (var item in _vm.All.Where(x => x.LinkText.Length > 0).Take(14)) nodes.Add(new System.Text.Json.Nodes.JsonObject { ["id"] = item.StoredId, ["name"] = item.Name, ["link"] = item.LinkText, ["subscription_id"] = k % 5 == 4 ? "" : "s1", ["is_favorite"] = k++ % 4 == 0 });
+            recorded["nodes"] = nodes; recorded["subscriptions"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = "s1", ["name"] = "Подписка из прежнего приложения", ["url"] = "https://example.invalid/sub" });
+            var withServers = Path.Combine(Path.GetTempPath(), "kvn-shot-python-state-" + Guid.NewGuid().ToString("N")[..6] + ".json"); File.WriteAllText(withServers, recorded.ToJsonString());
+            foreach (var (file, name) in new[] { (withServers, "python-import"), (Path.Combine(pyDir, "python-state.xfenc1.real.txt"), "python-import-password") })
+            { var pvm = new Kvn.Core.PythonImportVM(new[] { file }); _ = ShowPage("Перенос из прежнего приложения", DialogContent.For(pvm), null, "Закрыть"); await Task.Delay(1100); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300); }
+            try { File.Delete(withServers); } catch (IOException) { }
+        }
+        Open("servers/list"); await Task.Delay(700); _ = _vm.PreviewFindWorking(); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-find-working.png")); CloseFullPage(); await Task.Delay(400);
+        Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400); _vm.PreviewSubscriptionCards(); Open("servers/subs"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-subs-states.png"));
+        Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));
+        _vm.Zapret.Selected ??= _vm.Zapret.Presets.FirstOrDefault(); _vm.Zapret.EditCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-preset-page.png")); if (Kvn.Ui.Controls.CodeView.Last is { } cv) { cv.Model.DocEnd(false); cv.Model.Type("\n--wf-t"); cv.Model.Type("c"); cv.ShowCompletionNow(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-zapret-editor-completion.png")); }
+        CloseFullPage(); await Task.Delay(400);
+        _vm.Zapret.PickTcpCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-strategy-page.png")); CloseFullPage(); await Task.Delay(400);
+        _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
+        _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);
+        foreach (var n in Kvn.Ui.Nav.Items)
+            foreach (var tab in (IEnumerable<Kvn.Ui.Tab?>)(n.Tabs ?? new Kvn.Ui.Tab?[] { null }))
+            {
+                Open(tab == null ? n.Key : n.Key + "/" + tab.Key);
+                await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") await Task.Delay(500);
+                await Save(Path.Combine(dir, $"{theme}-{n.Key}{(tab == null ? "" : "-" + tab.Key)}.png"));
+            }
+        { // the config page: the real template with the mistakes a person makes (a wrong value, a field the core does not know), then the completion of a key
+            Open("routing/config"); await Task.Delay(1400); var original = _vm.Routing.ConfigText;
+            var broken = System.Text.RegularExpressions.Regex.Replace(original, "(\"level\"\\s*:\\s*)\"[a-z]+\"", "$1\"loud\"", System.Text.RegularExpressions.RegexOptions.None); broken = broken.Replace("\"log\": {", "\"log\": {\n    \"colour\": \"red\",", StringComparison.Ordinal);
+            _vm.Routing.ConfigText = broken; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-config-errors.png"));
+            _vm.Routing.ConfigText = original; await Task.Delay(900);
+            if (Kvn.Ui.Controls.CodeView.Last is { } cv2) { int line = Enumerable.Range(0, cv2.Model.Buffer.LineCount).First(i => cv2.Model.Buffer.Line(i).Contains("\"log\"")); cv2.Model.MoveTo(new Kvn.Services.Editor.TextPos(line, cv2.Model.Buffer.Line(line).Length), false); cv2.Model.Type("\n    \"ou"); cv2.ShowCompletionNow(); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-config-completion.png")); }
+            _vm.Routing.ConfigText = original; await Task.Delay(500);
+            // the same real template with two blocks folded and the word under the caret taken at several places at once (Ctrl+D), the minimap at the right edge
+            if (Kvn.Ui.Controls.CodeView.Last is { } cv3)
+            {
+                cv3.FoldAtLineContaining("\"dns\""); cv3.FoldAtLineContaining("\"inbounds\"");
+                int outbounds = Enumerable.Range(0, cv3.Model.Buffer.LineCount).First(i => cv3.Model.Buffer.Line(i).Contains("\"outbounds\""));   // a word that is not inside the folded blocks (a caret that enters a fold opens it)
+                int tl = Enumerable.Range(outbounds, cv3.Model.Buffer.LineCount - outbounds).First(i => cv3.Model.Buffer.Line(i).Contains("\"type\"")); int ti = cv3.Model.Buffer.Line(tl).IndexOf("\"type\"") + 2;
+                cv3.Model.MoveTo(new Kvn.Services.Editor.TextPos(tl, ti), false); cv3.Model.AddNextOccurrence(); for (int k = 0; k < 4; k++) cv3.Model.AddNextOccurrence();
+                cv3.ScrollToTopForShot(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-config-folds.png")); cv3.Model.ClearExtras();
+            }
+            Open("routing/bypass"); await Task.Delay(1000); _vm.Routing.BypassText = "# адреса игр и сервисов\n24.105.0.0/18\n104.16.0.0/13, 2606:4700::/32\n192.168.1.0/24\nexample.com\n999.1.1.1"; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-bypass-errors.png"));
+        }
+        if (_vm.Structure is { } st) { Open("routing/structure"); await Task.Delay(1200); st.Selected = st.Items.FirstOrDefault(); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-structure-rule.png")); st.SectionIndex = st.Sections.Count - 1; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-structure-general.png")); }
+        { // the popup layer is not captured by RenderTargetBitmap: draw the same list with the same template
+            SearchBox.Text = "riga";
+            var lv = new ListView { ItemsSource = Hits("riga"), ItemTemplate = (DataTemplate)Root.Resources["HitTemplate"], Width = 600, SelectionMode = ListViewSelectionMode.None };
+            var card = new Border { Padding = new Thickness(8), Width = 620, Style = (Style)Application.Current.Resources["Card"], Child = lv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0) };
+            card.HorizontalAlignment = HorizontalAlignment.Center; await ShotOverlay(card, Path.Combine(dir, $"{theme}-search-popup.png")); SearchBox.Text = "";
+        }
+        _vm.Tour.Start(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-tour-intro.png"));
+        for (int i = 0; i < 5; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-servers.png"));
+        for (int i = 0; i < 2; i++) _vm.Tour.Next(); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-tour-connect.png")); _vm.Tour.Close(); await Task.Delay(300);
+        // the real full pages (heading, back arrow, fields and the buttons under them), as the person sees them
+        foreach (var (name, vm, title, ok) in new (string, object, string, string)[] { ("dlg-addserver", new AddServerVM(), "Добавить сервер", "Добавить"), ("dlg-sub", new SubVM { Url = "https://example.invalid/sub/abcdef" }, "Добавить подписку", "Добавить"), ("dlg-subsettings", new SubSettingsVM("0123456789abcdef0123456789abcdef") { Name = "Моя подписка", Url = "https://example.invalid/sub/abcdef", SendHwid = true, ProfileIndex = 1, Hwid = "short" }, "Параметры подписки", "Сохранить"), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking)), "Свои настройки маскировки", "Применить") })
+        {
+            _ = ShowPage(title, DialogContent.For(vm), ok, "Отмена"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300);
+        }
+        File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
+    }
+    static ScrollViewer? FindScroll(DependencyObject? o)
+    {
+        if (o is null) return null;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ScrollViewer sv && sv.ScrollableHeight > 1) return sv; if (FindScroll(c) is { } r) return r; }
+        return null;
+    }
+    /// Screenshot runs: scroll the page that is open to its end (what is under the fold is also part of the picture).
+    async Task ScrollPageToEnd()
+    {
+        ScrollViewer? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ScrollViewer sv && sv.ScrollableHeight > 1) return sv; if (Find(c) is { } r) return r; } return null; }
+        if (Host.Content is DependencyObject root && Find(root) is { } v) { v.ChangeView(null, v.ScrollableHeight, null, true); await Task.Delay(500); }
+    }
+    /// Screenshot runs: bring the line with this text into view (a row of a long page).
+    async Task ShowTextOnPage(string text)
+    {
+        TextBlock? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is TextBlock tb && tb.Text == text) return tb; if (Find(c) is { } r) return r; } return null; }
+        if (Host.Content is DependencyObject root && Find(root) is { } t) { t.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.35, AnimationDesired = false }); await Task.Delay(600); }
+    }
+    async Task Save(string path)
+    {
+        try
+        {
+            var rtb = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await rtb.RenderAsync(Root); var px = await rtb.GetPixelsAsync();
+            using var ms = new InMemoryRandomAccessStream(); var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
+            enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, px.ToArray()); await enc.FlushAsync();
+            ms.Seek(0); using var fs = File.Create(path); await ms.AsStreamForRead().CopyToAsync(fs);
+        }
+        catch (Exception e) { File.WriteAllText(path + ".err", e.ToString()); }
+    }
+
+    sealed class Dlg : IDialogs
+    {
+        readonly MainWindow _w; public Dlg(MainWindow w) { _w = w; }
+        public Task<bool> Confirm(string title, string text, string ok) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok);
+        public Task<bool> Edit(string title, object vm, string ok) => _w.ShowPage(title, DialogContent.For(vm), string.IsNullOrEmpty(ok) ? null : ok, string.IsNullOrEmpty(ok) ? "Закрыть" : "Отмена", null, vm is IClosable c ? close => c.RequestClose = close : null);
+        /// The big read-only window: fills most of the app window, sections with rows (selectable text), the primary button copies `CopyText` and keeps the window open.
+        public async Task Details(DetailsVM vm)
+        {
+            var panel = new StackPanel { Spacing = 20 };
+            foreach (var g in vm.Groups)
+            {
+                var section = new StackPanel { Spacing = 8 }; section.Children.Add(new TextBlock { Text = g.Title, FontSize = 16, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var grid = new Grid { ColumnSpacing = 24, RowSpacing = 8 }; grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                int row = 0; foreach (var kv in g.Rows) { grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); var k = new TextBlock { Text = kv.Key, Opacity = 0.65, TextWrapping = TextWrapping.Wrap }; var v = new TextBlock { Text = kv.Value.Length == 0 ? "—" : kv.Value, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap }; Grid.SetRow(k, row); Grid.SetRow(v, row); Grid.SetColumn(v, 1); grid.Children.Add(k); grid.Children.Add(v); row++; }
+                section.Children.Add(new Border { Style = (Style)Application.Current.Resources["Card"], Padding = new Thickness(16, 12, 16, 12), Child = grid }); /* the same plate as every other card (visible in the light theme too) */ panel.Children.Add(section);
+            }
+            Action? copy = null;
+            if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0) copy = () => { var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
+            await _w.ShowPage(vm.Title, new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Tag = "wide" }, copy is null ? null : vm.CopyLabel, "Закрыть", copy is null ? null : () => { copy(); return false; });   // the copy button keeps the page open
+        }
+        async Task<bool> Show(string title, object content, string ok)
+        {
+            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Primary, RequestedTheme = _w.Root.ActualTheme };
+            return await d.ShowAsync() == ContentDialogResult.Primary;
+        }
+    }
+}

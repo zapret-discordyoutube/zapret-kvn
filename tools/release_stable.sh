@@ -1,0 +1,29 @@
+#!/bin/sh
+# One command for a STABLE release of the new app, from the committed tree to a published release (the pointer `zapret-kvn/stable.json` on both hosts; the release object is a pre-release on purpose, see publish_release.py):
+#   sync -> fast tests -> pack on win10 (the FULL pack: installer and portable zip, the bridge embeds the installer) -> copy the files to CT 201 -> publish both hosts -> remove the copy
+# Usage: [SKIP_TESTS=1] tools/release_stable.sh 0.9.1      (needs docs/release/stable-0.9.1-notes.md and a clean commit)
+# It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes>`.
+set -e
+cd "$(dirname "$0")/.."
+VER="$1"; [ -n "$VER" ] || { echo "usage: release_stable.sh 0.9.1"; exit 2; }
+case "$VER" in *-*) echo "a stable version has no suffix"; exit 2;; esac
+ASM="$VER"; NOTES="docs/release/stable-$VER-notes.md"; LOG="/tmp/release-stable-$VER.log"
+[ -f "$NOTES" ] || { echo "missing $NOTES"; exit 2; }
+[ -z "$(git status --porcelain)" ] || { echo "the tree is not committed: release what is committed"; git status --short | head; exit 2; }
+T0=$(date +%s); step() { echo "[$(( $(date +%s) - T0 )) s] $1"; }
+if [ -z "$SKIP_TESTS" ]; then
+step "sync + fast tests"
+sh tools/win10_test_fast.sh > "$LOG.tests" 2>&1 || true
+grep -E "Всего|Пройдено|Не пройдено" "$LOG.tests" | sort -u
+if grep -q "\[FAIL\]" "$LOG.tests"; then echo "FAILED tests:"; grep "\[FAIL\]" "$LOG.tests" | sort -u; exit 3; fi
+else step "sync only (SKIP_TESTS)"; sh tools/sync_win10.sh >/dev/null 2>&1; fi
+step "pack on win10 (full)"
+ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\tools\\win10_pack.ps1 -Version $VER" > "$LOG.pack" 2>&1
+ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f cp866 -t utf-8 -c | tr -d "\r" | grep -q "^.* OK$" || { echo "PACK FAILED"; ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' | iconv -f cp866 -t utf-8 | grep -i "FAILED\|error CS" | head -5; exit 4; }
+step "copy the files"
+DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
+for f in package-$ASM.pack update-manifest.json SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
+grep -Eq '"product": *"zapret-kvn"' "$DIR/update-manifest.json" && grep -Eq '"channel": *"stable"' "$DIR/update-manifest.json" || { echo "the signed list is not a stable list: refusing"; exit 5; }
+step "publish"
+python3 tools/publish_release.py --channel stable --tag "v$VER" --dir "$DIR" --notes "$NOTES" | tail -8
+step "published (no Telegram post: it comes with the bridge); the files stay in $DIR for the bridge"

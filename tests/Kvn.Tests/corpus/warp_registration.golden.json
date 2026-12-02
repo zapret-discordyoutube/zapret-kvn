@@ -1,0 +1,624 @@
+{
+ "body": "{\"key\":\"AAAA\",\"install_id\":\"\",\"fcm_token\":\"\",\"tos\":\"2026-11-28T09:05:07.000+00:00\",\"model\":\"PC\",\"serial_number\":\"0123456789abcdef\",\"os_version\":\"\",\"key_type\":\"curve25519\",\"tunnel_type\":\"wireguard\",\"locale\":\"en-US\"}",
+ "keys": [
+  {
+   "private": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "public": "L+V9o0fNYkMVKNqsX7spBzD/9oSvxM/C7ZCZX1jLO3Q="
+  },
+  {
+   "private": "//////////////////////////////////////////8=",
+   "public": "hHwNLDdSNPNl5mCVUYejc1oPdhPRYJ06ak2MU66qWiI="
+  },
+  {
+   "private": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "public": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8="
+  },
+  {
+   "private": "GhkTvEB+aDQclr6Quw9tfRnGLM80TjYefpfJzkriOcU=",
+   "public": "pV0+IZd6oVGh3ZPWyQraz8bNHd1w3mjUN32TXPQ8J3o="
+  },
+  {
+   "private": "quBjclyGe0Eq2ltHElrSKS2sUxaDNQpU4G+E4kPh5l4=",
+   "public": "WgdM0N/Pk06pvxpM9NcDGmuQe4E7TwaM85FaDq92jwA="
+  },
+  {
+   "private": "3GElb5TvyLOGmw19ASaEVdgt7P7mstwrBzKUwYsFmSU=",
+   "public": "vFOKmGjtB/Flijizqso85Zw4ub1sKQ37rIc08re9jmg="
+  },
+  {
+   "private": "vwHt2T+21gpMPExTNVAvVPTV3P+/qVje3V9OBDMIw6M=",
+   "public": "jmAr97ZhEVB9c3yjtRY8wKlQg9yxNOz2I33hTOsF/jw="
+  },
+  {
+   "private": "dh8FmGt1eZj+TMJZb6nixNOZx0gKsC88IZXzU6QO4+A=",
+   "public": "NgPqUFUKE/ZJUKtyMe/FGDxETpDNnaKv+52QE3JK8T4="
+  },
+  {
+   "private": "ImmeqC0DjhBrQSRxu41ziXpHfu937+yI93S+zUd+/kg=",
+   "public": "D43Gjkc6KhpzQPG1m4Kls2TU5W9QvacPZBc3xwFvfAM="
+  },
+  {
+   "private": "YedTlVS34YUPoGq88/j5yoBjkB4KW0dWOD8W4S7ekAg=",
+   "public": "39GWOBJnMLRBlN0yWhWIw7wgMZAvj88K4718tJOSUlI="
+  },
+  {
+   "private": "YyPkc9mAefs2J9YhQsH/rAyZBeVOYvE0c7Int28LAag=",
+   "public": "H9HOjNzAfZCO2kuRwB/Vfr5ZA+UmjCSULqoATwYEkQw="
+  },
+  {
+   "private": "zTxKMvQygR5ia0ve8XepFeSurobrnLbAHowOLog+7eA=",
+   "public": "rWHvcViXPVxyhSZThkCRCumxNi7LnU2PwUFNx4cHN3I="
+  },
+  {
+   "private": "2y5A1CFixfJAb8/4Cl/kXwSb93oI8VPWKkT4svDCkxw=",
+   "public": "5RVBaff/qQnQ6DbcihaGvi+ME4jbITsQKyvlBDw4EUY="
+  },
+  {
+   "private": "7PP9Jh838BH0erwzxTqsp+QmCYit5ZuiWcTsz2nvxJI=",
+   "public": "9bE00cRhyOgfilJ7uqZ7lBpmyTJfFZIDiDhVE4NYOj4="
+  },
+  {
+   "private": "/FoNJkiY9ekbW+v4BQywECzXU357YnHD0WiX7abKqNc=",
+   "public": "BAEuiFIPoslfKgzHf8N2AGm6Ipt9io+BO4p43Uih1z8="
+  },
+  {
+   "private": "nKZH3v9nbC6QwyOK2gUoTlXg/gPCIhhJQx01ECn6vn4=",
+   "public": "lR13EZw9pvLc+DUUjOj8qeR6LLB2dvxRdcHP7rHS4ms="
+  },
+  {
+   "private": "k/0+XWxAhXLjlOsNuJuoWkgKlkn5XqfUoaaArYjpcNY=",
+   "public": "Qr98CUyu2Kkigfmeqgf9YXeQTovlpNG/ciJUA3e6RBw="
+  },
+  {
+   "private": "gBFCokeo562DMW/pbxFl8Ue9lWVF+Slikhe8SOY57wo=",
+   "public": "5jCItrCVHEPUpQmjQ0pBzTKXOA3QjEX6lzRoqiaFTl0="
+  },
+  {
+   "private": "dJnFGDcMhrnXLKJvoPsSokkSOuG2yyHC25n4nyJMMOo=",
+   "public": "4LrJIs+SdJLQiurbcWuc62bbpW1+kB1iXs8OqaNCsUc="
+  },
+  {
+   "private": "Mv6NqZZ0AiwZF2FQIyNtcsfoBf/BLWebd/nosNZozJA=",
+   "public": "znifEUOanbgJrq26MPyejMMN6eG2tRp2v63KrBp24Qw="
+  },
+  {
+   "private": "jAeX2eoE7zJ4fZHoLtPoTR+25SOFWoQV6zHY0pn+y3Q=",
+   "public": "nqXucrfOZqfKQhzFCJxYjv/lqAti8znwpB8uN2aO5wM="
+  },
+  {
+   "private": "KpGOpFQf+Z7L4ZirFtqibdLHA52S/9SDEuPvW17di/g=",
+   "public": "XTHKSV43a9TyEPtK8qSWiph2pMSlxHm9X1RTvpVXiF4="
+  },
+  {
+   "private": "Ak60yu4IAqcXejCiciZhn0WKwhlE71VXfEn0C7EY9ak=",
+   "public": "Havkg4RSHpMyUU2SR4C7B2fyliVYOwYykhm2TnT4xn4="
+  },
+  {
+   "private": "VKkH9n1lYSm8LPNw0/DzsY9Mxs+dsPCXsEjg/zwm6nc=",
+   "public": "WE/gwCT/7NzKoM5dEi+1Do6LcIIyO3HMnu+TNiiL+A8="
+  },
+  {
+   "private": "NUYjnF948CaZeLDfOt8RvSucn2rP8FOb1yAvE5bGKf4=",
+   "public": "Qw97HeKPon0jv9zwgjJM5YRtIeryJFDR5j9obCjCtCc="
+  },
+  {
+   "private": "VB2wVBzqtdESdm5pmsgtx8oAHPYUjqqhW6RcAIRQ7DM=",
+   "public": "YB+sePn7hx9UTFkLdb1fCifPOAZrrHbFEnZUthfqA0M="
+  },
+  {
+   "private": "7baPAHl/KSCS8BgcMxOL26uy9Mml93L4QKqSDcEnpoE=",
+   "public": "Fxvtm4ZzlexXFJ5VOhV8VpyhrAvrEEFnij08wUEj820="
+  },
+  {
+   "private": "vkJqn9OflAzDDcdezrI2Z/jc5H25A4fFXFioNHen0sI=",
+   "public": "avsKviue8+rHAXveK43kSBtkuK5FirhGo1PaHxWdLzg="
+  },
+  {
+   "private": "9H0m6c+XEfNBRkLxmfs0ro+ctfEsBnmEnVi3GrrJEwM=",
+   "public": "E9+hMLENE4wAjvbW3cCP+vEDvrbfBrgg+uGw3h642GI="
+  },
+  {
+   "private": "+0ul4gFdOeoq/PPWyKrS9tg3s/GeqwcAmEOJ5dPS/EQ=",
+   "public": "xhCIlmAEPExJjvkWZSC54aQlhobNgnENjCLb4nRO2R4="
+  },
+  {
+   "private": "iwRXLDpU98JQlpMn7rDULptaSdwFzPxLvKNgMHdsItI=",
+   "public": "bxnFAvJGAj8bOCyN4Jg16gFXuWK59KVRX9m8P8vxl3c="
+  },
+  {
+   "private": "Xo2MCFGEbhfbdBoFtQlSqoGir31h0mp8Ihr4aDegLKc=",
+   "public": "NcgYAwYyC8VeI6knl5LdOtGkAVchJukcmddA4cvZ1Dg="
+  },
+  {
+   "private": "VTfFP6rb3D/csn9VqL1hR2tTH7sTKuNVHof+Kq3eFmM=",
+   "public": "Ge3id0J/7prl8QjwxRbOH/Gk+SgM6KD7p26+IlvQ0DI="
+  },
+  {
+   "private": "6l7XSCqobVBUHMiUChxGNobzdDUy/cU3Vm4agza4ZS8=",
+   "public": "uMnZLOEGxj3RQgNrhbDMClTg1KrCOY1BcqJO0inqg2I="
+  },
+  {
+   "private": "/dOJqXN7gviNhBCwzNwlq5MjpZuQ1HZcuqqnJ+qFFjM=",
+   "public": "YgVs3Nx+qvAlNpp48a6OngJeZIzzcUovDjT02QEd/Qw="
+  },
+  {
+   "private": "rEIyt2BJEE3z6R1Aa+/RW740mIS6wqVLjG8zq/L1HB0=",
+   "public": "MnvehJFbupuuY+IDboG42lr/a96edKogduu/uPJDhUg="
+  },
+  {
+   "private": "EfYvkMlLJQcbnFX/5F0V3+vnJ9jxGOB5BFfXG6LxkgY=",
+   "public": "kfTr9YesB7x7qc9ePfhMnUhGH4FltloRz/+mjyLjohw="
+  },
+  {
+   "private": "+PFOdwt/2BO0MQ+jtjYwSYalN8QniDNWd4izDSEDaL4=",
+   "public": "arWYAooT0p3MUdSiFBmGvnsVEMetIOd43o7EtTpWW3s="
+  },
+  {
+   "private": "eC9uxSBIlF+qdHWd3Vxyd2Jhs1bVOlnb7EQmrUpYhBs=",
+   "public": "ghpO0/BYZuI0pof5a4aZGXKuS9WW2zZZzAaFX/ENlCE="
+  },
+  {
+   "private": "NekBb5P9hrWqoomGWcg8oGE9Fpj/rqhK1y8ZSNQkuYE=",
+   "public": "WO8Hj6nRiPtYZrTOy14q6YJPQb439CajkcuTk/hEWS8="
+  },
+  {
+   "private": "NvZO9N2uGnPujeq2ZOuU3WgcYlFDdjYyjvqny6668Jg=",
+   "public": "7TwBh5aG9vpzXv780L/aU0WpEJTrxT6MOjKmnQEaWXE="
+  },
+  {
+   "private": "5UT03NMBpswbv2MiPtV7GhrcH+mFAe9QNfEDEvi/i1g=",
+   "public": "5wCQfz3azhugjxa8Es/yO4Q1YB57KiHxn5Gb4ikwSxM="
+  },
+  {
+   "private": "i8GeA/EMsSzEfE0zyLHthYgwh42B7FWGyB5cSHkdtec=",
+   "public": "HfldoMbyflmBU3Sjqr5XMnG4MUcAkuZ1BVdsfQaEhBI="
+  },
+  {
+   "private": "BT5v3zTa6Qz4dv4vHuKGOYF2eomS7D7C2WiOGpDg9lY=",
+   "public": "H1Eu7JJrh0OokWpRZ55Zol9VcnN9qhVylBCQSTRJ/GY="
+  },
+  {
+   "private": "QrfSo6lot/xzQ5bAUWkjsECm76hOYTUH2Hpq22n6HdY=",
+   "public": "ItJqVcWON/FU+YPwlB71yEX3xpSfa/2FU0lPsfu44hg="
+  },
+  {
+   "private": "IgnyfvLCNnAWyUp3YvfkCfoHrr7fl5RCvgW0MzLtNeU=",
+   "public": "e8jRz8N3KVqbi2GERkoeDidxnWb5NA4MzUIfchmi3W4="
+  },
+  {
+   "private": "YeIf5gQl3hx8TaKO8aPFCXdT4oS6BXa8vKexmOI8f1o=",
+   "public": "kqiY9M6AjRGAI4EsCLu3wnBDzMOx8kG/UgpEaaTG5Qc="
+  },
+  {
+   "private": "w1CLjTUkC5E37/bctI7hpsF811IOXTHHZkiIta96nYU=",
+   "public": "8CO4SRyOvorE6nA1DhVoj7afiGfu5VKp27esXX7gvmM="
+  },
+  {
+   "private": "oRx4ZIY5KuJH6Kw2g6vZaStlH/ymRCBbEisyM+e8AE0=",
+   "public": "6/lRiWLRxddFQR1lezu3su+YVv5WtYUdDTo3UckUajI="
+  },
+  {
+   "private": "JdOIR40MK8C+mkDtb+e2PNr+m+sNeRwKMz13dRMeScA=",
+   "public": "GaNdzkdLkhdySmEnQ20zYqeZxSaG6KuZmAtPk2uXlHs="
+  },
+  {
+   "private": "nz7EYOOssrDByo+xxITqEUZdhRBIkFUxl3WrjsgyMRM=",
+   "public": "7v2E/HjRW/JbOBMzM+jGksxPKgF2tetFjYaIlQntn0c="
+  },
+  {
+   "private": "6IY5/fpiCDBcNNBBrJYSG/PL1k1Rym4o6eSyz6w0OZ0=",
+   "public": "DVR/4L8RxkubRf44FluG6K+faTIqCqUKplRQDt86gho="
+  },
+  {
+   "private": "5sJHn7mh94ozhaDxeNf0IJ63F1OXqakbNDoW+af+kbs=",
+   "public": "9wOrfp2Oa0gvR1g3CCcxghsnHsDDqE3DMFsKdfOQ7y8="
+  },
+  {
+   "private": "xHBvaNYbb7d7ufnumhp0sSx/8Ur16uEFW0vdBN+SIJo=",
+   "public": "wmnvCV5so6oiGQMOG3umK5DNoYTVZeoPlRGk64vUXy4="
+  },
+  {
+   "private": "LT7qrVkZx0svVmxTOHb1M5v+QNQj+XLmDWcPYGCOKi8=",
+   "public": "R3lNOS7SfLQ3dpemWRm4ci929T8Wgi3KR2z5/TWus3E="
+  },
+  {
+   "private": "R0K8KnRbjFLc4T0HWvm0WnfzKlWamtdKWkF6wX+5s84=",
+   "public": "dq8fLlOFtV2Iz7o6kN5nae6x9Jibt+ec6GfhPX+QVz4="
+  },
+  {
+   "private": "n07NXqstIY9m2e9+WUFrVRMLVGOSYFZYTFCyLKPBOQo=",
+   "public": "jQkQLy89KrhfX72EbLUpK3FZlQgMRgT0JNrQhMbj3FU="
+  },
+  {
+   "private": "5v8NBEqKONVs7RnTcX29IzHPogAtEXIynWaVo87t1Rg=",
+   "public": "iUGdSDRvRZhBXrA3nCL9tGttkxMkcz+s9cX3STiP82s="
+  },
+  {
+   "private": "ZyIUGYVyTfmEnAbD36GcBKzxEI6nUMR1VtGSNG7ixQo=",
+   "public": "qiJQUSxVz4TjN6fsgy59loFzBpnKRa5FvB+p/BigvnY="
+  },
+  {
+   "private": "kXcouFzee2tBLr7FpA3II3Nkam2grrQFy9EOUrVA+p4=",
+   "public": "xv0WzPaXd109LGkBQIQdEVp/JtJQ1NcAg/Cxv2kcLic="
+  },
+  {
+   "private": "8PSLe7q/vAT0nWDjDyVWBo4Ua7G8hZkWGpOmwfJjuJY=",
+   "public": "yXj2L5NoMmo7axs5qxE47J311AKKNlLAKaxHRnxOLSw="
+  },
+  {
+   "private": "O/t03sem0JUkAIgWBjosKmU5KLDZkNPKyc/7UNZsF3E=",
+   "public": "t4OW7kWIqB+RXQrCdBr4UlQbRoW9QQ4wfaYYGey+WwM="
+  },
+  {
+   "private": "5T25WGtQ1zAP5NEighet9dIPIywd3rJ272n25l0NTXY=",
+   "public": "zj6S5ONkUEtHoxVvIgS0mwuPs4nMt7fUDOgaZJM1gzk="
+  }
+ ],
+ "routes": [
+  {
+   "found": [],
+   "routes": [
+    [
+     "api",
+     null,
+     false
+    ],
+    [
+     "api-fragmented",
+     null,
+     true
+    ],
+    [
+     "api-1",
+     "104.19.192.1",
+     false
+    ],
+    [
+     "api-1-fragmented",
+     "104.19.192.1",
+     true
+    ],
+    [
+     "api-2",
+     "162.159.137.105",
+     false
+    ],
+    [
+     "api-2-fragmented",
+     "162.159.137.105",
+     true
+    ],
+    [
+     "api-3",
+     "104.19.193.1",
+     false
+    ],
+    [
+     "api-3-fragmented",
+     "104.19.193.1",
+     true
+    ],
+    [
+     "api-4",
+     "162.159.138.105",
+     false
+    ],
+    [
+     "api-4-fragmented",
+     "162.159.138.105",
+     true
+    ],
+    [
+     "api-5",
+     "8.6.112.0",
+     false
+    ],
+    [
+     "api-5-fragmented",
+     "8.6.112.0",
+     true
+    ],
+    [
+     "api-6",
+     "8.47.69.0",
+     false
+    ],
+    [
+     "api-6-fragmented",
+     "8.47.69.0",
+     true
+    ]
+   ]
+  },
+  {
+   "found": [
+    "1.2.3.4"
+   ],
+   "routes": [
+    [
+     "api",
+     null,
+     false
+    ],
+    [
+     "api-fragmented",
+     null,
+     true
+    ],
+    [
+     "api-1",
+     "1.2.3.4",
+     false
+    ],
+    [
+     "api-1-fragmented",
+     "1.2.3.4",
+     true
+    ],
+    [
+     "api-2",
+     "104.19.192.1",
+     false
+    ],
+    [
+     "api-2-fragmented",
+     "104.19.192.1",
+     true
+    ],
+    [
+     "api-3",
+     "162.159.137.105",
+     false
+    ],
+    [
+     "api-3-fragmented",
+     "162.159.137.105",
+     true
+    ],
+    [
+     "api-4",
+     "104.19.193.1",
+     false
+    ],
+    [
+     "api-4-fragmented",
+     "104.19.193.1",
+     true
+    ],
+    [
+     "api-5",
+     "162.159.138.105",
+     false
+    ],
+    [
+     "api-5-fragmented",
+     "162.159.138.105",
+     true
+    ],
+    [
+     "api-6",
+     "8.6.112.0",
+     false
+    ],
+    [
+     "api-6-fragmented",
+     "8.6.112.0",
+     true
+    ],
+    [
+     "api-7",
+     "8.47.69.0",
+     false
+    ],
+    [
+     "api-7-fragmented",
+     "8.47.69.0",
+     true
+    ]
+   ]
+  },
+  {
+   "found": [
+    "104.19.192.1",
+    "9.9.9.9"
+   ],
+   "routes": [
+    [
+     "api",
+     null,
+     false
+    ],
+    [
+     "api-fragmented",
+     null,
+     true
+    ],
+    [
+     "api-1",
+     "104.19.192.1",
+     false
+    ],
+    [
+     "api-1-fragmented",
+     "104.19.192.1",
+     true
+    ],
+    [
+     "api-2",
+     "9.9.9.9",
+     false
+    ],
+    [
+     "api-2-fragmented",
+     "9.9.9.9",
+     true
+    ],
+    [
+     "api-3",
+     "162.159.137.105",
+     false
+    ],
+    [
+     "api-3-fragmented",
+     "162.159.137.105",
+     true
+    ],
+    [
+     "api-4",
+     "104.19.193.1",
+     false
+    ],
+    [
+     "api-4-fragmented",
+     "104.19.193.1",
+     true
+    ],
+    [
+     "api-5",
+     "162.159.138.105",
+     false
+    ],
+    [
+     "api-5-fragmented",
+     "162.159.138.105",
+     true
+    ],
+    [
+     "api-6",
+     "8.6.112.0",
+     false
+    ],
+    [
+     "api-6-fragmented",
+     "8.6.112.0",
+     true
+    ],
+    [
+     "api-7",
+     "8.47.69.0",
+     false
+    ],
+    [
+     "api-7-fragmented",
+     "8.47.69.0",
+     true
+    ]
+   ]
+  },
+  {
+   "found": [
+    "8.6.112.0",
+    "5.5.5.5",
+    "5.5.5.5"
+   ],
+   "routes": [
+    [
+     "api",
+     null,
+     false
+    ],
+    [
+     "api-fragmented",
+     null,
+     true
+    ],
+    [
+     "api-1",
+     "8.6.112.0",
+     false
+    ],
+    [
+     "api-1-fragmented",
+     "8.6.112.0",
+     true
+    ],
+    [
+     "api-2",
+     "5.5.5.5",
+     false
+    ],
+    [
+     "api-2-fragmented",
+     "5.5.5.5",
+     true
+    ],
+    [
+     "api-3",
+     "104.19.192.1",
+     false
+    ],
+    [
+     "api-3-fragmented",
+     "104.19.192.1",
+     true
+    ],
+    [
+     "api-4",
+     "162.159.137.105",
+     false
+    ],
+    [
+     "api-4-fragmented",
+     "162.159.137.105",
+     true
+    ],
+    [
+     "api-5",
+     "104.19.193.1",
+     false
+    ],
+    [
+     "api-5-fragmented",
+     "104.19.193.1",
+     true
+    ],
+    [
+     "api-6",
+     "162.159.138.105",
+     false
+    ],
+    [
+     "api-6-fragmented",
+     "162.159.138.105",
+     true
+    ],
+    [
+     "api-7",
+     "8.47.69.0",
+     false
+    ],
+    [
+     "api-7-fragmented",
+     "8.47.69.0",
+     true
+    ]
+   ]
+  }
+ ],
+ "hosts": [
+  {
+   "in": "162.159.198.2:0",
+   "out": "162.159.198.2"
+  },
+  {
+   "in": "[2606:4700::1]:0",
+   "out": "2606:4700::1"
+  },
+  {
+   "in": "",
+   "out": ""
+  },
+  {
+   "in": "2606:4700::1",
+   "out": "2606:4700::1"
+  },
+  {
+   "in": "host",
+   "out": "host"
+  },
+  {
+   "in": null,
+   "out": ""
+  }
+ ]
+}

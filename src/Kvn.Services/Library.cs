@@ -1,0 +1,296 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Kvn.Import;
+namespace Kvn.Services;
+
+public sealed class StoredServer
+{
+    public string Id { get; set; } = "";
+    /// What the user sees (the provider's name unless the user renamed the server).
+    public string Name { get; set; } = "";
+    /// What the provider calls it: a refresh renames the server only while the user has not.
+    public string ProviderName { get; set; } = "";
+    public string Scheme { get; set; } = "";
+    public string Server { get; set; } = "";
+    public int Port { get; set; }
+    public string Link { get; set; } = "";
+    public string OutboundJson { get; set; } = "{}";
+    /// A folder the importer chose for the server (NaiveProxy keys); empty = by subscription.
+    public string Group { get; set; } = "";
+    /// Id of the subscription it came from; empty for a hand-added link.
+    public string SubscriptionId { get; set; } = "";
+    public bool Favorite { get; set; }
+    /// The last measured latency (ms; 9999 = no answer; 0 = never measured), the last speed (MB/s; negative = no answer; 0 = never) and when: kept so that a restart, a reconnect or a subscription refresh does not empty the table of what was measured.
+    public int PingMs { get; set; }
+    /// That ping was taken through the tunnel that was up (see `ProbeResult.ViaTunnel`).
+    public bool PingViaTunnel { get; set; }
+    /// The last «До сервера» (ms, read from the kernel's statistics of the tunnel's own connection; 0 = never read).
+    public int ToServerMs { get; set; }
+    public double SpeedMbps { get; set; }
+    public DateTime? MeasuredAt { get; set; }
+    public JsonObject Outbound => (JsonObject)JsonNode.Parse(OutboundJson)!;
+    public ImportedNode ToImported() => new(Name, Scheme, Server, Port, Link, Outbound, Group);
+}
+
+public sealed class StoredSubscription
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public DateTime? UpdatedAt { get; set; }
+    public string LastError { get; set; } = "";
+    public long UsedBytes { get; set; }
+    public long TotalBytes { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+    /// The update interval the provider asked for (`profile-update-interval`), hours; 0 = none.
+    public int UpdateHours { get; set; }
+    /// The user's own interval, hours; 0 = use the provider's or 24.
+    public int UserIntervalHours { get; set; }
+    public bool AutoUpdate { get; set; } = true;
+    /// `zapret-server-ids` of the last reply: the link name -> the catalogue server (a relay line carries `Via`). Empty = the header did not come.
+    public Dictionary<string, Kvn.Services.Reports.ServerRef> ServerIds { get; set; } = new();
+    /// zapret | happ | incy | v2raytun | custom: the headers the request imitates.
+    public string ClientProfile { get; set; } = "zapret";
+    public string UserAgent { get; set; } = "";
+    public bool SendHwid { get; set; }
+    public string Hwid { get; set; } = "";
+    public string Etag { get; set; } = "";
+    public string LastModified { get; set; } = "";
+    /// The parser that produced the stored servers: a newer one refetches unconditionally.
+    public int ParserRevision { get; set; }
+    public int SkippedCount { get; set; }
+    public List<string> Warnings { get; set; } = new();
+    public DateTime? LastCheckedAt { get; set; }
+    public DateTime? LastSuccessAt { get; set; }
+    public int FailureCount { get; set; }
+    public DateTime? BackoffUntil { get; set; }
+    /// The last refusal knew only the direct route (the VPN was off): retry through the tunnel as soon as there is one.
+    public bool RetryViaTunnel { get; set; }
+    public string WebPageUrl { get; set; } = "";
+    public string SupportUrl { get; set; } = "";
+    /// The provider moved the subscription to another host: shown, never followed automatically.
+    public string PendingUrl { get; set; } = "";
+    /// The answers carry the header of our own service.
+    public bool Service { get; set; }
+    public int EffectiveIntervalHours => Math.Max(1, UserIntervalHours > 0 ? UserIntervalHours : UpdateHours > 0 ? UpdateHours : 24);
+}
+
+public sealed class LibraryState
+{
+    public List<StoredSubscription> Subscriptions { get; set; } = new();
+    public List<StoredServer> Servers { get; set; } = new();
+    public string SelectedServerId { get; set; } = "";
+}
+
+public sealed record UpdateOutcome(string SubscriptionId, bool Success, string Message, int Added = 0, int Updated = 0, int Removed = 0, int Skipped = 0, IReadOnlyList<string>? Warnings = null, bool NotModified = false, bool ReconnectRequired = false);
+
+/// The user's subscriptions and servers: one in-memory model, saved encrypted after every change. A refresh keeps what the user did to the servers that are
+/// still there (favorites, renames, the selection): servers are matched like `subscription_service.reconcile_subscription` does.
+public sealed class Library
+{
+    /// The headers of every answered subscription request (also a 304): the service puts the WARP account and the extra edges there.
+    public event Action<IReadOnlyDictionary<string, string>>? HeadersReceived;
+    /// One subscription answered: its name, the route that carried it, how long the request took and how many servers it holds (the app writes it to the journal; before this a fetch left no trace unless it took 12 s).
+    public event Action<SubscriptionFetched>? Fetched;
+    public const int ParserRevision = 2;   // SUBSCRIPTION_PARSER_REVISION
+    public const string AwaitingName = "Подписка (ждёт VPN)";
+    readonly StateStore _store; readonly SubscriptionService _fetch; readonly object _gate = new();
+    public LibraryState State { get; private set; }
+    public event Action? Changed;
+
+    public Library(StateStore store, SubscriptionService fetch) { _store = store; _fetch = fetch; State = store.Load<LibraryState>(); }
+
+    public static string IdOf(ImportedNode n) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{n.Scheme}|{n.Server}|{n.Port}|{n.Link}"))).ToLowerInvariant()[..12];
+    static string NewId(string seed) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed + Guid.NewGuid()))).ToLowerInvariant()[..10];
+
+    /// The permanent HWID of this installation, used when a subscription sends one and has none of its own (set by the app from the data folder).
+    public Func<string>? DefaultHwid { get; set; }
+    SubscriptionRequest RequestOf(StoredSubscription s, bool force) => new(s.Url, s.ClientProfile, s.UserAgent, s.SendHwid, s.Hwid.Trim().Length > 0 ? s.Hwid : DefaultHwid?.Invoke() ?? "", s.Etag, s.LastModified, force || s.ParserRevision != ParserRevision);
+
+    /// Adds a subscription: it is fetched first, and a link that does not work is never stored. The exception: nothing reached the server and the VPN is
+    /// off, so the answer is not final: the subscription is kept without servers and loads through the VPN as soon as there is one.
+    public async Task<StoredSubscription> AddSubscriptionAsync(string name, string url, int proxyPort = 0, CancellationToken ct = default, Action<StoredSubscription>? configure = null)
+    {
+        var sub = new StoredSubscription { Id = NewId(url), Name = (name ?? "").Trim(), Url = (url ?? "").Trim() }; configure?.Invoke(sub);
+        FetchResult result;
+        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+        catch (SubscriptionUnreachableException e) when (e.TunnelUntried && proxyPort <= 0)
+        {
+            lock (_gate)
+            {
+                if (sub.Name.Length == 0) sub.Name = UniqueName(AwaitingName);
+                MarkFailure(sub, e.Message + (e.BypassFailure.Length > 0 ? ". Обход блокировки (адрес через DoH, TLS по частям) тоже не помог: " + e.BypassFailure : ""), retryViaTunnel: true); State.Subscriptions.Add(sub);
+            }
+            Save(); return sub;
+        }
+        lock (_gate)
+        {
+            if (sub.Name.Length == 0) sub.Name = UniqueName(result.Title.Length > 0 ? result.Title : new Uri(SubscriptionHttp.ResolveSource(url).Url).Host);
+            State.Subscriptions.Add(sub); Reconcile(sub, result);
+        }
+        Save(); return sub;
+    }
+
+    void NoteFetched(StoredSubscription sub, FetchResult r) => Fetched?.Invoke(new SubscriptionFetched(sub.Name.Length > 0 ? sub.Name : "новая подписка", r.Route, r.Elapsed, r.Nodes.Count, r.NotModified));
+
+    string UniqueName(string wanted) { var name = wanted; for (int i = 2; State.Subscriptions.Any(s => s.Name == name); i++) name = $"{wanted} {i}"; return name; }
+
+    /// Whether a refresh is due now: auto-update on, the failure pause over, and the interval since the last success elapsed.
+    public static bool IsDue(StoredSubscription s, DateTime nowUtc)
+    {
+        if (!s.AutoUpdate) return false;
+        if (s.BackoffUntil is { } b && b > nowUtc) return false;
+        if (s.ParserRevision != ParserRevision) return true;
+        return s.LastSuccessAt is not { } last || last + TimeSpan.FromHours(s.EffectiveIntervalHours) <= nowUtc;
+    }
+
+    /// A failed refresh pauses the next try: 15 minutes, then an hour, then six.
+    static void MarkFailure(StoredSubscription s, string message, bool retryViaTunnel)
+    {
+        var now = DateTime.UtcNow; s.LastCheckedAt = now; s.RetryViaTunnel = retryViaTunnel; s.FailureCount++;
+        s.BackoffUntil = now + TimeSpan.FromMinutes(s.FailureCount == 1 ? 15 : s.FailureCount == 2 ? 60 : 360); s.LastError = FetchFailure.Sanitize(message);
+    }
+
+    /// What the reply says about the catalogue ids of the service's servers (`Service`, whether it is the project's own, is set by the fetch) (`zapret-server-ids`, also on a 304: an unchanged subscription still refreshes the map).
+    static void NoteReportHeaders(StoredSubscription sub, IReadOnlyDictionary<string, string> headers)
+    {
+        string? Get(string name) => headers.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids);
+    }
+
+    /// Refreshes one subscription. `proxyPort` > 0 = a VPN is connected and its HTTP port can carry the request (the second route).
+    public async Task<UpdateOutcome> UpdateSubscriptionAsync(string id, int proxyPort = 0, FetchMode mode = FetchMode.Auto, bool force = false, CancellationToken ct = default)
+    {
+        StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
+        FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
+        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+        catch (Exception e) when (e is SubscriptionFetchException)
+        {
+            bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
+            lock (_gate) MarkFailure(sub, e.Message, retry); Save(); throw;
+        }
+        UpdateOutcome outcome;
+        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
+        using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save(); return outcome;
+    }
+
+    UpdateOutcome NotModified(StoredSubscription sub, FetchResult r)
+    {
+        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = "";
+        ApplyCacheHeaders(sub, r); sub.UpdatedAt = DateTime.Now;
+        return new UpdateOutcome(sub.Id, true, "Подписка не изменилась", Skipped: sub.SkippedCount, Warnings: sub.Warnings.ToList(), NotModified: true);
+    }
+
+    static void ApplyCacheHeaders(StoredSubscription sub, FetchResult r) { if (r.Headers.TryGetValue("etag", out var e)) sub.Etag = e; if (r.Headers.TryGetValue("last-modified", out var m)) sub.LastModified = m; }
+
+    static string Fallback(StoredServer s) => $"{s.Scheme.ToLowerInvariant()}|{s.Server.ToLowerInvariant()}|{s.Port}|{(s.ProviderName.Length > 0 ? s.ProviderName : s.Name).ToLowerInvariant()}";
+    static string FallbackOf(ImportedNode n) => $"{n.Scheme.ToLowerInvariant()}|{n.Server.ToLowerInvariant()}|{n.Port}|{(n.Name.Length > 0 ? n.Name : n.Server).ToLowerInvariant()}";
+    static string ProviderNameOf(ImportedNode n) => n.Name.Length > 0 ? n.Name : n.Server.Length > 0 ? n.Server : n.Scheme;
+
+    /// `reconcile_subscription`: the incoming servers are matched to the stored ones of this subscription (same outbound, then same name, then the
+    /// only server that is the same address under the same name) and take over what the user did to them; the rest are added, the missing removed.
+    UpdateOutcome Reconcile(StoredSubscription sub, FetchResult fetch)
+    {
+        var old = State.Servers.Where(s => s.SubscriptionId == sub.Id).ToList(); var others = State.Servers.Where(s => s.SubscriptionId != sub.Id).ToList();
+        var bySource = old.GroupBy(s => SubscriptionPayload.SourceKeyOf(s.Outbound)).ToDictionary(g => g.Key, g => g.ToList());
+        var byFallback = old.GroupBy(Fallback).ToDictionary(g => g.Key, g => g.ToList());
+        var used = new HashSet<string>(); var taken = new HashSet<string>(others.Select(s => s.Id)); var reconciled = new List<StoredServer>();
+        var selectedBefore = old.FirstOrDefault(s => s.Id == State.SelectedServerId); bool selectedChanged = false; int added = 0, updated = 0;
+        foreach (var incoming in fetch.Nodes)
+        {
+            var providerName = ProviderNameOf(incoming); var fingerprint = SubscriptionPayload.FingerprintOf(incoming.Link);
+            var candidates = bySource.GetValueOrDefault(SubscriptionPayload.SourceKeyOf(incoming.Outbound))?.Where(s => !used.Contains(s.Id)).ToList() ?? new();
+            string NameOf(StoredServer s) => s.ProviderName.Length > 0 ? s.ProviderName : s.Name;
+            var match = candidates.FirstOrDefault(s => string.Equals(NameOf(s), providerName, StringComparison.OrdinalIgnoreCase) && SubscriptionPayload.FingerprintOf(s.Link) == fingerprint)
+                ?? candidates.FirstOrDefault(s => string.Equals(NameOf(s), providerName, StringComparison.OrdinalIgnoreCase))
+                ?? candidates.FirstOrDefault();
+            if (match is null && byFallback.GetValueOrDefault(FallbackOf(incoming))?.Where(s => !used.Contains(s.Id)).ToList() is { Count: 1 } single) match = single[0];
+            if (match is null)
+            {
+                var newId = IdOf(incoming); for (int i = 2; !taken.Add(newId); i++) newId = IdOf(incoming) + i;
+                reconciled.Add(new StoredServer { Id = newId, Name = incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id });
+                added++; continue;
+            }
+            used.Add(match.Id); var before = NameOf(match); bool renamedByUser = match.Name.Length > 0 && match.Name != before;
+            if (match.Id == State.SelectedServerId && (SubscriptionPayload.CanonicalOutbound(match.Outbound) != SubscriptionPayload.CanonicalOutbound(incoming.Outbound) || SubscriptionPayload.FingerprintOf(match.Link) != fingerprint)) selectedChanged = true;
+            reconciled.Add(new StoredServer { Id = match.Id, Name = renamedByUser ? match.Name : incoming.Name, ProviderName = providerName, Scheme = incoming.Scheme, Server = incoming.Server, Port = incoming.Port, Link = incoming.Link, OutboundJson = incoming.Outbound.ToJsonString(), Group = incoming.Group, SubscriptionId = sub.Id, Favorite = match.Favorite, PingMs = match.PingMs, ToServerMs = match.ToServerMs, SpeedMbps = match.SpeedMbps, MeasuredAt = match.MeasuredAt });
+            updated++;
+        }
+        var removed = old.Where(s => !used.Contains(s.Id)).ToList(); bool selectedRemoved = selectedBefore is not null && removed.Any(s => s.Id == selectedBefore.Id);
+        State.Servers = others.Concat(reconciled).ToList();
+        if (selectedRemoved) State.SelectedServerId = reconciled.FirstOrDefault()?.Id ?? others.FirstOrDefault()?.Id ?? "";
+        ApplySuccess(sub, fetch);
+        return new UpdateOutcome(sub.Id, true, $"Серверов: {reconciled.Count}", added, updated, removed.Count, fetch.Skipped, fetch.Warnings.Take(20).ToList(), false, selectedChanged || selectedRemoved);
+    }
+
+    void ApplySuccess(StoredSubscription sub, FetchResult fetch)
+    {
+        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = "";
+        sub.Service = fetch.OurService; sub.ParserRevision = ParserRevision; sub.SkippedCount = Math.Max(0, fetch.Skipped); sub.Warnings = fetch.Warnings.Take(20).ToList(); sub.UpdatedAt = DateTime.Now;
+        if (sub.Name.Length == 0 || sub.Name == AwaitingName) sub.Name = UniqueName(fetch.Title.Length > 0 ? fetch.Title : "Подписка");
+        if (fetch.Metadata is { } m)
+        {
+            sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl;
+            bool replaced = false;
+            if (m.MovedPermanentlyTo.Length > 0)
+            {
+                var current = (new Uri(sub.Url).Host).ToLowerInvariant(); var moved = new Uri(m.MovedPermanentlyTo).Host.ToLowerInvariant();
+                if (current == moved) { sub.Url = m.MovedPermanentlyTo; sub.PendingUrl = ""; replaced = true; } else sub.PendingUrl = m.MovedPermanentlyTo;
+            }
+            if (replaced) { sub.Etag = ""; sub.LastModified = ""; } else ApplyCacheHeaders(sub, fetch);
+        }
+        else { sub.UpdateHours = fetch.UpdateHours; sub.UsedBytes = fetch.UsedBytes; sub.TotalBytes = fetch.TotalBytes; sub.ExpiresAt = fetch.ExpiresAt; ApplyCacheHeaders(sub, fetch); }
+    }
+
+    /// One pasted link or a WireGuard/AWG config text.
+    public StoredServer AddLink(string text)
+    {
+        var n = LinkParser.ParseSingle(text.Trim());
+        if (NodeValidation.Problem(n) is { } problem) throw new LinkParseException(problem);
+        StoredServer s;
+        lock (_gate)
+        {
+            var id = IdOf(n); State.Servers.RemoveAll(x => x.Id == id && x.SubscriptionId.Length == 0);
+            s = new StoredServer { Id = id, Name = n.Name, ProviderName = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString(), Group = n.Group };
+            State.Servers.Add(s);
+        }
+        Save(); return s;
+    }
+
+    public void RemoveSubscription(string id) { lock (_gate) { State.Subscriptions.RemoveAll(s => s.Id == id); State.Servers.RemoveAll(s => s.SubscriptionId == id); if (State.Servers.All(s => s.Id != State.SelectedServerId)) State.SelectedServerId = ""; } Save(); }
+    public void RemoveServer(string id) { lock (_gate) { State.Servers.RemoveAll(s => s.Id == id); if (State.SelectedServerId == id) State.SelectedServerId = ""; } Save(); }
+    public void SetFavorite(string id, bool on) { lock (_gate) { var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return; s.Favorite = on; } Save(); }
+    public void Rename(string id, string name) { lock (_gate) { var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return; s.Name = string.IsNullOrWhiteSpace(name) ? s.ProviderName : name.Trim(); } Save(); }
+    public void Select(string id) { lock (_gate) State.SelectedServerId = id; Save(); }
+    public StoredServer? Selected { get { lock (_gate) return State.Servers.FirstOrDefault(s => s.Id == State.SelectedServerId); } }
+    /// Settings of a subscription the user may change (profile, interval, auto-update, HWID).
+    public void Edit(string id, Action<StoredSubscription> change) { lock (_gate) { var s = State.Subscriptions.FirstOrDefault(x => x.Id == id); if (s is null) return; change(s); } Save(); }
+    void Save() { lock (_gate) _store.Save(State); Changed?.Invoke(); }
+    /// For the importer of the old app's data: the lock that guards the state, and a save after it changed the state in one piece.
+    public object Gate => _gate;
+    public void SaveNow() => Save();
+
+    /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
+    public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false)
+    {
+        lock (_gate)
+        {
+            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
+            if (pingMs is { } p) { s.PingMs = p; s.PingViaTunnel = viaTunnel; } if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
+            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+        }
+    }
+    /// Remember the passively read round trip to the server (the file is written a few seconds later, like the other measurements).
+    public void SetToServer(string id, int ms)
+    {
+        lock (_gate)
+        {
+            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null || s.ToServerMs == ms) return; s.ToServerMs = ms;
+            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+        }
+    }
+    Timer? _saveTimer;
+}
+
+public sealed record SubscriptionFetched(string Name, string Route, TimeSpan Elapsed, int Nodes, bool NotModified);

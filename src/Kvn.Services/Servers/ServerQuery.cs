@@ -1,0 +1,67 @@
+namespace Kvn.Services.Servers;
+
+/// What the list can be filtered and sorted by, read from a server once (so the rules do not depend on the view model).
+public sealed record ServerFacts(string Name, string Source, string Country, string Protocol, string Core, string Server, string Address, bool Favorite, int Ping, double Speed)
+{
+    public string Value(GroupLevel level) => level switch { GroupLevel.Source => Source, GroupLevel.Country => Country, GroupLevel.Server => Server, GroupLevel.Protocol => Protocol, _ => Core };
+}
+
+/// Every condition is optional; an empty text means «any». `Status`: "" any, "alive" answered the last ping, "dead" timed out, "unknown" never measured.
+public sealed record ServerFilter(string Text = "", string Source = "", string Country = "", string Protocol = "", string Core = "", bool FavoritesOnly = false, string Status = "")
+{
+    public bool IsEmpty => Text.Length == 0 && Source.Length == 0 && Country.Length == 0 && Protocol.Length == 0 && Core.Length == 0 && !FavoritesOnly && Status.Length == 0;
+
+    public bool Matches(ServerFacts f)
+    {
+        if (FavoritesOnly && !f.Favorite) return false;
+        if (Source.Length > 0 && f.Source != Source) return false;
+        if (Country.Length > 0 && f.Country != Country) return false;
+        if (Protocol.Length > 0 && f.Protocol != Protocol) return false;
+        if (Core.Length > 0 && f.Core != Core) return false;
+        if (Status.Length > 0 && StatusOf(f) != Status) return false;
+        if (Text.Length > 0)
+            foreach (var word in Text.Split(' ', StringSplitOptions.RemoveEmptyEntries))   // every word must be found somewhere, in any order
+                if (!(f.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || f.Source.Contains(word, StringComparison.OrdinalIgnoreCase) || f.Protocol.Contains(word, StringComparison.OrdinalIgnoreCase)
+                      || f.Core.Contains(word, StringComparison.OrdinalIgnoreCase) || f.Address.Contains(word, StringComparison.OrdinalIgnoreCase) || f.Country.Contains(word, StringComparison.OrdinalIgnoreCase))) return false;
+        return true;
+    }
+    public static string StatusOf(ServerFacts f) => f.Ping <= 0 ? "unknown" : f.Ping >= 9999 ? "dead" : "alive";
+}
+
+/// One sort key: a column and a direction. Several keys sort one after another (the first decides, the next breaks ties).
+public sealed record SortKey(string Column, bool Descending)
+{
+    public static readonly string[] Columns = { "name", "source", "country", "protocol", "core", "server", "ping", "speed", "favorite" };
+    public static string Title(string column) => column switch { "name" => "Название", "source" => "Подписка", "country" => "Страна", "protocol" => "Протокол", "core" => "Ядро", "server" => "Сервер", "ping" => "Пинг", "speed" => "Скорость", _ => "Избранное" };
+    /// The setting string: `ping,name-` (a trailing «-» means descending). Unknown columns are dropped.
+    public static IReadOnlyList<SortKey> Parse(string? text) => (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(p => p.EndsWith('-') ? new SortKey(p[..^1], true) : new SortKey(p, false)).Where(k => Columns.Contains(k.Column)).GroupBy(k => k.Column).Select(g => g.First()).ToList();
+    public static string Join(IEnumerable<SortKey> keys) => string.Join(",", keys.Select(k => k.Column + (k.Descending ? "-" : "")));
+}
+
+public static class ServerSort
+{
+    /// Stable multi-key order. A server never measured (ping 0) goes last in the ascending order of ping and speed, a timed out one after the measured ones; ties end on the name.
+    public static IEnumerable<T> Sort<T>(IEnumerable<T> items, Func<T, ServerFacts> facts, IReadOnlyList<SortKey> keys)
+    {
+        if (keys.Count == 0) return items;
+        var comparer = Comparer<T>.Create((a, b) =>
+        {
+            var x = facts(a); var y = facts(b);
+            foreach (var k in keys) { int c = Compare(x, y, k.Column); if (c != 0) return k.Descending ? -c : c; }
+            return string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase);
+        });
+        return items.OrderBy(i => i, comparer);   // OrderBy is stable
+    }
+
+    static int PingRank(int p) => p <= 0 ? 2 : p >= 9999 ? 1 : 0;
+    static int Compare(ServerFacts x, ServerFacts y, string column) => column switch
+    {
+        "name" => Text(x.Name, y.Name), "source" => Text(x.Source, y.Source), "country" => Text(x.Country, y.Country), "protocol" => Text(x.Protocol, y.Protocol), "core" => Text(x.Core, y.Core), "server" => Text(x.Server, y.Server),
+        "ping" => PingRank(x.Ping) != PingRank(y.Ping) ? PingRank(x.Ping).CompareTo(PingRank(y.Ping)) : x.Ping.CompareTo(y.Ping),
+        "speed" => (x.Speed <= 0).CompareTo(y.Speed <= 0) is var u and not 0 ? u : y.Speed.CompareTo(x.Speed),   // faster first when ascending
+        "favorite" => y.Favorite.CompareTo(x.Favorite),
+        _ => 0,
+    };
+    static int Text(string a, string b) => string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase);
+}

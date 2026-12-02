@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.*" />
+    <PackageReference Include="xunit" Version="2.9.*" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="corpus\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="share_peer.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kvn.Domain\Kvn.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Import\Kvn.Import.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Runtime\Kvn.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Cores\Kvn.Cores.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Services\Kvn.Services.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Zapret\Kvn.Zapret.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Routing\Kvn.Routing.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Masking\Kvn.Masking.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Slots\Kvn.Slots.csproj" />
+    <ProjectReference Include="..\..\app\core\Kvn.Core.csproj" />
+  </ItemGroup>
+</Project>

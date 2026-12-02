@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "product": "zapret-kvn-next",
+  "channel": "dev",
+  "version": "0.9.0.12",
+  "issued": 1795955776,
+  "manifest": "update-manifest.json",
+  "mirrors": [
+    "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev12/"
+  ],
+  "withdrawn": [
+    "0.9.0.11"
+  ],
+  "rollout": 40,
+  "key": "kvn-2026a"
+}

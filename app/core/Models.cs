@@ -1,0 +1,391 @@
+namespace Kvn.Core;
+
+public sealed record KV(string Key, string Value);
+
+/// One section of a details window and the rows in it.
+public sealed record DetailsGroup(string Title, IReadOnlyList<KV> Rows);
+
+/// What the big details window of a server or a subscription shows. Nothing here is edited; `CopyText` (the link or the address, which hold personal keys) is only copied on request, never shown.
+public sealed class DetailsVM(string title, IReadOnlyList<DetailsGroup> groups, string copyLabel = "", string copyText = "")
+{
+    public string Title { get; } = title; public IReadOnlyList<DetailsGroup> Groups { get; } = groups; public string CopyLabel { get; } = copyLabel; public string CopyText { get; } = copyText;
+}
+
+/// The page of one server (owner 2026-11-28: a proper window, designed from scratch): who it is (flag, name, chips), what it measures (ping, speed: live, from the same `ServerItem` the list uses), what to do with it (connect, ping, favourite, copy the link, delete)
+/// and the facts in three groups. The actions are given by `MainVM`; the page only shows them.
+public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyList<KV> connection, IReadOnlyList<KV> protocol, IReadOnlyList<KV> source) : Obs, IClosable
+{
+    public ServerItem Server { get; } = server; public string Subtitle { get; } = subtitle;
+    public IReadOnlyList<KV> ConnectionRows { get; } = connection; public IReadOnlyList<KV> ProtocolRows { get; } = protocol; public IReadOnlyList<KV> SourceRows { get; } = source;
+    public Action? RequestClose { get; set; }
+    public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!;
+    /// Every measurement of this server and the charts of them, built when the page opens (`ServerHistoryVM.Build`).
+    public ServerHistoryVM History { get; init; } = new();
+    public string FavoriteText => Server.Favorite ? "Убрать из избранного" : "В избранное";
+    public string FavoriteGlyph => Server.Favorite ? "\uE735" : "\uE734";
+    public string ConnectText => Server.IsCurrent ? "Отключиться" : "Подключиться";
+    public void Refresh() => Raise(nameof(FavoriteText), nameof(FavoriteGlyph), nameof(ConnectText));
+}
+
+public sealed class ServerItem : Obs
+{
+    public int Id { get; init; }
+    string _name = "", _providerServer = "";
+    public string Name { get => _name; set { _name = value; _providerServer = ""; } }
+    /// The provider's own name of the server, read from `Name` once (the grouping and the sort ask for it on every rebuild).
+    public string ProviderServer => _providerServer.Length > 0 ? _providerServer : _providerServer = Kvn.Services.ServerNaming.Parse(_name).Server;
+    /// The star of the row: a command that belongs to the item itself, so the row needs no binding to the page's view-model. The view-model sets what it does once (`FavoriteToggler`).
+    public static Action<ServerItem>? FavoriteToggler;
+    Cmd? _toggle; public Cmd ToggleCmd => _toggle ??= new Cmd(() => FavoriteToggler?.Invoke(this));
+    public string Country { get; set; } = "";
+    public string City { get; set; } = "";
+    public string Group { get; set; } = "";
+    public string Proto { get; set; } = "";
+    public string Address { get; set; } = "";
+    public int Port { get; set; } = 443;
+    public string Sni { get; set; } = "";
+    public string Transport { get; set; } = "tcp";
+    int _ping; bool _fav, _cur;
+    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan)); } }
+    /// How many columns the address may take: its own and, while this row has no ping, no «До сервера» and no speed (owner 2026-11-30: «if we don't have a ping there, nothing needs to be cut off»), the three empty ones beside it.
+    public int AddressSpan => _ping > 0 || _pingBusy || _pingNote.Length > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
+    /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
+    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
+    public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
+    bool _target;
+    public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark), nameof(RowState)); } }
+    /// The server the VPN is being connected to right now (the moment of a switch).
+    double _connProgress; string _connStage = "";
+    /// While this server is being connected to: how far the real attempt has come (0..1) and what it is doing now. The underline of its row grows with it and never goes back.
+    public double ConnectProgress { get => _connProgress; set => Set(ref _connProgress, value); } public string ConnectStage { get => _connStage; set => Set(ref _connStage, value); }
+    public bool IsTarget { get => _target; set { if (Set(ref _target, value)) Raise(nameof(RowState)); } }
+    /// "current" (connected), "target" (connecting) or "": what the colour of the row says.
+    public string RowState => _cur ? "current" : _target ? "target" : "";
+    /// A cell with nothing measured stays EMPTY (owner 2026-11-30: a row of dashes is noise); the details page says «не измерялась» in words.
+    public string PingText => _pingBusy ? "…" : _ping <= 0 ? (_pingNote.Length > 0 ? "н/д" : "") : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
+    // The state of a check, shown in the row at once: «…» while it is queued or running, «н/д» (with the reason on hover) when the policy turned the server down, the value the moment it ends.
+    bool _pingBusy; string _pingNote = "";
+    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
+    /// Why the last check was not made; empty when it was (or none was asked).
+    public string PingNote { get => _pingNote; set { if (Set(ref _pingNote, value ?? "")) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
+    string _stabText = "", _stabKind = "none";
+    /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
+    public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
+    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : PingText;
+    public string PingKind => _pingBusy || _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
+    int _toServer;
+    /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
+    public int ToServer { get => _toServer; set { if (Set(ref _toServer, value)) Raise(nameof(ToServerText), nameof(AddressSpan)); } }
+    public string ToServerText => _toServer <= 0 ? "" : $"{_toServer} мс";
+    double _speed; int _speedPct = -1;
+    /// Last measured speed, MB/s (0 = never measured, -1 = the test could not get a download through this server).
+    public double Speed { get => _speed; set { if (Set(ref _speed, value)) Raise(nameof(SpeedText), nameof(SpeedKind), nameof(AddressSpan)); } }
+    /// Progress of a running test of this server, 0..100; -1 = none.
+    public int SpeedPercent { get => _speedPct; set { if (Set(ref _speedPct, value)) Raise(nameof(SpeedText), nameof(AddressSpan)); } }
+    public string SpeedText => _speedPct is >= 0 and < 100 ? $"{_speedPct}%" : _speed == 0 ? "" : _speed < 0 ? "нет ответа" : $"{_speed:0.0} МБ/с";
+    public string SpeedKind => _speed == 0 ? "none" : _speed < 0 ? "bad" : _speed >= 5 ? "good" : _speed >= 1 ? "mid" : "bad";
+    string _services = ""; IReadOnlyList<KV> _serviceDetails = Array.Empty<KV>();
+    /// What opens through this server (the last manual speed test): a mark and the name of every service.
+    public string ServicesText { get => _services; private set => Set(ref _services, value); }
+    public IReadOnlyList<KV> ServiceDetails { get => _serviceDetails; private set { _serviceDetails = value; Raise(); } }
+    public void SetServices(string summary, IReadOnlyList<KV> details) { ServicesText = summary; ServiceDetails = details; Raise(nameof(HasServices)); }
+    public bool HasServices => _services.Length > 0;
+    public string Star => _fav ? "" : "";
+    public string CurrentMark => _cur ? "●" : "";
+    /// The native core that owns the protocol (decided by the runtime layer, not by the label).
+    public string Core { get; set; } = "";
+    /// A server a service may use: AmneziaWG and NaiveProxy have no helper for services yet.
+    public bool SlotCapable => Core is not ("amnezia" or "naive" or "Amnezia" or "Naive");
+    public string StoredId { get; set; } = "";
+    public bool Manual { get; set; }
+    public string LinkText { get; set; } = "";
+    public string Link => LinkText;
+    public IReadOnlyList<KV> Details => new KV[]
+    {
+        new("Протокол", Proto), new("Родное ядро", Core), new("Адрес", $"{Address}:{Port}"),
+        new("Подписка", string.IsNullOrEmpty(Group) ? "—" : Group), new("Страна", string.IsNullOrEmpty(Country) || Country == "—" ? "—" : Country.ToUpperInvariant()),
+        new("SNI", string.IsNullOrEmpty(Sni) ? "—" : Sni), new("Транспорт", Transport),
+    };
+    public void Touch() => Raise(nameof(Name), nameof(Proto), nameof(Details), nameof(Core), nameof(Link));
+}
+
+/// The rows of the server table: an ordinary observable list that can also be replaced in ONE change notification (a re-sort of thousands of servers must not send thousands of them).
+public sealed class BulkRows : System.Collections.ObjectModel.ObservableCollection<ServerRow>
+{
+    /// More single changes than this and the list is replaced at once.
+    public const int OneByOneLimit = 40;
+    public void ReplaceAll(IReadOnlyList<ServerRow> rows) { CheckReentrancy(); Items.Clear(); foreach (var r in rows) Items.Add(r); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Count")); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]")); OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset)); }
+}
+
+public sealed class ServerRow : Obs
+{
+    public bool IsHeader { get; init; }
+    string _title = ""; int _count;
+    public string Title { get => _title; set => Set(ref _title, value); }
+    public int Count { get => _count; set => Set(ref _count, value); }
+    public ServerItem? Server { get; init; }
+    bool _exp = true;
+    public bool Expanded { get => _exp; set { if (Set(ref _exp, value)) Raise(nameof(Chevron)); } }
+    public string Chevron => _exp ? "" : "";
+    int _depth;
+    /// How deep the row is in the group tree (a header of the first level is 0, its servers 1, …): the table indents by it.
+    public int Depth { get => _depth; set => Set(ref _depth, value); }
+    public bool NotHeader => !IsHeader;
+    public Cmd? ToggleCmd { get; set; }
+}
+
+/// A group shown as a card on the folder page: its name, how many servers it holds and how they are doing.
+public sealed class GroupCard
+{
+    public string Path { get; init; } = ""; public string Title { get; init; } = ""; public int Count { get; init; } public string LevelTitle { get; init; } = "";
+    /// The country code when the group is a country (the card shows its flag), otherwise "".
+    public string FlagCode { get; init; } = ""; public bool HasFlag => FlagCode.Length > 0; public bool NoFlag => FlagCode.Length == 0;
+    public string Summary { get; init; } = ""; public bool HasConnected { get; init; } public string CountText => Count.ToString();
+}
+/// One step of the path above the folder page (the first is «Все серверы»).
+public sealed record Crumb(string Title, string Path, bool IsLast) { public bool NotLast => !IsLast; }
+/// A filter that is on, shown as a chip above the list with a cross that turns it off.
+public sealed record FilterChip(string Text, Cmd Clear);
+
+public sealed class SubscriptionItem : Obs
+{
+    string _status = "Обновлено"; bool _auto = true; string _updated = "";
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// Only the host: the full address is a secret (it carries the user's key).
+    public string Url { get; set; } = "";
+    public int Nodes { get; set; }
+    public string Traffic { get; set; } = "";
+    public string Expires { get; set; } = "";
+    /// «осталось 2 дн.» when the plan ends within two weeks (empty otherwise); `ExpiresSoon` paints it in the warning colour.
+    public string ExpiresNote { get; set; } = ""; public bool HasExpiresNote => ExpiresNote.Length > 0; public bool ExpiresSoon { get; set; }
+    /// How much of the traffic plan is used (0-100) for the bar under the card's numbers; no bar when the provider gives no limit.
+    public double TrafficPercent { get; set; } public bool HasTraffic { get; set; }
+    public string Updated { get => _updated; set => Set(ref _updated, value); }
+    public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(StatusKey), nameof(StatusGlyph), nameof(StatusTone), nameof(IsBusy), nameof(NotBusy)); } }
+    /// `ok`, `error` or `busy`: the colour and the icon of the status chip follow it.
+    public string StatusKey => _status == "Ошибка" ? "error" : _status.StartsWith("Обновляется") ? "busy" : "ok";
+    public string StatusGlyph => StatusKey switch { "error" => "\uE7BA", "busy" => "\uE895", _ => "\uE73E" };
+    /// The tone names of the toast colours (`success`, `info`, `error`) so the chip and the expiry line reuse the same brushes.
+    public string StatusTone => StatusKey switch { "error" => "error", "busy" => "info", _ => "success" }; public string ExpiresTone => ExpiresSoon ? "error" : "warning";
+    public bool IsBusy => StatusKey == "busy"; public bool NotBusy => !IsBusy;
+    public bool Auto { get => _auto; set => Set(ref _auto, value); }
+}
+
+public sealed class LogLine
+{
+    public string Time { get; init; } = "";
+    public string Level { get; init; } = "INFO";
+    public string Source { get; init; } = "";
+    public string Text { get; init; } = "";
+}
+
+public sealed class CoreInfo : Obs
+{
+    string _status = "Актуально"; int _progress; bool _busy;
+    public string Name { get; set; } = "";
+    public string Glyph { get; set; } = "\uE774"; public bool Ok { get; set; } = true; public string OkKey => Ok ? "ok" : "warn";
+    public string Version { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string Status { get => _status; set => Set(ref _status, value); }
+    public int Progress { get => _progress; set => Set(ref _progress, value); }
+    public bool Busy { get => _busy; set => Set(ref _busy, value); }
+}
+
+// ---- dialog view-models ----
+public sealed class AddServerVM : Obs
+{
+    string _link = "";
+    public string Link { get => _link; set => Set(ref _link, value); }
+    public bool Valid => !string.IsNullOrWhiteSpace(_link);
+}
+
+public sealed class SubVM : Obs
+{
+    public string Name { get; set; } = "";
+    string _url = "";
+    public string Url { get => _url; set { if (Set(ref _url, value)) Raise(nameof(UrlProblem)); } }
+    public string UrlProblem => _url.Trim().Length == 0 ? "" : _url.Trim().Contains("://") ? "" : "Это не похоже на адрес подписки: он начинается с https://";
+    /// The device identifier some providers require (a refusal says «Провайдер требует идентификатор устройства (HWID)»): off by default, the permanent identifier of this installation is sent when it is on.
+    public bool SendHwid { get; set; }
+    /// 0 = the application's own request, 1 = Happ, 2 = INCY, 3 = v2rayTun.
+    public int ProfileIndex { get; set; }
+}
+
+public sealed class Settings : Obs
+{
+    int _theme, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
+    public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
+    // The accent colour of the app: the Windows one by default, or any colour the person picks.
+    bool _accentSystem = true; string _accentHex = "#0078D4";
+    public bool AccentFollowsSystem { get => _accentSystem; set { if (Set(ref _accentSystem, value)) Raise(nameof(AccentCustom)); } }
+    public bool AccentCustom => !_accentSystem;
+    // The local proxy (SOCKS5+HTTP on one port, HTTP on the other) is always on while connected; its ports can be changed (applied at the next connection).
+    int _socksPort = 1390, _httpPort = 1391;
+    public int ProxySocksPort { get => _socksPort; set => Set(ref _socksPort, Math.Clamp(value, 1024, 65535)); }
+    public int ProxyHttpPort { get => _httpPort; set => Set(ref _httpPort, Math.Clamp(value, 1024, 65535)); }
+    /// `#RRGGBB`; used when `AccentFollowsSystem` is off.
+    public string AccentHex { get => _accentHex; set => Set(ref _accentHex, value); }
+    /// The detailed journal (every slow operation with its time, connection stages, window stalls): on by default in Dev builds, off in the stable one (it costs a little at every step); a person can turn it on for support.
+    bool _detailedLog = Kvn.Services.Updates.UpdateSettings.Channel == "dev";
+    public bool DetailedLog { get => _detailedLog; set { if (Set(ref _detailedLog, value)) Kvn.Domain.Tracing.Detailed = value; } }
+    /// The window the person left: where it was and how big (physical pixels, 0 = never saved), whether it was maximized, and the side menu (open or closed, how wide). All come back at the next start.
+    int _winX, _winY, _winW, _winH; bool _winMax, _navOpen = true; double _navW = 248;
+    public int WinX { get => _winX; set => Set(ref _winX, value); } public int WinY { get => _winY; set => Set(ref _winY, value); }
+    public int WinW { get => _winW; set => Set(ref _winW, value); } public int WinH { get => _winH; set => Set(ref _winH, value); }
+    public bool WinMaximized { get => _winMax; set => Set(ref _winMax, value); }
+    public bool NavPaneOpen { get => _navOpen; set => Set(ref _navOpen, value); }
+    public double NavPaneWidth { get => _navW; set => Set(ref _navW, Math.Clamp(value, WindowPlacement.NavMin, WindowPlacement.NavMax)); }
+    /// The columns of the server table (width and shown-or-not of each), as `ServerColumns.Save` writes them.
+    /// The groups of the server list the person collapsed (their paths, `/source:Name/country:NL`): remembered between runs, a refresh or a restart does not open them again.
+    public List<string> CollapsedGroups { get; set; } = new();
+    /// The offer to bring the old app's data over was shown once (it is not repeated at every start; the Settings entry stays).
+    /// The offer to bring the old app's data over is a banner on every page until the person imports or dismisses it (owner/bridge finding 2026-12-02: a one-time toast was missed, then nobody ever got the servers imported).
+    public bool PythonImportDismissed { get; set; }
+    string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
+    public bool StartMinimized { get => _min; set => Set(ref _min, value); }
+    public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }
+    public bool Notifications { get => _notif; set => Set(ref _notif, value); }
+    public bool AutoConnect { get => _autoConn; set => Set(ref _autoConn, value); }
+    /// true: TUN (the whole system goes through the tunnel); false: system proxy.
+    /// TUN or the system proxy (new installs start with the system proxy, owner 2026-11-28).
+    public bool Tun { get => _tun; set { if (Set(ref _tun, value)) Raise(nameof(ProxyTileState), nameof(TunTileState), nameof(SystemProxyActive), nameof(IsProxyMode)); } }
+    bool _sysProxy = true;
+    /// Windows' own proxy setting is switched on by the app while connected in proxy mode (the proxy ports work either way).
+    public bool SystemProxy { get => _sysProxy; set { if (Set(ref _sysProxy, value)) Raise(nameof(SystemProxyActive)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public bool SystemProxyActive => !_tun && _sysProxy;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsProxyMode => !_tun;
+    /// "on" for the tile of the chosen mode: the colour of the two mode tiles.
+    [System.Text.Json.Serialization.JsonIgnore] public string ProxyTileState => _tun ? "" : "on"; [System.Text.Json.Serialization.JsonIgnore] public string TunTileState => _tun ? "on" : "";
+    string _groupBy = "source", _sortBy = "ping", _listMode = "tree"; bool _groupSmart = true;
+    /// How the server list is shown: "tree" (one table with nested groups) or "pages" (folders: cards of the groups, a click opens the group, a path of crumbs leads back).
+    public string ListMode { get => _listMode; set { if (Set(ref _listMode, value == "pages" ? "pages" : "tree")) Raise(nameof(IsPages), nameof(IsTree), nameof(FoldersOn)); } }
+    /// Folder view switch of the toolbar: on = «pages».
+    [System.Text.Json.Serialization.JsonIgnore] public bool FoldersOn { get => _listMode == "pages"; set => ListMode = value ? "pages" : "tree"; }
+    string _openFolder = "";
+    /// The folders that are open in the folder view (paths joined by a line break, outermost first): remembered between runs.
+    public string OpenFolder { get => _openFolder; set => Set(ref _openFolder, value ?? ""); }
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsPages => _listMode == "pages"; [System.Text.Json.Serialization.JsonIgnore] public bool IsTree => _listMode != "pages";
+    /// The levels of the server list, in the order the user chose (`country+type`; empty = no groups): subscription, country, server, protocol, core. See `Kvn.Services.Servers.GroupLevels`.
+    public string GroupBy { get => _groupBy; set => Set(ref _groupBy, value ?? ""); }
+    /// Smart grouping: a level with one value inside a group is skipped (no «VLESS · 72» under every country).
+    public bool GroupSmart { get => _groupSmart; set => Set(ref _groupSmart, value); }
+    /// The sort keys of the list, first decides (`ping,name-`; a trailing «-» is descending). See `Kvn.Services.Servers.SortKey`.
+    public string SortBy { get => _sortBy; set => Set(ref _sortBy, value ?? ""); }
+    /// The old single grouping mode of the first Dev builds (0 none, 1 subscription, 2 country, 3 protocol): read from an old settings file once and never written again.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int GroupMode { get => 0; set => GroupBy = Kvn.Services.Servers.GroupLevels.FromLegacy(value); }
+    /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
+    public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
+    /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
+    public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
+    /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.
+    /// A file from before this setting has none: it is derived from the old switch (off meant «IPv4», which is what the person wanted when turning it off).
+    string? _familyMode;
+    public string ServerFamilyMode { get => _familyMode ?? (_v6 ? "auto" : "v4"); set { var v = value is "v4" or "v6" ? value : "auto"; if (Set(ref _familyMode, v)) { Raise(nameof(ServerFamilyIndex), nameof(Ipv6FirstOn)); if (_v6 != (v == "auto")) { _v6 = v == "auto"; Raise(nameof(ServerIpv6First)); } } } }
+    /// «IPv6 к серверу первым» as a plain switch (on by default; the same name and default as on Android): on is the mode "auto", off is "v4". The strict «Только IPv6» is only in the list below it.
+    [System.Text.Json.Serialization.JsonIgnore] public bool Ipv6FirstOn { get => ServerFamilyMode == "auto"; set => ServerFamilyMode = value ? "auto" : "v4"; }
+    /// «Только IPv4 для приложений» (on by default; the same name and default as on Android): the programs get no IPv6 addresses of sites. Off takes the template's `ipv4_only` DNS strategy out of the plan; the tunnel has both families either way.
+    bool _appsV4 = true; public bool AppsIpv4Only { get => _appsV4; set => Set(ref _appsV4, value); }
+    [System.Text.Json.Serialization.JsonIgnore] public int ServerFamilyIndex { get => ServerFamilyMode switch { "v4" => 1, "v6" => 2, _ => 0 }; set => ServerFamilyMode = value switch { 1 => "v4", 2 => "v6", _ => "auto" }; }
+    // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
+    string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;
+    /// The preset winws2 runs for sites when Zapret is switched on.
+    public string ZapretPreset { get => _zPreset; set => Set(ref _zPreset, value ?? ""); }
+    /// Start Zapret for sites together with the app.
+    public bool ZapretAutostart { get => _zAuto; set => Set(ref _zAuto, value); }
+    public bool ZapretTcpEnabled { get => _zTcpOn; set => Set(ref _zTcpOn, value); }
+    public bool ZapretQuicEnabled { get => _zQuicOn; set => Set(ref _zQuicOn, value); }
+    public bool ZapretWireguardEnabled { get => _zWgOn; set => Set(ref _zWgOn, value); }
+    public string ZapretTcpStrategy { get => _zTcp; set => Set(ref _zTcp, value ?? ""); }
+    public string ZapretQuicStrategy { get => _zQuic; set => Set(ref _zQuic, value ?? ""); }
+    public string ZapretWireguardStrategy { get => _zWg; set => Set(ref _zWg, value ?? ""); }
+    public string ZapretTcpCustom { get => _zTcpCustom; set => Set(ref _zTcpCustom, value ?? ""); }
+    public string ZapretQuicCustom { get => _zQuicCustom; set => Set(ref _zQuicCustom, value ?? ""); }
+    public string ZapretWireguardCustom { get => _zWgCustom; set => Set(ref _zWgCustom, value ?? ""); }
+    public Kvn.Zapret.ZapretTargetSettings ZapretTargets() => new()
+    {
+        TcpProxyEnabled = _zTcpOn, QuicProxyEnabled = _zQuicOn, WireguardEnabled = _zWgOn, TcpStrategyId = _zTcp, QuicStrategyId = _zQuic, WireguardStrategyId = _zWg,
+        TcpCustomArgs = _zTcpCustom, QuicCustomArgs = _zQuicCustom, WireguardCustomArgs = _zWgCustom,
+    };
+    bool _warp;
+    /// WARP as the entry to our server (default off): the connection enters through Cloudflare WARP and the provider never sees the server address.
+    public bool WarpEntry { get => _warp; set => Set(ref _warp, value); }
+    bool _tourDone;
+    /// The tour was walked or closed: it does not start by itself again.
+    public bool TourDone { get => _tourDone; set => Set(ref _tourDone, value); }
+    bool _shareLan = true, _shareNet;
+    /// Give the update files to computers of the local network (on by default) and, only on the person's wish, over the internet.
+    bool _autoUpd = true;
+    /// Check for updates by itself (a minute after the start, then every six hours) and stage a file-level update in the background.
+    public bool AutoUpdate { get => _autoUpd; set => Set(ref _autoUpd, value); }
+    /// When a downloaded update is switched on (owner 2026-11-29): `next` at the next start (default), `now` restart as soon as it is ready, `login` only at the start made by the Windows sign-in, `check` only look, never download.
+    string _updateMode = "next";
+    public string UpdateMode { get => _updateMode; set { var v = value is "now" or "login" or "check" ? value : "next"; if (Set(ref _updateMode, v)) Raise(nameof(UpdateModeIndex)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public int UpdateModeIndex { get => _updateMode switch { "now" => 1, "login" => 2, "check" => 3, _ => 0 }; set => UpdateMode = value switch { 1 => "now", 2 => "login", 3 => "check", _ => "next" }; }
+    /// While a tunnel is up the OTHER servers are checked through it (on by default): the provider then sees only the connected server, never a connection to a server being checked. The number includes the way to the connected server and is marked «из tunnel».
+    bool _probeVia = true; public bool ProbeViaTunnel { get => _probeVia; set => Set(ref _probeVia, value); }
+    public bool ShareUpdatesLan { get => _shareLan; set => Set(ref _shareLan, value); }
+    public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
+    Dictionary<string, string> _slotPins = new();
+    /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
+    public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
+    // ---- Masking ("Маскировка"): the document in the format shared with Android (schema, enabled, global, overrides); decisions live in Kvn.Masking ----
+    string _mask = "";
+    public string MaskingDocument { get => _mask; set => Set(ref _mask, value ?? ""); }
+    public Kvn.Masking.MaskingSettings MaskingValue() => Kvn.Masking.Codec.DecodeText(_mask);
+    /// Writes the settings, carrying over keys of the previous document that this build does not know (a rollback keeps what a newer build stored).
+    public void SetMasking(Kvn.Masking.MaskingSettings value) => MaskingDocument = Kvn.Masking.Codec.EncodeText(value, _mask);
+    /// Start with Windows (a scheduled task with the highest rights; see Autostart).
+    public bool LaunchOnStartup { get => _launch; set => Set(ref _launch, value); }
+    /// The master switch of everything the app does by itself with a connection (restart after a dropped core, after a network change, replacing a dead server).
+    public bool AutoReconnect { get => _autoReconnect; set { if (Set(ref _autoReconnect, value)) Raise(nameof(ShowReconnectRules), nameof(ShowDeadServerRules)); } }
+    /// What the page shows depends on what is on (owner 2026-12-01: a setting that works only under another switch is hidden while that one is off, otherwise the page is cluttered and hard to understand): the rules under «Переподключаться самому» ...
+    [System.Text.Json.Serialization.JsonIgnore] public bool ShowReconnectRules => _autoReconnect;
+    /// ... and the rules that need also «Менять мёртвый сервер».
+    [System.Text.Json.Serialization.JsonIgnore] public bool ShowDeadServerRules => _autoReconnect && _autoSwitch;
+    public bool ReconnectOnNetworkChange { get => _netChange; set => Set(ref _netChange, value); }
+    /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced.
+    public bool AutoSwitch { get => _autoSwitch; set { if (Set(ref _autoSwitch, value)) Raise(nameof(ShowDeadServerRules)); } }
+    // The automatic ways the app acts by itself, each with its own switch and numbers (Settings → «Автоматика»; the defaults are what the app always did).
+    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true;
+    /// Seconds between two automatic switches of the settled line (the anti-flutter).
+    public int CooldownSeconds { get => _cooldown; set => Set(ref _cooldown, Math.Clamp(value, 10, 600)); }
+    /// A line connected a moment ago that answers nothing through the tunnel is left at once.
+    public bool FastLeave { get => _fastLeave; set => Set(ref _fastLeave, value); }
+    public int FreshAnswerSeconds { get => _freshAnswer; set => Set(ref _freshAnswer, Math.Clamp(value, 2, 30)); }
+    public int FreshWindowSeconds { get => _freshWindow; set => Set(ref _freshWindow, Math.Clamp(value, 15, 300)); }
+    public int MaxLinesPerClick { get => _maxLines; set => Set(ref _maxLines, Math.Clamp(value, 1, 5)); }
+    public int DeadLinkSeconds { get => _deadLink; set => Set(ref _deadLink, Math.Clamp(value, 5, 120)); }
+    /// A line that does not come up is left for the next one, with a short wait while another line can be tried.
+    public bool StartFallback { get => _startFallback; set => Set(ref _startFallback, value); }
+    public int NaiveStartSeconds { get => _naiveStart; set => Set(ref _naiveStart, Math.Clamp(value, 2, 30)); }
+    public int AmneziaStartSeconds { get => _amneziaStart; set => Set(ref _amneziaStart, Math.Clamp(value, 3, 40)); }
+    /// The smart check: a server that is slow under real demand, or whose YouTube cluster is dead, is left for a better one (needs «Менять мёртвый сервер»).
+    public bool SmartSwitch { get => _smart; set => Set(ref _smart, value); }
+    /// The connected server is measured now and then through its own connection (the ping of the connected server).
+    public bool SelfPing { get => _selfPing; set => Set(ref _selfPing, value); }
+    public int SelfPingMinMinutes { get => _selfMin; set => Set(ref _selfMin, Math.Clamp(value, 1, 120)); } public int SelfPingMaxMinutes { get => _selfMax; set => Set(ref _selfMax, Math.Clamp(value, 2, 240)); }
+    /// «До сервера»: the round trip read from the Windows statistics of the tunnel's own connection (nothing is sent).
+    public bool PassiveRtt { get => _passiveRtt; set => Set(ref _passiveRtt, value); }
+    public bool SubscriptionsAutoUpdate { get => _subsAuto; set => Set(ref _subsAuto, value); }
+    public bool SubscriptionsCheckOnStartup { get => _subsStartup; set => Set(ref _subsStartup, value); }
+    /// How often the app looks which subscriptions are due, minutes (5..1440).
+    public int SubscriptionsCheckMinutes { get => _subsMinutes; set => Set(ref _subsMinutes, Math.Clamp(value, 5, 1440)); }
+    public static readonly int[] CheckMinuteChoices = { 5, 15, 30, 60, 180, 360, 720, 1440 };
+    /// The position of the interval in the drop-down (the nearest choice for a value from an older file).
+    public int SubscriptionsCheckIndex
+    {
+        get => Array.IndexOf(CheckMinuteChoices, CheckMinuteChoices.OrderBy(c => Math.Abs(c - _subsMinutes)).First());
+        set { if (value >= 0 && value < CheckMinuteChoices.Length) { SubscriptionsCheckMinutes = CheckMinuteChoices[value]; Raise(); } }
+    }
+}
+
+public sealed class DiagStep : Obs
+{
+    string _status = "pending", _detail = "";
+    public string Name { get; set; } = "";
+    public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(Glyph)); } }
+    public string Detail { get => _detail; set => Set(ref _detail, value); }
+    public string Glyph => _status switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", "skip" => "\uE738", _ => "\uE739" };
+}

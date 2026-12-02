@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Kvn.Services</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Kvn.Domain\Kvn.Domain.csproj" />
+    <ProjectReference Include="..\Kvn.Import\Kvn.Import.csproj" />
+    <ProjectReference Include="..\Kvn.Runtime\Kvn.Runtime.csproj" />
+    <ProjectReference Include="..\Kvn.Cores\Kvn.Cores.csproj" />
+    <ProjectReference Include="..\Kvn.Zapret\Kvn.Zapret.csproj" />
+    <ProjectReference Include="..\Kvn.Routing\Kvn.Routing.csproj" />
+    <ProjectReference Include="..\Kvn.Masking\Kvn.Masking.csproj" />
+    <ProjectReference Include="..\Kvn.Slots\Kvn.Slots.csproj" />
+    <ProjectReference Include="..\Kvn.Swap\Kvn.Swap.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Editor\winws2-options.json" LogicalName="winws2-options.json" />
+    <EmbeddedResource Include="..\..\app\assets\sing-box-schema\singbox-schema.json" LogicalName="singbox-schema.json" />
+  </ItemGroup>
+</Project>

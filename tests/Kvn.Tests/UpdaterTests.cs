@@ -1,0 +1,485 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using Kvn.Services.Sharing;
+using Kvn.Services.Updates;
+using Kvn.Swap;
+using Xunit;
+namespace Kvn.Tests;
+
+/// The package folders are REAL: the app folder of the published Dev 1 build and the app folder of a fresh build (`tools/win10_pack.ps1`). Nothing here is an invented file tree; where the two folders are not on this machine the tests are skipped, an honest "unproven".
+public sealed class RealPackagesFactAttribute : FactAttribute
+{
+    public static string Old => Environment.GetEnvironmentVariable("KVN_UPD_OLD") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-updater-data\dev1\app";
+    public static string New => Environment.GetEnvironmentVariable("KVN_UPD_NEW") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-next\dist\stage\app";
+    public RealPackagesFactAttribute() { if (!File.Exists(Path.Combine(Old, "ZapretKVN.exe")) || !File.Exists(Path.Combine(New, "ZapretKVN.exe"))) Skip = "no real package folders here (KVN_UPD_OLD, KVN_UPD_NEW)"; }
+}
+
+/// A real server on a real socket that serves one file with HTTP ranges; optionally it cuts the first body in the middle or flips a byte inside a region (a hacked mirror).
+sealed class RangeServer : IDisposable
+{
+    readonly TcpListener _listener = new(IPAddress.Loopback, 0); readonly string _file; readonly CancellationTokenSource _cts = new(); readonly Task _loop;
+    public long CutFirstAfter = -1, FlipAt = -1; public int Requests; public long BytesSent; int _served; readonly List<string> _ranges = new();
+    public IReadOnlyList<string> Ranges { get { lock (_ranges) return _ranges.ToList(); } }
+    public RangeServer(string file) { _file = file; _listener.Start(); _loop = Task.Run(Loop); }
+    public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/pack";
+    async Task Loop() { while (!_cts.IsCancellationRequested) { TcpClient c; try { c = await _listener.AcceptTcpClientAsync(_cts.Token); } catch (Exception) { return; } _ = Task.Run(() => Handle(c)); } }
+    async Task Handle(TcpClient client)
+    {
+        using var _ = client; await using var stream = client.GetStream(); var head = new StringBuilder(); var one = new byte[1];
+        try
+        {
+            while (!head.ToString().EndsWith("\r\n\r\n")) { if (await stream.ReadAsync(one) == 0) return; head.Append((char)one[0]); }
+            Interlocked.Increment(ref Requests); long total = new FileInfo(_file).Length, from = 0, to = total - 1; bool ranged = false;
+            foreach (var line in head.ToString().Split("\r\n")) if (line.StartsWith("Range: bytes=", StringComparison.OrdinalIgnoreCase)) { var r = line[13..].Split('-'); from = long.Parse(r[0]); to = Math.Min(total - 1, long.Parse(r[1])); ranged = true; lock (_ranges) _ranges.Add($"{from}-{to}"); }
+            bool cut = Interlocked.Increment(ref _served) == 1 && CutFirstAfter >= 0;
+            var header = $"HTTP/1.1 {(ranged ? "206 Partial Content" : "200 OK")}\r\nContent-Length: {to - from + 1}\r\n{(ranged ? $"Content-Range: bytes {from}-{to}/{total}\r\n" : "")}Connection: close\r\n\r\n"; await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
+            await using var f = new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.Read); f.Seek(from, SeekOrigin.Begin); var buf = new byte[64 * 1024]; long left = to - from + 1, sent = 0;
+            while (left > 0)
+            {
+                int n = await f.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left))); if (n == 0) break;
+                if (FlipAt >= from + sent && FlipAt < from + sent + n) buf[FlipAt - from - sent] ^= 0x5A;   // only inside the chunk that holds the byte
+                if (cut && sent + n > CutFirstAfter) { await stream.WriteAsync(buf.AsMemory(0, (int)Math.Max(0, CutFirstAfter - sent))); return; }
+                await stream.WriteAsync(buf.AsMemory(0, n)); left -= n; sent += n; Interlocked.Add(ref BytesSent, n);
+            }
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+    }
+    public void Dispose() { _cts.Cancel(); _listener.Stop(); }
+}
+
+public class UpdaterTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-upd-" + Guid.NewGuid().ToString("N")[..8]);
+    public UpdaterTests() => Directory.CreateDirectory(_work);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
+    // One pack of the new build, made once per run: the real build, the real compressor, the real list shape.
+    static readonly Lazy<(string Dir, Manifest Manifest)> Release = new(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-upd-release-" + Guid.NewGuid().ToString("N")[..8]); var r = PackBuilder.Build(RealPackagesFactAttribute.New, dir, "0.9.0.99", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest);
+        return (dir, ReleaseManifest.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(r.ManifestPath))));
+    });
+
+    static IReadOnlyDictionary<string, InstalledFile> Files(string dir) => PackageInventory.Scan(dir);
+
+    [RealPackagesFact]
+    public void The_plan_names_exactly_the_files_that_really_differ_between_two_real_builds()
+    {
+        var (_, manifest) = Release.Value; var old = Files(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(manifest, old);
+        Assert.Equal(manifest.Files.Count, plan.Keep.Count + plan.Reuse.Count + plan.Fetch.Count);
+        foreach (var e in plan.Keep) Assert.Equal(e.Sha256, old[e.Path].Sha256);                                   // kept: really the same bytes at the same path
+        foreach (var e in plan.Fetch) Assert.True(!old.TryGetValue(e.Path, out var o) || o.Sha256 != e.Sha256);       // fetched: really different or absent
+        foreach (var (e, from) in plan.Reuse) Assert.Equal(e.Sha256, old[from].Sha256);
+        Assert.Equal(plan.Fetch.GroupBy(f => f.Sha256).Sum(g => g.First().ZSize), plan.FetchBytes);   // identical contents count once
+        Assert.NotEmpty(plan.Fetch);                        // two different builds: something changed
+        Assert.NotEmpty(plan.Keep);                         // and a lot did not: that is the point of the file-level update
+        Assert.True(plan.FetchBytes < plan.PackBytes, $"nothing saved: {plan.FetchBytes} of {plan.PackBytes}");
+    }
+
+    [RealPackagesFact]
+    public async Task Stage_builds_the_new_folder_from_ranges_and_every_file_equals_the_signed_list_and_unchanged_files_are_not_downloaded()
+    {
+        var (dir, manifest) = Release.Value; var old = Files(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(manifest, old);
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); var stage = Path.Combine(_work, "stage");
+        await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, RealPackagesFactAttribute.Old, stage);
+        var built = Files(stage); Assert.Equal(manifest.Files.Count, built.Count);
+        foreach (var e in manifest.Files) { Assert.Equal(e.Sha256, built[e.Path].Sha256); Assert.Equal(e.Size, built[e.Path].Size); }
+        Assert.True(server.BytesSent <= plan.FetchBytes + server.Ranges.Count * (long)PackFetcher.MaxGap, $"sent {server.BytesSent}, the plan said {plan.FetchBytes}");   // only the changed files travel (plus small gaps inside a range)
+        Assert.True(server.BytesSent < manifest.Pack.Size / 2 || plan.UseInstaller, "the whole pack travelled");
+    }
+
+    /// A message loop like the window's: its context posts to one thread, the way `DispatcherQueueSynchronizationContext` does.
+    sealed class LoopContext : SynchronizationContext, IDisposable
+    {
+        readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Cb, object? State)> _queue = new(); readonly Thread _thread;
+        public LoopContext() { _thread = new Thread(() => { SetSynchronizationContext(this); foreach (var (cb, st) in _queue.GetConsumingEnumerable()) cb(st); }) { IsBackground = true }; _thread.Start(); }
+        public override void Post(SendOrPostCallback d, object? state) { try { _queue.Add((d, state)); } catch (InvalidOperationException) { } }
+        public void Dispose() { _queue.CompleteAdding(); }
+    }
+
+    /// Owner's PC, Dev 22 -> 27 (2026-11-30): the window did not answer for 3141 ms of a staging, ending exactly when «staged by files» was written. The staging was started from the window's thread and, with no `ConfigureAwait(false)`,
+    /// came back to it after every download: the clearing of the old folder, 900 hard links and the second pass over the whole folder (every file hashed again) all ran on the thread that draws the window.
+    [RealPackagesFact]
+    public async Task Staging_started_from_the_window_thread_never_keeps_that_thread_busy()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old));
+        using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); var stage = Path.Combine(_work, "stage-ui");
+        using var ui = new LoopContext(); var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); double worst = 0;
+        ui.Post(async _ => { try { await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, RealPackagesFactAttribute.Old, stage); done.SetResult(); } catch (Exception e) { done.SetException(e); } }, null);
+        while (!done.Task.IsCompleted)
+        {
+            var answered = new ManualResetEventSlim(false); var sent = System.Diagnostics.Stopwatch.GetTimestamp(); ui.Post(_ => answered.Set(), null); answered.Wait(TimeSpan.FromSeconds(60));
+            worst = Math.Max(worst, System.Diagnostics.Stopwatch.GetElapsedTime(sent).TotalMilliseconds); await Task.Delay(20);
+        }
+        await done.Task; Assert.True(Files(stage).Count == manifest.Files.Count);
+        Assert.True(worst < 250, $"the window thread did not answer for {worst:0} ms while the update was staged");
+    }
+
+    [RealPackagesFact]
+    public async Task A_cut_connection_is_resumed_and_a_hacked_mirror_is_refused_with_nothing_left_to_swap()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old)); var packFile = Path.Combine(dir, manifest.Pack!.Name);
+        using (var cutting = new RangeServer(packFile) { CutFirstAfter = Math.Max(1, plan.FetchBytes / 3) })
+        {
+            var stage = Path.Combine(_work, "stage-cut"); await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, cutting.Url, RealPackagesFactAttribute.Old, stage);
+            foreach (var e in manifest.Files) Assert.Equal(e.Sha256, Files(stage)[e.Path].Sha256); Assert.True(cutting.Requests > 1, "the cut should have cost a second request");
+        }
+        var victim = plan.Fetch.OrderByDescending(f => f.ZSize).First();
+        using (var hacked = new RangeServer(packFile) { FlipAt = victim.Offset + victim.ZSize / 2 })
+        {
+            var stage = Path.Combine(_work, "stage-hacked"); var ex = await Assert.ThrowsAsync<UpdateException>(() => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, hacked.Url, RealPackagesFactAttribute.Old, stage));
+            Assert.Equal("hash", ex.Code);
+            Assert.False(File.Exists(Path.Combine(stage, victim.Path.Replace('/', '\\'))), "a file that failed its check must not stay in the staging folder");
+        }
+    }
+
+    [RealPackagesFact]
+    public async Task Files_come_from_a_neighbour_by_hash_and_the_release_host_is_not_asked_for_them()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old));
+        // the new build has hundreds of changed files: two streams would answer 503 to some and they would (correctly) fall back to the host
+        using var peer = new ShareServer(new InstalledFiles(RealPackagesFactAttribute.New, manifest.Files), "127.0.0.1", 0, null, true, maxStreams: 8); peer.Start();
+        using var dead = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)); dead.Dispose();    // closed: any request to the release host would fail
+        var fetcher = new PackFetcher(new HttpClient()) { Neighbours = new[] { new Neighbour("127.0.0.1", peer.Port) }, WorkDirectory = Path.Combine(_work, "peer") }; var stage = Path.Combine(_work, "stage-peer");
+        try { await fetcher.StageAsync(plan, manifest, dead.Url, RealPackagesFactAttribute.Old, stage); }
+        catch (HttpRequestException)
+        {
+            var absent = plan.Fetch.Where(f => !File.Exists(Path.Combine(stage, f.Path.Replace('/', '\\')))).ToList();
+            Assert.Fail($"not all from the neighbour: fetch {plan.Fetch.Count} (distinct {plan.Fetch.Select(f => f.Sha256).Distinct().Count()}), from neighbours {fetcher.FromNeighbours.Files}, absent {absent.Count}; neighbour notes: " + string.Join(" | ", fetcher.NeighbourNotes.Take(6)));
+        }
+        foreach (var e in manifest.Files) Assert.Equal(e.Sha256, Files(stage)[e.Path].Sha256);
+        Assert.Equal(plan.Fetch.Select(f => f.Sha256).Distinct().Count(), fetcher.FromNeighbours.Files);   // one transfer per distinct content
+    }
+
+    // ----- the swap: a real package root with the real Dev 1 folder, the new folder staged by the fetcher -----
+    async Task<(string Root, Manifest Manifest)> RootWithStage()
+    {
+        var (dir, manifest) = Release.Value; var root = Path.Combine(_work, "root-" + Guid.NewGuid().ToString("N")[..6]); var app = AppSwap.AppPath(root); Directory.CreateDirectory(app);
+        foreach (var f in Directory.EnumerateFiles(RealPackagesFactAttribute.Old, "*", SearchOption.AllDirectories)) { var d = Path.Combine(app, Path.GetRelativePath(RealPackagesFactAttribute.Old, f)); Directory.CreateDirectory(Path.GetDirectoryName(d)!); File.Copy(f, d); }
+        File.WriteAllText(Path.Combine(root, AppSwap.LauncherName), "launcher");
+        var plan = UpdatePlan.Make(manifest, Files(app)); using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+        await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, AppSwap.StagePath(root)); AppSwap.MarkStaged(root, manifest.Version);
+        return (root, manifest);
+    }
+    static bool Matches(string app, Manifest m) { var f = Files(app); return f.Count == m.Files.Count && m.Files.All(e => f.TryGetValue(e.Path, out var x) && x.Sha256 == e.Sha256); }
+
+    [RealPackagesFact]
+    public async Task The_launcher_swap_puts_the_new_folder_in_place_keeps_the_old_one_and_a_confirmed_start_removes_it()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(AppSwap.AppPath(root));
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(AppSwap.AppPath(root), manifest));
+        Assert.Equal(oldFiles.Count, Files(Path.Combine(root, AppSwap.Prev)).Count); Assert.False(Directory.Exists(AppSwap.StagePath(root)));
+        Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root)); Assert.Equal(1, AppSwap.Read(root)!.Attempts);   // started, not confirmed yet
+        AppSwap.WriteOk(root, manifest.Version); Assert.Equal(SwapOutcome.Confirmed, AppSwap.Resolve(root)); Assert.False(Directory.Exists(Path.Combine(root, AppSwap.Prev)));
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
+    }
+
+    /// A STABLE release is three-part («0.9.1») in the signed list and the journal, the running app reports the assembly's four parts («0.9.1.0»): the confirmation must still reach the launcher, or the first stable-to-stable update would be rolled back. The journal is the real swap journal of a real package layout.
+    [Fact]
+    public void A_three_part_stable_version_is_confirmed_by_the_four_part_assembly_version()
+    {
+        foreach (var (listed, running) in new[] { ("0.9.1", "0.9.1.0"), ("0.9.2", "0.9.2.0"), ("0.9.0.41", "0.9.0.41") })
+        {
+            var root = Path.Combine(_work, "confirm-" + Guid.NewGuid().ToString("N")[..6]); var app = AppSwap.AppPath(root); Directory.CreateDirectory(app); File.WriteAllText(Path.Combine(root, AppSwap.LauncherName), "launcher");
+            Directory.CreateDirectory(Path.Combine(root, AppSwap.Prev)); AppSwap.Write(root, new SwapJournal("swapped", listed));
+            var files = new Kvn.Services.Updates.FileUpdater(app, _work); Assert.NotNull(files.Root);
+            files.Confirm("0.0.1.0"); Assert.False(File.Exists(Path.Combine(root, AppSwap.UpdateDir, AppSwap.OkName)), "another version must not confirm");
+            files.Confirm(running); Assert.Equal(listed, File.ReadAllText(Path.Combine(root, AppSwap.UpdateDir, AppSwap.OkName)).Trim());
+            Assert.Equal(SwapOutcome.Confirmed, AppSwap.Resolve(root)); Assert.Equal("confirmed", AppSwap.Read(root)!.Phase);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string file, IntPtr hFile, uint flags);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+
+    /// Found on the owner's PC (2026-11-29, Dev 13 → 15): the app had staged a newer build, then staged again over it and got «Access to the path 'clrjit.dll' is denied». The first stage holds hard links to the files of the RUNNING app, and a file
+    /// that a process has mapped (a loaded DLL) cannot be deleted through any of its names. Here a real DLL of the installed folder is mapped as an image, exactly what a running app holds, before the second staging.
+    [RealPackagesFact]
+    public async Task Staging_again_over_an_earlier_stage_works_while_the_app_has_a_file_loaded()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var stage = AppSwap.StagePath(root); var (dir, _) = Release.Value;
+        var plan = UpdatePlan.Make(manifest, Files(app)); var kept = plan.Keep.First(e => e.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(stage, e.Path.Replace('/', '\\'))));
+        var module = LoadLibraryExW(Path.Combine(app, kept.Path.Replace('/', '\\')), IntPtr.Zero, 0x1 /* DONT_RESOLVE_DLL_REFERENCES: mapped as an image, no code runs */);
+        Assert.NotEqual(IntPtr.Zero, module);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => File.Delete(Path.Combine(stage, kept.Path.Replace('/', '\\'))));   // the condition of the field report: a name of a mapped file cannot be deleted
+            using var server = new RangeServer(Path.Combine(dir, manifest.Pack!.Name));
+            await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage);
+            Assert.True(Matches(stage, manifest), "the second staging must leave a complete, verified folder");
+            await new PackFetcher(new HttpClient()).StageAsync(plan, manifest, server.Url, app, stage);   // and a third time
+            Assert.True(Matches(stage, manifest));
+        }
+        finally { FreeLibrary(module); }
+    }
+
+    /// The owner's PC, 2026-11-29: a second staging failed halfway, the journal still said «staged» over a folder with 101 of 929 files, the launcher swapped it in and there was no program: «Не найдена папка app рядом с ZapretKVN.exe».
+    [RealPackagesFact]
+    public async Task A_staging_that_fails_halfway_leaves_nothing_staged_and_a_partial_folder_is_never_swapped_in()
+    {
+        var (root, manifest) = await RootWithStage(); var app = AppSwap.AppPath(root); var oldFiles = Files(app); var (dir, _) = Release.Value; var plan = UpdatePlan.Make(manifest, oldFiles);
+        // what the app does first when it stages again, then a download whose bytes are wrong halfway
+        AppSwap.InvalidateStaged(root); Assert.Equal("idle", AppSwap.Read(root)!.Phase); Assert.False(File.Exists(AppSwap.CompletePath(root)));
+        var victim = plan.Fetch.OrderByDescending(f => f.ZSize).First();
+        using (var hacked = new RangeServer(Path.Combine(dir, manifest.Pack!.Name)) { FlipAt = victim.Offset + victim.ZSize / 2 })
+            await Assert.ThrowsAsync<UpdateException>(() => new PackFetcher(new HttpClient()).StageAsync(plan, manifest, hacked.Url, app, AppSwap.StagePath(root)));
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(root)); Assert.True(File.Exists(Path.Combine(app, "ZapretKVN.exe"))); Assert.Equal(oldFiles.Count, Files(app).Count);
+        // and even if a journal says «staged» over a folder that is not whole (the old behaviour), the swap refuses it and the working app stays
+        var (root2, manifest2) = await RootWithStage(); File.Delete(Path.Combine(AppSwap.StagePath(root2), "ZapretKVN.exe")); var before = Files(AppSwap.AppPath(root2)).Count;
+        Assert.Equal(SwapOutcome.Failed, AppSwap.Resolve(root2)); Assert.True(File.Exists(Path.Combine(AppSwap.AppPath(root2), "ZapretKVN.exe"))); Assert.Equal(before, Files(AppSwap.AppPath(root2)).Count); Assert.False(Directory.Exists(AppSwap.StagePath(root2)));
+        var (root3, _) = await RootWithStage(); File.Delete(AppSwap.CompletePath(root3));   // no «verified whole» marker: not swapped either
+        Assert.Equal(SwapOutcome.Failed, AppSwap.Resolve(root3)); Assert.True(File.Exists(Path.Combine(AppSwap.AppPath(root3), "ZapretKVN.exe")));
+    }
+
+    [RealPackagesFact]
+    public async Task An_app_folder_without_the_program_brings_the_previous_version_back_at_once()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(AppSwap.AppPath(root)); Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(AppSwap.Repair(root));   // a good app: nothing to repair
+        File.Delete(Path.Combine(AppSwap.AppPath(root), "ZapretKVN.exe"));   // the broken swap of the field report
+        Assert.True(AppSwap.Repair(root)); var back = Files(AppSwap.AppPath(root)); Assert.Equal(oldFiles.Count, back.Count); Assert.All(oldFiles, kv => Assert.Equal(kv.Value.Sha256, back[kv.Key].Sha256));
+        Assert.True(AppSwap.IsBad(root, manifest.Version));
+    }
+
+    [RealPackagesFact]
+    public async Task A_build_that_never_confirms_itself_is_rolled_back_to_the_previous_folder_and_not_offered_again()
+    {
+        var (root, manifest) = await RootWithStage(); var oldFiles = Files(Path.Combine(AppSwap.AppPath(root)));
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root)); Assert.Equal(SwapOutcome.Launch, AppSwap.Resolve(root));
+        Assert.Equal(SwapOutcome.RolledBack, AppSwap.Resolve(root));
+        var back = Files(AppSwap.AppPath(root)); Assert.Equal(oldFiles.Count, back.Count); Assert.All(oldFiles, kv => Assert.Equal(kv.Value.Sha256, back[kv.Key].Sha256));
+        Assert.True(AppSwap.IsBad(root, manifest.Version)); Assert.Equal("rolledback", AppSwap.Read(root)!.Phase);
+    }
+
+    [RealPackagesFact]
+    public async Task A_folder_with_a_file_in_use_is_not_swapped_until_it_is_free_like_a_running_exe()
+    {
+        var (root, manifest) = await RootWithStage(); var busy = Path.Combine(AppSwap.AppPath(root), "ZapretKVN.exe");
+        using (new FileStream(busy, FileMode.Open, FileAccess.Read, FileShare.Read))   // what a running program holds: no share-delete
+        {
+            Assert.Equal(SwapOutcome.StillRunning, AppSwap.Resolve(root)); Assert.True(Directory.Exists(AppSwap.AppPath(root))); Assert.True(Directory.Exists(AppSwap.StagePath(root)), "nothing may be lost while it waits"); Assert.Equal("staged", AppSwap.Read(root)!.Phase);
+        }
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(AppSwap.AppPath(root), manifest));
+    }
+}
+
+/// The published Dev release on the real host: the app's own client reads the real feed, the signature is checked with the app's trusted keys, and the update from the real Dev 1 folder is staged out of the real pack by ranges over the internet.
+/// Opt-in (KVN_UPD_LIVE=1): it touches GitHub and downloads a few megabytes.
+public sealed class LiveUpdateFactAttribute : FactAttribute
+{
+    public LiveUpdateFactAttribute() { if (Environment.GetEnvironmentVariable("KVN_UPD_LIVE") != "1") Skip = "set KVN_UPD_LIVE=1 to read the real public Dev feed"; else if (!File.Exists(Path.Combine(RealPackagesFactAttribute.Old, "ZapretKVN.exe"))) Skip = "no real Dev 1 folder (KVN_UPD_OLD)"; }
+}
+
+public class LiveUpdateTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-live-" + Guid.NewGuid().ToString("N")[..8]);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } }
+
+    [LiveUpdateFact]
+    public async Task The_real_public_feed_gives_a_signed_release_and_the_update_stages_from_the_real_pack_by_ranges()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next-test");
+        var client = new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl);
+        var signed = await client.FetchSignedAsync(UpdateSettings.FeedUrl, "0.9.0.0"); Assert.NotNull(signed);
+        var m = signed!.Manifest; Assert.Equal("zapret-kvn-next", m.Product); Assert.Equal("dev", m.Channel); Assert.NotNull(m.Pack); Assert.NotNull(m.Installer); Assert.True(ReleaseManifest.CompareVersions(m.Version, "0.9.0.0") > 0);
+        var old = PackageInventory.Scan(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(m, old);
+        Assert.False(plan.UseInstaller, plan.Reason); Assert.True(plan.FetchBytes < plan.PackBytes);
+        var packUrl = signed.UrlOf(m.Pack!.Name); Assert.True(UpdateSettings.IsTrustedUrl(packUrl));
+        var stage = Path.Combine(_work, "stage"); await new PackFetcher(http, UpdateSettings.IsTrustedUrl).StageAsync(plan, m, packUrl, RealPackagesFactAttribute.Old, stage);
+        var built = PackageInventory.Scan(stage); Assert.Equal(m.Files.Count, built.Count); Assert.All(m.Files, e => Assert.Equal(e.Sha256, built[e.Path].Sha256));
+    }
+}
+
+/// The release notes the app shows are the real notes of the real releases (`docs/release/dev*-notes.md` are the exact bodies published on GitHub). The renderer must leave no raw marker on the screen and lose no word.
+public class MarkdownLiteTests
+{
+    static string ReleaseDir() { var d = AppContext.BaseDirectory; while (d is not null && !Directory.Exists(Path.Combine(d, "docs", "release"))) d = Path.GetDirectoryName(d); return Path.Combine(d ?? throw new DirectoryNotFoundException("docs/release"), "docs", "release"); }
+
+    [Fact]
+    public void Every_real_release_note_renders_without_raw_markers_and_without_losing_a_word()
+    {
+        var files = Directory.GetFiles(ReleaseDir(), "dev*-notes.md"); Assert.True(files.Length >= 4, "the real notes are missing"); bool anyBold = false;
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file); var blocks = Kvn.Services.MarkdownLite.Parse(text); var lines = text.Replace("\r\n", "\n").Split('\n');
+            Assert.Equal(lines.Count(l => l.StartsWith('#')), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Heading));
+            Assert.Equal(lines.Count(l => l.TrimStart().StartsWith("- ")), blocks.Count(b => b.Kind == Kvn.Services.MdKind.Bullet));   // an indented sub-bullet is a bullet too (Dev 21 notes have three)
+            foreach (var b in blocks) { Assert.DoesNotContain("**", b.PlainText); Assert.DoesNotContain("`", b.PlainText); Assert.False(b.PlainText.StartsWith('#'), Path.GetFileName(file) + ": " + b.PlainText); }
+            string Norm(string t) => System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+            var original = Norm(System.Text.RegularExpressions.Regex.Replace(text.Replace("**", "").Replace("`", ""), @"(?m)^\s*(#+ |- )", ""));
+            Assert.Equal(original, Norm(string.Join(" ", blocks.Select(b => b.PlainText))));
+            anyBold |= blocks.Any(b => b.Spans.Any(sp => sp.Style == Kvn.Services.MdStyle.Bold));
+        }
+        Assert.True(anyBold, "no real note has a bold span, so the styled path was not exercised");
+    }
+
+    [Theory]
+    [InlineData("a **b** c", "a |b| c")]
+    [InlineData("kept `x y` and *it*", "kept |x y| and |it")]
+    [InlineData("2 * 3 = 6 and **open", "2 * 3 = 6 and **open")]
+    public void A_marker_with_a_pair_styles_the_span_and_one_without_stays_as_written(string input, string expected)
+        => Assert.Equal(expected, string.Join("|", Kvn.Services.MarkdownLite.Spans(input).Select(s => s.Text)).Replace("a |b| c", "a |b| c"));
+}
+
+public class InstallerLaunchTests
+{
+    [Fact]
+    public void The_silent_update_goes_into_the_package_root_not_into_the_app_folder_and_starts_the_program_again()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kvn-inst-" + Guid.NewGuid().ToString("N")[..8]); var app = Path.Combine(root, "app"); Directory.CreateDirectory(app);
+        try
+        {
+            Assert.Equal(app, UpdateSettings.PackageRoot(app));   // no launcher beside `app`: a loose folder is its own root
+            File.WriteAllText(Path.Combine(root, "ZapretKVN.exe"), "launcher");
+            Assert.Equal(root, UpdateSettings.PackageRoot(app)); Assert.Equal(root, UpdateSettings.PackageRoot(app + "\\"));
+            Assert.Equal(new[] { "/S", "/RUN", "/DIR=" + root }, UpdateSettings.InstallerArguments(app));   // silent, restart, same folder
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}
+
+public class AutostartTargetTests
+{
+    [Fact]
+    public void A_package_copy_autostarts_through_the_launcher_and_a_loose_copy_starts_its_own_exe()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kvn-auto-" + Guid.NewGuid().ToString("N")[..8]); var app = Path.Combine(root, "app"); Directory.CreateDirectory(app);
+        try
+        {
+            var loose = Kvn.Services.Autostart.DefaultTarget(app); Assert.Equal(Path.Combine(app, "ZapretKVN.exe"), loose.Executable);   // no launcher beside `app`: development run
+            File.WriteAllText(Path.Combine(root, "ZapretKVN.exe"), "launcher");
+            var pkg = Kvn.Services.Autostart.DefaultTarget(app); Assert.Equal(Path.Combine(root, "ZapretKVN.exe"), pkg.Executable); Assert.Equal(root, pkg.WorkingDirectory); Assert.Equal("--tray", pkg.Arguments);
+            Assert.Equal(Path.Combine(root, "ZapretKVN.exe"), Kvn.Services.Autostart.DefaultTarget(app + "\\").Executable);   // a trailing slash does not change the answer
+        }
+        finally { Directory.Delete(root, true); }
+    }
+}
+
+/// The package must carry the Zapret bundle: Dev 1 and Dev 2 shipped without it, so the Zapret page said "not installed" and the strategy dialog listed nothing (found on the owner's machine). Checked on the REAL packaged folder.
+public class PackagedZapretTests
+{
+    [RealPackagesFact]
+    public void The_packaged_app_folder_has_winws2_and_a_strategy_catalogue_for_every_kind_of_server()
+    {
+        var zapret = Path.Combine(RealPackagesFactAttribute.New, "zapret");
+        Assert.True(File.Exists(Path.Combine(zapret, "exe", "winws2.exe")), "winws2.exe is not in the package");
+        Assert.True(File.Exists(Path.Combine(zapret, "windivert.filter")) || Directory.Exists(Path.Combine(zapret, "lists")));
+        var tcp = Kvn.Zapret.Strategies.LoadCatalog(zapret, Kvn.Zapret.Transport.Tcp); var udp = Kvn.Zapret.Strategies.LoadCatalog(zapret, Kvn.Zapret.Transport.Udp);
+        Assert.NotEmpty(tcp); Assert.NotEmpty(udp);
+        Assert.True(tcp.ContainsKey("alt9"), "the default TCP strategy must be in the catalogue"); Assert.True(udp.ContainsKey("general_bf_32"), "the default QUIC strategy must be in the catalogue");
+    }
+}
+
+/// The launcher at the package root used to stay as it was installed (the owner saw the OLD icon on ZapretKVN.exe after several updates). With the REAL Dev 5 launcher at a root and the REAL launcher that the new pack carries inside `app\launcher`:
+/// the app replaces it by renames, leaves nothing behind, and a second call does nothing.
+public class LauncherRefreshTests
+{
+    static string Sha(string f) { using var s = File.OpenRead(f); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)); }
+
+    [RealPackagesFact]
+    public void The_launcher_at_the_root_follows_the_launcher_inside_the_pack_by_renames_and_a_second_call_does_nothing()
+    {
+        var fresh = Path.Combine(RealPackagesFactAttribute.New, "launcher", "ZapretKVN.exe"); Assert.True(File.Exists(fresh), "the pack does not carry the launcher");
+        var zip = Environment.GetEnvironmentVariable("KVN_OLD_ZIP") ?? @"C:\Users\privacy\kvn-releases\0.9.0-dev5\ZapretKVN-0.9.0-dev5-portable-win-x64.zip"; Assert.True(File.Exists(zip), "the old package is not there: " + zip);
+        var root = Path.Combine(Path.GetTempPath(), "kvn-launch-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(Path.Combine(root, "app", "launcher"));
+        try
+        {
+            File.Copy(fresh, Path.Combine(root, "app", "launcher", "ZapretKVN.exe"));
+            using (var archive = System.IO.Compression.ZipFile.OpenRead(zip)) archive.GetEntry("ZapretKVN.exe")!.ExtractToFile(Path.Combine(root, "ZapretKVN.exe"));
+            var exe = Path.Combine(root, "ZapretKVN.exe"); Assert.NotEqual(Sha(fresh), Sha(exe));   // the old launcher really differs
+            Assert.True(Kvn.Swap.AppSwap.RefreshLauncher(root)); Assert.Equal(Sha(fresh), Sha(exe));
+            Assert.False(File.Exists(exe + ".old")); Assert.False(File.Exists(exe + ".new"));
+            Assert.False(Kvn.Swap.AppSwap.RefreshLauncher(root));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+}
+
+/// The cores of the real packaged folder: Dev 1-5 shipped without naive.exe, so the app said «Не найден naive.exe» on the first Naive server. Every core the app can ask for must be there and equal the hash its own manifest pins.
+public class PackagedCoresTests
+{
+    [RealPackagesFact]
+    public void The_packaged_core_folder_has_every_core_the_app_can_require_and_each_equals_its_pinned_hash()
+    {
+        var core = Path.Combine(RealPackagesFactAttribute.New, "core");
+        var bundle = new Kvn.Cores.CoreBundle(core);
+        Assert.True(File.Exists(bundle.SingBox) && File.Exists(bundle.Xray) && File.Exists(bundle.Hysteria) && File.Exists(bundle.Amnezia) && File.Exists(bundle.Naive));   // these throw CoreMissingException when absent
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(core, "core-manifest.windows-x64.json")))!;
+        int checkedFiles = 0;
+        foreach (var f in manifest["files"]!.AsArray())
+        {
+            var name = f!["name"]!.GetValue<string>(); var path = Path.Combine(core, name);
+            if (!File.Exists(path)) continue;   // data files and licenses the package does not carry
+            using var stream = File.OpenRead(path); Assert.Equal(f["sha256"]!.GetValue<string>(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant());
+            checkedFiles++;
+        }
+        Assert.True(checkedFiles >= 7, $"only {checkedFiles} core files were checked against the manifest");
+        Assert.True(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll (the Naive network stack named by the manifest) is not in the package");
+    }
+}
+
+/// The pack builder's cache: compressing is the slow part of a release (minutes for the whole app); a file whose content was compressed before is taken from the cache, so a new build only compresses what changed. REAL folder (the Dev 1 app).
+public class PackCacheTests : IDisposable
+{
+    readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-packcache-" + Guid.NewGuid().ToString("N")[..8]);
+    public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } }
+
+    [RealPackagesFact]
+    public void A_second_build_takes_every_file_from_the_cache_and_writes_the_same_pack_and_the_pack_still_decodes()
+    {
+        var cache = Path.Combine(_work, "cache"); var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "a"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var firstMs = clock.ElapsedMilliseconds; clock.Restart();
+        var second = Kvn.Services.Updates.PackBuilder.Build(RealPackagesFactAttribute.Old, Path.Combine(_work, "b"), "0.9.0.1", "zapret-kvn-next", "dev", "kvn-2026a", null, CompressionLevel.Fastest, cache); var secondMs = clock.ElapsedMilliseconds;
+        Assert.True(first.Compressed > 0); Assert.Equal(0, second.Compressed); Assert.Equal(first.Files, second.FromCache);   // every file of the second build comes from the cache
+        Assert.Equal(File.ReadAllBytes(first.PackPath), File.ReadAllBytes(second.PackPath));     // the same bytes, whether compressed now or taken from the cache
+        Assert.True(secondMs < firstMs, $"the cached build should be faster: {secondMs} ms against {firstMs} ms");
+        // the cached pack is a real pack: the first file of the list decodes to its recorded hash
+        var manifest = Kvn.Services.Updates.ReleaseManifest.Parse(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(second.ManifestPath))); var entry = manifest.Files[0];
+        using var packFile = File.OpenRead(second.PackPath); packFile.Seek(entry.Offset, SeekOrigin.Begin); var slice = new byte[entry.ZSize]; packFile.ReadExactly(slice);
+        using var decoded = new BrotliStream(new MemoryStream(slice), CompressionMode.Decompress); using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256); var buffer = new byte[65536]; int n; long total = 0;
+        while ((n = decoded.Read(buffer)) > 0) { sha.AppendData(buffer, 0, n); total += n; }
+        Assert.Equal(entry.Size, total); Assert.Equal(entry.Sha256, Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant());
+    }
+}
+
+/// «При входе в Windows» (owner 2026-11-29): a staged update marked for the sign-in is applied only by the start the Windows sign-in makes, or by the app's own restart request. Any other start leaves it staged and starts the old build.
+public class ApplyAtLoginTests : IDisposable
+{
+    readonly string _root = Path.Combine(Path.GetTempPath(), "kvn-login-" + Guid.NewGuid().ToString("N")[..8]);
+    public ApplyAtLoginTests() { Directory.CreateDirectory(AppSwap.AppPath(_root)); Directory.CreateDirectory(AppSwap.StagePath(_root)); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "a.txt"), "new"); File.WriteAllText(Path.Combine(AppSwap.AppPath(_root), "ZapretKVN.exe"), "old"); File.WriteAllText(Path.Combine(AppSwap.StagePath(_root), "ZapretKVN.exe"), "new"); }
+    public void Dispose() { try { Directory.Delete(_root, true); } catch (IOException) { } }
+
+    [Fact]
+    public void A_staged_update_for_the_sign_in_waits_for_the_autostart_start()
+    {
+        AppSwap.MarkStaged(_root, "0.9.0.13", AppSwap.ApplyAtLogin);
+        Assert.Equal(SwapOutcome.Nothing, AppSwap.Resolve(_root, loginStart: false)); Assert.Equal("old", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt"))); Assert.Equal("staged", AppSwap.Read(_root)!.Phase); Assert.Equal(AppSwap.ApplyAtLogin, AppSwap.Read(_root)!.ApplyAt);
+        Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(_root, loginStart: true)); Assert.Equal("new", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt")));
+    }
+
+    [Fact]
+    public void An_update_without_the_mark_is_applied_by_any_start()
+    {
+        AppSwap.MarkStaged(_root, "0.9.0.13"); Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(_root, loginStart: false)); Assert.Equal("new", File.ReadAllText(Path.Combine(AppSwap.AppPath(_root), "a.txt")));
+    }
+}
+
+/// The channel of a build comes from `app\channel.txt` (written by the pack): stable names the product of the old line, anything else, a missing or a damaged file is Dev, so a Dev copy can never be handed a stable list by mistake.
+public class UpdateChannelFileTests
+{
+    [Fact]
+    public void The_channel_file_decides_and_every_doubt_is_dev()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kvn-channel-" + Guid.NewGuid().ToString("N")[..6]); Directory.CreateDirectory(dir);
+        Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));                                   // no file
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "stable"); Assert.Equal("stable", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), " Stable\r\n"); Assert.Equal("stable", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));   // a newline or a capital does not matter
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "dev"); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), "production"); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));       // not a known word
+        File.WriteAllText(Path.Combine(dir, "channel.txt"), ""); Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.ReadChannel(dir));
+        Assert.Equal("dev", Kvn.Services.Updates.UpdateSettings.Channel); Assert.Equal("zapret-kvn-next", Kvn.Services.Updates.UpdateSettings.Product);     // the test folder has no file: Dev
+        try { Directory.Delete(dir, true); } catch (IOException) { }
+    }
+}

@@ -1,0 +1,4715 @@
+{
+ "channel": "stable",
+ "created": 1795814302,
+ "files": [
+  {
+   "path": "ZapretKVN.exe",
+   "sha256": "f684419ec77331362f3e578ea3688694c2978a533843ee7f669714a91f656f59",
+   "size": 7042280,
+   "zsize": 6838087
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/MSVCP140.dll",
+   "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9",
+   "size": 557728,
+   "zsize": 152689
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/MSVCP140_1.dll",
+   "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d",
+   "size": 35952,
+   "zsize": 17424
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/MSVCP140_2.dll",
+   "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9",
+   "size": 280200,
+   "zsize": 94686
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Core.dll",
+   "sha256": "fae4778a42e93adc82b831c879c886a05147e9cc26760808d21116be5547259b",
+   "size": 10480440,
+   "zsize": 2904475
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Gui.dll",
+   "sha256": "8fceee959a670372aaa5763287c2ef7924cd9ecdbe2c29cf4b6c12a63079c503",
+   "size": 9589560,
+   "zsize": 3458857
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Network.dll",
+   "sha256": "0232076731e386b6cc353bdf743d5fb17e95a3493c2d02afac984db87ed47b96",
+   "size": 1771320,
+   "zsize": 640324
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Pdf.dll",
+   "sha256": "3a378ef81ada2658ca9e6dd1f269bafe3a96787934752b8bb4ca91a5c6e21e9c",
+   "size": 4611384,
+   "zsize": 2132916
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Svg.dll",
+   "sha256": "a5866fa80cca10dd58e31f277b62f1a1060d3a495fabcea72e2f9ade0f9e45fe",
+   "size": 642360,
+   "zsize": 228739
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Widgets.dll",
+   "sha256": "4d603bff620ae0830d15c25a787f9f10ed3f972d998f1f17c9c4f83937280399",
+   "size": 6594360,
+   "zsize": 2454589
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/Qt6Xml.dll",
+   "sha256": "23974da7ec6da4e70c7cae7a3cad81662f7a046714bf175073f6f0c3161f44f5",
+   "size": 160056,
+   "zsize": 64354
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/VCRUNTIME140.dll",
+   "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+   "size": 124544,
+   "zsize": 56696
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/VCRUNTIME140_1.dll",
+   "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f",
+   "size": 49792,
+   "zsize": 25492
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/bin/opengl32sw.dll",
+   "sha256": "b04de4541863bc7d8879040a78889c4849c1b1da2784c4630f734c146c2998ce",
+   "size": 20639888,
+   "zsize": 5948610
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/generic/qtuiotouchplugin.dll",
+   "sha256": "0a517e732bd6a12889e0708d6c464db1c07cfad9bb80831815d85505378d54ba",
+   "size": 101176,
+   "zsize": 44048
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/iconengines/qsvgicon.dll",
+   "sha256": "dcfe12e028e1fd694a99fbc18f6aebf08d36223f5fd99c1bc1e7bc85eee11281",
+   "size": 72504,
+   "zsize": 32274
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qgif.dll",
+   "sha256": "1ac71f48e08ee0aa405d55041f8340d56ed827fb94260bceda46ac0a50dfb7a5",
+   "size": 47928,
+   "zsize": 24854
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qicns.dll",
+   "sha256": "c20ad45b3c2891d9f7a501d7e9f6354e1734244bc455d185ffd45ec08fb3e43d",
+   "size": 55608,
+   "zsize": 27676
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qico.dll",
+   "sha256": "0eb08bc9d8f6c1ab05f3a837629eb10e41eb6aa72240d23e291056b801894794",
+   "size": 45880,
+   "zsize": 23274
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qjpeg.dll",
+   "sha256": "bc3815c58443a01f43417ecac74bbf182c245d433ea82af0b3dc669c2cb064ab",
+   "size": 577848,
+   "zsize": 160270
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qpdf.dll",
+   "sha256": "eb90a13badf9bbc3fc2f8331ff1cda8ea45ee5626e2f7f7e8b35bfc96a46995b",
+   "size": 42296,
+   "zsize": 20592
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qsvg.dll",
+   "sha256": "8a4db91d1cb7689554794e93a9b0811fdffecfa43fc8c703049092ca27097ab7",
+   "size": 39224,
+   "zsize": 19426
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qtga.dll",
+   "sha256": "307ba8cb4aff7626d081d8f1a9ddd0581069e4fba845735ed236ec386e19a20c",
+   "size": 38200,
+   "zsize": 19090
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qtiff.dll",
+   "sha256": "88cff8f7084ee2b02657922cbbcb17a24c58c9fdcf30ec4a20196fc28e2a7973",
+   "size": 441656,
+   "zsize": 147852
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qwbmp.dll",
+   "sha256": "a4a6f28f2be50a9698c44d39db865124c143ac8260a32925ef0f99ad542326d8",
+   "size": 36664,
+   "zsize": 18409
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/imageformats/qwebp.dll",
+   "sha256": "5b3412d4df198847fa8953d7af857bbddc46e58d0cab53725821d245b65d802c",
+   "size": 562488,
+   "zsize": 249493
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/networkinformation/qnetworklistmanager.dll",
+   "sha256": "8de339b75f82efac6381ca01e3dd3482c500a9115c49b53fbccafe0d933eef64",
+   "size": 70968,
+   "zsize": 31776
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/platforms/qminimal.dll",
+   "sha256": "c4f03a873f96edd8ab9c3016883f1705669743ba48d1ecbc5132704db48319c7",
+   "size": 61752,
+   "zsize": 23355
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/platforms/qoffscreen.dll",
+   "sha256": "7a3f14ab1f373e96e706db6f3f2d88a4eb7132f3d03e139fdc84a303ca974e22",
+   "size": 113976,
+   "zsize": 45885
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll",
+   "sha256": "dd126e2a47f7f3d4a855981e9d4012076058b1440f6900b9a07aa950e4e4f20a",
+   "size": 1006904,
+   "zsize": 373111
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/styles/qmodernwindowsstyle.dll",
+   "sha256": "093e3ac68dfdac52a2667a2f7ba00b336392f9d6bde08430494ef54dbd120541",
+   "size": 230712,
+   "zsize": 98764
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/tls/qcertonlybackend.dll",
+   "sha256": "c1fa08ef8f0ea33370ad8e1239d9147262b08d002edab4bc4e9812827381dbba",
+   "size": 103736,
+   "zsize": 44602
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/tls/qopensslbackend.dll",
+   "sha256": "bd6c98abd328149e7e3cfa651753ab8654f404c9d63aced7006b3863e6f5aa26",
+   "size": 319288,
+   "zsize": 112284
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/plugins/tls/qschannelbackend.dll",
+   "sha256": "b263e588f2a93955a3e42b2c0d893d203cbe5a0ac42d1af5840ddd3b9a16b183",
+   "size": 263992,
+   "zsize": 100323
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ar.qm",
+   "sha256": "b11333c520ccd8e375cde20985df402d586a1a95e0796313bbeb9f717d4db22e",
+   "size": 104,
+   "zsize": 103
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_bg.qm",
+   "sha256": "1e22ee126ec9f76031d880285a907b3a0c4510392319ff700dcdee964abbb1ad",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ca.qm",
+   "sha256": "17ab2623c7f6e8def44b3dbcb517544185817d65f1298ddb10ef71136f232bdc",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_cs.qm",
+   "sha256": "c585918fb1d4821a054ea40bdcf279f275ca76c88a5793f433dac6a611ac7e8f",
+   "size": 95,
+   "zsize": 96
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_da.qm",
+   "sha256": "f6773c672acb73fdef6e092060d69d1e5dfee840012bac912d1e92de28714386",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_de.qm",
+   "sha256": "0401c316aa3b50a172eb44a4ff1ec384924073beec7c928ef888ec48e4612688",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_en.qm",
+   "sha256": "494ac9a2b2cb2fdeced353f4a9f898ed8dcf616e9bc667438c62681e3f7f79cf",
+   "size": 33,
+   "zsize": 42
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_es.qm",
+   "sha256": "648ed4519bc45d7a4779479a7626ea16cf9aa23e93a0b178546cc47bea0591ab",
+   "size": 91,
+   "zsize": 90
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_fa.qm",
+   "sha256": "3f4c989c6b2990d80cc6299408214b31698923b52f154483b3371875de91f88e",
+   "size": 84,
+   "zsize": 87
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_fi.qm",
+   "sha256": "342d01c7eeb234e431d0506821c4cd03c0433115d8d63fee3357be2331858879",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_fr.qm",
+   "sha256": "c896a38892a92346b033793d56440993236b23e47e06f3974afdb0552f628387",
+   "size": 91,
+   "zsize": 92
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_gd.qm",
+   "sha256": "49df855a004a17950338af3146466f6df4d5852410bd0b58ea80e0d0203a9d24",
+   "size": 70,
+   "zsize": 79
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_gl.qm",
+   "sha256": "204a01ac7deb6b5bae193afecbd1e50d18c73bf7d94badeb2bbfdf6123c4ed93",
+   "size": 323590,
+   "zsize": 69004
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_he.qm",
+   "sha256": "36f01fff2f25e116d4b7af78097b7e49520fd5b7fb6fb120e40be228c05c045f",
+   "size": 57,
+   "zsize": 66
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ar.qm",
+   "sha256": "222088c9752d1cc3bab985ef2dc77e5ae78578dce18a61ec15b39f02e588163d",
+   "size": 8743,
+   "zsize": 2728
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_bg.qm",
+   "sha256": "cbcdd1e0bbae332d80ddb0a286056f17c824fa28d353d7fdf12fc97d9f6fe054",
+   "size": 10599,
+   "zsize": 3036
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ca.qm",
+   "sha256": "8c98b5ee246e18397d0de7bd76b2891773a975553ec5dcdce42f8a696e5b34de",
+   "size": 7426,
+   "zsize": 2144
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_cs.qm",
+   "sha256": "4ac56fc63e400943bab13f1d4c418502138908e1d488c24aee6131d3d17552aa",
+   "size": 15297,
+   "zsize": 3643
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_da.qm",
+   "sha256": "6bb092552a398687119f6d52145f04bf8373977446d8f00c0dcbd56b96829f0f",
+   "size": 4795,
+   "zsize": 1489
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_de.qm",
+   "sha256": "037bc99abf98571ae9375c2513536c15b571d66406c36c1de447b547ff539c07",
+   "size": 7569,
+   "zsize": 2233
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_en.qm",
+   "sha256": "494ac9a2b2cb2fdeced353f4a9f898ed8dcf616e9bc667438c62681e3f7f79cf",
+   "size": 33,
+   "zsize": 42
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_es.qm",
+   "sha256": "fd16b279f8cf69077f75e94d90c9c07a2afff3948a579e3789f5ffb5e5f4202d",
+   "size": 10704,
+   "zsize": 2967
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_fr.qm",
+   "sha256": "875ee2dcdc64e3dea888d84048e382d3921a175f12847de2e6b1cb12ad9add50",
+   "size": 3573,
+   "zsize": 1246
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_gl.qm",
+   "sha256": "7399a248609974773f60866c87b78ea7dfbc4f750313d692f7886cd763883c9f",
+   "size": 10891,
+   "zsize": 3077
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_hr.qm",
+   "sha256": "8c8cc3c5b1ab2b074f82937001b896603420ef75592b3b78172177360dd7ea61",
+   "size": 5170,
+   "zsize": 1553
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_hu.qm",
+   "sha256": "7be32e015119c969453abb6e8f3fb377963a69fafb10c27b796737b5eb283eaf",
+   "size": 7255,
+   "zsize": 2171
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_it.qm",
+   "sha256": "316fe8d0815e2b4b396895beb38ef1a40431915b5e054df80f4c0cd556f26e4b",
+   "size": 10612,
+   "zsize": 2941
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ja.qm",
+   "sha256": "ae603b2c0d434d40cde433ffcba65f9ee27978a9e19316007be7fe782a5b8b47",
+   "size": 7917,
+   "zsize": 2709
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ka.qm",
+   "sha256": "159c74f94b384b5ee6afdf38b6cfc4806bc99ecf73be02d4a7021d4ceba7ec7e",
+   "size": 7091,
+   "zsize": 2164
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ko.qm",
+   "sha256": "f11c64694e8e34e1d2c46c1a1d15d6ba9f2db7b61de4fdf54eca5ab977c3e052",
+   "size": 5708,
+   "zsize": 1997
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_nl.qm",
+   "sha256": "44a8a0daf775d14352180052d13f623814d7bdf98e2c5c80144b7bf74214e3b0",
+   "size": 5087,
+   "zsize": 1582
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_nn.qm",
+   "sha256": "4c8a7213942078e4f72f5babd26c41b77ace70189714a58b5504a7d5ad0193dc",
+   "size": 6934,
+   "zsize": 2074
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_pl.qm",
+   "sha256": "cc6cb4d8c54086224672f2e49e623c8cb7c0c1cd65b8d5ecd42fc9ba3a6065bd",
+   "size": 9673,
+   "zsize": 2790
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_pt_BR.qm",
+   "sha256": "b4015c5d519b4fe93c00bf734d1742e4f0094d89862664d548eb64a46a2feae7",
+   "size": 16030,
+   "zsize": 3858
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_ru.qm",
+   "sha256": "557b644e6da5f1ec720ef93965617087e4d1f40b2494cc5aa524cf3796108de7",
+   "size": 7288,
+   "zsize": 2206
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_sk.qm",
+   "sha256": "f41e33e1d790bd0d3eb180f1f875bc191fe74773628f25c2cad95e1402e66867",
+   "size": 10388,
+   "zsize": 3155
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_sl.qm",
+   "sha256": "2ec955e662407ebcd8dcdae5aaa21e4108e0b5b0aee0e9db712c27072943535f",
+   "size": 10363,
+   "zsize": 3077
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_sv.qm",
+   "sha256": "95bdb03dbaa6dbdfda46c249e9ccce9a353f71ddb8b112961e8b005b2c60b13c",
+   "size": 6934,
+   "zsize": 2084
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_tr.qm",
+   "sha256": "81da2f88cd624097581f2d29b10311796bcd9ab289e65883346d276110542d28",
+   "size": 6723,
+   "zsize": 2085
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_uk.qm",
+   "sha256": "497cfc473684692ee44d7a3795e8fb2270c57069fd9eb98a615dd29ab9be8a7c",
+   "size": 9750,
+   "zsize": 3018
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_zh_CN.qm",
+   "sha256": "e256d1f6034a5a5521c62f129f91731216e474f71e1d9caea3d3dcb11b670deb",
+   "size": 5115,
+   "zsize": 1863
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_help_zh_TW.qm",
+   "sha256": "40112812abb43853d678cc6d97729f21f21b3a7321c827fc9d18f6c936447d1e",
+   "size": 5160,
+   "zsize": 1907
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_hr.qm",
+   "sha256": "fc9e4146f33be3d09b234be01e56235d3037d8d82d64f0700b4d4a6e253a61a7",
+   "size": 102,
+   "zsize": 101
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_hu.qm",
+   "sha256": "c2fa649f167cdb801d1cc0cb69c1d93594fd5bf8c0b7e79b969935da5c3e19aa",
+   "size": 84,
+   "zsize": 87
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_it.qm",
+   "sha256": "9e7a18bc20ebeec54baaaf41c918a74534511271f796dffffd0f9b9ec31c68d3",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ja.qm",
+   "sha256": "0f5fe50452947d1ee9755249d860354bff6977279b4c496a5bc77e5b89dd745e",
+   "size": 84,
+   "zsize": 87
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ka.qm",
+   "sha256": "00b67c6dfc255079b5b98a5640f82519c96b2520a028682fba4078b39d743eaa",
+   "size": 94,
+   "zsize": 94
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ko.qm",
+   "sha256": "1d254b535e1cb35cbcad8210b15b89f4488159826bf35b4504696263dd102fa3",
+   "size": 84,
+   "zsize": 87
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_lg.qm",
+   "sha256": "6ba668501f4c040c66da1bdc022362da3c8cf663da6aa484cbdb599028da98ed",
+   "size": 57,
+   "zsize": 66
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_lt.qm",
+   "sha256": "47eb5f97467df769261421d54a5bea1131c9fb9b6388791d38bb6574335b64bf",
+   "size": 165383,
+   "zsize": 41095
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_lv.qm",
+   "sha256": "addeca285282338294f24ca50d37d08a5f68d3785d0a94af86dd4ec8f2a3b449",
+   "size": 63,
+   "zsize": 72
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_nl.qm",
+   "sha256": "39e870cbd25c0f97fa9b1828d5ea1ed9849857a2e26c5321b3f13c76be8f0548",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_nn.qm",
+   "sha256": "4e544e23f75eafe1553dc896973db23b5795cd243786d5c653cc0f36a46ca74f",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_pl.qm",
+   "sha256": "e6890afa0caf0f6db0248e4c94f6016b8ec8bc266f1e0e9b8f01e8ea912cf968",
+   "size": 99,
+   "zsize": 100
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_pt_BR.qm",
+   "sha256": "0e24c58e35271853f8cdfb3f0f7b0741b5a9a588e43cdec62ae85a3842771e0a",
+   "size": 106,
+   "zsize": 97
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_pt_PT.qm",
+   "sha256": "2c1e7bbf5168a64b43752dd4c547601c0bde6d610f8671fa3e3af38597e84783",
+   "size": 70334,
+   "zsize": 17485
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_ru.qm",
+   "sha256": "1b388e2d6d1bd405603e794e498c6d7ec5f5a5ad819243546f6399181da36758",
+   "size": 102,
+   "zsize": 103
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_sk.qm",
+   "sha256": "840c3b01c89df976fc1d2e5bfc6fc84b65666b8a3ceb4cbf5aa0c22af3d2a383",
+   "size": 95,
+   "zsize": 96
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_sl.qm",
+   "sha256": "c44e0313a9414cc0e490b65b0c036fa11bca959353b228886547bc2c8492034f",
+   "size": 228428,
+   "zsize": 54981
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_sv.qm",
+   "sha256": "daaae448e0814b469ac3d7a91096fde15491600a6b8bc6c01508425fb5e8b3ec",
+   "size": 91,
+   "zsize": 91
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_tr.qm",
+   "sha256": "59e8a0c411be3b0802a68561b090f182099d6b75c4fe46f398e55f11528e11b9",
+   "size": 84,
+   "zsize": 84
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_uk.qm",
+   "sha256": "053ec1f677c4dba48c6a97eb28f4fc78c1511324d1843d7f4cec2c7c00a66145",
+   "size": 102,
+   "zsize": 103
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_zh_CN.qm",
+   "sha256": "c0e29d32c9540a7e78643b74214e633c56f6ab11f018e516629f2c11b1fb09fc",
+   "size": 99,
+   "zsize": 92
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qt_zh_TW.qm",
+   "sha256": "24e226954491689549a1a1990db3b8cb78888008d8163b2fd2442b772b6d1b5f",
+   "size": 99,
+   "zsize": 92
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ar.qm",
+   "sha256": "e03fe68d83201543698fd7fe267dd5dfc5bfd195147e74ff2f19ac3491401263",
+   "size": 160017,
+   "zsize": 43353
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_bg.qm",
+   "sha256": "e448ac9e3f16c29eb27af3012efe21052daa78fabfb34cd6dff2f69ee3bd3cdb",
+   "size": 165337,
+   "zsize": 42080
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ca.qm",
+   "sha256": "005b0aa0c9a5b930dfdd870661958a8069bbec862d75f98bce20bf7401bea13d",
+   "size": 209899,
+   "zsize": 51549
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_cs.qm",
+   "sha256": "03028b42df5479270371e4c3bdc7df2f56cbbe6dda956a2864ac6f6415861fe8",
+   "size": 174701,
+   "zsize": 44387
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_da.qm",
+   "sha256": "7d1e5ca3310b54d104c19bf2abd402b38e584e87039a70e153c4a9af74b25c22",
+   "size": 181387,
+   "zsize": 46245
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_de.qm",
+   "sha256": "ed828a83dfaa51944f166c842155b48ab3bd7cb2c46dcd96269eb5d48af4f63f",
+   "size": 223282,
+   "zsize": 53594
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_en.qm",
+   "sha256": "494ac9a2b2cb2fdeced353f4a9f898ed8dcf616e9bc667438c62681e3f7f79cf",
+   "size": 33,
+   "zsize": 42
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_es.qm",
+   "sha256": "4ffda56ba3bb5414ab0482d1dde64a6f226e3488f6b7f3f11a150e01f53fa4c8",
+   "size": 165170,
+   "zsize": 41662
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_fa.qm",
+   "sha256": "f78e59b5bdd586181a999034ba418868ed17fe9c05707fb65e523f70e92253d2",
+   "size": 148156,
+   "zsize": 39444
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_fi.qm",
+   "sha256": "e47fe13713e184d07fa4495dde0c589b0e8f562e91574a3558a9363443a4fa72",
+   "size": 179941,
+   "zsize": 45312
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_fr.qm",
+   "sha256": "314243a55c32679ad473fdfe48dc7d66e973ad0fc8bf2164480c58dddb50c1a7",
+   "size": 159463,
+   "zsize": 39411
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_gd.qm",
+   "sha256": "63b439dd44139aa3aed54c2ebe03fa9bc77f22c14ed8fba8eff2608445bb233d",
+   "size": 189580,
+   "zsize": 44914
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_he.qm",
+   "sha256": "e1ebca16afe8994356f81ca007fbdb9ddf865842010fe908923d873b687cad3f",
+   "size": 138690,
+   "zsize": 38697
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_hr.qm",
+   "sha256": "bb9eec9a9a652c1340dc75eb2e749be50df00f885b3d6900dfc76799c45b244d",
+   "size": 149711,
+   "zsize": 38073
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_hu.qm",
+   "sha256": "98463295539d769c8645a0b7fb95ad38454cfd0b14f36af485513f036ddbbbc6",
+   "size": 205885,
+   "zsize": 52628
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_it.qm",
+   "sha256": "7808ed542a7833c4bd94ec8bdfbbca00bb4f2fe15979b9121ce3249323687300",
+   "size": 161166,
+   "zsize": 40066
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ja.qm",
+   "sha256": "2b9581c69b975f59be505b127cd3c19d403ef3d12e0e8386fb97238223e9c1df",
+   "size": 129913,
+   "zsize": 39533
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ka.qm",
+   "sha256": "e55e4b72fa620bebee5297ca59dfe2f49894a1e544f2b7485b1cfd8829289d6f",
+   "size": 201105,
+   "zsize": 50683
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ko.qm",
+   "sha256": "0179ed1b136e1cb3f583351eaa2c545ba3d83a6ee3f82c32505926a1a5f5f183",
+   "size": 156799,
+   "zsize": 47405
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_lg.qm",
+   "sha256": "31c0cc4ce13b1d74fe0c19ed0b47638fb31e20c93ee08092533e884007aebfb5",
+   "size": 315764,
+   "zsize": 70197
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_lv.qm",
+   "sha256": "846e047573ae40c83671c3ba7f73e27efc24b98c82701da0df9973e574178bb2",
+   "size": 153608,
+   "zsize": 40150
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_nl.qm",
+   "sha256": "f61513bcdbb6ad800585f9437a95d018aab17fa12ee414aa31462ff279d8240e",
+   "size": 202861,
+   "zsize": 50703
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_nn.qm",
+   "sha256": "f9f2fb7c60e7fcb38bbd3c1314ef122145594265e20b0659ff00004baab13ac7",
+   "size": 196411,
+   "zsize": 50026
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_pl.qm",
+   "sha256": "3cf6b5c14d5eb0cf81e9af2066e66b3aa579a6b9b3c323ed670761f6254a8c54",
+   "size": 162962,
+   "zsize": 41613
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_pt_BR.qm",
+   "sha256": "3475d61604b938d459949801a906dbd34a8ca824ade94120015d676e208da859",
+   "size": 290955,
+   "zsize": 70222
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_ru.qm",
+   "sha256": "3da6605668f9178d11a838c4515478084dcfb4f9cf22f99d7a92b492db9c224b",
+   "size": 203767,
+   "zsize": 51927
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_sk.qm",
+   "sha256": "d586ae2c314074cf398417fdecb40709d5478dfeb0a67c2fe60d509ee9b59ed7",
+   "size": 125763,
+   "zsize": 33734
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_sv.qm",
+   "sha256": "5a2178dd2c03cc4516697f1fb0049649c9ed53f5cde6b937786733dae06aeda8",
+   "size": 249963,
+   "zsize": 65162
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_tr.qm",
+   "sha256": "353fdfd7165659a49212e7a25bf91c0a71588e52c836f7496640f26782414634",
+   "size": 248720,
+   "zsize": 64758
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_uk.qm",
+   "sha256": "51b8ff55b37dc5907d637a8ddda12fbe816852b0244c74eb4f0fb84867a786e0",
+   "size": 158274,
+   "zsize": 41503
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_zh_CN.qm",
+   "sha256": "0481a9b92a6f0578400e960a7d5ee70217a6a450eaf7f98b7d32b8dbd0d58616",
+   "size": 147222,
+   "zsize": 47590
+  },
+  {
+   "path": "_internal/PyQt6/Qt6/translations/qtbase_zh_TW.qm",
+   "sha256": "21012b2b427f8d09d31ce9cae582ca27955b478ca3dc2ec18a3068d808638c6a",
+   "size": 126185,
+   "zsize": 41422
+  },
+  {
+   "path": "_internal/PyQt6/QtCore.pyd",
+   "sha256": "91dd5166110b88a4f4d3acda6fe6c10ed699882dd3602328a59e9f656cc766b1",
+   "size": 2666496,
+   "zsize": 614646
+  },
+  {
+   "path": "_internal/PyQt6/QtGui.pyd",
+   "sha256": "cf5ae37fd119fb29a53f1f2cea1362fdf036d940191be45d83da0f98ce8752b8",
+   "size": 2310144,
+   "zsize": 514072
+  },
+  {
+   "path": "_internal/PyQt6/QtNetwork.pyd",
+   "sha256": "dc8a352ee9e67efa05bb7c59a266171faa0c0c40e0015fac9b31a9a6d058ec49",
+   "size": 823296,
+   "zsize": 176100
+  },
+  {
+   "path": "_internal/PyQt6/QtSvg.pyd",
+   "sha256": "542d023e993274d9a8c54135fba79cbeb0a99934b04bd47ae181413b55581684",
+   "size": 50176,
+   "zsize": 16834
+  },
+  {
+   "path": "_internal/PyQt6/QtWidgets.pyd",
+   "sha256": "4f81361816e94e1ae05f178085b22d5b9b19e417713b1966dd481a4017aa3b21",
+   "size": 5072896,
+   "zsize": 922533
+  },
+  {
+   "path": "_internal/PyQt6/QtXml.pyd",
+   "sha256": "395d30c4e76750a093e22b32981ca683e400cb5eb4b34f8aa3d0e100bdc0d02b",
+   "size": 117760,
+   "zsize": 28138
+  },
+  {
+   "path": "_internal/PyQt6/sip.cp312-win_amd64.pyd",
+   "sha256": "80e3122ad70cc48f71388f18b9094eb655c0950e129463967e33f7d102b78f4c",
+   "size": 111104,
+   "zsize": 47097
+  },
+  {
+   "path": "_internal/VCRUNTIME140.dll",
+   "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+   "size": 120400,
+   "zsize": 55915
+  },
+  {
+   "path": "_internal/VCRUNTIME140_1.dll",
+   "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+   "size": 49776,
+   "zsize": 25427
+  },
+  {
+   "path": "_internal/_bz2.pyd",
+   "sha256": "65f610646d10d5babea080e060d244b546ec52c54012e5e937dc72dcc2e2e7bc",
+   "size": 86896,
+   "zsize": 44023
+  },
+  {
+   "path": "_internal/_cffi_backend.cp312-win_amd64.pyd",
+   "sha256": "9af5e4f68a41f26b726f2e9424f9d58a4f5666189f6a48be95f406b257102aec",
+   "size": 181248,
+   "zsize": 74978
+  },
+  {
+   "path": "_internal/_ctypes.pyd",
+   "sha256": "0e56107a891100535f2da79d85a5ae65ff1227b4765bd108f8593ac1a1110d81",
+   "size": 127480,
+   "zsize": 55561
+  },
+  {
+   "path": "_internal/_decimal.pyd",
+   "sha256": "aeacfead2befcc0768063a037bb64bd32109ae09cb144e5f571b04dd7965db9d",
+   "size": 262000,
+   "zsize": 113747
+  },
+  {
+   "path": "_internal/_elementtree.pyd",
+   "sha256": "5009a9a53c03ef8387443b5cf6ce08e5c3a79727466a0b931c5bbca915bf89ca",
+   "size": 135160,
+   "zsize": 57405
+  },
+  {
+   "path": "_internal/_hashlib.pyd",
+   "sha256": "03d233dbace599168eaffec823de6ed7beec8c2a4ebfe9b8a3d8e042a59af3ba",
+   "size": 68976,
+   "zsize": 29796
+  },
+  {
+   "path": "_internal/_lzma.pyd",
+   "sha256": "e3deecc1f59a3b811c608861decd84de1e8df8bafd5e2b39188861318c5a38cf",
+   "size": 161136,
+   "zsize": 84786
+  },
+  {
+   "path": "_internal/_multiprocessing.pyd",
+   "sha256": "2c636df7059cb0dd7e978dd735c7c5c8ddb09cf94754cf9e232296b96c5c545a",
+   "size": 37368,
+   "zsize": 19683
+  },
+  {
+   "path": "_internal/_queue.pyd",
+   "sha256": "48e76e0ad63f6932b4a77b5819f41c1e7595636ca8d9e824f0943a14b8bb5035",
+   "size": 33784,
+   "zsize": 18210
+  },
+  {
+   "path": "_internal/_socket.pyd",
+   "sha256": "3efa4636cf9e350856f6927d67a4c2564bf9bd2758a00bbf17d3aece5b60016d",
+   "size": 85496,
+   "zsize": 38237
+  },
+  {
+   "path": "_internal/_ssl.pyd",
+   "sha256": "0bc527d2dbc50009f43b2ed5d5982c4f63f4b647647ffa9eda612dcda80f6040",
+   "size": 179432,
+   "zsize": 63932
+  },
+  {
+   "path": "_internal/_uuid.pyd",
+   "sha256": "acce4f281d7ffb2dec0997527faf25b1df62ad7bd3032c568ddcf65c90edc867",
+   "size": 27128,
+   "zsize": 15160
+  },
+  {
+   "path": "_internal/_wmi.pyd",
+   "sha256": "a980f1e7a29842bd946863fc2693fbeb555a9dc0f9e1630dfed9a2fcdef3ece2",
+   "size": 40304,
+   "zsize": 21204
+  },
+  {
+   "path": "_internal/api-ms-win-core-console-l1-1-0.dll",
+   "sha256": "56a3c8ec50eedef1f5024696ef928cb2a0f5d8b40c8a122cba412944dae81c46",
+   "size": 22952,
+   "zsize": 8566
+  },
+  {
+   "path": "_internal/api-ms-win-core-datetime-l1-1-0.dll",
+   "sha256": "e91b155e01b98aa4466b94da39e04c379f2fd392c154e7b6d80c05e0476f0552",
+   "size": 22968,
+   "zsize": 8419
+  },
+  {
+   "path": "_internal/api-ms-win-core-debug-l1-1-0.dll",
+   "sha256": "2117e4953f5ec36adff21a416db5ff5f9ff27ea5f70b71b2e7d87897979b34e1",
+   "size": 22968,
+   "zsize": 8439
+  },
+  {
+   "path": "_internal/api-ms-win-core-errorhandling-l1-1-0.dll",
+   "sha256": "ce83855b81333be8ca07a70700bff553dfb94869637dfe529bc8ef64094032be",
+   "size": 22968,
+   "zsize": 8484
+  },
+  {
+   "path": "_internal/api-ms-win-core-fibers-l1-1-0.dll",
+   "sha256": "5fae6d3fa0df3ac9a0171654062b6518b56bc586ab03d8a05e9cd4a112628934",
+   "size": 22992,
+   "zsize": 8413
+  },
+  {
+   "path": "_internal/api-ms-win-core-file-l1-1-0.dll",
+   "sha256": "be54476a0d4394d8ca6a5943b6425569403a1a7e939cf9b4948319b450022b45",
+   "size": 27048,
+   "zsize": 9421
+  },
+  {
+   "path": "_internal/api-ms-win-core-file-l1-2-0.dll",
+   "sha256": "87cd5dac0ad2c7f6d64a51c58bc6fb9f2b207fe4966dcf47dd83728b0e439a75",
+   "size": 22968,
+   "zsize": 8455
+  },
+  {
+   "path": "_internal/api-ms-win-core-file-l2-1-0.dll",
+   "sha256": "f957a4c261506484b53534a9be8931c02ec1a349b3f431a858f8215cecfec3f7",
+   "size": 20960,
+   "zsize": 6181
+  },
+  {
+   "path": "_internal/api-ms-win-core-handle-l1-1-0.dll",
+   "sha256": "5ae3a6e15f6a47f78b59f8a24334ffc88e8de05664c4c04d6243921ecba16325",
+   "size": 22968,
+   "zsize": 8457
+  },
+  {
+   "path": "_internal/api-ms-win-core-heap-l1-1-0.dll",
+   "sha256": "5f8dca9ec0204453ad8e31b8f36226fef8342c36d3a07b15bcece301bc7f24cd",
+   "size": 22952,
+   "zsize": 8599
+  },
+  {
+   "path": "_internal/api-ms-win-core-interlocked-l1-1-0.dll",
+   "sha256": "bdad0c627f722de797917a9ebbb02acc0669c44326f64ba5fc1f8d6c2d978128",
+   "size": 22984,
+   "zsize": 8474
+  },
+  {
+   "path": "_internal/api-ms-win-core-libraryloader-l1-1-0.dll",
+   "sha256": "b17a00e4640a1d5a91c1b1ddf0465ba04ffc2ac5404e37d02b56ba7d2fabbced",
+   "size": 22952,
+   "zsize": 8718
+  },
+  {
+   "path": "_internal/api-ms-win-core-localization-l1-2-0.dll",
+   "sha256": "4b5c4d32550d6ec0715c6cf651e9c1bbccb01bffa72e082a0ae04251800d43a1",
+   "size": 22968,
+   "zsize": 9242
+  },
+  {
+   "path": "_internal/api-ms-win-core-memory-l1-1-0.dll",
+   "sha256": "47817a21044295a18907f13cd9f2705f9a21579f80fa6d3f7bf22e00607189fe",
+   "size": 22968,
+   "zsize": 8613
+  },
+  {
+   "path": "_internal/api-ms-win-core-namedpipe-l1-1-0.dll",
+   "sha256": "64896c2ca9b8da6c6c327602000f1f6d95e49e6f8df06929176a319cc2aa985e",
+   "size": 22976,
+   "zsize": 8536
+  },
+  {
+   "path": "_internal/api-ms-win-core-processenvironment-l1-1-0.dll",
+   "sha256": "8df2ab621406d2905a330df3955db715965c2c097061345ad94dafab1b04ef00",
+   "size": 22984,
+   "zsize": 8686
+  },
+  {
+   "path": "_internal/api-ms-win-core-processthreads-l1-1-0.dll",
+   "sha256": "a0299f1564ea8aeeff67226b6d2f9b9802aab877c9b89c82d50377ca2a12dba9",
+   "size": 22976,
+   "zsize": 9131
+  },
+  {
+   "path": "_internal/api-ms-win-core-processthreads-l1-1-1.dll",
+   "sha256": "fe33f48a34243481782742168b24f344485527327534f7e05c60ba5420715387",
+   "size": 22976,
+   "zsize": 8645
+  },
+  {
+   "path": "_internal/api-ms-win-core-profile-l1-1-0.dll",
+   "sha256": "2f506ccb47a0513d16b3dece9ed1a0459b796fdb96e40d8967dc84e7d4e36954",
+   "size": 22952,
+   "zsize": 8400
+  },
+  {
+   "path": "_internal/api-ms-win-core-rtlsupport-l1-1-0.dll",
+   "sha256": "4335d1e4051cc16aee5745b1ae9027e1e710f41972faefc57c065f2166209853",
+   "size": 22992,
+   "zsize": 8638
+  },
+  {
+   "path": "_internal/api-ms-win-core-string-l1-1-0.dll",
+   "sha256": "4c8b4993badf3d843f57638b5f82e98769d3c7e0bd524d999ec2c720013a2fdf",
+   "size": 22984,
+   "zsize": 8503
+  },
+  {
+   "path": "_internal/api-ms-win-core-synch-l1-1-0.dll",
+   "sha256": "a7e2c7177f10d6d35ed2cc79ce71eb979ba69a348f19237121ddac7d61103ebe",
+   "size": 22976,
+   "zsize": 8962
+  },
+  {
+   "path": "_internal/api-ms-win-core-synch-l1-2-0.dll",
+   "sha256": "6ff6a5b89c6ccc33a8f99fef4abb83b760c3d6e5be20d4805d95720f67b86876",
+   "size": 22968,
+   "zsize": 8649
+  },
+  {
+   "path": "_internal/api-ms-win-core-sysinfo-l1-1-0.dll",
+   "sha256": "881b7e57388edbf8a167bc7e7714286e9fed54b981479fa540c218aab049a81e",
+   "size": 22952,
+   "zsize": 8701
+  },
+  {
+   "path": "_internal/api-ms-win-core-timezone-l1-1-0.dll",
+   "sha256": "c886fd30abe580e0bdb29b9e3cb50872159d1c62bcf03355b28850176f1258aa",
+   "size": 22968,
+   "zsize": 8575
+  },
+  {
+   "path": "_internal/api-ms-win-core-util-l1-1-0.dll",
+   "sha256": "26a32ca4e6a5f853a371f1fff7c4b7cd90288f4364921fbd4b11cbff697767a2",
+   "size": 22992,
+   "zsize": 8425
+  },
+  {
+   "path": "_internal/api-ms-win-crt-conio-l1-1-0.dll",
+   "sha256": "988e14fa33743956ca182c1ef033c09427d60f2b0132803b8548e28ca0378b7c",
+   "size": 22984,
+   "zsize": 8734
+  },
+  {
+   "path": "_internal/api-ms-win-crt-convert-l1-1-0.dll",
+   "sha256": "fa445d728c70db47340907cf12dff8893fd249b738594a1825248211b8ec0dca",
+   "size": 27088,
+   "zsize": 9583
+  },
+  {
+   "path": "_internal/api-ms-win-crt-environment-l1-1-0.dll",
+   "sha256": "e2e562ec0ab4be342962e7e885cba380c3143bcbf83fcaff9269f26b2b448e24",
+   "size": 22984,
+   "zsize": 8589
+  },
+  {
+   "path": "_internal/api-ms-win-crt-filesystem-l1-1-0.dll",
+   "sha256": "f4a1f0ad4fde3752cf7dc6f3058e4c502546aad9029c8bd78ae1ee4cbe37922a",
+   "size": 22952,
+   "zsize": 9100
+  },
+  {
+   "path": "_internal/api-ms-win-crt-heap-l1-1-0.dll",
+   "sha256": "998294783016c09345cb2dd0f18163fb9bf469edb4954b1408e99f673c60d9f7",
+   "size": 22952,
+   "zsize": 8706
+  },
+  {
+   "path": "_internal/api-ms-win-crt-locale-l1-1-0.dll",
+   "sha256": "2376c1ef50f84a2b0e49e66c0e4c2b24e0c48a4d85450fc74ce77ff02f58fea5",
+   "size": 22976,
+   "zsize": 8699
+  },
+  {
+   "path": "_internal/api-ms-win-crt-math-l1-1-0.dll",
+   "sha256": "9e1441afa2e6b3cb88c234fd43755fb2716d7266944239e93a8b3722f44ba792",
+   "size": 31168,
+   "zsize": 11180
+  },
+  {
+   "path": "_internal/api-ms-win-crt-process-l1-1-0.dll",
+   "sha256": "df4a913f1708ccc03b9f41f69cf563a9c57bebaba18262fbc377584a2c2bbb9c",
+   "size": 22976,
+   "zsize": 8729
+  },
+  {
+   "path": "_internal/api-ms-win-crt-runtime-l1-1-0.dll",
+   "sha256": "3e95f9a63c2c742c43138b731966d4cfa6c922bdcff3e2958fe24e4bdf6e5461",
+   "size": 27048,
+   "zsize": 9844
+  },
+  {
+   "path": "_internal/api-ms-win-crt-stdio-l1-1-0.dll",
+   "sha256": "21a5efa2bdf4a89e06b7dad84aa990412e054bac9befd198c05dd6add93b8430",
+   "size": 27064,
+   "zsize": 10215
+  },
+  {
+   "path": "_internal/api-ms-win-crt-string-l1-1-0.dll",
+   "sha256": "05a910f254a8eae65c0f032ec7740afacb8439f87a64d53f9b8ebd66304b3b68",
+   "size": 27048,
+   "zsize": 10224
+  },
+  {
+   "path": "_internal/api-ms-win-crt-time-l1-1-0.dll",
+   "sha256": "4a90e5b2f3fb45b6a92581a39d3b62948a588a360d449554d8cae1a40b009114",
+   "size": 22976,
+   "zsize": 9217
+  },
+  {
+   "path": "_internal/api-ms-win-crt-utility-l1-1-0.dll",
+   "sha256": "88ce66919d551efa7a0430f1188b558c41532c363258c1f07a05e2b67d603208",
+   "size": 22952,
+   "zsize": 8702
+  },
+  {
+   "path": "_internal/base_library.zip",
+   "sha256": "4bb54d45957db906c117206369657b94d7b21a637a1cd4dea5c311946642fff5",
+   "size": 1333717,
+   "zsize": 313642
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/INSTALLER",
+   "sha256": "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508",
+   "size": 4,
+   "zsize": 13
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/METADATA",
+   "sha256": "d4e345f82cb783877d73261f00303577cdf20d13229176c2d03a0a5603cb3ab5",
+   "size": 4343,
+   "zsize": 1556
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/RECORD",
+   "sha256": "b872f4333ffbb91df6471ca20109e69d2a0c4f845dffa02bfa8f9c84d5906990",
+   "size": 17959,
+   "zsize": 5574
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/REQUESTED",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0,
+   "zsize": 9
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/WHEEL",
+   "sha256": "9efe56059dbb731c438c822ac4132a2b670e174db90f09059aa246a8bdd2a575",
+   "size": 96,
+   "zsize": 99
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/licenses/LICENSE",
+   "sha256": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb",
+   "size": 197,
+   "zsize": 143
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/licenses/LICENSE.APACHE",
+   "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe",
+   "size": 11360,
+   "zsize": 3820
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/licenses/LICENSE.BSD",
+   "sha256": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb",
+   "size": 1532,
+   "zsize": 821
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/sboms/cryptography-rust.cyclonedx.json",
+   "sha256": "b3c1ee14948dbe807f42ebfa07b2719820d4bb5abe54b97d9c0ad501d8618028",
+   "size": 45629,
+   "zsize": 5318
+  },
+  {
+   "path": "_internal/cryptography-50.0.0.dist-info/sboms/sbom.json",
+   "sha256": "944f37dcc1c3f415199717dc9a0cbc927efba2c2e452ac900acdd6a5ab1381a6",
+   "size": 1223,
+   "zsize": 536
+  },
+  {
+   "path": "_internal/cryptography/hazmat/bindings/_rust.pyd",
+   "sha256": "05fefb14b1cb1c90bcccce87e82d205f5f2396977bf911243972790ba2376849",
+   "size": 9935360,
+   "zsize": 2871673
+  },
+  {
+   "path": "_internal/libcrypto-3.dll",
+   "sha256": "ccfffddcd3defb8d899026298af9af43bc186130f8483d77e97c93233d5f27d7",
+   "size": 5231472,
+   "zsize": 1612422
+  },
+  {
+   "path": "_internal/libffi-8.dll",
+   "sha256": "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a",
+   "size": 39696,
+   "zsize": 22166
+  },
+  {
+   "path": "_internal/libssl-3.dll",
+   "sha256": "007142039f04d04e0ed607bda53de095e5bc6a8a10d26ecedde94ea7d2d7eefe",
+   "size": 794992,
+   "zsize": 247451
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/INSTALLER",
+   "sha256": "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508",
+   "size": 4,
+   "zsize": 13
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/METADATA",
+   "sha256": "42bb82df568e25d82a78ec8814910f60a7eb6256a6da11ee2e9452776dd77cd6",
+   "size": 5467,
+   "zsize": 2187
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/RECORD",
+   "sha256": "d04356e04de8f93941aadefef3c242641f734f119afc829c9956cb0bc70416de",
+   "size": 1716,
+   "zsize": 866
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/REQUESTED",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0,
+   "zsize": 9
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/WHEEL",
+   "sha256": "f861e96b233ca3199543a9700593825018a1ca66607461abea9f7c453ef8e38e",
+   "size": 101,
+   "zsize": 105
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/licenses/LICENSE",
+   "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+   "size": 11560,
+   "zsize": 3835
+  },
+  {
+   "path": "_internal/maxminddb-3.1.1.dist-info/top_level.txt",
+   "sha256": "00a2279ee0d76b5c27f37aa62d6a7cbb92b336ea551c5591f1e4ae4a0b234e97",
+   "size": 10,
+   "zsize": 19
+  },
+  {
+   "path": "_internal/maxminddb/extension.cp312-win_amd64.pyd",
+   "sha256": "52d2bf94689811a02f66546031749b50c1ca0991b831dd2ad364fe6bf02b7f94",
+   "size": 38400,
+   "zsize": 18135
+  },
+  {
+   "path": "_internal/pyexpat.pyd",
+   "sha256": "d615e193d1affcdbfe504e90d3621cbdcff94bf72b79d899126534507fd6d27a",
+   "size": 205304,
+   "zsize": 90986
+  },
+  {
+   "path": "_internal/python3.dll",
+   "sha256": "fb975a606e7fbf74f64260e3f60c3490b4f74a183c0926fd6ed1ac4c52ac7b1c",
+   "size": 70376,
+   "zsize": 21394
+  },
+  {
+   "path": "_internal/python312.dll",
+   "sha256": "9a0e3435aaa680d868150f87ab3e388ad2eebc22f87e036155c7b4eda8cd2120",
+   "size": 6945272,
+   "zsize": 2045425
+  },
+  {
+   "path": "_internal/pythonwin/win32ui.pyd",
+   "sha256": "1fc9f8875056b175077ed04e7d93599f58b3cff80bd2077f5f8c8aaa144ab833",
+   "size": 1027584,
+   "zsize": 266526
+  },
+  {
+   "path": "_internal/pywin32_system32/pythoncom312.dll",
+   "sha256": "18e5d69b62110f48da01842f9ddfd99d06cc561f0866371714ec6534fcb4e5ec",
+   "size": 690688,
+   "zsize": 201427
+  },
+  {
+   "path": "_internal/pywin32_system32/pywintypes312.dll",
+   "sha256": "9bd7f8c39a84d7b1ea43bfcd33c04631c60f4ff28167e82bb21987cc1c353766",
+   "size": 136192,
+   "zsize": 49386
+  },
+  {
+   "path": "_internal/select.pyd",
+   "sha256": "d4d7181b11db0bd22a6cd5cda6f8583d1f5c77615fd0a6ca33350619d6e0438a",
+   "size": 33136,
+   "zsize": 18215
+  },
+  {
+   "path": "_internal/ucrtbase.dll",
+   "sha256": "c04daeba7e7c4b711d33993ab4c51a2e087f98f4211aea0dcb3a216656ba0ab7",
+   "size": 1122768,
+   "zsize": 441394
+  },
+  {
+   "path": "_internal/unicodedata.pyd",
+   "sha256": "208ee1cd3cbad0828433ca7246b05be2b1ff5569983d27d296c0b38888585488",
+   "size": 1140592,
+   "zsize": 352965
+  },
+  {
+   "path": "_internal/win32/_win32sysloader.pyd",
+   "sha256": "db277aae2b8417dbd01435a8691cc74707f6699ae3199e1b205f609cefa5ad24",
+   "size": 15872,
+   "zsize": 6791
+  },
+  {
+   "path": "_internal/win32/win32api.pyd",
+   "sha256": "8e09d7aa57dc33b663afd219fab21b6a70e9d98cc74a044df4d6cd94799d98c2",
+   "size": 138752,
+   "zsize": 50546
+  },
+  {
+   "path": "_internal/win32/win32event.pyd",
+   "sha256": "a6b896456443447a663fe25783dfa95929dc8ade8d7970fd78d3b4e65100371e",
+   "size": 30208,
+   "zsize": 11281
+  },
+  {
+   "path": "_internal/win32/win32evtlog.pyd",
+   "sha256": "f6f8814147d3ca2761d351c0c86e7142b15b63605a502e5eb62d0bbd2b88e73f",
+   "size": 76800,
+   "zsize": 27692
+  },
+  {
+   "path": "_internal/win32/win32gui.pyd",
+   "sha256": "f468a03be44633fdeabc08b4a9f8b135f9e31d74b935f85631c23c7fbb9367fa",
+   "size": 223232,
+   "zsize": 70885
+  },
+  {
+   "path": "_internal/win32/win32print.pyd",
+   "sha256": "b676c96d81e2c5cd5d8e1dd3e7b3c018b2397e32b2e4b2237dd4ca7399e8d1d2",
+   "size": 75264,
+   "zsize": 28549
+  },
+  {
+   "path": "_internal/win32/win32trace.pyd",
+   "sha256": "3dd640518a4fb1084cfc38a0e312b87ff1b0b0a74535e320bb9936441b9ed8ca",
+   "size": 25088,
+   "zsize": 10133
+  },
+  {
+   "path": "_internal/xray_fluent/diagnostics/runtime-errors.json",
+   "sha256": "6af2e8758f5b9b19e510c6c81e605ef8ae05b767e8bb7783d25a937d72f26868",
+   "size": 3320,
+   "zsize": 1264
+  },
+  {
+   "path": "_internal/zstandard/_cffi.cp312-win_amd64.pyd",
+   "sha256": "651b62c353beb56b2471d4ece6ffde0cef9403a67cc9637c26edc28278980921",
+   "size": 667136,
+   "zsize": 225291
+  },
+  {
+   "path": "_internal/zstandard/backend_c.cp312-win_amd64.pyd",
+   "sha256": "2ce792041f2bf7d8a8f514f0fb5adfc7778e56e988491e6ac7f3438c2e8cb3d3",
+   "size": 525312,
+   "zsize": 186982
+  },
+  {
+   "path": "_internal/zxingcpp/zxingcpp.pyd",
+   "sha256": "61538e8df1aefa2b04ce9307b9b4d27d3c7c68b7f2eb3ac55b46f94435c0ce30",
+   "size": 1823232,
+   "zsize": 856262
+  },
+  {
+   "path": "assets/app_icon.ico",
+   "sha256": "3355824a30bb01eff263fc4f11c009af51e9d103216d5c9380b456e913ec05c8",
+   "size": 138105,
+   "zsize": 138120
+  },
+  {
+   "path": "assets/app_icon.png",
+   "sha256": "243b9af854cb352c22ff86d089b94ec7e8eedf4b8704d172da01cc5a5e304465",
+   "size": 391911,
+   "zsize": 391929
+  },
+  {
+   "path": "assets/flags/ATTRIBUTION.md",
+   "sha256": "0da2967ed4ebeec32ea8698a4d8b99067ee97799d029a84a2c1fd2882e22c728",
+   "size": 1199,
+   "zsize": 717
+  },
+  {
+   "path": "assets/flags/ad.png",
+   "sha256": "2a1878763ac4dd15c7084ac9bc9cb614e854324840060b453341a9355f624141",
+   "size": 371,
+   "zsize": 381
+  },
+  {
+   "path": "assets/flags/ae.png",
+   "sha256": "77a9d61e1b4fd75884779089406ff11c9d1566c4b6fd575b370f4a207d153f67",
+   "size": 123,
+   "zsize": 132
+  },
+  {
+   "path": "assets/flags/af.png",
+   "sha256": "a2446e97066549f2901eabc81fdcb33e058647e0f0dd471ddaa85f50c5e18a27",
+   "size": 655,
+   "zsize": 665
+  },
+  {
+   "path": "assets/flags/ag.png",
+   "sha256": "6bd04423e1f26e99f7eeb0e41dc551fb5102d8719e1ef66a3884af1d4f7beb8c",
+   "size": 466,
+   "zsize": 476
+  },
+  {
+   "path": "assets/flags/ai.png",
+   "sha256": "34941c7bb5e31d5a310a16822eea0f0aa484700b20579d57ef74e0b977e8a3d9",
+   "size": 449,
+   "zsize": 459
+  },
+  {
+   "path": "assets/flags/al.png",
+   "sha256": "eb1abace71ac54d56e4823e6df9dddbde2dae1ae083087935e9ef95a5bf39afe",
+   "size": 312,
+   "zsize": 322
+  },
+  {
+   "path": "assets/flags/am.png",
+   "sha256": "7fbd636c47e19d0556de6b5e5424c083dd944e6f308ee39d0cfd1dd3e068824b",
+   "size": 114,
+   "zsize": 123
+  },
+  {
+   "path": "assets/flags/ao.png",
+   "sha256": "dfce00fa0a8e85c2627a9f21949ef76179024c8cfcf708da3b2e18acd31f6be7",
+   "size": 331,
+   "zsize": 341
+  },
+  {
+   "path": "assets/flags/aq.png",
+   "sha256": "1a6d93c8e9ee3a5e6af20c6857571021c2117394a69261af11552d52815e6d48",
+   "size": 290,
+   "zsize": 300
+  },
+  {
+   "path": "assets/flags/ar.png",
+   "sha256": "7772105f9a95697f0c26fdd03e9bb9719db4dd46aceb4cce5e2a81475c9a8c03",
+   "size": 214,
+   "zsize": 223
+  },
+  {
+   "path": "assets/flags/as.png",
+   "sha256": "01a82b1947d2cbcc85f74a839347f02977433ae82563a9839f3fccc10e15261b",
+   "size": 463,
+   "zsize": 473
+  },
+  {
+   "path": "assets/flags/at.png",
+   "sha256": "6c8a4368e7023227b21871ecebfea676b8f39c2db8c0f1d9ba32949256c51426",
+   "size": 93,
+   "zsize": 102
+  },
+  {
+   "path": "assets/flags/au.png",
+   "sha256": "027d7336f87964df31cec7c8c3aa1260104c8c9e68f0be532f7245eb7a4d74c3",
+   "size": 393,
+   "zsize": 403
+  },
+  {
+   "path": "assets/flags/aw.png",
+   "sha256": "24ccf982bcf79d8c57d7053879dff979454745307c0b926bbfb87efbe84024e2",
+   "size": 164,
+   "zsize": 173
+  },
+  {
+   "path": "assets/flags/ax.png",
+   "sha256": "46e20b02b27e4dd45dcc742e9b989d2d7fdacfa4ba22695704a06edbd6c2b5b6",
+   "size": 158,
+   "zsize": 167
+  },
+  {
+   "path": "assets/flags/az.png",
+   "sha256": "72052bdac6244d9b1dd4b32aa938f468dc2ab49cf23f7dad4787d3e04762f1c3",
+   "size": 169,
+   "zsize": 178
+  },
+  {
+   "path": "assets/flags/ba.png",
+   "sha256": "cb9fcd81df5a303e2595f2b79981f93cfb90642b8cf6573f533bd7a38e5b9a9d",
+   "size": 246,
+   "zsize": 255
+  },
+  {
+   "path": "assets/flags/bb.png",
+   "sha256": "8a622ff4e88df97bac6063b80d249a2f4e0abc9aab6746209a6e9d0157c08518",
+   "size": 247,
+   "zsize": 256
+  },
+  {
+   "path": "assets/flags/bd.png",
+   "sha256": "65fd08bf720bf00e7de074c6b8c6f1517eccd3480adaf58b27e142f1a3624fa9",
+   "size": 197,
+   "zsize": 206
+  },
+  {
+   "path": "assets/flags/be.png",
+   "sha256": "ccb0c9754c32e19617831d0471a8c58cc73024a6321372367752da59e6cda57c",
+   "size": 109,
+   "zsize": 118
+  },
+  {
+   "path": "assets/flags/bf.png",
+   "sha256": "ac0324e22497ee45c58310e2a79e52ea0c45ba5e73f097dedbb38fdb5d0ef3ff",
+   "size": 181,
+   "zsize": 190
+  },
+  {
+   "path": "assets/flags/bg.png",
+   "sha256": "e7f6afef8cd01e931b99d971b195c3c1b699c0fbe5f37361531dc0a6e2505d89",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/bh.png",
+   "sha256": "362bee14842c48071be16be74dd996cbc7729105376787216bbb8993d2f56b5c",
+   "size": 228,
+   "zsize": 237
+  },
+  {
+   "path": "assets/flags/bi.png",
+   "sha256": "ca2179f78c632b3b2ca40bdd9539057cee330146807e0751c7c7ea81416ca6ec",
+   "size": 447,
+   "zsize": 457
+  },
+  {
+   "path": "assets/flags/bj.png",
+   "sha256": "54647be96aa489b341e658dec971c2c2017b548e240df7fab3df94914aa3b261",
+   "size": 108,
+   "zsize": 117
+  },
+  {
+   "path": "assets/flags/bl.png",
+   "sha256": "c1e6e12cc897220a69dede92c29c0f86e8470dc1d07dd76b9cdbeb82dbed615e",
+   "size": 789,
+   "zsize": 799
+  },
+  {
+   "path": "assets/flags/bm.png",
+   "sha256": "415a8442ddda374b2669699d8e2fe9b2e9f9f3fe6c020120d9d6c6dedf7f7ab4",
+   "size": 616,
+   "zsize": 626
+  },
+  {
+   "path": "assets/flags/bn.png",
+   "sha256": "4892df9b2713acb835fc39f23d939af5fd65ff39484b5bd220e7934399b9fa16",
+   "size": 704,
+   "zsize": 714
+  },
+  {
+   "path": "assets/flags/bo.png",
+   "sha256": "e81d32985ebecc8c8ce67fddec52fbe3a2c1c36895e0cabc5574f44709936d5b",
+   "size": 337,
+   "zsize": 347
+  },
+  {
+   "path": "assets/flags/bq.png",
+   "sha256": "8349926c964318fe0d658b3b16a46d3eba3aeac5a04399e2714ae4f4f291b658",
+   "size": 574,
+   "zsize": 584
+  },
+  {
+   "path": "assets/flags/br.png",
+   "sha256": "12d4080ba2138d1a7b0cde97a52a0e5f26b314d48490cf6cebe24dde1227ab76",
+   "size": 452,
+   "zsize": 462
+  },
+  {
+   "path": "assets/flags/bs.png",
+   "sha256": "998a2e7bf9574e8d54a4c55808cc9b50dbbfe23b4be46cde0f4b9f8993a5326b",
+   "size": 198,
+   "zsize": 207
+  },
+  {
+   "path": "assets/flags/bt.png",
+   "sha256": "2698bcaa5c6ceb6b4481068046476aea05cc0308b853ab21bf59b3d8ff69cb63",
+   "size": 609,
+   "zsize": 619
+  },
+  {
+   "path": "assets/flags/bv.png",
+   "sha256": "2b03bf0a83b55ad0d9ebe2576dddc0d1eee11ee8cb6476363e2649ce9baaf003",
+   "size": 164,
+   "zsize": 173
+  },
+  {
+   "path": "assets/flags/bw.png",
+   "sha256": "de22129844816123cce287fa14d7b0b57f889decafa53bf0ea5bd03964bf1b8c",
+   "size": 119,
+   "zsize": 128
+  },
+  {
+   "path": "assets/flags/by.png",
+   "sha256": "7044a48340fd942ebd462c5f5f27adefa6b443d2805201aa036939238dfdb8b3",
+   "size": 251,
+   "zsize": 260
+  },
+  {
+   "path": "assets/flags/bz.png",
+   "sha256": "d1526903dcfc6aaaa80105764cbe668b00a2bc379a072d5ed06beaa4f7c77a11",
+   "size": 489,
+   "zsize": 499
+  },
+  {
+   "path": "assets/flags/ca.png",
+   "sha256": "c239959c36c5316ff09b76cdb342732ee7ff12a5036ae602a1f82fcdc6a2da0b",
+   "size": 286,
+   "zsize": 296
+  },
+  {
+   "path": "assets/flags/cc.png",
+   "sha256": "8845aac5a90fd744578816cefc05191ec74edcc205f3c10e842b5a29fc8128bb",
+   "size": 329,
+   "zsize": 339
+  },
+  {
+   "path": "assets/flags/cd.png",
+   "sha256": "24b505417b0c0a7e49726e87ffbedba2239290caf78814997e30e733fd1bc66a",
+   "size": 337,
+   "zsize": 347
+  },
+  {
+   "path": "assets/flags/cf.png",
+   "sha256": "6159f6d8129dc414a0fb3064234ef8c5cad211bb31dc74fb0669214e8654b8b5",
+   "size": 230,
+   "zsize": 239
+  },
+  {
+   "path": "assets/flags/cg.png",
+   "sha256": "3c970beabba7aabfea8c1bae14e7a76bfcb0374844aca502ee76f6aa83b4ed5e",
+   "size": 212,
+   "zsize": 218
+  },
+  {
+   "path": "assets/flags/ch.png",
+   "sha256": "2d807ed896b1aca7810cd8dc6968c6b5f23620da10ba0f0da40923dedb8aafb5",
+   "size": 141,
+   "zsize": 150
+  },
+  {
+   "path": "assets/flags/ci.png",
+   "sha256": "932b9ed4b282221c5572b87b78f610fac7f381bfe72e0e4c410b7760d2ff2ee1",
+   "size": 108,
+   "zsize": 117
+  },
+  {
+   "path": "assets/flags/ck.png",
+   "sha256": "29fd3b45e93f03c3779282dd9480609caaed405d1f90c96ff4a147767d0c0ce8",
+   "size": 474,
+   "zsize": 484
+  },
+  {
+   "path": "assets/flags/cl.png",
+   "sha256": "9337f13abffd762d08cbe877fb71ba9b1dfb03401583e9c67310c598192a236c",
+   "size": 180,
+   "zsize": 189
+  },
+  {
+   "path": "assets/flags/cm.png",
+   "sha256": "044b79f03238642aa4a6e329291eb1ab746533e48c2da586fdc98c9a96cd6b2b",
+   "size": 173,
+   "zsize": 182
+  },
+  {
+   "path": "assets/flags/cn.png",
+   "sha256": "5963de4e9e57e0371ec9c66e5f138d82d317081cc63f980d92ab199bdbf6c3ed",
+   "size": 221,
+   "zsize": 230
+  },
+  {
+   "path": "assets/flags/co.png",
+   "sha256": "d519b8c76e72a7cc5d6bca16f24bf4b4cbffb1b1e31e138712264c9eefd9de7d",
+   "size": 114,
+   "zsize": 123
+  },
+  {
+   "path": "assets/flags/cr.png",
+   "sha256": "8c8041b1b2f33701dffb3432109e6825651704db892ea8ec5aea8085458d39c3",
+   "size": 225,
+   "zsize": 234
+  },
+  {
+   "path": "assets/flags/cu.png",
+   "sha256": "a05fd4c3e91f43208c3422976acb63bba35cdae7e26adab772e35fb8641a1e77",
+   "size": 272,
+   "zsize": 282
+  },
+  {
+   "path": "assets/flags/cv.png",
+   "sha256": "f62a4f49eb4c34081d41d81b17164ad0cc83fc5c4cbd7c478078ffdc861fc827",
+   "size": 175,
+   "zsize": 184
+  },
+  {
+   "path": "assets/flags/cw.png",
+   "sha256": "f54e039217340ad9213b0ec21beb4a2855350beb1b403b992465e321d7326a16",
+   "size": 199,
+   "zsize": 208
+  },
+  {
+   "path": "assets/flags/cx.png",
+   "sha256": "1e36c12791cba80ba4dec00c1df077926df0e6a1fe3fa1db58d8106f5526ac0e",
+   "size": 387,
+   "zsize": 397
+  },
+  {
+   "path": "assets/flags/cy.png",
+   "sha256": "56375057c90ec5e7f0cace866c1a31cde8513d33d0ccf1f9b22cfc75a57081ea",
+   "size": 355,
+   "zsize": 365
+  },
+  {
+   "path": "assets/flags/cz.png",
+   "sha256": "a6a0fb9794ba47fbbbb967ad45d6a9468e1a0fa0ec5fd2d6e6e31f3e5322c7b1",
+   "size": 269,
+   "zsize": 279
+  },
+  {
+   "path": "assets/flags/de.png",
+   "sha256": "4bf08b86243b0c5d79c196728100dd278a398ab57edaf56c871fceb9d879dbeb",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/dj.png",
+   "sha256": "ec7c1bf5c7075011cf619cc32f90d508f8389dc003512f03275d2282654d8d90",
+   "size": 367,
+   "zsize": 377
+  },
+  {
+   "path": "assets/flags/dk.png",
+   "sha256": "ca559221f91cd71210fa5deaccf8af0e754d03b2e7cd13277f771ae11c402534",
+   "size": 126,
+   "zsize": 135
+  },
+  {
+   "path": "assets/flags/dm.png",
+   "sha256": "53aae9f80ca9f5d25047d0a510e50fabb5d106f2c73fafd12370d41d76577e9c",
+   "size": 322,
+   "zsize": 332
+  },
+  {
+   "path": "assets/flags/do.png",
+   "sha256": "731154eb7677c4a7e5965268af16d7684385340591fbf628b96f7d74e852943e",
+   "size": 264,
+   "zsize": 274
+  },
+  {
+   "path": "assets/flags/dz.png",
+   "sha256": "c4e1138e086bd5103e75a37588220a60d74ea1ca7bac3b425441b7575f9c3a59",
+   "size": 291,
+   "zsize": 301
+  },
+  {
+   "path": "assets/flags/ec.png",
+   "sha256": "13890b1ccd0fefce6ec36cbf8145d3f9b0befc05567b99ccab8ae8280d53dbf4",
+   "size": 500,
+   "zsize": 510
+  },
+  {
+   "path": "assets/flags/ee.png",
+   "sha256": "2177f43c512ef7781ba75e53d177a0d743d8462c093a7d77d8d90a423ea9160c",
+   "size": 114,
+   "zsize": 123
+  },
+  {
+   "path": "assets/flags/eg.png",
+   "sha256": "f24e6d38ff8e18a0ff6952573978b77a45e709fb921dfacd031b22bec64efd96",
+   "size": 182,
+   "zsize": 191
+  },
+  {
+   "path": "assets/flags/eh.png",
+   "sha256": "f9683a6cf50e6da453865894fa333ba76889b7a7cfb47b7aea89875f10c032dd",
+   "size": 292,
+   "zsize": 302
+  },
+  {
+   "path": "assets/flags/er.png",
+   "sha256": "c879625075d3f6197a599df5785b48ddac55d9295f226cf72a784f89b782f990",
+   "size": 316,
+   "zsize": 326
+  },
+  {
+   "path": "assets/flags/es.png",
+   "sha256": "5a56dcaa46c8322da58e08ac0163f44e4f036fc82b866f7c2608f02e31ce0641",
+   "size": 381,
+   "zsize": 391
+  },
+  {
+   "path": "assets/flags/et.png",
+   "sha256": "00644cd69b1afff9d741a8dc1510b8219636103658c820c3f08f86b36d967ac4",
+   "size": 340,
+   "zsize": 350
+  },
+  {
+   "path": "assets/flags/fi.png",
+   "sha256": "7239c8caa2b1c5c37268586162e72cd7d2e43a6c8908ab960777d0659ce40bb3",
+   "size": 127,
+   "zsize": 136
+  },
+  {
+   "path": "assets/flags/fj.png",
+   "sha256": "54b227909afe8d7108ad83b9394d44f6a814ad4362e2d541555251d33a9a34d8",
+   "size": 577,
+   "zsize": 587
+  },
+  {
+   "path": "assets/flags/fk.png",
+   "sha256": "4b6d1aa595583c55c860fab299eb9c1cab6617b42d67732de84123d2eefeabc4",
+   "size": 637,
+   "zsize": 647
+  },
+  {
+   "path": "assets/flags/fm.png",
+   "sha256": "900f148b7e25adaca6a8bc7af5bcd6e1070a0d96c699c9de7af46f85fc8ff5dd",
+   "size": 170,
+   "zsize": 179
+  },
+  {
+   "path": "assets/flags/fo.png",
+   "sha256": "e6a89f6e019f555baa23cd3ac856458059dccbc82fb7919f01f0cd9322017992",
+   "size": 167,
+   "zsize": 176
+  },
+  {
+   "path": "assets/flags/fr.png",
+   "sha256": "eec284175556a77e98f09db03f88aa064c2ff7500b56264dc119fbf8ee4ef6bc",
+   "size": 109,
+   "zsize": 118
+  },
+  {
+   "path": "assets/flags/ga.png",
+   "sha256": "e5f3fe7f6033770884dd0594728f6b3fe2da8ff707e90a8b3285fe4262bd381e",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/gb.png",
+   "sha256": "e2e39a14b87527ab4893d3f17510fcf2d12c6078f15289a2289a6b96da0d7098",
+   "size": 288,
+   "zsize": 298
+  },
+  {
+   "path": "assets/flags/gd.png",
+   "sha256": "907503acbdf873b14c6cfd918bff7e65d918cdca48aae3b65e0caa6faac8931c",
+   "size": 395,
+   "zsize": 405
+  },
+  {
+   "path": "assets/flags/ge.png",
+   "sha256": "d14f2b79175a996d4eb14ea81e7fd4ad03283defd5cce060a7940b8460c9c55b",
+   "size": 281,
+   "zsize": 291
+  },
+  {
+   "path": "assets/flags/gf.png",
+   "sha256": "a8270cdb7f77cd00ab53af16c786aaefb55d894ff8e59673b54520ae71de332c",
+   "size": 314,
+   "zsize": 324
+  },
+  {
+   "path": "assets/flags/gg.png",
+   "sha256": "a27b2da1026e3876decad1040981d2b96b6a38371392d233c9f1880313cf5876",
+   "size": 188,
+   "zsize": 197
+  },
+  {
+   "path": "assets/flags/gh.png",
+   "sha256": "c2e1449a279c4e45af891cedb7869e6775620479e010cc9aa23bc22b5cc9553d",
+   "size": 175,
+   "zsize": 184
+  },
+  {
+   "path": "assets/flags/gi.png",
+   "sha256": "e5477050b95dcc8c6629855f81174f89c834fc297c8bb616a84856f5ca08e5ed",
+   "size": 440,
+   "zsize": 450
+  },
+  {
+   "path": "assets/flags/gl.png",
+   "sha256": "d3d3e7e20c9d7f63f7d94378e6c574dbd6099b9044980bb13a7e11cec693ad27",
+   "size": 269,
+   "zsize": 279
+  },
+  {
+   "path": "assets/flags/gm.png",
+   "sha256": "281225cd0fe560a8767f75a04f6837b7b4d74afe3a08981adc16126d092c68ac",
+   "size": 119,
+   "zsize": 128
+  },
+  {
+   "path": "assets/flags/gn.png",
+   "sha256": "3eaed8da6b86e4cd6c02d1a1a022d7af7d70adaa7da48c609a44dfeccf4444c5",
+   "size": 109,
+   "zsize": 118
+  },
+  {
+   "path": "assets/flags/gp.png",
+   "sha256": "ceafbe4dd3d38bc4431ab2d251c9be65d406929377aad3b1fc7d917a5b0b828e",
+   "size": 661,
+   "zsize": 671
+  },
+  {
+   "path": "assets/flags/gq.png",
+   "sha256": "2e1a7dfb9930f6c6c40ca5c7b8aeef96ca632503ef0d359c7b606c3769cc8ee1",
+   "size": 353,
+   "zsize": 363
+  },
+  {
+   "path": "assets/flags/gr.png",
+   "sha256": "3764eb1cf549d1a8903e4f4ed0cdf3b09a33306f32594273fd2299c4324a6918",
+   "size": 134,
+   "zsize": 143
+  },
+  {
+   "path": "assets/flags/gs.png",
+   "sha256": "2d4ece8686acd1232b138b76fce4f7936ca99db32df16c4d5554bb3814081b2b",
+   "size": 757,
+   "zsize": 767
+  },
+  {
+   "path": "assets/flags/gt.png",
+   "sha256": "eb42ee6042acf346a0bbeb467d988aec27f9718456977cd5f58ed7a51b1c34d6",
+   "size": 285,
+   "zsize": 295
+  },
+  {
+   "path": "assets/flags/gu.png",
+   "sha256": "09c19d69661894693d95bd6f6b5d4c563701216654570838ab2c89e4f5a58009",
+   "size": 306,
+   "zsize": 316
+  },
+  {
+   "path": "assets/flags/gw.png",
+   "sha256": "cb9a27aa036f3436688b2495d8e3a6a9d2a1a7f7102fc7bcdb6bd5e2c761d9f9",
+   "size": 155,
+   "zsize": 164
+  },
+  {
+   "path": "assets/flags/gy.png",
+   "sha256": "a20552861eadc3283a5dd6e4e97c4e3efe38d2e0666682f059ba24a1524b8320",
+   "size": 338,
+   "zsize": 348
+  },
+  {
+   "path": "assets/flags/hk.png",
+   "sha256": "1d144d25e1862fc6ef5f69b428fa58c99c69bce509a91640ab073030b2f4e773",
+   "size": 306,
+   "zsize": 316
+  },
+  {
+   "path": "assets/flags/hm.png",
+   "sha256": "9bf0a9bfa01ecaa731251ceceb4bb3aeccd1f9ab3080f0a97dfd327fee675729",
+   "size": 403,
+   "zsize": 413
+  },
+  {
+   "path": "assets/flags/hn.png",
+   "sha256": "56673acd3eb4faec5f794fca3c691e28faf1fbfd1319f57aa32d5f880f0d1656",
+   "size": 163,
+   "zsize": 172
+  },
+  {
+   "path": "assets/flags/hr.png",
+   "sha256": "5cd7795f670dc14e83b97cc49403b011f5aa91bae36247be1f1aa0cbf2597fe9",
+   "size": 336,
+   "zsize": 346
+  },
+  {
+   "path": "assets/flags/ht.png",
+   "sha256": "944f8b6d715713d98f81601b75b244ae32255a0c9b1da9cfce7df834198187f4",
+   "size": 435,
+   "zsize": 445
+  },
+  {
+   "path": "assets/flags/hu.png",
+   "sha256": "6868cbc41a35d95893901775790658b7560195bc6f01bc029df3d63a3ef773e5",
+   "size": 114,
+   "zsize": 123
+  },
+  {
+   "path": "assets/flags/id.png",
+   "sha256": "b2cbe304f50cdb9dd976b9221512116318b608c2bd6dd44ab67b66f739e86064",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/ie.png",
+   "sha256": "0a5fdd70dccee8fdac679004f5657de96e7f3e925cc7d19018fb4cacd3844b79",
+   "size": 108,
+   "zsize": 117
+  },
+  {
+   "path": "assets/flags/il.png",
+   "sha256": "9e00c28aeb5964dad4e9df28ef7ee72094ff88aeb5b4a021c591e5df13f1ad43",
+   "size": 224,
+   "zsize": 233
+  },
+  {
+   "path": "assets/flags/im.png",
+   "sha256": "c250150b566870e074ea6ea6a852e21e9a7d2bc146549809fa468c9c2c158124",
+   "size": 327,
+   "zsize": 337
+  },
+  {
+   "path": "assets/flags/in.png",
+   "sha256": "7402a78868940a6f52ae0e9793667a42fcd71945df8d763aca0fc186d1ab1241",
+   "size": 193,
+   "zsize": 202
+  },
+  {
+   "path": "assets/flags/io.png",
+   "sha256": "4b81b83c2d6bf2d717d3046e163c38a3dfc7e47e45d0647b60399f619dc1f530",
+   "size": 849,
+   "zsize": 859
+  },
+  {
+   "path": "assets/flags/iq.png",
+   "sha256": "cf2096fc59758a1ce95e3127ce92170c4a5597239235e2c40cfa7a6510a5405f",
+   "size": 194,
+   "zsize": 203
+  },
+  {
+   "path": "assets/flags/ir.png",
+   "sha256": "1c5bdaab711743e27b01dda800454913ad61f439d18ee25b978ade381c4ce3fb",
+   "size": 297,
+   "zsize": 307
+  },
+  {
+   "path": "assets/flags/is.png",
+   "sha256": "f7b5faba922a008bcc6d640cc38ba7629cd168ab0e155cda593a914900a59113",
+   "size": 143,
+   "zsize": 152
+  },
+  {
+   "path": "assets/flags/it.png",
+   "sha256": "13ac00068b4541fdac777c9710eea64044c365df6a72a1a94bc0c5765b8ba123",
+   "size": 112,
+   "zsize": 121
+  },
+  {
+   "path": "assets/flags/je.png",
+   "sha256": "de6ba6eebbed2c3cf5751ac89045097441e3ae93ddbde763fec0e55aa2cb163c",
+   "size": 430,
+   "zsize": 440
+  },
+  {
+   "path": "assets/flags/jm.png",
+   "sha256": "f5fa9301b5bbbc7da3046ee1fa0a64e32630a5c44d7c2a0c085abe02a90a7b38",
+   "size": 212,
+   "zsize": 221
+  },
+  {
+   "path": "assets/flags/jo.png",
+   "sha256": "bd04d5c9f6583191f9b2213f7b7c66e707d19f01811cfd5439e290afe7413f23",
+   "size": 228,
+   "zsize": 237
+  },
+  {
+   "path": "assets/flags/jp.png",
+   "sha256": "ec7131f162be04e0c5ef2680ef5bd4b433e482f20913bab1fe9ae9f748ec3693",
+   "size": 239,
+   "zsize": 248
+  },
+  {
+   "path": "assets/flags/ke.png",
+   "sha256": "8c31e221b1862397b547b7d8738696f4579a35b2f246f595bc513b1695bc6304",
+   "size": 357,
+   "zsize": 367
+  },
+  {
+   "path": "assets/flags/kg.png",
+   "sha256": "cba98daa46d1ddc10e9d64f1d989fc293ea926c6da68d9b086edd97378fa4ee9",
+   "size": 306,
+   "zsize": 316
+  },
+  {
+   "path": "assets/flags/kh.png",
+   "sha256": "9dc623f80a7353eef8debd45b97ae49e6fc0d0989eb67836ddee050361613f8e",
+   "size": 325,
+   "zsize": 335
+  },
+  {
+   "path": "assets/flags/ki.png",
+   "sha256": "341bcab512af56ebbe7460b5d62c1accc7c2f377dd913569b42fcb9f4fe2896f",
+   "size": 572,
+   "zsize": 582
+  },
+  {
+   "path": "assets/flags/km.png",
+   "sha256": "e9ec1b8f7d9f913b46b75b07abc20bd026913076d87fdd1ca8700ce74237ab5f",
+   "size": 342,
+   "zsize": 352
+  },
+  {
+   "path": "assets/flags/kn.png",
+   "sha256": "ca0bd79605e3d8e12877476d5b27e192ece54d793b08b7e7fcf87022b404a9e6",
+   "size": 632,
+   "zsize": 642
+  },
+  {
+   "path": "assets/flags/kp.png",
+   "sha256": "91461a196f492fe76887828f2ef0b9457bf02a89bb6c93fe3ec99c4b39b75263",
+   "size": 215,
+   "zsize": 224
+  },
+  {
+   "path": "assets/flags/kr.png",
+   "sha256": "e4da4c40c5f0a6e69c2dfa07918d487fabcb9a2aa64165af04f8385afba79872",
+   "size": 556,
+   "zsize": 566
+  },
+  {
+   "path": "assets/flags/kw.png",
+   "sha256": "bc238e2b13e5030d07933645f9aefd5fab9eb27b78daafba68e25ea3d112de2d",
+   "size": 197,
+   "zsize": 206
+  },
+  {
+   "path": "assets/flags/ky.png",
+   "sha256": "27e86bda3e2a6ce8045d7a28f053f9a28365ac41c9d1b77a13cb048f5d24eb6c",
+   "size": 602,
+   "zsize": 612
+  },
+  {
+   "path": "assets/flags/kz.png",
+   "sha256": "5ff277e1ac8d6174aeae322dbafdb5d81a685e179007a9f96a416419b94f17b7",
+   "size": 282,
+   "zsize": 292
+  },
+  {
+   "path": "assets/flags/la.png",
+   "sha256": "a446530d2901fd23c0e0c5ac29465a1260bd1810946be6d8b665bd99ad124daa",
+   "size": 195,
+   "zsize": 204
+  },
+  {
+   "path": "assets/flags/lb.png",
+   "sha256": "a90702fa2ae06f6483796866c79ddffdf257fa5a6b122f7df7e5d273abc70759",
+   "size": 261,
+   "zsize": 271
+  },
+  {
+   "path": "assets/flags/lc.png",
+   "sha256": "ee0eec1693d06a4b9b8d37aceef5b45c21e2ce9aae5c3d7239b1855792476b1a",
+   "size": 290,
+   "zsize": 300
+  },
+  {
+   "path": "assets/flags/li.png",
+   "sha256": "58c298e292e15498a1bbe4ecbf5d0cf5882f71ff8b3ef26233b3cb1d2c2660b5",
+   "size": 234,
+   "zsize": 243
+  },
+  {
+   "path": "assets/flags/lk.png",
+   "sha256": "d7af5328a6ca68a09b83f6ce458827bb7a1e6db66e7ee826411c4fae0c48742b",
+   "size": 464,
+   "zsize": 474
+  },
+  {
+   "path": "assets/flags/lr.png",
+   "sha256": "486663de5cc86532a8fd36cfe514b0066216138ca5208c9f80b370980416bc21",
+   "size": 222,
+   "zsize": 231
+  },
+  {
+   "path": "assets/flags/ls.png",
+   "sha256": "590b1e871c75039b4aa0369faa82918700a97a4f311325c2cf34c24ce48cc373",
+   "size": 218,
+   "zsize": 227
+  },
+  {
+   "path": "assets/flags/lt.png",
+   "sha256": "f61fee8a181f2362d47290a7a7d03bd243d68fbc305c3d5aaddba9634e44d8d6",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/lu.png",
+   "sha256": "f062fcd64e81686811c81973c551900eb6d9045046feef1330f6877023b86dbb",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/lv.png",
+   "sha256": "15b73ff5d64cefefbbc98e5ccd8360f15b6d6806fcce76422e4bc764779358be",
+   "size": 93,
+   "zsize": 102
+  },
+  {
+   "path": "assets/flags/ly.png",
+   "sha256": "3b9802244b6836cb39707222cc3c5c30e9a7c5ae66cf07a319fe01729fe5afb2",
+   "size": 157,
+   "zsize": 166
+  },
+  {
+   "path": "assets/flags/ma.png",
+   "sha256": "83e14b853d66e5daf3855a2623568d75ad4704d62747987d65db35cc6d3103ad",
+   "size": 173,
+   "zsize": 182
+  },
+  {
+   "path": "assets/flags/mc.png",
+   "sha256": "da217add5385930b65f5b136cd59cd545e8380a4a889428266901cb771f128f1",
+   "size": 91,
+   "zsize": 100
+  },
+  {
+   "path": "assets/flags/md.png",
+   "sha256": "a78639f5a474381090c0684b1bb21524fb9f590fd9be1ab50bb04685ff7cb199",
+   "size": 299,
+   "zsize": 309
+  },
+  {
+   "path": "assets/flags/me.png",
+   "sha256": "4d5bf1db50bfdad3d55e7fc1cde3c65e5c2ff564d45bc1c63f78a376f6d3386f",
+   "size": 337,
+   "zsize": 347
+  },
+  {
+   "path": "assets/flags/mf.png",
+   "sha256": "eec284175556a77e98f09db03f88aa064c2ff7500b56264dc119fbf8ee4ef6bc",
+   "size": 109,
+   "zsize": 118
+  },
+  {
+   "path": "assets/flags/mg.png",
+   "sha256": "fc192493c99fc9f7430ef1b0f43722ab3ed32b0998f06b2866967a2a3b87c843",
+   "size": 119,
+   "zsize": 128
+  },
+  {
+   "path": "assets/flags/mh.png",
+   "sha256": "95f26dae6ab5d805d34d16b4a4d249935112d2cd57044995ba63e195d4458edc",
+   "size": 530,
+   "zsize": 540
+  },
+  {
+   "path": "assets/flags/mk.png",
+   "sha256": "e7582c6fd9aa42b5bc288eecea3aa74d0b5075199805971771748b4d1ad54db6",
+   "size": 367,
+   "zsize": 377
+  },
+  {
+   "path": "assets/flags/ml.png",
+   "sha256": "1de5235eb46c6ceace6a69a1843e0fc0b1e6e2ce5c56ef30c68c4f5b3bbd1d1f",
+   "size": 116,
+   "zsize": 125
+  },
+  {
+   "path": "assets/flags/mm.png",
+   "sha256": "08abff58abf4da5ed0311b4e8884bca551289ac650439cbe0e5119e2231c719a",
+   "size": 293,
+   "zsize": 303
+  },
+  {
+   "path": "assets/flags/mn.png",
+   "sha256": "41a493021d298641d35fe75ce783e865b800a93231fbe91fdf2a95ec9664717e",
+   "size": 220,
+   "zsize": 229
+  },
+  {
+   "path": "assets/flags/mo.png",
+   "sha256": "804127b351d825f8c4d1b22eef12db6b4fab4c89ee4590d85375daed39e08a9e",
+   "size": 338,
+   "zsize": 348
+  },
+  {
+   "path": "assets/flags/mp.png",
+   "sha256": "e6cd1c5f155746f62cf5f424a8cf63fb8ddfb0ddd34933503c79f4f7dacd843e",
+   "size": 678,
+   "zsize": 688
+  },
+  {
+   "path": "assets/flags/mq.png",
+   "sha256": "367e7e71d596c74b525446264db7fba7750aecd03b052abfd532426c5488de21",
+   "size": 244,
+   "zsize": 253
+  },
+  {
+   "path": "assets/flags/mr.png",
+   "sha256": "9700dee679589b544ed41dd3d2e2d03794fe6d0ae91be1b4051c9c291b4296b9",
+   "size": 237,
+   "zsize": 246
+  },
+  {
+   "path": "assets/flags/ms.png",
+   "sha256": "941d58af2b19e7b4c5dbb7cc7021ac288bc55000137afbd3720b901132080957",
+   "size": 537,
+   "zsize": 547
+  },
+  {
+   "path": "assets/flags/mt.png",
+   "sha256": "b31f83676ddfb2743e90eaa3e1f32489e0e2c384d5bbe4adae0250e1199acd91",
+   "size": 171,
+   "zsize": 180
+  },
+  {
+   "path": "assets/flags/mu.png",
+   "sha256": "6095f4fc432be368f9ac993798fc3c2a872dbe1bb3aa2c16a6cd97544d254e65",
+   "size": 126,
+   "zsize": 135
+  },
+  {
+   "path": "assets/flags/mv.png",
+   "sha256": "691aaefd25ad952ca01231819f59cb465c3583aefb88d66b9ce112004a598818",
+   "size": 183,
+   "zsize": 192
+  },
+  {
+   "path": "assets/flags/mw.png",
+   "sha256": "7ed7158bfa65fd133577af8adc0017eb9f1b8a59965b62da595d11e91f252ceb",
+   "size": 200,
+   "zsize": 209
+  },
+  {
+   "path": "assets/flags/mx.png",
+   "sha256": "323c56a91a0e8db1fdb52bbace8b2088805259c9f3500e869df2d311d53d2c45",
+   "size": 328,
+   "zsize": 338
+  },
+  {
+   "path": "assets/flags/my.png",
+   "sha256": "a475af354399c26ac818dd263a32ec366bc7f26d940ee7d034b072471dc30cad",
+   "size": 268,
+   "zsize": 278
+  },
+  {
+   "path": "assets/flags/mz.png",
+   "sha256": "31b449e4ce6251985239f75992bc00b6b7d177bb15d9bf9079c2343c67d608e8",
+   "size": 471,
+   "zsize": 481
+  },
+  {
+   "path": "assets/flags/na.png",
+   "sha256": "34b19a62a10e62c3b55f767bec04298d5ef0d3d7153c143c16c60625851b93d9",
+   "size": 595,
+   "zsize": 605
+  },
+  {
+   "path": "assets/flags/nc.png",
+   "sha256": "1a36d3de1196b6020aed3df502f7766050a710c4e7d5335ade9ef0d486201a98",
+   "size": 397,
+   "zsize": 407
+  },
+  {
+   "path": "assets/flags/ne.png",
+   "sha256": "6b26d38af32c1f5f22e3d558fa3d9106ddf3b290cf40e19e03fc6205acf5d9b6",
+   "size": 178,
+   "zsize": 187
+  },
+  {
+   "path": "assets/flags/nf.png",
+   "sha256": "91cc00535ab23938351d97fcc16289051d393eb76c239a08d2e50e57c4f9ac27",
+   "size": 279,
+   "zsize": 289
+  },
+  {
+   "path": "assets/flags/ng.png",
+   "sha256": "3c7e39999083f6e9c603c46ac2e91159c82122dc1a798d37f030c7d226d22bc9",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/ni.png",
+   "sha256": "d91ea2ad935950538c8b71fc281341ce8bb8b6982937b02451dafcaabf7965cf",
+   "size": 179,
+   "zsize": 188
+  },
+  {
+   "path": "assets/flags/nl.png",
+   "sha256": "4b3d9a01137049df859c894008855d4b35d9e1aa30c9af7978b5449e28feb1fb",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/no.png",
+   "sha256": "2b03bf0a83b55ad0d9ebe2576dddc0d1eee11ee8cb6476363e2649ce9baaf003",
+   "size": 164,
+   "zsize": 173
+  },
+  {
+   "path": "assets/flags/np.png",
+   "sha256": "e1372c3936660f2243913c002f6f02ae391670430b3f2b0001895f689e24f104",
+   "size": 706,
+   "zsize": 701
+  },
+  {
+   "path": "assets/flags/nr.png",
+   "sha256": "625ffc661a5c78136e06653205dbe099db2931d0a18c83a32731e6c5a6531d02",
+   "size": 173,
+   "zsize": 182
+  },
+  {
+   "path": "assets/flags/nu.png",
+   "sha256": "8ab41dcbbe0fe1163c0247affb902b71bf4bc74bc74e3b6396a159327fe877e5",
+   "size": 352,
+   "zsize": 362
+  },
+  {
+   "path": "assets/flags/nz.png",
+   "sha256": "e6dcb54906c0cea5e1118ad3c615ddcdcb59948253a7dbe181ea730565c342ec",
+   "size": 367,
+   "zsize": 377
+  },
+  {
+   "path": "assets/flags/om.png",
+   "sha256": "61084dba3bfd178e01d610a871e49fa557b770e4c56b9dda06f9a29ef55cea15",
+   "size": 203,
+   "zsize": 212
+  },
+  {
+   "path": "assets/flags/pa.png",
+   "sha256": "70f8bf77a636b72ee89b58c67b7f35c88b5165d6e78e407920587984cffcb2a6",
+   "size": 247,
+   "zsize": 256
+  },
+  {
+   "path": "assets/flags/pe.png",
+   "sha256": "6626462b44a209a7d1760a7d1db6010edbc8ec15be0ab6dab3bfe385164438f7",
+   "size": 100,
+   "zsize": 109
+  },
+  {
+   "path": "assets/flags/pf.png",
+   "sha256": "fce8b9abd1595d135e2da8fe0042e37db52f991f9d583e47b852d69b1bab44e1",
+   "size": 424,
+   "zsize": 434
+  },
+  {
+   "path": "assets/flags/pg.png",
+   "sha256": "4049dcc89ba4a841275864761f2bb3e26edcf884de3de4926db8bd7199222b38",
+   "size": 454,
+   "zsize": 464
+  },
+  {
+   "path": "assets/flags/ph.png",
+   "sha256": "fe9eb7f98f49ff4ef471832f59a586b62ddbee262bd3046a0dab5487a1daeda8",
+   "size": 358,
+   "zsize": 368
+  },
+  {
+   "path": "assets/flags/pk.png",
+   "sha256": "5a4a56aea914da4b5c0c39761743217424c45d26e2aed0bc39d6d72fc84e13af",
+   "size": 310,
+   "zsize": 320
+  },
+  {
+   "path": "assets/flags/pl.png",
+   "sha256": "7cf97156d1bf9045a798c475f59dcb75d541e7b8c6673ac8388507a9c5d548a8",
+   "size": 98,
+   "zsize": 107
+  },
+  {
+   "path": "assets/flags/pm.png",
+   "sha256": "62876dbfa9611d38f007e8d297315d3c32fa4064a0b44e95a78708e5a9d3a22a",
+   "size": 1287,
+   "zsize": 1297
+  },
+  {
+   "path": "assets/flags/pn.png",
+   "sha256": "27f591174670685091f29817dc3cf174ade7b168e2f9cd9e3a1167c02b419eb0",
+   "size": 713,
+   "zsize": 723
+  },
+  {
+   "path": "assets/flags/pr.png",
+   "sha256": "7fdb461376777bcdca52606e4ecd6d5893c67e81313d8cd6ab1e4619963bc82a",
+   "size": 333,
+   "zsize": 343
+  },
+  {
+   "path": "assets/flags/ps.png",
+   "sha256": "f0e706070b7b357c483aa710ba27c6e04577928e8ef502e5c78e57febb00897a",
+   "size": 236,
+   "zsize": 245
+  },
+  {
+   "path": "assets/flags/pt.png",
+   "sha256": "d7ea82a325a904b119f4d2cb6a405967bccc19ff2e0a8ccdc7ebaac29cc29f72",
+   "size": 499,
+   "zsize": 509
+  },
+  {
+   "path": "assets/flags/pw.png",
+   "sha256": "4f2ca428199b35a5f4a728563919ec5b2d0537aa509cd4a8eb67a5d94fd910a2",
+   "size": 219,
+   "zsize": 228
+  },
+  {
+   "path": "assets/flags/py.png",
+   "sha256": "3a02b307563e4f492f4ac348da1609c46cc5aab21f699b4866cbbc0ae516a883",
+   "size": 182,
+   "zsize": 191
+  },
+  {
+   "path": "assets/flags/qa.png",
+   "sha256": "d635e178dcd64f045d55257a97b162aebea59d7d180529dca8f05e659c93c7e4",
+   "size": 175,
+   "zsize": 184
+  },
+  {
+   "path": "assets/flags/re.png",
+   "sha256": "7f461df9b03f5e3d46a4eb8cb34d33c2a80050e2c6e1ada142e290f2b9d4a104",
+   "size": 527,
+   "zsize": 537
+  },
+  {
+   "path": "assets/flags/ro.png",
+   "sha256": "9355b17bd96d7d1f2b47b49249c1d992025c56b6074fac63893c03ecb600de23",
+   "size": 108,
+   "zsize": 117
+  },
+  {
+   "path": "assets/flags/rs.png",
+   "sha256": "5c5bde9228cbac18dd82d71cb844f9cce701fa5e12cb66023bc2bd0d91b2d49e",
+   "size": 582,
+   "zsize": 592
+  },
+  {
+   "path": "assets/flags/ru.png",
+   "sha256": "f413e75f4d6bb1aee23f2d035c3584ce7b899679010ab31a55d4870e9ebe006a",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/rw.png",
+   "sha256": "1687269932adf91e21b7084543da936341b7a097b5be8ca6913cdfec93913c21",
+   "size": 178,
+   "zsize": 187
+  },
+  {
+   "path": "assets/flags/sa.png",
+   "sha256": "90a4c4d147a942f01d92ed26ffa829ace8a8257343a6d4adef979105e548f9c8",
+   "size": 293,
+   "zsize": 303
+  },
+  {
+   "path": "assets/flags/sb.png",
+   "sha256": "dc44a48f46a1fa210d09bc2a88b66cd5ca225f2a5c4ea5651bad58ef15a073a8",
+   "size": 299,
+   "zsize": 309
+  },
+  {
+   "path": "assets/flags/sc.png",
+   "sha256": "e54685147eaba37d003ea612ed611825205c2ba7a15efc7aa57fb7c30a450596",
+   "size": 347,
+   "zsize": 357
+  },
+  {
+   "path": "assets/flags/sd.png",
+   "sha256": "841613891b75eeadaccde5a89855d7147015394a692c90a081d746f6c88f900f",
+   "size": 231,
+   "zsize": 240
+  },
+  {
+   "path": "assets/flags/se.png",
+   "sha256": "8ca56d0b54b7370d3c0cc2c631e24a0d1a0aca4e3f858dd2de64f175bb6fa70c",
+   "size": 104,
+   "zsize": 113
+  },
+  {
+   "path": "assets/flags/sg.png",
+   "sha256": "c7e9a2be7a778650f8c11e0335b4ec070a4b2aba048abb726b27e69ccfe8b0dd",
+   "size": 252,
+   "zsize": 261
+  },
+  {
+   "path": "assets/flags/sh.png",
+   "sha256": "31580a6853e283e2394e4b7846194ea4c2677777bd0ed01fd9ecd771dc8b979a",
+   "size": 487,
+   "zsize": 497
+  },
+  {
+   "path": "assets/flags/si.png",
+   "sha256": "d4272756e6664abfbcd5bd1be48a83c679340fdf15589ff58eed6add9fb5943b",
+   "size": 196,
+   "zsize": 205
+  },
+  {
+   "path": "assets/flags/sj.png",
+   "sha256": "2b03bf0a83b55ad0d9ebe2576dddc0d1eee11ee8cb6476363e2649ce9baaf003",
+   "size": 164,
+   "zsize": 173
+  },
+  {
+   "path": "assets/flags/sk.png",
+   "sha256": "89c568a4f6c418e528062d0a5a8435d431823d4d3de3ebc42fbf5729c10d6cf9",
+   "size": 333,
+   "zsize": 343
+  },
+  {
+   "path": "assets/flags/sl.png",
+   "sha256": "d6e4ee4dbf696732860cfff572a89aca9bb3eb5ab6f3db4d20b055706b2fd690",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/sm.png",
+   "sha256": "9520f28605e0a1c8dd4a5fd3da7f202ecf42a47b44640ecb49ebe575067a4e9c",
+   "size": 616,
+   "zsize": 626
+  },
+  {
+   "path": "assets/flags/sn.png",
+   "sha256": "c93720eaa030f52a53482387e54d0f4f34c75faea8fc6ca1ca4906beb4df2b2e",
+   "size": 183,
+   "zsize": 192
+  },
+  {
+   "path": "assets/flags/so.png",
+   "sha256": "2e95bf8f21c3ef2c3fa15e3d5f38b65a61cf281836703b080a6071fedca6edd0",
+   "size": 184,
+   "zsize": 193
+  },
+  {
+   "path": "assets/flags/sr.png",
+   "sha256": "9424fe52bfc0ade3bf3ce8c01cf0d45df0b0a43e800adf74ebef48e144e1aebb",
+   "size": 212,
+   "zsize": 221
+  },
+  {
+   "path": "assets/flags/ss.png",
+   "sha256": "308a44a728b2b6b3bad78d18fc6fb2448bac9e4a6cdc701dba2446e812083659",
+   "size": 307,
+   "zsize": 317
+  },
+  {
+   "path": "assets/flags/st.png",
+   "sha256": "68920eab22482611c6b5befedc0ea82d47b2b4f36dacbb48405192c394f12725",
+   "size": 209,
+   "zsize": 218
+  },
+  {
+   "path": "assets/flags/sv.png",
+   "sha256": "5289eb1a565ccafe9cc9981d1b7843ac52038011b2939397d798deb7302948f0",
+   "size": 228,
+   "zsize": 237
+  },
+  {
+   "path": "assets/flags/sx.png",
+   "sha256": "10fe268b9fdc2e250360d53682194458d2e57e9030ae2d409dfde11c59885beb",
+   "size": 533,
+   "zsize": 543
+  },
+  {
+   "path": "assets/flags/sy.png",
+   "sha256": "eb1a303be684cc19496a0aa7fe8596b35190a0bb5d5bf45d5b6f27efbb1323fb",
+   "size": 175,
+   "zsize": 184
+  },
+  {
+   "path": "assets/flags/sz.png",
+   "sha256": "1d23bdf139d198a4cef4be06495177c32032745d795a35e9df627c8167203dc9",
+   "size": 549,
+   "zsize": 559
+  },
+  {
+   "path": "assets/flags/tc.png",
+   "sha256": "6cf3f7fe78ae7e8a98a74b98b05cc7ae56eb341f2470a1c538bf10684261e5c3",
+   "size": 470,
+   "zsize": 480
+  },
+  {
+   "path": "assets/flags/td.png",
+   "sha256": "7d9543a9a26b176631d9bb8cb8e9251d10e48551b725e74d683e732c9d19fad7",
+   "size": 109,
+   "zsize": 118
+  },
+  {
+   "path": "assets/flags/tf.png",
+   "sha256": "42f285d4f854de719c69397ef8047122d623b720b3c9af47eb1b8ae709a0baa2",
+   "size": 279,
+   "zsize": 289
+  },
+  {
+   "path": "assets/flags/tg.png",
+   "sha256": "bd4a733f69b23d83a592f9fe4e1d055f46ded0e0c726556ef880d4f452b09996",
+   "size": 217,
+   "zsize": 226
+  },
+  {
+   "path": "assets/flags/th.png",
+   "sha256": "f91dfd0057a2e7a4df04aaaffe89763f17687b70500682d1603ccc44934bcec4",
+   "size": 113,
+   "zsize": 122
+  },
+  {
+   "path": "assets/flags/tj.png",
+   "sha256": "4408b97a1de4efeb9b53e007809d7afba3c497756aea2889f6c65159bb3a2e96",
+   "size": 177,
+   "zsize": 186
+  },
+  {
+   "path": "assets/flags/tk.png",
+   "sha256": "b8f40484a29a8db57d7201d7a4827f4df7dfdfcd98d738dc291843e2b6d89a3d",
+   "size": 318,
+   "zsize": 328
+  },
+  {
+   "path": "assets/flags/tl.png",
+   "sha256": "256c1d583b1abf08d61cd566a6458ba93e8a1771f1ebcfd28adc57edb3a3f04a",
+   "size": 263,
+   "zsize": 273
+  },
+  {
+   "path": "assets/flags/tm.png",
+   "sha256": "fadf8000d2bb6ff805c8cc03e5dd5dce8e53334664f7dfbb0f81a76096f0b7f5",
+   "size": 723,
+   "zsize": 733
+  },
+  {
+   "path": "assets/flags/tn.png",
+   "sha256": "608a57542524f68d178b3cd0d603a05cdca17d5946c66d1b1a8362ff95580e9f",
+   "size": 291,
+   "zsize": 301
+  },
+  {
+   "path": "assets/flags/to.png",
+   "sha256": "1412fe28f5863d4766cf677255dfca624cf8dfb58e886190a068289e86d85759",
+   "size": 148,
+   "zsize": 157
+  },
+  {
+   "path": "assets/flags/tr.png",
+   "sha256": "ff9f42a374f310e7f778eac16582344a816e84ea466925c196c6659ed3d603ff",
+   "size": 279,
+   "zsize": 289
+  },
+  {
+   "path": "assets/flags/tt.png",
+   "sha256": "29a6fb1b225a6773dd92e2a89b05f8742a6663c363386454845c982d8f93b50d",
+   "size": 417,
+   "zsize": 427
+  },
+  {
+   "path": "assets/flags/tv.png",
+   "sha256": "3f48481fb392642bab58e43890b2127b409499857c46a71a7429a1cd8c7db27d",
+   "size": 463,
+   "zsize": 473
+  },
+  {
+   "path": "assets/flags/tw.png",
+   "sha256": "71c8c267a0c40f39d84de53b46c7f7c9a893a3f14beb2a5968d8f781e213b234",
+   "size": 234,
+   "zsize": 243
+  },
+  {
+   "path": "assets/flags/tz.png",
+   "sha256": "6179a5e84d450713d054431ff583d027f88ddf3362d48caf03e22fddd0383a12",
+   "size": 377,
+   "zsize": 387
+  },
+  {
+   "path": "assets/flags/ua.png",
+   "sha256": "9a0cc0648b86afadf0c671b5844c77234d4c07a86091ffd62a1c62ca027b0afd",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/ug.png",
+   "sha256": "2c642bca02821e28882fb27ccc248fca76057c53a40f65d505b7b07a4d8e6333",
+   "size": 270,
+   "zsize": 280
+  },
+  {
+   "path": "assets/flags/um.png",
+   "sha256": "09dd59a3417221f62c23c3abb37e9b598357502643a0ea9ad6561a50b2dcc1dc",
+   "size": 252,
+   "zsize": 261
+  },
+  {
+   "path": "assets/flags/us.png",
+   "sha256": "09dd59a3417221f62c23c3abb37e9b598357502643a0ea9ad6561a50b2dcc1dc",
+   "size": 252,
+   "zsize": 261
+  },
+  {
+   "path": "assets/flags/uy.png",
+   "sha256": "8fb1094bdfa019ef8feb321c489a3f3032a6ff18f92d4c1024b968201dd21777",
+   "size": 304,
+   "zsize": 314
+  },
+  {
+   "path": "assets/flags/uz.png",
+   "sha256": "6081fb47a37dc99a2568e5237fdd5a8a3536ec28ef195bb8b712282f81075ead",
+   "size": 179,
+   "zsize": 188
+  },
+  {
+   "path": "assets/flags/va.png",
+   "sha256": "cb4b0b70284df40d67c9c99b6efd383da3024ea7f5e2f9d37b22582bcd6e8562",
+   "size": 630,
+   "zsize": 640
+  },
+  {
+   "path": "assets/flags/vc.png",
+   "sha256": "660633ccc0ac2597aca0dfc832bb56644d077ad905a440cfcaecd8cab287f479",
+   "size": 221,
+   "zsize": 230
+  },
+  {
+   "path": "assets/flags/ve.png",
+   "sha256": "351489ace51665ce005e2756a1d406ba0b2fd045b21643f1a2ad809ae170f95d",
+   "size": 198,
+   "zsize": 207
+  },
+  {
+   "path": "assets/flags/vg.png",
+   "sha256": "a9efc9b0f7341489352528466818e014ffbb2ecf879f05c6a6fbb2dc2923ab6b",
+   "size": 604,
+   "zsize": 614
+  },
+  {
+   "path": "assets/flags/vi.png",
+   "sha256": "7ad45f6410c3419d1d67eed8f1a12ba66c4d55d346b4fa1227d52b96b72f97ab",
+   "size": 889,
+   "zsize": 899
+  },
+  {
+   "path": "assets/flags/vn.png",
+   "sha256": "9349fe9d726e98d34e6ee0496c1f5fe12e910df528ebaab9c9bbe24a2fe2bc64",
+   "size": 216,
+   "zsize": 217
+  },
+  {
+   "path": "assets/flags/vu.png",
+   "sha256": "09cd5cbffd7b3aec2d9abfb5156349e96f9bbbae218da8fa8939ee6d3f02f8a3",
+   "size": 396,
+   "zsize": 406
+  },
+  {
+   "path": "assets/flags/wf.png",
+   "sha256": "6dbce50a1f8d54f78826a30963ba20f3a56727773207264ec274b962f4ab9921",
+   "size": 206,
+   "zsize": 215
+  },
+  {
+   "path": "assets/flags/ws.png",
+   "sha256": "abe05b0e0fbce7539a4564de00b3e24b34069d06eb14b52110f68fb352028744",
+   "size": 164,
+   "zsize": 173
+  },
+  {
+   "path": "assets/flags/xk.png",
+   "sha256": "0512bff635d6d22fa76f920e12374ca5f95260200242349275233dd5e7c10e36",
+   "size": 363,
+   "zsize": 373
+  },
+  {
+   "path": "assets/flags/ye.png",
+   "sha256": "097d2e28c1bd4f53148ad675d5511ecb7379ece7bdf4aa67e30a30488f4b59ce",
+   "size": 99,
+   "zsize": 108
+  },
+  {
+   "path": "assets/flags/yt.png",
+   "sha256": "3f7cf9d79229745a2a286d22a54572a8929f80f322855ebe097189ffaeaf8bd4",
+   "size": 838,
+   "zsize": 848
+  },
+  {
+   "path": "assets/flags/za.png",
+   "sha256": "8b4bf6a93680f7156356f109f664a7bd0e2df48e83bfc449f0d945378b06e9f0",
+   "size": 401,
+   "zsize": 411
+  },
+  {
+   "path": "assets/flags/zm.png",
+   "sha256": "665071c79e476f4f0266ce026c9b3d3b93d3e8961161d1dd449b93108afa32d9",
+   "size": 235,
+   "zsize": 244
+  },
+  {
+   "path": "assets/flags/zw.png",
+   "sha256": "533332a0dbbd24b2fa511922e4af7a71bd03038b31602cf4596e70e81204c5fc",
+   "size": 352,
+   "zsize": 362
+  },
+  {
+   "path": "assets/geoip/ATTRIBUTION.txt",
+   "sha256": "7cbe1ca0d66d5953a5e14b4115b649ae7b64b3373511d486f12b78b4e6006724",
+   "size": 124,
+   "zsize": 113
+  },
+  {
+   "path": "assets/geoip/country.mmdb",
+   "sha256": "145ce5dfb812d8de28547e6289bb5c5f8b3df2f1dea21d324d5b575e0431311f",
+   "size": 8515063,
+   "zsize": 3602208
+  },
+  {
+   "path": "assets/geoip/manifest.json",
+   "sha256": "4f438b8b9d2b6f757c7ed16cfcd26a87c472fb6296cd430562101e3991c6eb47",
+   "size": 3129,
+   "zsize": 598
+  },
+  {
+   "path": "assets/sing-box-schema/loose-paths.txt",
+   "sha256": "66c45082d342877acf0245fe219efe39a7da52d4dedecfb66d51bec8e7a680a9",
+   "size": 1944,
+   "zsize": 285
+  },
+  {
+   "path": "assets/sing-box-schema/meta.json",
+   "sha256": "7c02b0caecd6104f425cc6c064e4e9829cb67b0e060d4768a43d1899927120f0",
+   "size": 416,
+   "zsize": 251
+  },
+  {
+   "path": "assets/sing-box-schema/schema.json",
+   "sha256": "f3a057dd77123581e08d3d233cc6ce7093eeab7eed6ec33d75e8229c6c0770d0",
+   "size": 383845,
+   "zsize": 14508
+  },
+  {
+   "path": "assets/template-update/sing-box/default.json",
+   "sha256": "fcfd066a412ceb4b0fbe5be3716357043e901737fb5476a04bd6cb31824ef139",
+   "size": 12129,
+   "zsize": 1796
+  },
+  {
+   "path": "assets/template-update/sing-box/discord-folder-example.json",
+   "sha256": "84d920e699f09c5b1b1f082156dc215717245ff657a12eb7babbf5d4b97696a8",
+   "size": 11683,
+   "zsize": 1795
+  },
+  {
+   "path": "assets/template-update/xray/default.json",
+   "sha256": "b1b81d047b1e61883f197b7846ea0a368c83c0ab8a660a7b81dd0ad7cc129d87",
+   "size": 8398,
+   "zsize": 1452
+  },
+  {
+   "path": "assets/template-update/xray/discord-folder-example.json",
+   "sha256": "5ec3f2aa22d4cc2602bd91d6f76e59c9dfadcfbb9d1ceb831d8e98e7b09975bf",
+   "size": 7028,
+   "zsize": 1232
+  },
+  {
+   "path": "core/LICENSE-Amnezia.txt",
+   "sha256": "9ec168d1f4af53f293be8bd2e882588f0e35af0334292d4ca4e5ede84408420e",
+   "size": 1084,
+   "zsize": 673
+  },
+  {
+   "path": "core/LICENSE-Hysteria.md",
+   "sha256": "b279cfdac4db4b077f0660b5d8156d50a8bc7bd410036dc356499af43c4e84f5",
+   "size": 1052,
+   "zsize": 649
+  },
+  {
+   "path": "core/LICENSE-Wintun.txt",
+   "sha256": "183adac21e7d96c508c8fd34d394b7b6708bc81564ad1bad61ab66143a008cd2",
+   "size": 5431,
+   "zsize": 2358
+  },
+  {
+   "path": "core/LICENSE-Xray.txt",
+   "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+   "size": 16725,
+   "zsize": 5128
+  },
+  {
+   "path": "core/LICENSE-naive.txt",
+   "sha256": "2b5d44220cee7d541efdef3126ce838b2e73eaebae2f441af3573cb2c0af4d70",
+   "size": 1586,
+   "zsize": 837
+  },
+  {
+   "path": "core/LICENSE-sing-box-extended.txt",
+   "sha256": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
+   "size": 791,
+   "zsize": 486
+  },
+  {
+   "path": "core/cache.db",
+   "sha256": "a9000d1d47ad89e6d74e7cfd547064bee8b22aff25df5a17638551e796bb9d4b",
+   "size": 32768,
+   "zsize": 115
+  },
+  {
+   "path": "core/core-manifest.windows-x64.json",
+   "sha256": "ec7c465f226502d7adb33772bccb06f2ebd473dac8f6035b0f53c37ea14b1601",
+   "size": 16750,
+   "zsize": 3907
+  },
+  {
+   "path": "core/geoip.dat",
+   "sha256": "e3827bf79d1fbba9bd94a92214909d4b250358356a6c72729848875c8f331579",
+   "size": 18127529,
+   "zsize": 2776238
+  },
+  {
+   "path": "core/geosite.dat",
+   "sha256": "80f120293a721f1fb8cb8c94a07d4606eb5e98410af07270f73acfdaf4209d12",
+   "size": 90095067,
+   "zsize": 9857167
+  },
+  {
+   "path": "core/hysteria.exe",
+   "sha256": "6ee18e99f826670a249ad20400c536900cb6fb5369237e30768df9032ac92d80",
+   "size": 25683968,
+   "zsize": 7703689
+  },
+  {
+   "path": "core/libcronet.dll",
+   "sha256": "3217c6260fbca5f16072e0b79735742f40109a63bb0ff88fd6b96dd6b54a2928",
+   "size": 9529344,
+   "zsize": 3579750
+  },
+  {
+   "path": "core/naive.exe",
+   "sha256": "ecf6f56a834a3e945e703ddb766b32c8c474e9767d472bb0b45177c33300aa79",
+   "size": 10895872,
+   "zsize": 4331352
+  },
+  {
+   "path": "core/rule-set/geoip-ru-blocked.srs",
+   "sha256": "3b8c597366bf4e4fe01a2eb7b8dc8f20fdf25a669da8aca69697b725b2e68050",
+   "size": 200987,
+   "zsize": 190304
+  },
+  {
+   "path": "core/rule-set/geoip-ru.srs",
+   "sha256": "0bebd3761ab90a9de90d23dfc8dd95dea0dfc44dab5c434ac62fb223fd78dd87",
+   "size": 106724,
+   "zsize": 102371
+  },
+  {
+   "path": "core/rule-set/geosite-category-ru.srs",
+   "sha256": "75d4f4e9c810b6f751d216a940c89fb04e92d740c8eb9a95236368c871bba6e0",
+   "size": 9291,
+   "zsize": 9301
+  },
+  {
+   "path": "core/rule-set/geosite-ru-blocked.srs",
+   "sha256": "663939c9bb9aae3711f400a2a85fffd2b92a05409734b4389aff5e874668e9f9",
+   "size": 516910,
+   "zsize": 516931
+  },
+  {
+   "path": "core/sing-box.build.json",
+   "sha256": "4f1805d1f7b7972f4cf2c06a458b16efbd44b29927d553382914a7beb635353e",
+   "size": 3471,
+   "zsize": 1755
+  },
+  {
+   "path": "core/sing-box.exe",
+   "sha256": "3c179fb40297bb1571a06778a45a3989a95eec11f429c8751b7ac741de1e26e7",
+   "size": 98199040,
+   "zsize": 25355247
+  },
+  {
+   "path": "core/tun2socks.exe",
+   "sha256": "a1f8ac84852ed9a9c7a50949cd0290b6f1594e118bf053416b9b55b7cd7ae414",
+   "size": 10568192,
+   "zsize": 3458241
+  },
+  {
+   "path": "core/wintun.dll",
+   "sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
+   "size": 427552,
+   "zsize": 171513
+  },
+  {
+   "path": "core/xray.exe",
+   "sha256": "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185",
+   "size": 34864640,
+   "zsize": 10739952
+  },
+  {
+   "path": "core/zapret-amnezia.exe",
+   "sha256": "b59171badf6ff3a4ac72bdf69fad430a09dab64fda5b0923e92078a13c1cdd8e",
+   "size": 7216128,
+   "zsize": 2453037
+  },
+  {
+   "path": "data/templates/sing-box/default.json",
+   "sha256": "fcfd066a412ceb4b0fbe5be3716357043e901737fb5476a04bd6cb31824ef139",
+   "size": 12129,
+   "zsize": 1796
+  },
+  {
+   "path": "data/templates/sing-box/discord-folder-example.json",
+   "sha256": "84d920e699f09c5b1b1f082156dc215717245ff657a12eb7babbf5d4b97696a8",
+   "size": 11683,
+   "zsize": 1795
+  },
+  {
+   "path": "data/templates/xray/default.json",
+   "sha256": "b1b81d047b1e61883f197b7846ea0a368c83c0ab8a660a7b81dd0ad7cc129d87",
+   "size": 8398,
+   "zsize": 1452
+  },
+  {
+   "path": "data/templates/xray/discord-folder-example.json",
+   "sha256": "5ec3f2aa22d4cc2602bd91d6f76e59c9dfadcfbb9d1ceb831d8e98e7b09975bf",
+   "size": 7028,
+   "zsize": 1232
+  },
+  {
+   "path": "zapret/bin/1.bin",
+   "sha256": "e4d572e6bf6de04c648744cb7271644cb40fd6c79d718e911716d734cbb53841",
+   "size": 136,
+   "zsize": 91
+  },
+  {
+   "path": "zapret/bin/2.bin",
+   "sha256": "f86d488593a65132c10e7e5b5e02f32ff8e0862988b30bebc6a671c5380f3976",
+   "size": 1357,
+   "zsize": 574
+  },
+  {
+   "path": "zapret/bin/3.bin",
+   "sha256": "d6d63c53bc0e1d97e913a43fc4db34f6558bb807228bf6100e3b6863f0720404",
+   "size": 517,
+   "zsize": 316
+  },
+  {
+   "path": "zapret/bin/4.bin",
+   "sha256": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c",
+   "size": 681,
+   "zsize": 681
+  },
+  {
+   "path": "zapret/bin/ACTIVE_DISCORD_UDP.bin",
+   "sha256": "2fe18b3bd20807d36704d0b072092ee49ae84edca907a4420ab9a0f0f28fddcf",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/ACTIVE_GAME_UDP.bin",
+   "sha256": "e065870cb0d13152e6132807bbf42218a9e7cd8d96f5602b61674cc540f3a56e",
+   "size": 1250,
+   "zsize": 1260
+  },
+  {
+   "path": "zapret/bin/dht_find_node.bin",
+   "sha256": "1f892e567bdd3dfc23e8dc86933b258a67262cb66cbf16bcc3cfa704db604ba0",
+   "size": 98,
+   "zsize": 107
+  },
+  {
+   "path": "zapret/bin/dht_get_peers.bin",
+   "sha256": "b57f6584eb58689ccf81702b44103fa53ea31a5dba00be9c95b4059bad602e77",
+   "size": 104,
+   "zsize": 113
+  },
+  {
+   "path": "zapret/bin/dtls_clienthello_w3_org.bin",
+   "sha256": "5bacd8cb6bd451f2374e55bc066b632e3c88fb852e3a44f19e6246c04d127be5",
+   "size": 226,
+   "zsize": 205
+  },
+  {
+   "path": "zapret/bin/fake_http_lichess.bin",
+   "sha256": "a07850d92c7513bd619d52da93fcdccd17361dfb25b8ef16272163bfef7f9efe",
+   "size": 148,
+   "zsize": 139
+  },
+  {
+   "path": "zapret/bin/fake_http_ovhcloud.bin",
+   "sha256": "8be0457af14b36cb5296f26b223d25792d26afcf392ba0ec3a1bd983458429ee",
+   "size": 149,
+   "zsize": 141
+  },
+  {
+   "path": "zapret/bin/fake_http_postimg.bin",
+   "sha256": "17992ee1dcb45be7e5599bb2193dd0608f2fc53b70e7e3cb277f28836fa2ac8b",
+   "size": 147,
+   "zsize": 139
+  },
+  {
+   "path": "zapret/bin/fake_http_winrar.bin",
+   "sha256": "7bf9ea8752e3dcaf62ba2f691df9f3033f012899d2880015070befc5c21cd0c1",
+   "size": 148,
+   "zsize": 139
+  },
+  {
+   "path": "zapret/bin/fake_quic.bin",
+   "sha256": "a7341421e156184678f11b293fd8037fbc0a2dc46ef4168b4c976f754b1f85fb",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/fake_quic_1.bin",
+   "sha256": "a7341421e156184678f11b293fd8037fbc0a2dc46ef4168b4c976f754b1f85fb",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/fake_quic_2.bin",
+   "sha256": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/fake_quic_3.bin",
+   "sha256": "4a6f8a103646793bac9cdcfff9b0ed9f23ef3b43e588ac870c835d3f23fe6e28",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/fake_syndata.bin",
+   "sha256": "2ccdc1d1f976183dd113e3e3b7130e91710c1d54818d18db46262a236b23f7ac",
+   "size": 317,
+   "zsize": 327
+  },
+  {
+   "path": "zapret/bin/fake_tls_1.bin",
+   "sha256": "417486136b2938616e10b327df4a80d80ce5de479e535e024ee5a4b20a8b7699",
+   "size": 225,
+   "zsize": 217
+  },
+  {
+   "path": "zapret/bin/fake_tls_2.bin",
+   "sha256": "b20530263cf4b4ef7bfd1ecf1d071da8d74e839328bea67410dd81696c989e4c",
+   "size": 228,
+   "zsize": 219
+  },
+  {
+   "path": "zapret/bin/fake_tls_3.bin",
+   "sha256": "e5938780152169f720383f80eabb309e9477369b83b5ec40cc137c397f862cde",
+   "size": 652,
+   "zsize": 662
+  },
+  {
+   "path": "zapret/bin/fake_tls_4.bin",
+   "sha256": "a274651c7ee20c696b1454c25355f8c2a6c8116f7746b8686c932ff63893fdf8",
+   "size": 314,
+   "zsize": 324
+  },
+  {
+   "path": "zapret/bin/fake_tls_5.bin",
+   "sha256": "de66eca5d91ecfd12593cd83218d4aee33a04674c736be4bd7b3de9ad26ba3b3",
+   "size": 306,
+   "zsize": 316
+  },
+  {
+   "path": "zapret/bin/fake_tls_6.bin",
+   "sha256": "fc3d6b7ebfcc2c2ffa348737fac7ffaeb951d541806a5efdb518330b856dab8e",
+   "size": 209,
+   "zsize": 203
+  },
+  {
+   "path": "zapret/bin/fake_tls_7.bin",
+   "sha256": "364ecb8ff5c99d1ab84df16c02602e241e8d49416035d0b3afbbb4b441014543",
+   "size": 226,
+   "zsize": 218
+  },
+  {
+   "path": "zapret/bin/fake_tls_8.bin",
+   "sha256": "83ccbc02a89a4017ccdccbb66c1aad01a52c6db1644480977355a98e398cdb69",
+   "size": 318,
+   "zsize": 328
+  },
+  {
+   "path": "zapret/bin/fake_tls_vimeo_com.bin",
+   "sha256": "0e42538d33e0e66aee52395529719492719efd7520febe715fec3743f4bc0991",
+   "size": 290,
+   "zsize": 295
+  },
+  {
+   "path": "zapret/bin/http_fake_MS.bin",
+   "sha256": "a12afb6937c64b1173e4f5c3eaaf739da3b97a774ef8ce8d44a7b1c918a7ed69",
+   "size": 282,
+   "zsize": 246
+  },
+  {
+   "path": "zapret/bin/http_iana_org.bin",
+   "sha256": "3e4fb49b1323ddf2f8e691b1cbe804207b4e849711d76f79ebf2b54247a9285e",
+   "size": 427,
+   "zsize": 323
+  },
+  {
+   "path": "zapret/bin/mts_ch.bin",
+   "sha256": "70e5fe06407335247f07a1e45e9ef8cd2f844dbd78a6d74973908f4f233a698f",
+   "size": 192,
+   "zsize": 182
+  },
+  {
+   "path": "zapret/bin/quic_1.bin",
+   "sha256": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_2.bin",
+   "sha256": "e4d572e6bf6de04c648744cb7271644cb40fd6c79d718e911716d734cbb53841",
+   "size": 136,
+   "zsize": 91
+  },
+  {
+   "path": "zapret/bin/quic_3.bin",
+   "sha256": "f86d488593a65132c10e7e5b5e02f32ff8e0862988b30bebc6a671c5380f3976",
+   "size": 1357,
+   "zsize": 574
+  },
+  {
+   "path": "zapret/bin/quic_4.bin",
+   "sha256": "0e53683f2408bab1f52bc3db10c11b3a2bf238f68db64f4d0ea8aff37e07a61d",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_5.bin",
+   "sha256": "a7ea947b0efe4690b91f6180ff16c0f750443901f0f6310d94dca9f0b8606dac",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_6.bin",
+   "sha256": "97f544d62aaa0d85db91dbb611a3e1782647dda243777417d57096ed7e668a1c",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_7.bin",
+   "sha256": "4a6f8a103646793bac9cdcfff9b0ed9f23ef3b43e588ac870c835d3f23fe6e28",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_initial_4pda.to.bin",
+   "sha256": "e065870cb0d13152e6132807bbf42218a9e7cd8d96f5602b61674cc540f3a56e",
+   "size": 1250,
+   "zsize": 1260
+  },
+  {
+   "path": "zapret/bin/quic_initial_dbankcloud_ru.bin",
+   "sha256": "f7a1c1cffc8f65bd47412b7ca5588653d21eec916bb79203c9914890a62874df",
+   "size": 1357,
+   "zsize": 581
+  },
+  {
+   "path": "zapret/bin/quic_initial_facebook_com.bin",
+   "sha256": "d6504305e15e6f63930d24ced9045001e345d3c1aeb56b1b4c329d51c7dea274",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_initial_facebook_com_quiche.bin",
+   "sha256": "2c874e6b4adbfd9206c0b5a34a6a3e93af4c4f8552285408d61c56ed26c6f1f1",
+   "size": 1200,
+   "zsize": 357
+  },
+  {
+   "path": "zapret/bin/quic_initial_google_com.bin",
+   "sha256": "ff694e7edb1829d4746cec4d1075e26522e572325da750705fcba52a6aed8067",
+   "size": 1357,
+   "zsize": 574
+  },
+  {
+   "path": "zapret/bin/quic_initial_rutracker_org.bin",
+   "sha256": "d5d77f90ff45489d246bd447c3e9f28e98891e206dc17c79d4de1da6bd0f18e8",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_initial_rutracker_org_kyber_1.bin",
+   "sha256": "e0ae5ed5e3018512c8ab8ba8d7097607a65f17fa258bbd0b50596abe85f71264",
+   "size": 1230,
+   "zsize": 1240
+  },
+  {
+   "path": "zapret/bin/quic_initial_rutracker_org_kyber_2.bin",
+   "sha256": "b32f891a670afcda91276b2dfc712c6c67ab1c02c0c3e9dbd8ac1f7cb9790c73",
+   "size": 1230,
+   "zsize": 1240
+  },
+  {
+   "path": "zapret/bin/quic_initial_vk_com.bin",
+   "sha256": "f86d488593a65132c10e7e5b5e02f32ff8e0862988b30bebc6a671c5380f3976",
+   "size": 1357,
+   "zsize": 574
+  },
+  {
+   "path": "zapret/bin/quic_initial_www_google_com.bin",
+   "sha256": "f4589c57749f956bb30538197a521d7005f8b0a8723b4707e72405e51ddac50a",
+   "size": 1200,
+   "zsize": 1210
+  },
+  {
+   "path": "zapret/bin/quic_short_header.bin",
+   "sha256": "ec07b86d54395a3620569d786846c2062f5d30fe8847ecb862703a623c4176ab",
+   "size": 620,
+   "zsize": 630
+  },
+  {
+   "path": "zapret/bin/quic_test_00.bin",
+   "sha256": "96032bf86c2cd113f793285516822702cab4f89cbd2b7356f9682843fbb5420e",
+   "size": 144,
+   "zsize": 119
+  },
+  {
+   "path": "zapret/bin/stun.bin",
+   "sha256": "9cd5469309780ca56c0bd97266524a48c7ee529d02c3179cfecb20b260a59641",
+   "size": 100,
+   "zsize": 109
+  },
+  {
+   "path": "zapret/bin/stun2.bin",
+   "sha256": "b7c2497496039c541f7337ac8536813f0a1cf52363ab2faa5213b7816d458813",
+   "size": 120,
+   "zsize": 129
+  },
+  {
+   "path": "zapret/bin/syn_packet.bin",
+   "sha256": "92b092ff4f9c18263ba17c108bf224f99ab6c8ede28353893504937a28dc161a",
+   "size": 32,
+   "zsize": 41
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_1.bin",
+   "sha256": "072a353ff8a71f44d8075ed785b18132c9a1d8d70d6db9d18485c58ea799ae4d",
+   "size": 517,
+   "zsize": 348
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_10.bin",
+   "sha256": "ecabfe2280b3291acc6774d34bd1dbe7e307e8b80e4fb2cfd7f033c6316df771",
+   "size": 305,
+   "zsize": 315
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_11.bin",
+   "sha256": "70d12b145219e8252aca422dfd4ea6214cec6ce9dbda911a3cf31aba1e437681",
+   "size": 286,
+   "zsize": 296
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_12.bin",
+   "sha256": "0f44d524ed295e7df3ba9cae1dda7f43701dde30c98347e4cbd3dd04d05152a3",
+   "size": 289,
+   "zsize": 293
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_13.bin",
+   "sha256": "b60f50c804baeefdfc711f658c1acf8c79e1b7da9a4505ce67208bdd4240869d",
+   "size": 300,
+   "zsize": 306
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_14.bin",
+   "sha256": "72c0bbc8d02077e28f8b41574a0673ebbdcfb4a86274c3468160b11a320e17d1",
+   "size": 228,
+   "zsize": 219
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_15.bin",
+   "sha256": "701fa6646f880cadaab4ef57eeddec40e61c19e74f5b9ca57ec56d62320b3fc9",
+   "size": 317,
+   "zsize": 327
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_16.bin",
+   "sha256": "f88d0e2c60338eda178fb0370256b575a9b4f838f35ca1d9d3771dd3f96796a4",
+   "size": 318,
+   "zsize": 328
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_17.bin",
+   "sha256": "7c120e7191dab6264c8fd10f227d3a87e1d5194e530907c8f82453f4c89fcb19",
+   "size": 309,
+   "zsize": 319
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_18.bin",
+   "sha256": "364ecb8ff5c99d1ab84df16c02602e241e8d49416035d0b3afbbb4b441014543",
+   "size": 226,
+   "zsize": 218
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_2.bin",
+   "sha256": "e5938780152169f720383f80eabb309e9477369b83b5ec40cc137c397f862cde",
+   "size": 652,
+   "zsize": 662
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_2n.bin",
+   "sha256": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c",
+   "size": 681,
+   "zsize": 681
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_3.bin",
+   "sha256": "9db8772636bb332f1970e8767bc7d628bfa640714bd0b7e699fbe92d559e666e",
+   "size": 517,
+   "zsize": 340
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_4.bin",
+   "sha256": "d6d63c53bc0e1d97e913a43fc4db34f6558bb807228bf6100e3b6863f0720404",
+   "size": 517,
+   "zsize": 316
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_4pda_to.bin",
+   "sha256": "eefeaf09dde8d69b1f176212541f63c68b314a33a335eced99a8a29f17254da8",
+   "size": 284,
+   "zsize": 289
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_5.bin",
+   "sha256": "fc3d6b7ebfcc2c2ffa348737fac7ffaeb951d541806a5efdb518330b856dab8e",
+   "size": 209,
+   "zsize": 203
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_6.bin",
+   "sha256": "b16bd9b1aa82f3fb0b81fe4856c67e9b301834e8c2db6e55ef4b92712c4544be",
+   "size": 208,
+   "zsize": 180
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_7.bin",
+   "sha256": "42fda11a366a5a47b27a4567f588e62deec67c502e53445e970f8bab7dd77355",
+   "size": 306,
+   "zsize": 316
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_8.bin",
+   "sha256": "901bab626e0cb8846b3bac443939b6b99bab0c5fd2211040bd58174091e5537e",
+   "size": 280,
+   "zsize": 290
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_9.bin",
+   "sha256": "aaaf593606c285662286c1eef9a7d73a8ea310268c314108d61f4a58b386ced8",
+   "size": 721,
+   "zsize": 731
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_chat_deepseek_com.bin",
+   "sha256": "713112c4ef1de109cb86b1d247f0b950e6a2d317cae033ec7ca5ef2e493a5722",
+   "size": 517,
+   "zsize": 521
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_gosuslugi_ru.bin",
+   "sha256": "ec581c9877ebc4b69e6cdab48f46e0f7b0eeb67c5fefe849f21525faa1ff4f74",
+   "size": 517,
+   "zsize": 327
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_iana_org.bin",
+   "sha256": "9db8772636bb332f1970e8767bc7d628bfa640714bd0b7e699fbe92d559e666e",
+   "size": 517,
+   "zsize": 340
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_max_ru.bin",
+   "sha256": "741bf7660081fe572f93582735d2c36ffbb93a0e59ff8bd7a6bced05ca8ade49",
+   "size": 193,
+   "zsize": 183
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_rutracker_org_kyber.bin",
+   "sha256": "0fe5b4118d698536bb845450e3314e22969c59f69f72d90dcb4ef477327ce81d",
+   "size": 1787,
+   "zsize": 1797
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_sberbank_ru.bin",
+   "sha256": "d10110e695ec16cdbed292cfbba3e779b8f08acb92bfa1023ad56a8cccd3aae6",
+   "size": 517,
+   "zsize": 326
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_sberbank_ru_v2.bin",
+   "sha256": "e661d6fdf204f2d70c27b1b10b854968f279394b31ba5231d17a5d289acab951",
+   "size": 1827,
+   "zsize": 1837
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_sochi_park.bin",
+   "sha256": "ad552922acfe029521da884ea29f4bb28bb6bdcee9b1a70b46adbfd266c11d4d",
+   "size": 244,
+   "zsize": 253
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_vk_com.bin",
+   "sha256": "d6d63c53bc0e1d97e913a43fc4db34f6558bb807228bf6100e3b6863f0720404",
+   "size": 517,
+   "zsize": 316
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_vk_com_kyber.bin",
+   "sha256": "b930e34be4a0f7fe388d4cb9886838f9a7b68fd62d3461629885e4cefcfe3805",
+   "size": 1812,
+   "zsize": 1822
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_www_google_com.bin",
+   "sha256": "936c2bee4cfb80aa3c426b2dcbcc834b3fbcd1adb17172959dc569c73a14275c",
+   "size": 681,
+   "zsize": 681
+  },
+  {
+   "path": "zapret/bin/tls_clienthello_www_google_com_2.bin",
+   "sha256": "e5938780152169f720383f80eabb309e9477369b83b5ec40cc137c397f862cde",
+   "size": 652,
+   "zsize": 662
+  },
+  {
+   "path": "zapret/bin/wireguard_initiation.bin",
+   "sha256": "0af3b37b9912fbee78663711e93e090a33665759b684199ac4d0c9d9dbc468df",
+   "size": 148,
+   "zsize": 150
+  },
+  {
+   "path": "zapret/bin/wireguard_response.bin",
+   "sha256": "8cfa32a791b31f89270f0ad2bed8db04c1ec1f97a66044f120037530610f807b",
+   "size": 92,
+   "zsize": 93
+  },
+  {
+   "path": "zapret/bin/ya_ch.bin",
+   "sha256": "ce77a3a35b5cf614f950d8871f7d1e1d76e08afad0a416bd4471724684c47f01",
+   "size": 191,
+   "zsize": 183
+  },
+  {
+   "path": "zapret/bin/zero_1024.bin",
+   "sha256": "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+   "size": 1024,
+   "zsize": 18
+  },
+  {
+   "path": "zapret/bin/zero_256.bin",
+   "sha256": "5341e6b2646979a70e57653007a1f310169421ec9bdd9f1a5648f75ade005af1",
+   "size": 256,
+   "zsize": 19
+  },
+  {
+   "path": "zapret/bin/zero_512.bin",
+   "sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560",
+   "size": 512,
+   "zsize": 18
+  },
+  {
+   "path": "zapret/exe/Monkey64.sys",
+   "sha256": "8da085332782708d8767bcace5327a6ec7283c17cfb85e40b03cd2323a90ddc2",
+   "size": 94144,
+   "zsize": 43845
+  },
+  {
+   "path": "zapret/exe/WinDivert.dll",
+   "sha256": "944368b7a6eb0a97701e152a9171267db66377cc31bde415ab5da22c7a09cc43",
+   "size": 45568,
+   "zsize": 22553
+  },
+  {
+   "path": "zapret/exe/cygwin1.dll",
+   "sha256": "103104a52e5293ce418944725df19e2bf81ad9269b9a120d71d39028e821499b",
+   "size": 2954293,
+   "zsize": 1011069
+  },
+  {
+   "path": "zapret/exe/winws2.exe",
+   "sha256": "31d3188d63757d89a22a16ee397f9bffae5e6150e86f00160ab9c50d3a107d4d",
+   "size": 655360,
+   "zsize": 300178
+  },
+  {
+   "path": "zapret/lists/allzone.txt",
+   "sha256": "94c4cb5a94a9aca85519a806888213c8dad9971da4300e1daeb486daf3087cd6",
+   "size": 421,
+   "zsize": 261
+  },
+  {
+   "path": "zapret/lists/amazon.txt",
+   "sha256": "562ca01162ad3108428d10c39e854ce3a2ce9f5697b7e528dd0cd1a6d32d8441",
+   "size": 237,
+   "zsize": 116
+  },
+  {
+   "path": "zapret/lists/autohostlist.txt",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0,
+   "zsize": 9
+  },
+  {
+   "path": "zapret/lists/claude.txt",
+   "sha256": "660ce7071030c891f3de000f740b2fce3c113ac307aef3d630894eb45bf1654b",
+   "size": 35,
+   "zsize": 44
+  },
+  {
+   "path": "zapret/lists/cloudflare-ipset.txt",
+   "sha256": "21df9ce247aeb3ade5b9917ef526878c0ae18090c0357892142d4038ced1e380",
+   "size": 127560,
+   "zsize": 23591
+  },
+  {
+   "path": "zapret/lists/cloudflare-ipset_v6.txt",
+   "sha256": "c6e2f0cbe2fb513343fac2adc9c3ff22fb93ab0693867affbc04798a4ddaa2ea",
+   "size": 43250,
+   "zsize": 5074
+  },
+  {
+   "path": "zapret/lists/discord.txt",
+   "sha256": "f5e85dca3c96cbe4488fecd240e70637ac9b32a553456a94c4560c4d136af421",
+   "size": 713,
+   "zsize": 257
+  },
+  {
+   "path": "zapret/lists/facebook.txt",
+   "sha256": "6cf15ee01f5c337cc2989cacacee20556de7c5939d79b6213db9b8c14ce65ff2",
+   "size": 45,
+   "zsize": 54
+  },
+  {
+   "path": "zapret/lists/github.txt",
+   "sha256": "fea6fe40e9f30087128578863279c444894f8264a5cac0740134aa260fa70b63",
+   "size": 115,
+   "zsize": 75
+  },
+  {
+   "path": "zapret/lists/google.txt",
+   "sha256": "012d9d86fe862931b022eda095a103aa1b87ade534d09112d07f8b14b10a0cd8",
+   "size": 95,
+   "zsize": 76
+  },
+  {
+   "path": "zapret/lists/instagram.txt",
+   "sha256": "faf28dd94ce5ff5524856cc849e0b2bb756a356c2e2310317e8daf5df2eb2176",
+   "size": 31,
+   "zsize": 34
+  },
+  {
+   "path": "zapret/lists/ipset-all.txt",
+   "sha256": "47bddd7ceb076f3434552d9ccc5a1288a4b638c1d0a9227f3e257df7ca276c96",
+   "size": 238929,
+   "zsize": 39429
+  },
+  {
+   "path": "zapret/lists/ipset-amazon.txt",
+   "sha256": "ae6398c9369f278edd185c681c47daf579d3c1235350b807a68785f93c5b7258",
+   "size": 118856,
+   "zsize": 16752
+  },
+  {
+   "path": "zapret/lists/ipset-anydesk.txt",
+   "sha256": "5e6fd3a5e5e5a069e67954ea711617183314112a82972e772485d356a37f4066",
+   "size": 225,
+   "zsize": 98
+  },
+  {
+   "path": "zapret/lists/ipset-censorliber.txt",
+   "sha256": "55c5139d28b5451021260c77db527d7133a3f5058ddea4aaa084cd148acf2865",
+   "size": 221,
+   "zsize": 142
+  },
+  {
+   "path": "zapret/lists/ipset-claude.txt",
+   "sha256": "b1bda1dc58c31d213ef4a07d2be785d5c55e0b63a6ee84781f07416d1cf6408b",
+   "size": 44,
+   "zsize": 43
+  },
+  {
+   "path": "zapret/lists/ipset-cloudflare.txt",
+   "sha256": "aa495d763a1dd3d2df6b6c5918041e5a646bb1a9393273ab2bb11038e1913534",
+   "size": 464,
+   "zsize": 192
+  },
+  {
+   "path": "zapret/lists/ipset-cloudflare1.txt",
+   "sha256": "eb1b733a9b9bbc0089f4f364296035224dfd6fb8f548a87c100bc7e7bfee4d14",
+   "size": 34345,
+   "zsize": 5310
+  },
+  {
+   "path": "zapret/lists/ipset-discord.txt",
+   "sha256": "0679397c4e2547ada4f522b814811e46e6b5f412923937d1be8d6f4bfd70672f",
+   "size": 1013,
+   "zsize": 205
+  },
+  {
+   "path": "zapret/lists/ipset-dns.txt",
+   "sha256": "f0c2c764c7b59fb38ea7d61b6bbfb8f56f42bb51b588cfd23dfb5a35ec45640e",
+   "size": 309,
+   "zsize": 130
+  },
+  {
+   "path": "zapret/lists/ipset-exclude.txt",
+   "sha256": "96c03954012765ce4ab03b9c30f29ab1ca1b698c6752224d03828e6d182eb0fc",
+   "size": 135,
+   "zsize": 85
+  },
+  {
+   "path": "zapret/lists/ipset-facebook.txt",
+   "sha256": "7f73f8222914e543736a8a30f082ed55e1a012938b2d1c0d65f1d4c81451597d",
+   "size": 89,
+   "zsize": 54
+  },
+  {
+   "path": "zapret/lists/ipset-github.txt",
+   "sha256": "3c487ee280816a490e5601d5b3e9f73010711f82fd709c3a31fed48f84c56df5",
+   "size": 115,
+   "zsize": 60
+  },
+  {
+   "path": "zapret/lists/ipset-googlevideo.txt",
+   "sha256": "d54fbe1337ace02485e7ffa524956278db3e0894f891aa8731ae8158f0e27e37",
+   "size": 1273,
+   "zsize": 393
+  },
+  {
+   "path": "zapret/lists/ipset-instagram.txt",
+   "sha256": "7f73f8222914e543736a8a30f082ed55e1a012938b2d1c0d65f1d4c81451597d",
+   "size": 89,
+   "zsize": 54
+  },
+  {
+   "path": "zapret/lists/ipset-lol-euw.txt",
+   "sha256": "3e41d8063357f5583f7c184bc42f46b399246a5fb143d4ef8cb7f00e2cf455c3",
+   "size": 133,
+   "zsize": 75
+  },
+  {
+   "path": "zapret/lists/ipset-lol-ru.txt",
+   "sha256": "ba0b490e61d51bba37b47d556324772527ecb4bd911d5bcfffba711abf0d1e25",
+   "size": 111,
+   "zsize": 71
+  },
+  {
+   "path": "zapret/lists/ipset-melbicom.txt",
+   "sha256": "04070fec927ffe0f842cb2ccddf753b737beccc61e3b790f978944b6256e47bb",
+   "size": 752,
+   "zsize": 263
+  },
+  {
+   "path": "zapret/lists/ipset-ovh.txt",
+   "sha256": "4407ad2dd5062ef5475f013bd746a44920d501d6a4acfa7fe464ff9d1c058ddc",
+   "size": 6064,
+   "zsize": 1504
+  },
+  {
+   "path": "zapret/lists/ipset-porn.txt",
+   "sha256": "22a2ec8b2f64415b58798e9cd6ee2414fad0366afef9d96083c09ae1333cb353",
+   "size": 106,
+   "zsize": 93
+  },
+  {
+   "path": "zapret/lists/ipset-roblox.txt",
+   "sha256": "73a0aea0f8af59f8a41a3563d21e1c08c996b5d56d17de5646339c8d651d3a96",
+   "size": 658,
+   "zsize": 198
+  },
+  {
+   "path": "zapret/lists/ipset-ru.txt",
+   "sha256": "74804c48a1f30df9d1333ebd865525a93826106e51fa2851135545a943a5dd8a",
+   "size": 10326,
+   "zsize": 2264
+  },
+  {
+   "path": "zapret/lists/ipset-russia-youtube.txt",
+   "sha256": "5626040b3e5ce114e04d2ff1babcaa36e8b10b41812e9835035d4e0b7ecd5214",
+   "size": 177,
+   "zsize": 120
+  },
+  {
+   "path": "zapret/lists/ipset-rutracker.txt",
+   "sha256": "188ef1f592b6996e7ac8bdc30aa5ee1ea1ac6df208aa55f7a7e5e5647bcfd76a",
+   "size": 43,
+   "zsize": 44
+  },
+  {
+   "path": "zapret/lists/ipset-soundcloud.txt",
+   "sha256": "b0a9d03fd6941a16b781da051bfcd527db480ca9219ec72a8cc52a80c4f6bdba",
+   "size": 102,
+   "zsize": 59
+  },
+  {
+   "path": "zapret/lists/ipset-steam.txt",
+   "sha256": "25d2d170aaa8ca89c09db22e07685c79e757b7a8bfaea6a1f36e12fbc78d41be",
+   "size": 660,
+   "zsize": 277
+  },
+  {
+   "path": "zapret/lists/ipset-tankix.txt",
+   "sha256": "07fc3e02e64ba0e03e3b78e77158e4bd8a47f38a557088063a85e8a88b7c9588",
+   "size": 279,
+   "zsize": 204
+  },
+  {
+   "path": "zapret/lists/ipset-telegram-bypass.txt",
+   "sha256": "cc4e9acc3d0564b5d33f2e03c864f6ef24161ed75cbcf0cbf6ae111b4d282552",
+   "size": 133,
+   "zsize": 80
+  },
+  {
+   "path": "zapret/lists/ipset-telegram.txt",
+   "sha256": "4a19e990e605787d1abac8e85288f20df9ec923ca1239db7f4454400b43f5eeb",
+   "size": 287,
+   "zsize": 156
+  },
+  {
+   "path": "zapret/lists/ipset-timeweb.txt",
+   "sha256": "1066d8989db8820246b961968579e03e1a7a02d95a3c9030e86c2d3fec07a135",
+   "size": 5109,
+   "zsize": 671
+  },
+  {
+   "path": "zapret/lists/ipset-twitch.txt",
+   "sha256": "045a36ac2d1feca6d60fdd366b9c28a2b468d6211d9369d11148b3af7fc5eec7",
+   "size": 2769,
+   "zsize": 859
+  },
+  {
+   "path": "zapret/lists/ipset-twitter.txt",
+   "sha256": "003e24cfba26072c5efa9dbdb478aed2dca128194ef6b89c700504dda0e02bc4",
+   "size": 249,
+   "zsize": 100
+  },
+  {
+   "path": "zapret/lists/ipset-warp.txt",
+   "sha256": "c018f105c7ceea48da0ec581179dd733fb8b04e660bfb2afe867da61242e09d7",
+   "size": 165,
+   "zsize": 94
+  },
+  {
+   "path": "zapret/lists/ipset-whatsapp.txt",
+   "sha256": "f26b750fff647abac648390f10e11485fe9d64561a3ee0097558a78419356810",
+   "size": 12558,
+   "zsize": 1487
+  },
+  {
+   "path": "zapret/lists/ipset-youtube.txt",
+   "sha256": "3a0a0e35ee363c0b2c5d5129469600ef7ff9b12aa52521b822cedeabeca6ea25",
+   "size": 235,
+   "zsize": 135
+  },
+  {
+   "path": "zapret/lists/ipset-zapretkvn.txt",
+   "sha256": "c65ff18aa46ed8c9ecfe8707f65928651212e7f664a39595342c732a34d5b90b",
+   "size": 11403,
+   "zsize": 1869
+  },
+  {
+   "path": "zapret/lists/itch.txt",
+   "sha256": "18a8c7f8a3ff0ba9c644d4d0170a5a6ac6e5fc3d02956c9931171022d98b42ab",
+   "size": 80,
+   "zsize": 61
+  },
+  {
+   "path": "zapret/lists/list-exclude.txt",
+   "sha256": "6e753dca5b6d166d3456aa30e04c1b44852630f1a033e3561cc42fd69a48d254",
+   "size": 300,
+   "zsize": 186
+  },
+  {
+   "path": "zapret/lists/list-general.txt",
+   "sha256": "3e6bfce8e68832a24b80619d8635097b6f1afd981c1a242e505365d0b6e792c9",
+   "size": 859,
+   "zsize": 302
+  },
+  {
+   "path": "zapret/lists/list-google.txt",
+   "sha256": "36ec86bbe19b9e5815d807d6b25dffd01bdf69e9cf6c05d7cf60cd7c9bf036d8",
+   "size": 362,
+   "zsize": 166
+  },
+  {
+   "path": "zapret/lists/mycdnlist.txt",
+   "sha256": "fe26ba3edea0a45e05bd91ddc2943d408528e8694383cf6aaf85f89768ab9312",
+   "size": 213,
+   "zsize": 142
+  },
+  {
+   "path": "zapret/lists/myhostlist.txt",
+   "sha256": "86881cf3a2db44aea6e43759257591f34bac90dfe38e393a53fc1dbdbc3d495f",
+   "size": 230,
+   "zsize": 156
+  },
+  {
+   "path": "zapret/lists/ntcparty.txt",
+   "sha256": "013a4a5786a7399cb7bfc6157919a7bb44fbad59ec4d9736c2a890fb689abebb",
+   "size": 9,
+   "zsize": 18
+  },
+  {
+   "path": "zapret/lists/other.txt",
+   "sha256": "f40834b2fb129ac3480224355a2c2b9fb5fb57ce0ca64ce16c95934ddb2218cd",
+   "size": 2578,
+   "zsize": 1187
+  },
+  {
+   "path": "zapret/lists/porn.txt",
+   "sha256": "dad537816faf5954062c438a68d6e1d28f6787dc22a08eef6ec8c680a24af256",
+   "size": 354,
+   "zsize": 165
+  },
+  {
+   "path": "zapret/lists/roblox.txt",
+   "sha256": "59178ce4746749b7d32d0ae665f6a70f161e2b15f5ca7a6e300d0d8e8448ca4d",
+   "size": 1129,
+   "zsize": 400
+  },
+  {
+   "path": "zapret/lists/russia-blacklist.txt",
+   "sha256": "3de131c002ca2e8c3849fc702483dca686554baebf887b25f441fd45e04c718f",
+   "size": 1890359,
+   "zsize": 537111
+  },
+  {
+   "path": "zapret/lists/russia-discord-ipset.txt",
+   "sha256": "777f6862e6d7cd751518ba37c26aeb187b0c3ab31bd36fced8f6cc136a338f73",
+   "size": 12048,
+   "zsize": 2413
+  },
+  {
+   "path": "zapret/lists/russia-discord.txt",
+   "sha256": "bc8e18bcc098eba61e8c5a5ce82d97719118bc17e63424b81b8730c9afe07a92",
+   "size": 163,
+   "zsize": 94
+  },
+  {
+   "path": "zapret/lists/russia-youtube-rtmps.txt",
+   "sha256": "4da1e958dc6dd16be9165eff2f319f9edd9ed40fb7e77f8449e50d5290415f46",
+   "size": 528,
+   "zsize": 154
+  },
+  {
+   "path": "zapret/lists/russia-youtube.txt",
+   "sha256": "c9fe5b2094b58cef40e42aaaf677fb160b2dafe17c58e0fc8cf69edb9d3a502b",
+   "size": 416,
+   "zsize": 181
+  },
+  {
+   "path": "zapret/lists/russia-youtubeQ.txt",
+   "sha256": "aed7d552798888bffd8995a132a2bda698693b6a0b1a9095df20f88768bc3b88",
+   "size": 209,
+   "zsize": 110
+  },
+  {
+   "path": "zapret/lists/rutor.txt",
+   "sha256": "1b32d38ef68596fb3995c03339ad13858b8e02544ec5cb8cec34a2592683a126",
+   "size": 20,
+   "zsize": 29
+  },
+  {
+   "path": "zapret/lists/rutracker.txt",
+   "sha256": "e24f1b4b14300ed8ba88e02983d002176e4928e65c1ea30bb8a9473898e8f7ed",
+   "size": 217,
+   "zsize": 91
+  },
+  {
+   "path": "zapret/lists/soundcloud.txt",
+   "sha256": "3423487db01a26394ad2731fc98eb8f5180d9cc7f62bc2168eb4aa8dd94ccda1",
+   "size": 394,
+   "zsize": 164
+  },
+  {
+   "path": "zapret/lists/speedtest.txt",
+   "sha256": "a5bd9759cbc87dd8437386a77d2a02c1ebb7769734224d068e12cc7692e2c3cf",
+   "size": 80,
+   "zsize": 74
+  },
+  {
+   "path": "zapret/lists/steam.txt",
+   "sha256": "91e32742913e6943fc61a351719413e875d0ae8ef645ce534d2adbf09c7d2f28",
+   "size": 257,
+   "zsize": 138
+  },
+  {
+   "path": "zapret/lists/telegram.txt",
+   "sha256": "13f6e7d1e8e30570cdfb0a4acc93b1d235b134c088fc793f576a789fc99faf7b",
+   "size": 129,
+   "zsize": 81
+  },
+  {
+   "path": "zapret/lists/twitch.txt",
+   "sha256": "1f2e8ac8deb807feb02d58aeb9db936baf010442c83a8cc783c53a387bc7f3ed",
+   "size": 190,
+   "zsize": 109
+  },
+  {
+   "path": "zapret/lists/twitter.txt",
+   "sha256": "5451b7fd5de5a7d8087eabc21d5f4a3995da963e596303f9f427990c2728f432",
+   "size": 35,
+   "zsize": 40
+  },
+  {
+   "path": "zapret/lists/whatsapp.txt",
+   "sha256": "67008e166d59b9259d59d98ddf98205c7c1da97db55d1ce7cb1033a9e95f6a8c",
+   "size": 72,
+   "zsize": 59
+  },
+  {
+   "path": "zapret/lists/youtube.txt",
+   "sha256": "5d50a48a8d6289ba5c8a1b6418075c94cc6fa053732f7675e1e1ba1dbabd3bf2",
+   "size": 425,
+   "zsize": 173
+  },
+  {
+   "path": "zapret/lists/youtubeGV.txt",
+   "sha256": "b6231674dd12fc9365c78d627ed9046186293762b85f3ce165a5258bbb838e51",
+   "size": 15,
+   "zsize": 24
+  },
+  {
+   "path": "zapret/lists/youtubeQ.txt",
+   "sha256": "885042df9670954231a72f2b0a9e0912b1469085274a79616bcf45d6d47c0a93",
+   "size": 100,
+   "zsize": 81
+  },
+  {
+   "path": "zapret/lists/youtube_v2.txt",
+   "sha256": "b42ae2ae0de78c093a3506f39f78910c928f683dde4d63f11be268205d3fe9b8",
+   "size": 399,
+   "zsize": 173
+  },
+  {
+   "path": "zapret/lua/circular-config.txt",
+   "sha256": "72ad2ab47eec231c879da958ba4985b57fe221a8de5a86e17c8aa0f727271958",
+   "size": 61932,
+   "zsize": 5318
+  },
+  {
+   "path": "zapret/lua/combined-detector.lua",
+   "sha256": "915910ce1ce8b9f43c28bc99b169869b82ddc60a7990f59da36fd8426a220352",
+   "size": 47369,
+   "zsize": 10246
+  },
+  {
+   "path": "zapret/lua/custom_diag.lua",
+   "sha256": "f5d78d1e3479219bd9c213e69131d70730f27f9d9c95ebc9865ceebbb9a9821f",
+   "size": 5962,
+   "zsize": 1816
+  },
+  {
+   "path": "zapret/lua/custom_funcs.lua",
+   "sha256": "cb5c7c0f86a4e077d997d097d7e0259a54b1f944332283916278bd6a6d6c5768",
+   "size": 131640,
+   "zsize": 20733
+  },
+  {
+   "path": "zapret/lua/domain-grouping.lua",
+   "sha256": "04be47ecfbe4df7af0617209c5cd3e2d550444d8ca2649e60515a487213162be",
+   "size": 4040,
+   "zsize": 1302
+  },
+  {
+   "path": "zapret/lua/fakemultidisorder.lua",
+   "sha256": "ba3298c647eebf48ce2bf7eb51035e0305b391d160154f422396baaec9054d6e",
+   "size": 8403,
+   "zsize": 2537
+  },
+  {
+   "path": "zapret/lua/fakemultisplit.lua",
+   "sha256": "22e03eb8a6646cc8b06eed4d36549f8b25db6fbc6c06ec5cfb233f8c95f90e93",
+   "size": 6071,
+   "zsize": 1914
+  },
+  {
+   "path": "zapret/lua/init_vars.lua",
+   "sha256": "9386631a11e4445c890d09af7528fddb14929aacd230b874aaacf6417545d6c3",
+   "size": 121,
+   "zsize": 79
+  },
+  {
+   "path": "zapret/lua/silent-drop-detector.lua",
+   "sha256": "c2b6a431a3436cdf6adc97e2e6f29654f83379591dcd1e2f4ab6bd84e47293f4",
+   "size": 1702,
+   "zsize": 656
+  },
+  {
+   "path": "zapret/lua/strategies-discord-source.txt",
+   "sha256": "307d7ebbd164ecb384b1e563c4e48c77b36e9dad3872019b9255cb7f5ca390f4",
+   "size": 1677,
+   "zsize": 384
+  },
+  {
+   "path": "zapret/lua/strategies-http-source.txt",
+   "sha256": "11d24e616f9214dd6eb5b268c5810e6da5d844848d068fb59589390a80ff2bc3",
+   "size": 24761,
+   "zsize": 2470
+  },
+  {
+   "path": "zapret/lua/strategies-source.txt",
+   "sha256": "dd82b8a12a630be02244d2dfe6e295c46c134107d4fb39457d77ef769ff29048",
+   "size": 19099,
+   "zsize": 1771
+  },
+  {
+   "path": "zapret/lua/strategies-udp-source.txt",
+   "sha256": "430f4e3dc631f5d3799b6a3a333fe669658e1624780c4f10361bffc6b2464156",
+   "size": 6316,
+   "zsize": 754
+  },
+  {
+   "path": "zapret/lua/strategies-unknown-source.txt",
+   "sha256": "794a7e02cb711a7c0aea24a9cac4ebfb17f4fcef979d3bf127d50eb88d28d13b",
+   "size": 6339,
+   "zsize": 758
+  },
+  {
+   "path": "zapret/lua/strategies.lua",
+   "sha256": "0313bca00a043370296eea1543ae859bd27b3201d1e78a11be258d023c2c0065",
+   "size": 27672,
+   "zsize": 1934
+  },
+  {
+   "path": "zapret/lua/strategy-lock-manager.lua",
+   "sha256": "942f7fffdaeee9108d693a2af43f9349ca51442e692567b1e9e30e0244173285",
+   "size": 35487,
+   "zsize": 7348
+  },
+  {
+   "path": "zapret/lua/strategy-stats.lua",
+   "sha256": "c01385856ed5ceb70b40babcdbc930423925c63db8aba4b6cbb86642cb030f39",
+   "size": 8157,
+   "zsize": 2421
+  },
+  {
+   "path": "zapret/lua/zapret-16kb.lua",
+   "sha256": "cf6fc7c3822b2f27b4d88822ae58a8a4b49b1b01310fffbad9b749a5f046ef51",
+   "size": 12474,
+   "zsize": 2657
+  },
+  {
+   "path": "zapret/lua/zapret-antidpi.lua",
+   "sha256": "2526ee36cb7a3a5d484df7a6d4897ee15393ca9e8d0f97faa43b89f7e3df2933",
+   "size": 53041,
+   "zsize": 8290
+  },
+  {
+   "path": "zapret/lua/zapret-auto.lua",
+   "sha256": "576e52648ba75503b4407d451bc9e8a94f82879ebcf005aba7b40017a929d264",
+   "size": 21551,
+   "zsize": 5478
+  },
+  {
+   "path": "zapret/lua/zapret-custom.lua",
+   "sha256": "2bf300a4831d0d00cbc424e6b7f7d9159bcb72241e433f6fcc46b7201592b9b8",
+   "size": 226,
+   "zsize": 150
+  },
+  {
+   "path": "zapret/lua/zapret-lib.lua",
+   "sha256": "743df53860792d47c2784f43b86f882a16518f9f107f278008184204d7dfd469",
+   "size": 95408,
+   "zsize": 22179
+  },
+  {
+   "path": "zapret/lua/zapret-multishake.lua",
+   "sha256": "67565e2202c0d184096937f54d563aeae684f0f767f09423b95f2507347cb142",
+   "size": 30811,
+   "zsize": 4570
+  },
+  {
+   "path": "zapret/lua/zapret-obfs.lua",
+   "sha256": "6f4c8533775bcab836ad8cdbc36db216bef9a92a7a8c82a1935e84db0b89547b",
+   "size": 19337,
+   "zsize": 4951
+  },
+  {
+   "path": "zapret/lua/zapret-pcap.lua",
+   "sha256": "e461221878002ec266e63a662c98b9361d41b7a0420db5c131132546a79c71ed",
+   "size": 1481,
+   "zsize": 672
+  },
+  {
+   "path": "zapret/lua/zapret-rst-flood.lua",
+   "sha256": "238509456c26389e223a59bd9499da530b9e19e32cd9fbb18fe64631e8617fa6",
+   "size": 8692,
+   "zsize": 2963
+  },
+  {
+   "path": "zapret/lua/zapret-tests.lua",
+   "sha256": "ec08c560c05f6b9c159bc83d1cf69618f562a72343a1fc789f0ebd2893291188",
+   "size": 38441,
+   "zsize": 7893
+  },
+  {
+   "path": "zapret/lua/zapret-wgobfs.lua",
+   "sha256": "0fc08aac068e4cf62e372047d050097dcc8a21cd29644d619546fe5faf267df3",
+   "size": 3455,
+   "zsize": 1342
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP multisplit_sni.txt",
+   "sha256": "5592159779c0abd8514364cf58e2392704164c7d5e2b51f1fc395be8c0367bb9",
+   "size": 3580,
+   "zsize": 901
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP multisplit_stun.txt",
+   "sha256": "d9e026e5ea7df1891c4acee9c7a0cc477509a85fedc292dcfa1d567b38f141d4",
+   "size": 3579,
+   "zsize": 906
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP v1.txt",
+   "sha256": "542b16c06efdabc6bc2ed841dd8c2d0fd8ce596df1cd8ace552e3d743fe87a48",
+   "size": 1656,
+   "zsize": 700
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP v2.txt",
+   "sha256": "179159d4427104b7193585261d03b04189f09f804aa1810c8aa328192f8adb6b",
+   "size": 2202,
+   "zsize": 723
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP v3_1.txt",
+   "sha256": "af715401cb0811b57a85f0457a9be80c9e1fd32d6ef4687b221088e3c153e35d",
+   "size": 3462,
+   "zsize": 871
+  },
+  {
+   "path": "zapret/presets/ALL TCP & UDP v3_2.txt",
+   "sha256": "881c783fc70f4b857bdea70965d993a31a949c79bff951dec48a0008ec2a0ff5",
+   "size": 3531,
+   "zsize": 891
+  },
+  {
+   "path": "zapret/presets/Default multisplit_sni.txt",
+   "sha256": "fd4de0cea6f8a6d85909f1d61307ca176613438a35188c23b1d74462ebd6d0e6",
+   "size": 5567,
+   "zsize": 1276
+  },
+  {
+   "path": "zapret/presets/Default multisplit_stun.txt",
+   "sha256": "2835ddace3ef5a713c091faee6bbe525b44dae3107fb5e044b2cc9f929980485",
+   "size": 5478,
+   "zsize": 1222
+  },
+  {
+   "path": "zapret/presets/Default old.txt",
+   "sha256": "a600cdbd251fbda91ab889ff5d40eb91ae347d0d66bd2645dcdd8ed035d976d3",
+   "size": 7175,
+   "zsize": 1543
+  },
+  {
+   "path": "zapret/presets/Default v5.txt",
+   "sha256": "7392b23177bdabc0b75d89a05ddeafcb5a6423120169b238e51d17566e89bde0",
+   "size": 6292,
+   "zsize": 1223
+  },
+  {
+   "path": "zapret/presets/Default.txt",
+   "sha256": "0736b225207a591f213b9a5b63cec02d019ba4071c9e2aa6cb0020c061205d44",
+   "size": 3939,
+   "zsize": 1004
+  },
+  {
+   "path": "zapret/presets/general ALT.txt",
+   "sha256": "5b6940959aae77609bc49a477a3387aa3d12afc6c72b42c584cc75143bc213a2",
+   "size": 5269,
+   "zsize": 1076
+  },
+  {
+   "path": "zapret/presets/general ALT10.txt",
+   "sha256": "dfb1bbffaeaed11affcc41015402cba9c5dcd7a27aeb078f81f609e41c6c8de4",
+   "size": 4582,
+   "zsize": 1022
+  },
+  {
+   "path": "zapret/presets/general ALT11.txt",
+   "sha256": "8268503752335eb492c04b416cd5ca89b1dd3109ff47498dac62e387f2030da3",
+   "size": 5458,
+   "zsize": 1085
+  },
+  {
+   "path": "zapret/presets/general ALT2 + syndata.txt",
+   "sha256": "ce2fb88c8ef63070ca2e4df8c8dd13c80da66633f781bdc3c3de72d7b6453c4f",
+   "size": 5243,
+   "zsize": 1076
+  },
+  {
+   "path": "zapret/presets/general ALT2.txt",
+   "sha256": "4739afd4fbee6040bb4969de09efdade360ae115a1c154a55c4f12b18a73df5f",
+   "size": 4789,
+   "zsize": 1049
+  },
+  {
+   "path": "zapret/presets/general ALT3.txt",
+   "sha256": "db2a35564185b815995745ad47757e32f00f97fae9b2a1d7c6ed9e35d37deeed",
+   "size": 6167,
+   "zsize": 1146
+  },
+  {
+   "path": "zapret/presets/general ALT4.txt",
+   "sha256": "05f2a23d0d6b9874b2c8c8c300025f1ade51d1255de775b73a0324ad249290b7",
+   "size": 5164,
+   "zsize": 1070
+  },
+  {
+   "path": "zapret/presets/general ALT5.txt",
+   "sha256": "c922d9f5eff488eacc69e3a4d77306abf0e4e57dec559fa0ecda31a11ebc52de",
+   "size": 3813,
+   "zsize": 891
+  },
+  {
+   "path": "zapret/presets/general ALT6.txt",
+   "sha256": "28bbaea6d30b3d8b0c5934d6109a05e4196f83d87bb6ce5ed7e5c6a79c09232d",
+   "size": 4812,
+   "zsize": 1039
+  },
+  {
+   "path": "zapret/presets/general ALT7.txt",
+   "sha256": "0b5c0d51211aad3ce3801db68892c9c2b2610fd5637bcd57a33235953f60c48b",
+   "size": 4808,
+   "zsize": 1058
+  },
+  {
+   "path": "zapret/presets/general ALT8.txt",
+   "sha256": "5c7ae76990509e5483c52641cdbfd498b3fc32c159b7e387352ab2c427490402",
+   "size": 4766,
+   "zsize": 1024
+  },
+  {
+   "path": "zapret/presets/general ALT9 1.9.4.txt",
+   "sha256": "57eda032c71f7db44e16e4f1e237ed644a16725c724e6d668b4fefbf0dff0d15",
+   "size": 4826,
+   "zsize": 1052
+  },
+  {
+   "path": "zapret/presets/general ALT9 1.9.5.txt",
+   "sha256": "e64f502ec9883ff0fbf7793c3c1bacaea6a1d02be4ec129df91cda5813d75e68",
+   "size": 4830,
+   "zsize": 1049
+  },
+  {
+   "path": "zapret/presets/general FAKE TLS AUTO ALT.txt",
+   "sha256": "bd2e62d5c71ddffc93f6e37115daacd44b6ea1597b421ac0cc77f4d05cbc6461",
+   "size": 5212,
+   "zsize": 1053
+  },
+  {
+   "path": "zapret/presets/general FAKE TLS AUTO ALT2.txt",
+   "sha256": "21c8bafd43246e19b5a2d35547047dbe682cd44a08581f8424fcedff31f48c81",
+   "size": 5394,
+   "zsize": 1073
+  },
+  {
+   "path": "zapret/presets/general FAKE TLS AUTO ALT3.txt",
+   "sha256": "b43edec2d4f9b668757fbd0d488816bb191700561823a7d9fb98254397490bcc",
+   "size": 5498,
+   "zsize": 1081
+  },
+  {
+   "path": "zapret/presets/general FAKE TLS AUTO v2.txt",
+   "sha256": "83e56146bad5ce5133b096374352e6670a03d7f78c56545e760cef72c09f70bf",
+   "size": 5388,
+   "zsize": 1079
+  },
+  {
+   "path": "zapret/presets/general FAKE TLS AUTO.txt",
+   "sha256": "754b5ddfe2c3602f4a21e3b2248c055ade52a04d20408b588de3eb852b814f75",
+   "size": 5826,
+   "zsize": 1096
+  },
+  {
+   "path": "zapret/presets/general SIMPLE FAKE ALT.txt",
+   "sha256": "cd43da0217ee068b00209f0b8eb6d54baba418b825c9728c4b11da95de0f71f4",
+   "size": 4636,
+   "zsize": 1007
+  },
+  {
+   "path": "zapret/presets/general SIMPLE FAKE ALT2.txt",
+   "sha256": "a2d9471fe934c35abae8706d07fe5695f115691031fbb732fc38b33ca1a80627",
+   "size": 5078,
+   "zsize": 1045
+  },
+  {
+   "path": "zapret/presets/general SIMPLE FAKE.txt",
+   "sha256": "21cbd7d7f994a9fb3044e210d5beb1a15283808002f4727ce9069d08accf636d",
+   "size": 4682,
+   "zsize": 1014
+  },
+  {
+   "path": "zapret/presets/Ростелеком.txt",
+   "sha256": "ea3596ddc1e31cd3672cae5622c8c7fd48e9a3cfce3d4813a8514ec5f750f80e",
+   "size": 5347,
+   "zsize": 1168
+  },
+  {
+   "path": "zapret/strategy_catalogs/winws2/tcp.local.txt",
+   "sha256": "5e1444948872aa381ba7c8b010c2074e21ef05e540e491c9f5db706b0888fa6b",
+   "size": 949,
+   "zsize": 592
+  },
+  {
+   "path": "zapret/strategy_catalogs/winws2/tcp.txt",
+   "sha256": "fb890ced87e8c9976fe2b2dee87cba902a9f818dd3d554e8b4001b5887078687",
+   "size": 178165,
+   "zsize": 15244
+  },
+  {
+   "path": "zapret/strategy_catalogs/winws2/udp.local.txt",
+   "sha256": "2811b4662f369f1d4957a1d874d2a10b7ee56291b9cacb4aa9e225d7267668d6",
+   "size": 859,
+   "zsize": 474
+  },
+  {
+   "path": "zapret/strategy_catalogs/winws2/udp.txt",
+   "sha256": "67e03203ed7caaad34b19faa3c8ab39af0b34ba49c9f5fecae42c5ae644fb63d",
+   "size": 26537,
+   "zsize": 3448
+  },
+  {
+   "path": "zapret/windivert.filter/manual.md",
+   "sha256": "c12ea6af25cfc68ead261de44a41e79c48f985546c049c90fcb3754466002ba3",
+   "size": 69620,
+   "zsize": 17190
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.all.txt",
+   "sha256": "7d1258d324ef4407a63af8f0130b9800ceb95fc79775c183e75d82d883a54cb1",
+   "size": 1518,
+   "zsize": 368
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.discord_media+amazon.txt",
+   "sha256": "0d8662fea0e45bfe6eb03dda34971c3fda13906aa47cdea898bc69b2d42c6c27",
+   "size": 1070,
+   "zsize": 276
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.discord_media+stun+sites.txt",
+   "sha256": "737508aa6e48671cdc05da1465881127a0400552842dd8551e1adbe66a0b9c89",
+   "size": 1381,
+   "zsize": 346
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.discord_media+stun.txt",
+   "sha256": "a3ee9658af445f8295aff881112d5177fb13c43d085d5cd72dd169a1fef1055e",
+   "size": 1308,
+   "zsize": 326
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.discord_media.txt",
+   "sha256": "bf786bec7d332bde96451d56526a507f204c756efaa29425168101cfddb61d13",
+   "size": 891,
+   "zsize": 228
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.sites+stun.txt",
+   "sha256": "5928923f5f0581a5c2396ce1f885750134eaa24cb311466d165abb2e0a9826aa",
+   "size": 787,
+   "zsize": 276
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.stun.txt",
+   "sha256": "1fe3b5f19c50f9d250da0e65a9046097970d7887c78daead810a467688a57f68",
+   "size": 712,
+   "zsize": 250
+  },
+  {
+   "path": "zapret/windivert.filter/windivert.wireguard.txt",
+   "sha256": "bf7806f54d27471ecce21980443e211ecd7f347033f08308df34a43f7add03d6",
+   "size": 680,
+   "zsize": 236
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.cloudflare_tcp_80_443_AS13335_v4_remote.txt",
+   "sha256": "954bf63cbc99ef9a361f8b70edad5f0e9f2d36afed549d1c726680624063096c",
+   "size": 1074,
+   "zsize": 242
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.discord_bidirectional.txt",
+   "sha256": "3c7e34bfd286a9377ee0b07675588662088195e611e0aae398683cebbe04086c",
+   "size": 133,
+   "zsize": 83
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.discord_media.txt",
+   "sha256": "f700644aeace7768146d66300be7fa19b5e07167e233ec6ea1a1c2ef49cfed84",
+   "size": 553,
+   "zsize": 140
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.games_udp_bidirectional.txt",
+   "sha256": "b30853af0314da1f5e98cf11a50cdd1d85690ae9c78538cd1ff2a50b60032933",
+   "size": 263,
+   "zsize": 119
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.google_tcp_80_443_AS15169_v4_remote.txt",
+   "sha256": "5fee5bbe9123ee07bbbf081645cad3c1325bb13080f6983226bda4c6b4922981",
+   "size": 1336,
+   "zsize": 266
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.mts_tcp_80_443_AS8359_v4_remote.txt",
+   "sha256": "bcab811f212e7da773a570e53c6bb9ecc3ecc081a4c9483e255f03b634b9c545",
+   "size": 2057,
+   "zsize": 339
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.quic_bidirectional.txt",
+   "sha256": "c3db07178176bf5f2882e7787b639fc7e1c9e6c0aeede568bff219030fa582bc",
+   "size": 176,
+   "zsize": 101
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.quic_initial_ietf.txt",
+   "sha256": "114702cd32fcdd5b9caef1506c7f4a9cb82cf62c26d29ee75595ccfdb0cad3a2",
+   "size": 162,
+   "zsize": 94
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.stun.txt",
+   "sha256": "3354ee5db83b9bfd211596977dd5fca371827a3641707b7d6752ab65b4b6a445",
+   "size": 98,
+   "zsize": 80
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.stun_bidirectional.txt",
+   "sha256": "999fd1d0b5b8d292045f462989a9ea80a7bcd626657d2c31905b5dafeac70161",
+   "size": 213,
+   "zsize": 99
+  },
+  {
+   "path": "zapret/windivert.filter/windivert_part.wireguard.txt",
+   "sha256": "d6a486f4629e8470146c19738b44d66a29de899e23f101307e9d908124726c63",
+   "size": 66,
+   "zsize": 64
+  }
+ ],
+ "installer": {
+  "name": "ZapretKVN-v0.8.140-windows-x64.zip",
+  "sha256": "ebee04317be5e6059d05b8c3b21a37f1d83d9a0ab395d98693b8eb54ea67c5ff",
+  "size": 151322204
+ },
+ "key": "kvn-2026a",
+ "patches": [
+  {
+   "from": "3c516a8015def7774f58415f266b47ad77744914d483a518cd4c5c3da9f46839",
+   "size": 1036,
+   "to": "4bb54d45957db906c117206369657b94d7b21a637a1cd4dea5c311946642fff5"
+  },
+  {
+   "from": "9199cf5ddfe06b75a180ab108f5759af05c7e136fe0f175628c68469f3f9dc26",
+   "size": 1037,
+   "to": "4bb54d45957db906c117206369657b94d7b21a637a1cd4dea5c311946642fff5"
+  },
+  {
+   "from": "a629b94ce031680330cb02f0fe4ecaa09196439ed4c25d99f03681770f4133c1",
+   "size": 1065,
+   "to": "4bb54d45957db906c117206369657b94d7b21a637a1cd4dea5c311946642fff5"
+  },
+  {
+   "from": "0f48defb187a94a39946a0703b81d4cca949c761122ba896beea30f1851c779e",
+   "size": 147728,
+   "to": "f684419ec77331362f3e578ea3688694c2978a533843ee7f669714a91f656f59"
+  },
+  {
+   "from": "7055b405f9e3aa511923bc2f07dcf8bc562dc54593845fd08b339ef6edaa2656",
+   "size": 97077,
+   "to": "f684419ec77331362f3e578ea3688694c2978a533843ee7f669714a91f656f59"
+  },
+  {
+   "from": "ff47587538c9be9ecadb4f5e631fa717cee05309c18fb4124957d0a69ce0f9c1",
+   "size": 69927,
+   "to": "f684419ec77331362f3e578ea3688694c2978a533843ee7f669714a91f656f59"
+  }
+ ],
+ "product": "zapret-kvn",
+ "schema": 1,
+ "version": "0.8.140"
+}

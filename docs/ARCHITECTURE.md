@@ -1,0 +1,112 @@
+# Zapret KVN next: all C#, one process
+
+Owner decision 2026-11-27: the Windows application is rewritten in C# (.NET 10, WinUI 3), as ONE process: UI and logic together,
+no Python, no separate backend service. Goals: faster (start, switching, UI never blocked), architecturally clean, fewer bugs.
+The previous Python app is kept in the branch `python-legacy` of this repository (tag `python-final`); it no longer changes.
+
+## Non-negotiable rules carried over (owner decisions; the Python-side module notes are in `docs/RUNTIME_MODULES.md` of the branch `python-legacy`)
+
+1. **Native cores, sing-box is the gasket (2026-11-04).** Every protocol runs on its own complete native core: VLESS, VMess, Trojan -> Xray;
+   Hysteria2 -> Hysteria; WireGuard/AWG -> Amnezia; Naive -> stock naive; the rest -> sing-box. sing-box alone owns TUN, routing, DNS,
+   protected sockets. Never reimplement or approximate a protocol in app code. The cores stay separate OS processes (Go/C++), exactly
+   as today. The ownership table is a pure function (`ProtocolCore`, port of `protocol_core.py`) with no capability probing.
+2. **Routing and DNS come from the original core JSON** (sing-box templates, per-section merge on update). No custom routing DSL.
+3. **Tests run on real data (2026-11-25):** real subscription of the vpnbot test person (`~/.config/kvn-test-subscription`, never printed),
+   real planner output, real cores on win10. No invented configs. Differential tests: the C# planner must produce the same
+   runtime JSON as the Python planner for every real node (golden files captured from the Python app).
+4. **Secrets never in logs or exports** (redaction on the writer thread, as `redact_runtime_log` does today).
+5. **Privacy:** domains and IPs stay on the device except in the diagnostics archive the user sends on purpose.
+
+## Layers (each a project; dependencies point down only)
+
+| Project | Contents | Ports from (Python) | Notes |
+|---|---|---|---|
+| `Kvn.Domain` | Node, Subscription, Settings, Rule models; `ProtocolCore` ownership | `application/protocol_core.py`, `profiles/` | pure, no I/O, no UI |
+| `Kvn.Import` | link parsers (vless, vmess, trojan, ss, hysteria2, tuic, naive, wg/awg, happ keys), subscription client | `importer/link_parser.py` (1.5k lines), `happ_keys.py` (1.8k), `subscription_http.py` | pure parsers + one HTTP class |
+| `Kvn.Runtime` | planner: nodes + settings -> sing-box/Xray/Hysteria/Amnezia/Naive configs; template sync; WARP entry; UDP relays; IPv6-first | `engines/singbox/runtime_planner.py` (1.8k), `warp_entry.py`, `template_sync.py` | pure functions, golden-file tested |
+| `Kvn.Cores` | process supervision, health, log redaction, WinDivert/TUN lifecycle through sing-box | `application/controller.py` (5.5k, split), `engines/*/manager.py` | the only layer that starts processes |
+| `Kvn.Services` | selection transaction, probes, traffic stats and peaks, reports, updater, WARP registration | `server_selection`, `network/`, `client_reports/`, `updates/` | async, cancellable, no globals |
+| `Kvn.App` | WinUI 3 shell, pages, view-models, tray (the prototype in `../../kvn-ui-spike` is the start) | `ui/` | thin: presents and switches |
+
+## Runtime model (the "faster" part)
+
+- UI thread only draws. Everything else runs on the thread pool through `async`/`Task` with `CancellationToken`; results come back as
+  immutable snapshots over `Channel<T>` event streams. No timers or polling inside services for the UI's needs; the UI samples at its own pace.
+- State of 2000+ servers is an immutable snapshot with incremental diffs; lists are virtualized; a server switch is one transaction
+  (target vs serving node, as `SelectionTransaction` today) and can never block the UI.
+- Budgets (measured in CI on win10): window visible < 300 ms after launch; runtime plan for 2000 real nodes < 50 ms (Python: 30 ms);
+  server switch UI never blocked > 16 ms; idle CPU ~0 (animations stop when nothing moves).
+- ReadyToRun builds; heavy work (geo data, rule sets) lazy and off the UI thread.
+
+## Process and privilege model
+
+One process, elevated (TUN and WinDivert need it), like the Python app today (requireAdministrator manifest). Verified 2026-11-27: a self-contained
+WinUI 3 build runs elevated and closes cleanly. Consequences to design for: autostart through a Task Scheduler task with highest privileges
+(a Run key cannot elevate silently), tray and drag-and-drop under elevation, installer registers the task. Cores are children of this process
+and are killed with it (job object), which also fixes the stray-helper class of bugs.
+
+## Data and migration
+
+- Same file formats where they matter: the Python app's encrypted state (`profiles/storage.py`), `data/templates`, the core lock
+  (`scripts/core-lock.windows-x64.json`) and the core patches (Go, built by the existing scripts) are reused, not reinvented.
+- First start imports the Python app's data folder once (read-only), asks before connecting (auto connect stays off until reviewed).
+- Side by side install (own folder, own data) until the beta is accepted.
+
+## Milestones (each ends with a real-data proof)
+
+- **M0 foundation:** solution, CI-less build on win10, `Kvn.Domain` + ownership table, real-data test helper (skips without the key).
+- **M1 read-only real data (in progress; slice 1 done 2026-11-27: VLESS, Hysteria2, WireGuard/AWG and the body decoding match the Python importer on all 19 real nodes: scheme, server/port hash, name hash, link, protocol core):** parsers + subscription client; UI shows the real servers/subscriptions. Proof: parse all real nodes, same
+  scheme/core/name/count as the Python importer.
+- **M2 planner parity (done 2026-11-27 for the real protocols):** VLESS (hybrid Xray sidecar), Hysteria2 (sidecar) and AmneziaWG (sidecar) plans equal the Python planner on all 38 recorded real plans, TUN and proxy modes, including port/credential allocation order. Not covered by real data and not ported: native sing-box protocols (SS/TUIC/SOCKS/HTTP/VMess-as-sing-box), Naive, WARP entry, service slots, IPv6-first rules, masking carry, `redact_runtime_log`, `classify_hysteria_uri`. `Kvn.Runtime` reproduces Python runtime configs for every real node (golden diff). Proof: zero diff.
+- **M3 connect (slice 1 done 2026-11-27, proxy mode):** `Kvn.Cores` session starts the real Xray sidecar or Hysteria sidecar and the sing-box front inside a kill-on-close job object; real pages came through the real VLESS and Hysteria2 servers on win10 (VLESS: connected in 805 ms, first page 614 ms; Hysteria2: 761 ms, 732 ms), no leftover processes, secret-bearing configs deleted. **Slice 2 done 2026-11-27:** TUN mode and AmneziaWG. TUN: the session waits for the Wintun adapter to be Up with an IPv4 address (1.6 s on the real VLESS server), keeps the 4 s restart gap, retries sing-box up to 3 times, and treats an adapter that is absent or not Up as released (70 ms after the stop; the killed core leaves a down ghost in the list for a long time, so waiting for it to vanish cost every disconnect the full timeout). Proven by a real test under a watchdog: `example.com` fetched with no proxy setting, the public address changes, then after the stop the address is back and no core is left (`tools/tun_run.ps1`, `tools/tun_watch.ps1`, gated by `KVN_E2E_TUN=1` and `KVN_TUN_WATCHDOG`). AmneziaWG: the config goes to the helper's stdin (the private key never touches the disk), events are JSON lines matched by identity (`AmneziaEventReader`), the physical uplink comes from `GetBestInterfaceEx` (`PhysicalUplink`), and the lazy handshake is triggered by a SOCKS5 probe wave and proven by the helper's own stats; real server: connected in 1.7 s, a real page loads. **Parallel start:** the sidecar and the sing-box front come up at the same time (the front's outbound connects lazily), so a connect takes the slower of the two, not the sum. Measured on the real servers, sequential to parallel: VLESS 805 to 427 ms, Hysteria2 761 to 377 ms, AmneziaWG 1743 to 1119 ms, TUN 1610 to 894 ms; the first failure cancels the other and teardown stops the front first. Open in M3: peer-name resolution through bootstrap DoH (the system resolver is used now), WinDivert release, Naive, restart-free server switching, TUN with Hysteria2 and AmneziaWG (the TUN test covers VLESS only). supervise sing-box + Xray/Hysteria/Amnezia/Naive; TUN and proxy modes; a real page through the chain on win10.
+- **M4 features:** selection/probes, WARP entry, IPv6-first, masking (Zapret/winws2), service slots, routing editor, diagnostics.
+- **M5 product:** installer + updater (decided later), reports, migration, tour, localisation (Russian UI), accessibility.
+- **M6 beta** next to the Python app, then the stable release flow (same gates: clean main, production signing, host gates, immutable assets).
+
+## Open decisions
+
+- Updater design (reuse the existing signed-zip update store vs a new channel); installer = own small installer (prototype exists) vs MSIX.
+- Where the repository lives (new Forgejo repo under `zapretkvn`); the prototype stays as a design reference.
+- Shrinking the package: the Windows App SDK meta-package pulls ONNX/DirectML (~40 MB) that the app never uses; reference only the needed components.
+
+## Real-data test setup (how M1 is proven)
+
+- `tools/golden_nodes.py` runs the Python importer on win10 against the real test subscription (`~/.config/kvn-test-subscription`,
+  already on win10), saves the raw answers and a hashed shape of every node to `C:\Users\privacy\kvn-golden` (private, never in git,
+  never printed) and prints counts only.
+- `tests/Kvn.Tests` (xUnit) parses the SAME raw answers with the C# importer and compares shapes node by node; without the folder
+  the tests are skipped ("unproven"), never faked. Run on win10: `dotnet test` in `tests/Kvn.Tests`.
+- Not covered by real data (the test person has only VLESS, Hysteria2 and AWG): VMess, Trojan, Shadowsocks, TUIC, Naive, SOCKS, HTTP,
+  JSON subscription bodies, port hopping. Those ports throw `NotPortedException` until ported, and stay "unproven" until real data exists.
+
+## First real dev build ("Dev 1"): what it must do before it is released (owner 2026-11-27: no prototypes, a ready dev version)
+
+Dev 1 is released as soon as ALL of these are true, each proven on win10 with real data and real cores; nothing here is sample data:
+
+1. **Real servers:** subscription URL added in the UI -> fetched -> parsed (M1) -> real server list with real flags, sorting, search.
+2. **Real connect:** one click connects the selected server through its native core (VLESS -> Xray, Hysteria2 -> Hysteria, AWG -> Amnezia)
+   behind sing-box (TUN and system-proxy modes), using the pinned core bundle of the Python app (same lock, same patches). Proof: a real
+   web page and the real public IP through the tunnel.
+3. **Real state:** connected/disconnected/error from the supervised processes, real traffic counters feed the chart, peaks and the launch counter.
+4. **Clean exit:** cores die with the app (job object); no stray `xray.exe`/`sing-box.exe` after close or crash.
+5. **Safe data:** settings and servers stored locally, secrets never in logs.
+6. **Package:** portable zip + installer built by the pipeline in `kvn-ui-spike`, a visible "dev build" label, and a release note that says
+   what works and what does not (VMess/Trojan/SS/TUIC/Naive, routing editor, Zapret masking, WARP entry, updater arrive later).
+
+Dev 1 intentionally excludes everything not needed to connect and stay connected. Work order to reach it: M1.2 outbound conversion (in
+progress), M2 planner for the three real protocols, M3 core supervision, wire the UI to the real services, package. The Python app keeps
+shipping to users until a later build is stable enough to replace it.
+
+
+## Dev 1 status (2026-11-27)
+
+All six Dev 1 conditions are met and proven on win10 with real data (details in the commits and in `.memory/ui-prototype-wpf-vs-winui-2026-11-27.md`):
+
+1. Real servers: a subscription added in the app is fetched over HTTP, parsed by the importer proven equal to Python, and shown with real flags, protocol and the native core that owns it.
+2. Real connect: VLESS (Xray), Hysteria2 (Hysteria) and AmneziaWG (Amnezia) behind sing-box in TUN and system-proxy modes; a real page and a changed public address through the tunnel.
+3. Real state: states come from the supervised processes, the traffic chart is fed by the clash API stream, peaks and the launch counter persist.
+4. Clean exit: the system proxy is restored first and synchronously, cores die with the app (job object, also when the app is killed), a crashed run is repaired at the next launch.
+5. Safe data: `state.dat` is DPAPI-encrypted, secrets are redacted in the journal and `logs\app.log`.
+6. Package: portable zip and installer built by `tools/win10_pack.ps1`, checked unpacked and installed by `tools/win10_pkg_check.ps1`; the core bundle is the minimal set (sing-box, Xray, Hysteria, Amnezia, wintun, rule-sets): no geo data and no naive, proven by the real-core tests.
+
+Design rules learned the hard way: library code that is started from the UI thread and awaited later must run on the thread pool (a blocked UI thread deadlocked the stop); real-core tests share ports and are one xUnit collection; the framework teardown crash on exit is avoided by ending the process after the cleanup; the guide for users is `docs/guides/first-steps.md`.

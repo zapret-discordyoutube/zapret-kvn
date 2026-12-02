@@ -1,0 +1,101 @@
+{
+ "latest": {
+  "stable": "0.8.144"
+ },
+ "online": {
+  "total": 5,
+  "stable": 2,
+  "dev": 3,
+  "versions": [
+   {
+    "channel": "dev",
+    "version": "0.9.0.34",
+    "count": 2,
+    "users": 7
+   },
+   {
+    "channel": "stable",
+    "version": "0.9.0.34",
+    "count": 1,
+    "users": 3
+   },
+   {
+    "channel": "stable",
+    "version": "0.8.144",
+    "count": 1,
+    "users": 1
+   },
+   {
+    "channel": "dev",
+    "version": "0.9.0.33",
+    "count": 1,
+    "users": 2
+   }
+  ],
+  "busy": 1,
+  "activity": {
+   "window": 1,
+   "tray": 3,
+   "fullscreen": 1,
+   "blockcheck": 0,
+   "strategy_scan": 0
+  },
+  "running": [
+   4,
+   5
+  ],
+  "screen": {
+   "1b": 1,
+   "2f": 1,
+   "5p": 2
+  }
+ },
+ "users_today": {
+  "total": 14,
+  "stable": 5,
+  "dev": 9
+ },
+ "updates_24h": {
+  "grants": 1,
+  "done": 1,
+  "failed": 0,
+  "why": {},
+  "miss": {},
+  "via": {
+   "files": 4
+  },
+  "dl": {
+   "mb10": 2,
+   "mb1": 1,
+   "mb3": 1
+  },
+  "who": {},
+  "trk": {
+   "granted": 1
+  }
+ },
+ "tail": {
+  "stable": {
+   "old": 1,
+   "busy": 0,
+   "stage": 0,
+   "queued": 0,
+   "other": 1
+  }
+ },
+ "rollout": {
+  "stable": {
+   "version": "0.8.144",
+   "announced": 0,
+   "stages": [],
+   "ladder": [],
+   "percent": 100,
+   "granted": 1,
+   "confirmed": 1,
+   "failed": 0,
+   "halted": 0,
+   "reason": ""
+  }
+ },
+ "grants_24h": 1
+}

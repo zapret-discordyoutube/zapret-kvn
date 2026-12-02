@@ -1,0 +1,55 @@
+namespace Kvn.Runtime;
+
+/// Everything the planner takes from the machine: free ports, loopback credentials, the TUN adapter name, helper paths. Injected so that the planner
+/// is a pure function of its inputs: production binds real sockets and uses real randomness, tests use the deterministic environment that
+/// the Python golden run used (same calls in the same order give the same values).
+public interface IPlanEnvironment
+{
+    /// First candidate (preferred, then the range) that is not excluded and is free; throws InvalidOperationException when none is.
+    int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false);
+    bool IsLocalPortFree(string listen, int port);
+    int FreeUdpPort();
+    (string User, string Password) LoopbackCredentials(string prefix, int passwordLength);
+    string NextTunInterfaceName();
+    SpeedTestPaths SpeedTest { get; }
+    /// The local SOCKS5 (mixed) and HTTP ports the person wants (Settings); the defaults are the historic 1390 and 1391. If one is busy the planner moves both on by 2.
+    (int Socks, int Http) RequestedProxyPorts => (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
+    /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
+    string Path(string constantName);
+    /// Addresses remembered after a trusted DoH answer for a server name (`network/bootstrap_dns.cached_addresses`).
+    IReadOnlyList<string> CachedAddresses(string host);
+}
+
+public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
+public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort);
+
+/// The call-order-based environment of the golden run (tools/golden_plans.py `Det`); also records the allocation calls so a test can
+/// prove that the C# planner asks for the same things in the same order.
+public sealed class DeterministicEnvironment(SpeedTestPaths speedTest, IReadOnlyDictionary<string, string>? paths = null) : IPlanEnvironment
+{
+    public List<(int Preferred, int Chosen)> TcpCalls { get; } = new();
+    public int UdpCount { get; private set; }
+    public int CredentialCount { get; private set; }
+    public int TunCount { get; private set; }
+    public SpeedTestPaths SpeedTest { get; } = speedTest;
+    public (int Socks, int Http) RequestedProxyPorts { get; set; } = (SingboxContracts.DefaultSocksPort, SingboxContracts.DefaultHttpPort);
+    public string Path(string constantName) => paths != null && paths.TryGetValue(constantName, out var p) ? p : throw new KeyNotFoundException(constantName);
+
+    public int FindFreePort(int preferred, IEnumerable<int>? portRange = null, ISet<int>? excluded = null, bool allowEphemeralFallback = false)
+    {
+        excluded ??= new HashSet<int>();
+        var candidates = new List<int>(); if (preferred > 0) candidates.Add(preferred);
+        foreach (var p in portRange ?? Enumerable.Range(preferred, 100)) if (p != preferred) candidates.Add(p);
+        foreach (var p in candidates) if (p > 0 && !excluded.Contains(p)) { TcpCalls.Add((preferred, p)); return p; }
+        throw new InvalidOperationException("no port");
+    }
+    public IReadOnlyList<string> CachedAddresses(string host) => Array.Empty<string>();
+    public bool IsLocalPortFree(string listen, int port) => true;
+    public int FreeUdpPort() => 40000 + ++UdpCount;
+    public (string User, string Password) LoopbackCredentials(string prefix, int passwordLength)
+    {
+        CredentialCount++; var pw = ($"{prefix}-pass-{CredentialCount}" + new string('x', passwordLength));
+        return ($"{prefix}-user-{CredentialCount}", pw[..Math.Min(passwordLength, pw.Length)]);
+    }
+    public string NextTunInterfaceName() { TunCount++; return $"xftun{TunCount:x6}"; }
+}
