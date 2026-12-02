@@ -12,14 +12,28 @@ public static class ReleaseRoutes
     // The route that worked last is tried first for half an hour: after a block was found the next request (the pack after the feed) does not wait for the direct route to fail again.
     static string _lastGood = ""; static DateTime _lastGoodAt;
 
+    public const string Direct = "напрямую", ViaVpn = "через VPN", Bypass = "в обход блокировки";
+
+    /// The order of the routes (owner 2026-12-02: «first through the VPN, then direct»): through the running VPN first, when it is up; then straight; the bypass of a block by name last. The route that worked last stays first
+    /// for half an hour among the routes that do NOT go through the VPN, so a blocked host is not asked straight again for every file; it never pushes the VPN out of first place.
+    public static IReadOnlyList<string> Order(bool vpnUp, string lastGood, TimeSpan sinceLastGood)
+    {
+        var rest = new List<string> { Direct, Bypass };
+        if (lastGood.Length > 0 && sinceLastGood < TimeSpan.FromMinutes(30) && rest.IndexOf(lastGood) is > 0 and var at) { rest.RemoveAt(at); rest.Insert(0, lastGood); }
+        return vpnUp ? new[] { ViaVpn }.Concat(rest).ToList() : rest;
+    }
+
     public static async Task<T> RunAsync<T>(TimeSpan timeout, string userAgent, int vpnProxyPort, Func<HttpClient, Task<T>> work, Action<string> log, SubscriptionHttp? bypass = null)
     {
         bypass ??= new SubscriptionHttp(userAgent);
         HttpClient Make(HttpMessageHandler h) { var c = new HttpClient(h) { Timeout = timeout }; c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent); return c; }
-        var routes = new List<(string Name, Func<HttpClient> Open)> { ("напрямую", () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) })) };
-        if (vpnProxyPort > 0) routes.Add(("через VPN", () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = true, Proxy = new System.Net.WebProxy($"http://127.0.0.1:{vpnProxyPort}") })));
-        routes.Add(("в обход блокировки", () => Make(bypass.NewBypassHandler())));
-        if (_lastGood.Length > 0 && DateTime.UtcNow - _lastGoodAt < TimeSpan.FromMinutes(30) && routes.FindIndex(r => r.Name == _lastGood) is > 0 and var at) { var first = routes[at]; routes.RemoveAt(at); routes.Insert(0, first); }
+        var makers = new Dictionary<string, Func<HttpClient>>
+        {
+            [Direct] = () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }),
+            [ViaVpn] = () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = true, Proxy = new System.Net.WebProxy($"http://127.0.0.1:{vpnProxyPort}") }),
+            [Bypass] = () => Make(bypass.NewBypassHandler()),
+        };
+        var routes = Order(vpnProxyPort > 0, _lastGood, DateTime.UtcNow - _lastGoodAt).Select(n => (Name: n, Open: makers[n])).ToList();
         var failures = new List<string>();
         foreach (var (name, open) in routes)
         {
