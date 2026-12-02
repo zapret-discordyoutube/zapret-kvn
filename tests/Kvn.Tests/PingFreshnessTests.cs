@@ -11,7 +11,22 @@ public class PingFreshnessTests
     {
         Assert.Equal("только что", PingFreshness.Ago(TimeSpan.FromSeconds(20))); Assert.Equal("7 мин назад", PingFreshness.Ago(TimeSpan.FromMinutes(7)));
         Assert.Equal("3 ч назад", PingFreshness.Ago(TimeSpan.FromHours(3))); Assert.Equal("5 дн назад", PingFreshness.Ago(TimeSpan.FromDays(5)));
-        Assert.Equal("последний ответ 142 мс, 7 мин назад", PingFreshness.LastGoodNote(142, TimeSpan.FromMinutes(7))); Assert.Equal("", PingFreshness.LastGoodNote(9999, TimeSpan.FromMinutes(7))); Assert.Equal("", PingFreshness.LastGoodNote(null, null));
+    }
+
+    [Fact]
+    public void A_silent_server_says_when_it_last_answered_with_the_words_of_the_Android_app()
+    {   // the exact words agreed with the Android session on 2026-12-02
+        Assert.Equal("не отвечает · ответил 12 мин назад", PingFreshness.FailureNote(TimeSpan.FromMinutes(12), TimeSpan.FromSeconds(30)));
+        Assert.Equal("не отвечал 8 мин назад", PingFreshness.FailureNote(TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(8)));   // an old failure is history
+        Assert.Equal("не отвечает", PingFreshness.FailureNote(null, TimeSpan.FromMinutes(1)));   // never answered
+    }
+
+    [Fact]
+    public void The_hint_about_servers_that_answered_before_needs_three_of_them_and_more_than_the_answering_ones()
+    {
+        Assert.Equal("", PingFreshness.SilentTogetherHint(2, 0)); Assert.Equal("", PingFreshness.SilentTogetherHint(3, 3)); Assert.Equal("", PingFreshness.SilentTogetherHint(3, 5));
+        var hint = PingFreshness.SilentTogetherHint(4, 1);
+        Assert.Equal("Серверы, отвечавшие раньше, молчат сейчас (4): похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных", hint);
     }
 
     [Fact]

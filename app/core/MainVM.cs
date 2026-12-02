@@ -153,7 +153,7 @@ public sealed class MainVM : Obs
         _speed.Percent += (id, p) => _post(() => { if (All.FirstOrDefault(x => x.StoredId == id) is { } row) row.SpeedPercent = p >= 100 ? -1 : p; });
         _speed.Progress += (done, total, finished) => _post(() => OnSpeedProgress(done, total, finished));
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
-        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); if (finished) { _announceEach = false; foreach (var r in All) if (r.PingBusy) r.PingBusy = false; } });   // a cancelled pass leaves no «…» behind
+        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); if (finished) { if (!_announceEach) ShowSilentTogetherHint(); _announceEach = false; foreach (var r in All) if (r.PingBusy) r.PingBusy = false; } });   // a cancelled pass leaves no «…» behind
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
@@ -964,7 +964,20 @@ public sealed class MainVM : Obs
     }
     readonly SilentStreak _silentStreak = new();
     /// «последний ответ 142 мс, 7 мин назад» from the measurement book, or empty.
-    string LastGoodNoteOf(string storedId) { var g = Book.LastGood(storedId, Kvn.Services.Measurements.MeasureKind.Ping); return g is null ? "" : PingFreshness.LastGoodNote((int)g.Value, DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(g.T)); }
+    string LastGoodNoteOf(string storedId)
+    {
+        var good = Book.LastGood(storedId, Kvn.Services.Measurements.MeasureKind.Ping); var last = Book.Last(storedId, Kvn.Services.Measurements.MeasureKind.Ping); var now = DateTimeOffset.UtcNow;
+        TimeSpan? goodAge = good is null ? null : now - DateTimeOffset.FromUnixTimeSeconds(good.T);
+        var failureAge = last is { Ok: false } l ? now - DateTimeOffset.FromUnixTimeSeconds(l.T) : TimeSpan.Zero;
+        return PingFreshness.FailureNote(goodAge, failureAge);
+    }
+    /// At the end of a mass check: servers that answered before and are silent together are told to the person, not left as a column of timeouts.
+    void ShowSilentTogetherHint()
+    {
+        int answering = All.Count(r => r.Ping is > 0 and < 9999); int silentBefore = All.Count(r => r.Ping >= 9999 && Book.LastGood(r.StoredId, Kvn.Services.Measurements.MeasureKind.Ping) is not null);
+        var hint = PingFreshness.SilentTogetherHint(silentBefore, answering); if (hint.Length == 0) return;
+        Log("WARN", "ping", hint); ShowToast(hint);
+    }
     // ---- speed test: one server at a time through its own temporary core, random order, a pause between servers ----
     int _speedDone, _speedTotal; bool _speeding; readonly List<string> _speedSkipped = new();
     public string SpeedAllText => _speeding ? $"Остановить ({_speedDone} из {_speedTotal})" : _multi.Count > 1 ? $"Тест выбранных ({_multi.Count})" : "Тест скорости";

@@ -71,7 +71,7 @@ public sealed class ServerItem : Obs
     string _stabText = "", _stabKind = "none";
     /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
     public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
-    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? PingText + ": " + _lastGoodNote : PingText;
+    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? _lastGoodNote : PingText;
     /// A timeout keeps the last real answer with its age in the hover text: a failed re-check must not erase what the server did answer.
     string _lastGoodNote = ""; public string LastGoodNote { get => _lastGoodNote; set { if (Set(ref _lastGoodNote, value ?? "")) Raise(nameof(PingDetail)); } }
     public string PingKind => _pingBusy || _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";

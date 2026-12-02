@@ -13,8 +13,20 @@ public static class PingFreshness
     public static string Ago(TimeSpan age)
         => age < TimeSpan.FromMinutes(1) ? "только что" : age < TimeSpan.FromHours(1) ? $"{(int)age.TotalMinutes} мин назад" : age < TimeSpan.FromDays(2) ? $"{(int)age.TotalHours} ч назад" : $"{(int)age.TotalDays} дн назад";
 
-    /// «последний ответ 142 мс, 7 мин назад», or empty when the server never answered.
-    public static string LastGoodNote(int? ms, TimeSpan? age) => ms is > 0 and < 9999 && age is { } a ? $"последний ответ {ms} мс, {Ago(a)}" : "";
+    /// A failure older than this is shown as «не отвечал N мин назад» (it is history, not news). Same number and words as the Android app (agreed 2026-12-02).
+    public static readonly TimeSpan OldFailureAfter = TimeSpan.FromMinutes(5);
+
+    /// What a silent server says in its hover text. A fresh failure: «не отвечает · ответил 12 мин назад» (the last good answer and its age, when there was one), an old one: «не отвечал 8 мин назад». A failed re-check never erases
+    /// the fact that the server did answer once.
+    public static string FailureNote(TimeSpan? lastGoodAge, TimeSpan failureAge)
+        => failureAge >= OldFailureAfter ? $"не отвечал {Ago(failureAge)}" : lastGoodAge is { } a ? $"не отвечает · ответил {Ago(a)}" : "не отвечает";
+
+    /// Several servers that answered before are silent together while others still answer or the silent ones outnumber them: the network, the VPN or the provider limiting this address, not the servers one by one. Conditions and words as on Android:
+    /// at least 3 such servers AND they outnumber the servers that answer now. Empty when there is nothing to say.
+    public static string SilentTogetherHint(int silentThatAnsweredBefore, int answeringNow)
+        => silentThatAnsweredBefore >= 3 && silentThatAnsweredBefore > answeringNow
+            ? $"Серверы, отвечавшие раньше, молчат сейчас ({silentThatAnsweredBefore}): похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных"
+            : "";
 }
 
 /// Counts silent servers in a row during one mass check.
