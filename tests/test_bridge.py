@@ -87,7 +87,7 @@ class FakeHost(bridge.Host):
         return self.existing
 
     def run(self, command, *, timeout, cwd=None):
-        self.calls.append(("run", command[0].split("/")[-1], *command[1:]))
+        self.calls.append(("run", command[0].replace("\\", "/").split("/")[-1], *command[1:]))
         if command[-1:] == ["--silent"]:
             return 0
         target = Path(next(item for item in command if item.startswith("/DIR="))[5:])
