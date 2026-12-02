@@ -1,6 +1,6 @@
 <UserControl x:Class="Kvn.Ui.Pages.StructurePage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid Margin="36,12,36,20">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Grid.Row="0" Margin="0,0,0,10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="Раздел" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/><ComboBox ItemsSource="{Binding Structure.Sections}" DisplayMemberPath="Title" SelectedIndex="{Binding Structure.SectionIndex, Mode=TwoWay}" Width="230"/><TextBlock Text="{Binding Structure.Status}" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="16,0,0,0"/></StackPanel>
       <Button Grid.Column="1" Content="Отменить изменения" Command="{Binding Structure.RevertCmd}" Margin="0,0,8,0" Padding="14,6"/>
@@ -24,5 +24,6 @@
       </Grid></Border>
     </Grid>
     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Visibility="{Binding Structure.IsGeneral, Converter={StaticResource Vis}}"><ItemsControl x:Name="GeneralHost"/></ScrollViewer>
+    <Border Grid.Row="3" Style="{StaticResource Card}" Padding="18,14" Margin="0,12,0,0" Visibility="{Binding Structure.HasFinal, Converter={StaticResource Vis}}"><ContentControl x:Name="FinalHost" HorizontalContentAlignment="Stretch"/></Border>
   </Grid>
 </UserControl>

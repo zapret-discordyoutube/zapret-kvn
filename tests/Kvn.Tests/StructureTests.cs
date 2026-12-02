@@ -33,6 +33,28 @@ public class StructureTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// Owner 2026-12-02: «если ничего не подошло» (route.final), the choice under the list of rules that the Python app had, was nowhere in the new app. On the REAL template and schema: it is there under the rules (and only there), shows the real value,
+    /// offers the real outbounds, an edit changes only route.final and is saved by «Применить», and a rule added meanwhile is not lost.
+    [Fact]
+    public void The_choice_for_traffic_no_rule_matched_sits_under_the_rules_and_edits_route_final()
+    {
+        var (vm, _, paths, dir) = Make();
+        try
+        {
+            var before = File.ReadAllText(paths.TemplateFile); var template = (JsonObject)JsonNode.Parse(before)!; var realFinal = ((JsonObject)template["route"]!)["final"]!.ToString();
+            vm.SectionIndex = 0; Assert.True(vm.HasFinal); var row = vm.FinalForm!.Groups.SelectMany(g => g.Rows).Single(); Assert.Equal("final", row.Name); Assert.Equal("Если ничего не подошло", row.Label); static string Tag(string? label) => (label ?? "").Split(" · ").Last(); Assert.Equal(realFinal, Tag(row.SelectedOption));   // the choice shows labels: «Прокси (выбранный сервер) · proxy»
+            Assert.Contains(((JsonArray)template["outbounds"]!).Select(o => o!["tag"]!.ToString()).First(t => t != realFinal), row.Options.Select(Tag)); Assert.False(vm.Dirty);
+            foreach (var other in new[] { 1, 2, 3, 4, 5 }) { vm.SectionIndex = other; Assert.False(vm.HasFinal); }   // only under the rules
+            vm.SectionIndex = 0; row = vm.FinalForm!.Groups.SelectMany(g => g.Rows).Single(); var other2 = row.Options.First(o => Tag(o) != realFinal);
+            vm.Add(vm.AddOptions()[0].Create); Assert.True(vm.Dirty);   // a rule is added meanwhile: the route object of the document is the same one
+            row.SelectedOption = other2; Assert.True(vm.Dirty);
+            vm.ApplyCmd.Execute(null); var saved = (JsonObject)JsonNode.Parse(File.ReadAllText(paths.TemplateFile))!; var route = (JsonObject)saved["route"]!;
+            Assert.Equal(Tag(other2), route["final"]!.ToString()); Assert.Equal(((JsonArray)((JsonObject)template["route"]!)["rules"]!).Count + 1, ((JsonArray)route["rules"]!).Count);
+            Assert.Equal(((JsonObject)template["dns"]!)["final"]!.ToString(), ((JsonObject)saved["dns"]!)["final"]!.ToString());   // the DNS final is not touched
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void An_edit_is_committed_like_in_Python_saved_by_apply_and_taken_back_by_revert()
     {

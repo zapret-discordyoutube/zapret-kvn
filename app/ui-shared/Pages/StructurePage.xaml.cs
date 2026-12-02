@@ -18,12 +18,13 @@ public partial class StructurePage : UserControl, IPage
     public void Attach(MainVM vm)
     {
         _vm = vm; _s = vm.Structure; _s.PropertyChanged += OnChanged; _s.Items.CollectionChanged += (_, _) => EmptyText.Visibility = _s.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        AddBtn.Click += (_, _) => ShowAddMenu(AddBtn); _s.Reload(); RenderGeneral(); RenderForm();
+        AddBtn.Click += (_, _) => ShowAddMenu(AddBtn); _s.Reload(); RenderGeneral(); RenderForm(); RenderFinal();
     }
 
     void OnChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(StructureVM.Form)) { if (_s?.Form is { } f) { f.Rebuilt -= RenderForm; f.Rebuilt += RenderForm; } RenderForm(); }
+        else if (e.PropertyName == nameof(StructureVM.FinalForm)) RenderFinal();
         else if (e.PropertyName == nameof(StructureVM.GeneralForms) || e.PropertyName == nameof(StructureVM.Notice)) RenderGeneral();
     }
 
@@ -37,6 +38,14 @@ public partial class StructurePage : UserControl, IPage
             else { if (!subs.TryGetValue(sub, out var holder)) { holder = new MenuFlyoutSubItem { Text = sub }; subs[sub] = holder; menu.Items.Add(holder); } holder.Items.Add(item); }
         }
         menu.ShowAt(anchor);
+    }
+
+    /// The choice under the list of rules: where traffic goes when no rule matched.
+    void RenderFinal()
+    {
+        if (_s?.FinalForm is not { } form) { FinalHost.Content = null; return; }
+        form.Rebuilt -= RenderFinal; form.Rebuilt += RenderFinal;
+        FinalHost.Content = new StackPanel { Spacing = 8, Children = { BuildForm(form), new TextBlock { Text = "Сюда уходит весь трафик, который не подошёл ни под одно правило выше.", Opacity = 0.65, FontSize = 12, TextWrapping = TextWrapping.Wrap } } };
     }
 
     void RenderForm() { FormHost.Content = _s?.Form is { } form ? BuildForm(form) : null; }

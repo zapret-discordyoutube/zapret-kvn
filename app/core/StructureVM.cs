@@ -218,6 +218,8 @@ public sealed class StructureVM : Obs
     public bool HasForm => _form is not null;
     public bool SchemaMissing => _schema is null;
     public ObservableCollection<FormVM> GeneralForms { get; } = new();
+    /// «Если ничего не подошло» (`route.final`): the outbound that gets everything no rule matched. It sits under the list of rules, where the Python app had it; it was hidden from the general form of the route and drawn nowhere in the new app until 2026-12-02.
+    public FormVM? FinalForm { get; private set; } public bool HasFinal => FinalForm is not null;
 
     /// Loads the active config and the schema (when the page is opened).
     public void Reload()
@@ -237,6 +239,7 @@ public sealed class StructureVM : Obs
             if (IsGeneral) BuildGeneral();
             else { var spec = Specs[_section]; var items = RouteDocument.SectionItems(_doc, spec.Path); for (int i = 0; i < items.Count; i++) if (items[i] is JsonObject o) Items.Add(Row(spec, i, o)); }
         }
+        BuildFinal(); Raise(nameof(FinalForm)); Raise(nameof(HasFinal));
         Raise(nameof(GeneralForms));   // after the forms exist: the page draws them on this, not on the index change (that one comes first)
     }
 
@@ -267,6 +270,20 @@ public sealed class StructureVM : Obs
         if (_selected is null || _schema is null || _doc is null || Current is not { } spec) { Form = null; return; }
         var locked = spec.Key == "outbounds" && _selected.Item["tag"]?.ToString() == "proxy";
         Form = new FormVM(_schema, spec.Node(_schema), _selected.Item, spec.Context, _doc, MarkDirty, locked: locked, note: spec.Section.Length > 0 ? RouteDocument.AppOwnedNote(spec.Section, _selected.Item) : null);
+    }
+
+    /// The form of the one field `route.final`: the same form of the schema as the general route form, with every other field hidden. A `route` that does not exist yet is created by the first edit; one that appeared meanwhile (a rule was added) takes the value instead of being replaced.
+    void BuildFinal()
+    {
+        FinalForm = null; if (_schema is null || _doc is null || IsGeneral || Current?.Key != "rules") return;
+        var node = _schema.Section("route"); var value = _doc["route"] as JsonObject ?? new JsonObject(); var doc = _doc;
+        var hidden = _schema.Fields(node, value).Keys.Where(k => k != "final").ToList();
+        FinalForm = new FormVM(_schema, node, value, "route", doc, () =>
+        {
+            if (doc["route"] is not JsonObject current) doc["route"] = value;
+            else if (!ReferenceEquals(current, value)) { if (value["final"] is { } f) current["final"] = f.DeepClone(); else current.Remove("final"); }
+            MarkDirty();
+        }, hidden) { Title = "Если ничего не подошло" };
     }
 
     void BuildGeneral()
