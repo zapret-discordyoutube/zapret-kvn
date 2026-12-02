@@ -578,6 +578,44 @@ public class PingTests
         await Task.Delay(700); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest", "sing-box-relay", "naive-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());   // no temporary core and no relay outlives its measurement
     }
 
+    /// Owner 2026-12-02: "let's speed up pings ... if inside the tunnel, delays don't need to be added". A REAL tunnel is up and a whole pass of the real subscription is checked from inside it: the pause (30 s here) is never taken, several checks run side by side,
+    /// and nothing is left running afterwards. Outside a tunnel the pause stays (`Servers_that_a_rule_turns_down...` and `One_connection_serves_all_copies...`).
+    [RealCoreFact]
+    public async Task A_pass_checked_from_inside_a_live_tunnel_takes_no_pause_and_runs_several_checks_at_once()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var vlessServers = lib.State.Servers.Where(s => s.Scheme == "vless").ToList(); var vless = PlanNode.From(vlessServers[0].ToImported(), "x");
+        var targets = vlessServers.Skip(1).Take(8).ToList(); Assert.True(targets.Count >= 4, "the real subscription holds several VLESS servers");
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-par-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, vless, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(240)); await session.StartAsync(plan, cts.Token);
+        var outcomes = new List<PingOutcome>(); var done = new TaskCompletionSource(); int active = 0, peak = 0; var gate = new ProbeGate();
+        try
+        {
+            using var svc = new PingService(probe, () => null, gate, pause: () => TimeSpan.FromSeconds(30), viaTunnelPort: () => session.HttpPort, viaSocksPort: () => session.SocksPort);
+            svc.Measured += o => { lock (outcomes) outcomes.Add(o); }; svc.Progress += (_, _, finished) => { if (finished) done.TrySetResult(); };
+            var watch = System.Diagnostics.Stopwatch.StartNew(); svc.Request(targets);
+            using var sampler = new CancellationTokenSource(); var sampling = Task.Run(async () => { while (!sampler.IsCancellationRequested) { int n = System.Diagnostics.Process.GetProcessesByName("xray-speedtest").Length; lock (outcomes) peak = Math.Max(peak, n); await Task.Delay(100); } });
+            await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(25))); sampler.Cancel(); await sampling;
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(25), $"{targets.Count} checks from inside the tunnel took {watch.Elapsed.TotalSeconds:0.0} s: the 30 s pause must not apply");
+            Assert.Equal(targets.Count, outcomes.Count); Assert.Contains(outcomes, o => o.Result.State == ProbeResult.Ok && o.Result.ViaTunnel);
+            Assert.True(peak >= 2, $"the checks ran one at a time (at most {peak} temporary cores at once)");
+            Assert.Equal(1, gate.Turn.CurrentCount);   // the turn is given back when the last check of the pass ends
+        }
+        finally { await session.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task Checks_inside_a_tunnel_share_the_turn_and_a_speed_test_waits_for_all_of_them()
+    {
+        var gate = new ProbeGate(); await gate.EnterSharedAsync(default); await gate.EnterSharedAsync(default); await gate.EnterSharedAsync(default);
+        var speed = gate.Turn.WaitAsync(); await Task.Delay(100); Assert.False(speed.IsCompleted);
+        gate.LeaveShared(); gate.LeaveShared(); await Task.Delay(100); Assert.False(speed.IsCompleted); gate.LeaveShared();
+        await speed.WaitAsync(TimeSpan.FromSeconds(2)); gate.Turn.Release(); Assert.Equal(1, gate.Turn.CurrentCount);
+        // and the other way round: a shared entry waits for a speed test that holds the turn
+        await gate.Turn.WaitAsync(); var enter = gate.EnterSharedAsync(default); await Task.Delay(100); Assert.False(enter.IsCompleted); gate.Turn.Release(); await enter.WaitAsync(TimeSpan.FromSeconds(2)); gate.LeaveShared(); Assert.Equal(1, gate.Turn.CurrentCount);
+    }
+
     [RealCoreFact]
     public async Task Real_server_opens_the_known_services_and_the_check_says_so_in_words_that_match_the_numbers()
     {

@@ -17,6 +17,24 @@ public sealed class ProbeGate
     readonly object _gate = new(); readonly Queue<Record> _journal = new(); const int JournalLimit = 512;
     /// One probe core at a time across the whole app (latency and speed): two measurements side by side are a volley on the wire and spoil each other's numbers.
     public SemaphoreSlim Turn { get; } = new(1, 1);
+
+    /// Checks made from INSIDE a live tunnel are not a volley on the provider's wire (it sees the one tunnel connection only), so several of them may run side by side. They share the turn: the first takes it, the last gives it back, and a
+    /// speed test or a candidate check (which need the line to themselves) wait for all of them, exactly as they wait for a single probe.
+    readonly SemaphoreSlim _sharedEntry = new(1, 1); readonly object _sharedLock = new(); int _shared;
+    public async Task EnterSharedAsync(CancellationToken ct)
+    {
+        await _sharedEntry.WaitAsync(ct);
+        try
+        {
+            lock (_sharedLock) { if (_shared > 0) { _shared++; return; } }
+            await Turn.WaitAsync(ct);
+            lock (_sharedLock) _shared++;
+        }
+        finally { _sharedEntry.Release(); }
+    }
+    public void LeaveShared() { lock (_sharedLock) { if (_shared > 0 && --_shared == 0) Turn.Release(); } }
+    /// How many checks from inside a tunnel run at the same time: a temporary core is a process, and a few are enough to make a pass of a hundred servers a matter of seconds.
+    public const int TunnelParallel = 4;
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
@@ -97,42 +115,67 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
 
     async Task RunAsync(CancellationToken ct)
     {
+        var slots = new SemaphoreSlim(ProbeGate.TunnelParallel); var running = new List<Task>();
         try
         {
-            bool first = true; var lastNetwork = DateTime.MinValue;   // when the last probe that really touched the network ended
+            bool first = true; var lastNetwork = DateTime.MinValue;   // when the last probe that really touched the provider's wire ended
             while (await _queue.Reader.WaitToReadAsync(ct))
             {
-                // The pause exists so the operator never sees a volley of connections to servers: it is counted from the last REAL connection, and a server that will be turned down by a rule without any connection
-                // (a Hysteria2 server while a tunnel is up, a protocol that is only checked by connecting) does not wait for it at all. The queue is read only after the pause: a cancel in between takes it back.
-                if (!first && _queue.Reader.TryPeek(out var upcoming) && TouchesNetwork(upcoming)) { var wait = _pause() - (DateTime.UtcNow - lastNetwork); if (wait > TimeSpan.Zero) await Task.Delay(wait, ct); }
-                if (!_queue.Reader.TryRead(out var target)) { first = true; continue; }
-                bool sweeping = !first || _queue.Reader.Count > 0;
-                _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
-                await Task.Delay(Random.Shared.Next(0, 120), ct);   // a random start blurs an even volley
-                ProbeResult result;
-                await _gate.Turn.WaitAsync(ct);
-                try
+                // Inside a live tunnel (the person's setting «проверять через туннель», or the connected server's own connection) the provider sees nothing of the probes, so there is no pause, no random start, and several run at once.
+                // Outside it the pause exists so the operator never sees a volley of connections to servers: it is counted from the last REAL connection, and a server that will be turned down by a rule without any connection does not wait for it at all.
+                // The queue is read only after the pause: a cancel in between takes it back.
+                if (_queue.Reader.TryPeek(out var upcoming) && !InsideTunnel(upcoming))
                 {
-                    using var span = Kvn.Domain.Tracing.Timed("пинг", $"замер «{target.Node.Name}» ({(target.SessionPort > 0 ? "через соединение" : (viaTunnelPort?.Invoke() ?? 0) > 0 ? "временное ядро через туннель" : "своё временное ядро")})", detailMs: 100, slowMs: 8000);
-                    result = target.SessionPort > 0
-                        ? await TrySession(target.SessionPort, ct) ?? await probe.ProbeNodeAsync(target.Node, ct: ct)
-                        : await probe.ProbeNodeAsync(target.Node, ct: ct, viaPort: viaTunnelPort?.Invoke() ?? 0, viaSocksPort: viaSocksPort?.Invoke() ?? 0);   // another server while a tunnel is up: THROUGH the tunnel, when the person has that on
+                    if (running.Count > 0) { await Task.WhenAll(running); running.Clear(); }   // a probe that leaves the tunnel never runs beside the ones inside it
+                    if (!first && TouchesNetwork(upcoming)) { var wait = _pause() - (DateTime.UtcNow - lastNetwork); if (wait > TimeSpan.Zero) await Task.Delay(wait, ct); }
                 }
-                catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
-                finally { _gate.Turn.Release(); }
-                if (TouchesNetwork(target)) lastNetwork = DateTime.UtcNow;
-                List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
-                foreach (var id in ids)
+                if (!_queue.Reader.TryRead(out var target)) { first = true; continue; }
+                bool sweeping = !first || _queue.Reader.Count > 0; var inTunnel = InsideTunnel(target);
+                _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
+                if (inTunnel)
                 {
-                    bool finished; lock (_lock) { if (!_pending.Remove(id)) continue; _done++; finished = _pending.Count == 0; }
-                    Measured?.Invoke(new PingOutcome(id, result)); Progress?.Invoke(_done, _total, finished);
-                    if (finished) lock (_lock) _done = _total = 0;
+                    await slots.WaitAsync(ct);
+                    running.RemoveAll(t => t.IsCompleted);
+                    running.Add(Task.Run(async () => { try { await ProbeAndReportAsync(target, true, ct); } catch (OperationCanceledException) { } finally { slots.Release(); } }, CancellationToken.None));
+                }
+                else
+                {
+                    await Task.Delay(Random.Shared.Next(0, 120), ct);   // a random start blurs an even volley
+                    await ProbeAndReportAsync(target, false, ct);
+                    if (TouchesNetwork(target)) lastNetwork = DateTime.UtcNow;
                 }
                 first = _queue.Reader.Count == 0;   // a pass ended: the next request starts fresh, with no pause
             }
         }
         catch (OperationCanceledException) { }
+        finally { try { await Task.WhenAll(running); } catch { } }
     }
+
+    async Task ProbeAndReportAsync(Target target, bool inTunnel, CancellationToken ct)
+    {
+        ProbeResult result;
+        if (inTunnel) await _gate.EnterSharedAsync(ct); else await _gate.Turn.WaitAsync(ct);
+        try
+        {
+            using var span = Kvn.Domain.Tracing.Timed("пинг", $"замер «{target.Node.Name}» ({(target.SessionPort > 0 ? "через соединение" : (viaTunnelPort?.Invoke() ?? 0) > 0 ? "временное ядро через туннель" : "своё временное ядро")})", detailMs: 100, slowMs: 8000);
+            result = target.SessionPort > 0
+                ? await TrySession(target.SessionPort, ct) ?? await probe.ProbeNodeAsync(target.Node, ct: ct)
+                : await probe.ProbeNodeAsync(target.Node, ct: ct, viaPort: viaTunnelPort?.Invoke() ?? 0, viaSocksPort: viaSocksPort?.Invoke() ?? 0);   // another server while a tunnel is up: THROUGH the tunnel, when the person has that on
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
+        finally { if (inTunnel) _gate.LeaveShared(); else _gate.Turn.Release(); }
+        List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
+        foreach (var id in ids)
+        {
+            bool finished; lock (_lock) { if (!_pending.Remove(id)) continue; _done++; finished = _pending.Count == 0; }
+            Measured?.Invoke(new PingOutcome(id, result)); Progress?.Invoke(_done, _total, finished);
+            if (finished) lock (_lock) _done = _total = 0;
+        }
+    }
+
+    /// The probe of this target is made from inside a live tunnel (the connected server's own connection, or a temporary core that dials THROUGH the tunnel): nothing of it reaches the provider's wire, so no pause is owed.
+    /// A target that a rule turns down while the tunnel is up is answered at once without a connection, so it is simply counted as inside too.
+    bool InsideTunnel(Target target) => target.SessionPort > 0 || (viaTunnelPort?.Invoke() ?? 0) > 0;
 
     /// Whether probing this target opens a connection (and so needs the pause before it): false when the probe is turned down by a rule first.
     bool TouchesNetwork(Target target) => target.SessionPort > 0 || ProbePolicy.Judge(target.Node, (viaTunnelPort?.Invoke() ?? 0) > 0, (viaSocksPort?.Invoke() ?? 0) > 0).Measurable;

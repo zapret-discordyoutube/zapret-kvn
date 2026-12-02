@@ -18,3 +18,9 @@ Lesson: when a native client "reaches the server but is refused", diff the confi
 
 ## Where
 `src/Kvn.Cores/ProbePolicy.cs` (the one rule), `LatencyProbe.cs` (relay, naive probe), `PingService.cs` (passes the SOCKS port), `MainVM.RequestPings` (immediate verdict in every row).
+
+## No pause and several checks at once inside the tunnel (2026-12-02)
+Owner: "let's speed up pings ... if inside the tunnel, delays don't need to be added". The 10-20 s pause between servers and the random 0-120 ms start exist so the provider never sees a volley of connections to different servers. A check made from INSIDE a live tunnel (the connected server's own session, or a temporary core that dials through the tunnel's HTTP/SOCKS port) puts one tunnel connection on the provider's wire and nothing else, so `PingService` now takes no pause and no random start for it and runs up to `ProbeGate.TunnelParallel` (4) checks side by side. Outside a tunnel nothing changed.
+The shared turn: `ProbeGate.EnterSharedAsync/LeaveShared` let tunnel checks hold the app-wide turn together (the first takes it, the last gives it back), so a speed test or a candidate check still gets the line to itself. A check that must leave the tunnel waits until the ones inside have ended.
+Proof (win10, real VLESS tunnel, real subscription): `A_pass_checked_from_inside_a_live_tunnel_takes_no_pause_and_runs_several_checks_at_once` (8 servers, 30 s pause configured, the pass ends in seconds, at least 2 temporary cores at once, the turn is given back) and `Checks_inside_a_tunnel_share_the_turn_and_a_speed_test_waits_for_all_of_them`.
+Hypothesis not yet measured: whether 4 is the best width; a heavier tunnel could make it 6.
