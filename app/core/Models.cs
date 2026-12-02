@@ -240,7 +240,8 @@ public sealed class Settings : Obs
     /// The groups of the server list the person collapsed (their paths, `/source:Name/country:NL`): remembered between runs, a refresh or a restart does not open them again.
     public List<string> CollapsedGroups { get; set; } = new();
     /// The offer to bring the old app's data over was shown once (it is not repeated at every start; the Settings entry stays).
-    public bool PythonImportAsked { get; set; }
+    /// The offer to bring the old app's data over is a banner on every page until the person imports or dismisses it (owner/bridge finding 2026-12-02: a one-time toast was missed, then nobody ever got the servers imported).
+    public bool PythonImportDismissed { get; set; }
     string _serverColumns = ""; public string ServerColumns { get => _serverColumns; set => Set(ref _serverColumns, value ?? ""); }
     public bool StartMinimized { get => _min; set => Set(ref _min, value); }
     public bool CloseToTray { get => _tray; set => Set(ref _tray, value); }

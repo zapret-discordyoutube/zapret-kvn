@@ -408,24 +408,31 @@ public sealed class MainVM : Obs
     public async Task ShowPythonImport()
     {
         if (Dialogs is null) return;
-        var found = await Task.Run(() => PythonDataFinder.Find(_paths.DataDirectory)); Cfg.PythonImportAsked = true; SaveSettings();
+        var found = await Task.Run(() => PythonDataFinder.Find(_paths.DataDirectory)); SaveSettings();
         var vm = new PythonImportVM(found) { PickFile = PickPythonStateFile };
         vm.Apply = read =>
         {
             var (subs, servers) = PythonImport.Apply(_lib, read.Plan!); int taken = PythonSettingsImport.Apply(read.State!, Cfg); SyncFromLibrary(); Rebuild(); SaveSettings();
             Log("INFO", "перенос", $"из прежнего приложения: подписок {subs}, серверов {servers}, настроек {taken}, не перенесено {read.Plan!.Skipped.Count}");
+            Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings();   // brought over: the banner is done
             return $"Перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Подписки обновятся сами по расписанию, а «Обновить все» сделает это сразу.";
         };
         await Dialogs.Edit("Перенос из прежнего приложения", vm, "");
     }
-    /// At the first start of a copy that has found an old app: one offer, once (the Settings entry stays for later).
+    /// The offer to bring the old app's data over: a banner on every page while an old copy is found and the person has neither imported nor dismissed it. It stays across restarts (a one-time toast was missed by
+    /// whoever looked away, and then nobody ever got the servers imported). The Settings entry stays for later.
+    public bool PythonImportOffer { get => _pythonOffer; private set { if (_pythonOffer != value) { _pythonOffer = value; Raise(nameof(PythonImportOffer)); } } }
+    bool _pythonOffer;
+    public Cmd DismissPythonImportCmd => new(() => { Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings(); });
+    /// Shows the banner without looking for an old app (render mode only).
+    public void ShowPythonImportBannerForRender() => PythonImportOffer = true;
     void OfferPythonImport()
     {
-        if (Cfg.PythonImportAsked) return;
+        if (Cfg.PythonImportDismissed) return;
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(6)); var found = PythonDataFinder.Find(_paths.DataDirectory); if (found.Count == 0) return;
-            _post(() => { Cfg.PythonImportAsked = true; SaveSettings(); ShowToast("Нашёлся прежний Zapret KVN: перенести подписки, серверы и настройки?", "Перенести", () => _ = ShowPythonImport()); });
+            _post(() => { if (!Cfg.PythonImportDismissed) PythonImportOffer = true; });
         });
     }
 

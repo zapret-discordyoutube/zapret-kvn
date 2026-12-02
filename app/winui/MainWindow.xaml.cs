@@ -521,6 +521,9 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));
         _vm.Cfg.AutoReconnect = true; _vm.Cfg.AutoSwitch = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Менять мёртвый сервер"); await Save(Path.Combine(dir, $"{theme}-settings-switch-off.png"));
         _vm.Cfg.AutoSwitch = true; await Task.Delay(300);
+        /* the offer to bring the old app's data over: a banner above every page until imported or dismissed */
+        _vm.ShowPythonImportBannerForRender(); await Task.Delay(600); Open("dashboard"); await Task.Delay(1200); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-import-banner-dashboard.png"));
+        Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-import-banner-servers.png")); _vm.DismissPythonImportCmd.Execute(null); await Task.Delay(400);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));

@@ -26,9 +26,19 @@
     </Grid>
     <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" OpenPaneLength="248" IsPaneToggleButtonVisible="True">
       <Grid>
-        <ctl:SlideHost x:Name="Host"/>
-        <ContentControl x:Name="Overlay" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-        <ItemsControl x:Name="ToastStack" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Width="420">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border x:Name="ImportBanner" Grid.Row="0" Margin="24,12,24,0" Padding="16,10" CornerRadius="8" BorderThickness="1" Background="{ThemeResource KvnCardFill}" BorderBrush="{ThemeResource KvnCardStroke}" Visibility="{Binding PythonImportOffer, Converter={StaticResource Vis}}">
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <FontIcon Glyph="&#xE896;" FontSize="18" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="Нашёлся прежний Zapret KVN" FontWeight="SemiBold"/><TextBlock Text="Перенести подписки, серверы, избранное и основные настройки в новое приложение? Окно покажет, что перейдёт, прежде чем что-то записать." Opacity="0.72" TextWrapping="Wrap"/></StackPanel>
+            <Button Grid.Column="2" Content="Перенести" Command="{Binding PythonImportCmd}" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+            <Button Grid.Column="3" Content="Не нужно" Command="{Binding DismissPythonImportCmd}" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+        <ctl:SlideHost x:Name="Host" Grid.Row="1"/>
+        <ContentControl x:Name="Overlay" Grid.RowSpan="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        <ItemsControl x:Name="ToastStack" Grid.RowSpan="2" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Width="420">
           <ItemsControl.ItemTemplate><DataTemplate>
             <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
               <Grid ColumnSpacing="12">
