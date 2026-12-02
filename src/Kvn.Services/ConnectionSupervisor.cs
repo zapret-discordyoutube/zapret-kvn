@@ -235,6 +235,11 @@ public sealed class ConnectionSupervisor : IDisposable
     // ---- the link is alive but dead: probes through the tunnel fail and no payload flows ----
     // A FRESH line (connected or switched to in the last minute, from its 5th second) that gives no answer to a request through the tunnel within 5 s and carries no payload is left at once: no 20 s warm-up, no 15 s of failing
     // probes (owner 2026-11-29). It is left even when the person chose it (a line that answers nothing is not a choice worth keeping), to another entry, at most three lines per click. A settled line keeps the old rules.
+    DateTime _lastKeptNote = DateTime.MinValue;
+    /// A probe through the tunnel failed and the line was KEPT anyway: say why, with the numbers, at most once in 10 s. Two opposite reports of 2026-12-02 (a dead line never left, a live line called dead) could not be settled from the logs,
+    /// because nothing said which rule protected or condemned the line; the next archive will.
+    void NoteKept(string why, bool fresh) { var now = DateTime.UtcNow; if (now - _lastKeptNote < TimeSpan.FromSeconds(10)) return; _lastKeptNote = now; Log?.Invoke($"[supervisor] проверка через туннель не прошла, линия оставлена: {why}{(fresh ? " (новая линия)" : "")}"); }
+
     async Task ProbeLoopAsync(CancellationToken ct)
     {
         try
@@ -245,10 +250,16 @@ public sealed class ConnectionSupervisor : IDisposable
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
                 bool alive; try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
-                if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps) { _linkDownSince = null; continue; }
+                if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps)
+                {
+                    if (!alive) NoteKept(IsUdp(_lastTarget) && !fresh ? $"линия UDP, окно новой линии прошло" : $"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
+                    _linkDownSince = null; continue;
+                }
                 now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
-                if (down < (fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120))) || !s.AutoSwitch || !s.AutoReconnect || (_manualHold && !fast) || _exhausted) continue;
+                var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
+                string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
+                if (staying is not null) { NoteKept(staying, fresh); continue; }
                 if (!fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
                 _linkDownSince = null;
                 await _busy.WaitAsync(ct);
