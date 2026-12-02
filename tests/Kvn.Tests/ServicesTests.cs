@@ -218,7 +218,7 @@ public class ServicesTests
             await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token);
             Assert.Equal(LinkState.On, svc.State);
             using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
-            for (int i = 0; i < 3; i++) Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+            for (int i = 0; i < 3; i++) { string page; try { page = await http.GetStringAsync("http://example.com/", cts.Token); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { throw new Xunit.Sdk.XunitException($"{source}: no page through the recorded real server «{server.Name}» ({e.GetType().Name}: {e.Message}): the recorded server may be gone (the bodies in kvn-golden date from 2026-11-27)"); } Assert.Contains("Example Domain", page); }
             await http.GetByteArrayAsync("http://speed.cloudflare.com/__down?bytes=2000000", cts.Token).ContinueWith(_ => { });
             await Task.Delay(1500, cts.Token);
             lock (traffic) { Assert.NotEmpty(traffic); maxDown = traffic.Max(t => t.DownBps); }
