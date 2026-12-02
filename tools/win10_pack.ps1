@@ -5,7 +5,7 @@ $Next = 'C:\Users\privacy\kvn-next'; $Root = "$Next\app"; $out = "$Next\dist"; $
 # the channel of this package: a version with -devN is Dev, any other is stable (it is written into app\channel.txt and names the product of the signed list)
 $channel = if ($ver -match '-dev\d+$') { 'dev' } else { 'stable' }; $product = if ($channel -eq 'stable') { 'zapret-kvn' } else { 'zapret-kvn-next' }
 # 0.9.0-dev2 -> assembly/file version 0.9.0.2: the Dev line numbers its builds in the fourth part, so the updater sees dev2 as newer than dev1 (0.9.0.0)
-$asmVer = if ($ver -match '^(\d+\.\d+\.\d+)-dev(\d+)$') { "$($Matches[1]).$($Matches[2])" } else { $ver -replace '-.*$','' }
+$asmVer = if ($ver -match '^(\d+\.\d+\.\d+)-dev(\d+)$') { "$($Matches[1]).$($Matches[2])" } else { $plain = $ver -replace '-.*$',''; if ($plain -match '^\d+\.\d+\.\d+$') { "$plain.0" } else { $plain } }   # a stable version is FOUR numbers in the signed list, the pointer and the pack name, as the running app spells it (0.9.2.0): no string comparison can mismatch (owner 2026-12-02, after the 0.9.1 / 0.9.1.0 confirmation bug)
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $log }
 New-Item -ItemType Directory $out -Force | Out-Null; "" | Set-Content $log
 try {

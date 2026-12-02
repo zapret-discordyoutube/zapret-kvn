@@ -172,6 +172,7 @@ def main() -> int:
     parser.add_argument("--withdrawn", action="append", default=[])
     parser.add_argument("--key-id", default="kvn-2026a")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--make-latest", action="store_true", help="STABLE only: publish as a normal release that becomes the repository's latest (the bridge is over); without it every release of the new app is a pre-release so that releases/latest stays the Python bridge")
     parser.add_argument("--pointer-only", action="store_true", help="re-issue the pointer of an already published release (rollout, withdrawn versions): the folder needs only update-manifest.json and release-notes.md is taken from --notes")
     args = parser.parse_args()
 
@@ -214,7 +215,7 @@ def main() -> int:
         return 0
 
     # EVERY release of the new app is a pre-release object, stable too: `releases/latest` of this repository is what the OLD Python apps read, and it must stay the Python line (the bridge) until the owner says otherwise. The new app never reads `latest`, it reads the signed pointer.
-    prerelease = True
+    prerelease = not (args.make_latest and args.channel == "stable")   # the bridge ends only when the owner says so (2026-12-02): then the stable release IS the latest one
     kind = "Dev" if args.channel == "dev" else "stable"
     body = args.notes.read_text(encoding="utf-8")
     def publish_host(host: Host) -> bool:
@@ -232,7 +233,7 @@ def main() -> int:
             for name in sorted(names):
                 host.upload(release, folder / name)
                 print(f"{host.name}: uploaded {name} {(folder / name).stat().st_size}")
-            host.call("PATCH", f"/repos/{host.repo}/releases/{release['id']}", {"draft": False, "prerelease": prerelease})
+            host.call("PATCH", f"/repos/{host.repo}/releases/{release['id']}", {"draft": False, "prerelease": prerelease, **({"make_latest": "true"} if host.name == "github" and not prerelease else {})})
             for name in sorted(names):
                 want = (folder / name).stat().st_size
                 got = public_size(host.download_base(args.tag) + urllib.parse.quote(name))

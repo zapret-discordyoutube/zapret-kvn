@@ -2,9 +2,9 @@
 
 Owner decision 2026-11-27: the Windows application is rewritten in C# (.NET 10, WinUI 3), as ONE process: UI and logic together,
 no Python, no separate backend service. Goals: faster (start, switching, UI never blocked), architecturally clean, fewer bugs.
-The previous Python app is kept in the branch `python-legacy` of this repository (tag `python-final`); it no longer changes.
+The previous Python app was archived in a branch and then removed from the repository (owner 2026-12-02); its last releases (v0.8.x, the bridge 0.8.145) stay downloadable on the release pages.
 
-## Non-negotiable rules carried over (owner decisions; the Python-side module notes are in `docs/RUNTIME_MODULES.md` of the branch `python-legacy`)
+## Non-negotiable rules carried over (owner decisions of the project; the Python-era module notes are no longer in this repository)
 
 1. **Native cores, sing-box is the gasket (2026-11-04).** Every protocol runs on its own complete native core: VLESS, VMess, Trojan -> Xray;
    Hysteria2 -> Hysteria; WireGuard/AWG -> Amnezia; Naive -> stock naive; the rest -> sing-box. sing-box alone owns TUN, routing, DNS,
