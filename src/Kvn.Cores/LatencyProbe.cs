@@ -81,7 +81,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     public static bool IsHysteriaLink(PlanNode node) => (node.Outbound["type"]?.ToString() ?? "").Trim().ToLowerInvariant() == "hysteria2" && (node.Link ?? "").Trim().Split(':')[0].ToLowerInvariant() is "hy2" or "hysteria2" && HysteriaUri.Invalid(node.Link) is null;
 
-    static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+    static int FreePort() => ProbePorts.Lease();
 
     // ---- a core's own config for one server ----
     public static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false, int viaPort = 0)
@@ -351,7 +351,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
                 foreach (var a in new[] { "run", "--disable-color", "-c", gasketFile }) gpsi.ArgumentList.Add(a);
                 gasket = new Process { StartInfo = gpsi }; gasket.OutputDataReceived += (_, e) => Hear("ретранслятор", e.Data); gasket.ErrorDataReceived += (_, e) => Hear("ретранслятор", e.Data); gasket.Start(); job.Assign(gasket); gasket.BeginOutputReadLine(); gasket.BeginErrorReadLine();
                 var until = DateTime.UtcNow + CoreStartTimeout; bool up = false;
-                while (!ct.IsCancellationRequested && DateTime.UtcNow < until) { if (gasket.HasExited) break; if (relayTarget.Network == "udp") { await Task.Delay(500, ct); up = !gasket.HasExited; break; } if (PortOpen(relayPort)) { up = true; break; } await Task.Delay(50, ct); }
+                while (!ct.IsCancellationRequested && DateTime.UtcNow < until) { if (gasket.HasExited) break; if (relayTarget.Network == "udp") { await Task.Delay(500, ct); up = !gasket.HasExited; break; } if (await PortOpenAsync(relayPort, ct)) { up = true; break; } await Task.Delay(50, ct); }
                 try { File.Delete(gasketFile); } catch (IOException) { }
                 if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
                 if (!up) return new ProbeResult(ProbeResult.Unmeasured, Reason: "ретранслятор через туннель не запустился");
@@ -362,7 +362,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             try
             {
                 var deadline = DateTime.UtcNow + CoreStartTimeout; bool ready = false;
-                while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline) { if (process.HasExited) break; if (PortOpen(port)) { ready = !process.HasExited; break; } await Task.Delay(50, ct); }
+                while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline) { if (process.HasExited) break; if (await PortOpenAsync(port, ct)) { ready = !process.HasExited; break; } await Task.Delay(50, ct); }
                 try { File.Delete(configFile); } catch (IOException) { }   // the config holds the server's keys; the core has read it
                 if (ct.IsCancellationRequested) return new ProbeResult(ProbeResult.Unmeasured, Reason: "отменено");
                 if (!ready) return new ProbeResult(ProbeResult.Unmeasured, Reason: "временное ядро не запустилось");
@@ -384,7 +384,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         ["route"] = new JsonObject { ["final"] = "via-tunnel" },
     };
 
-    static bool PortOpen(int port) { try { using var c = new TcpClient(); return c.ConnectAsync("127.0.0.1", port).Wait(500); } catch (Exception e) when (e is AggregateException or SocketException) { return false; } }
+    static Task<bool> PortOpenAsync(int port, CancellationToken ct) => ProbePorts.IsOpenAsync(port, TimeSpan.FromMilliseconds(500), ct);
 
     /// RTT through the proxy on `port`: the best of the warm requests, ms. The first request opens the connection and is the fallback value.
     public static async Task<int> WarmRttAsync(int port, int warm = WarmRequests, TimeSpan? timeout = null, CancellationToken ct = default)
