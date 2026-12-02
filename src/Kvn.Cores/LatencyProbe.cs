@@ -317,7 +317,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
             }
         }
         catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidCastException or NotPortedException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "конфиг ядра не собрать: " + e.Message); }
-        catch (CoreMissingException) { return new ProbeResult(ProbeResult.Unmeasured, Reason: "нет ядра для этого протокола"); }
+        catch (CoreMissingException e) { return new ProbeResult(ProbeResult.Unmeasured, Reason: e.Message); }
 
         // Through a live tunnel the native core's own packets cannot ride the local HTTP proxy (Hysteria2 is UDP, naive is not a proxy client). A gasket relay (a temporary sing-box) listens on loopback and forwards to the real server
         // THROUGH the tunnel's SOCKS port; the native core is pointed at the loopback address and keeps the server's name for TLS. The provider sees the tunnel only, never a connection to the server being checked.
