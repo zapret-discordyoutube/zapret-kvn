@@ -478,9 +478,16 @@ class Migration:
         write_swapped_journal(target, self.descriptor.assembly)
         self._undo.append(("запись обновления", lambda: self._restore_journal(journal, journal_before, target / "update" / "ok")))
 
-        # 5. Автозапуск нового приложения мост не трогает: им владеет само приложение (задание «ZapretKVN Next
-        # Autostart» оно ставит и сверяет при каждом запуске по своей настройке; импорт переносит туда
-        # «запускать при входе» из Python-версии). Задание, которое оно успеет создать до сбоя, откат убирает.
+        # 4b. Автозапуск: у нового приложения «запускать при входе» по умолчанию выключено, а перенос настроек
+        # человек запускает сам (одно предложение при первом запуске). Если автозапуск стоял у Python-версии,
+        # новое приложение получает его в своём первом файле настроек: само приложение создаёт и сверяет задание.
+        settings = data_dir / "settings.json"
+        if self.state.autostart_was_on and not settings.exists():
+            settings.write_text(json.dumps({"LaunchOnStartup": True}), encoding="utf-8")
+            self._undo.append(("начальные настройки нового приложения", lambda: settings.unlink(missing_ok=True)))
+
+        # 5. Задание автозапуска мост не создаёт: им владеет само приложение («ZapretKVN Next
+        # Autostart» оно ставит и сверяет при каждом запуске по настройке LaunchOnStartup). Задание, которое оно успеет создать до сбоя, откат убирает.
         self._undo.append(("автозапуск нового приложения", lambda: delete_next_task(host)))
 
         # 6. Запуск и ожидание подтверждения. Без ``--tray``: окно с предложением перенести данные должно

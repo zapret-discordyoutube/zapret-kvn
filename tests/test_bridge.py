@@ -223,6 +223,17 @@ class MigrationTests(BridgeCase):
     def test_autostart_that_was_off_is_not_touched(self):
         _state, host = self.migrate(task=(True, False))
         self.assertFalse([call for call in host.calls if call[:2] == ("schtasks", "/Change")])
+        self.assertFalse((host.base / "Roaming" / "ZapretKVN-next" / "settings.json").exists())
+
+    def test_autostart_that_was_on_goes_into_the_first_settings_of_the_new_app_and_is_removed_on_rollback(self):
+        _state, host = self.migrate()
+        settings = host.base / "Roaming" / "ZapretKVN-next" / "settings.json"
+        self.assertEqual(json.loads(settings.read_text("utf-8")), {"LaunchOnStartup": True})
+        settings.unlink()
+        (self.app / "data" / "runtime" / "bridge_state.json").unlink()
+        (self.app / "data" / "runtime" / "app_update_attempt.json").write_text("{}", encoding="utf-8")
+        _state, host = self.migrate(setup_exit=0, confirm=False)
+        self.assertFalse((host.base / "Roaming" / "ZapretKVN-next" / "settings.json").exists())
 
     def test_existing_newer_app_means_no_migration_and_nothing_changed(self):
         state, host = self.migrate(existing=(Path("C:/Apps/Zapret KVN"), "0.9.2"))
