@@ -62,7 +62,7 @@ public static class Discovery
                 var finished = await Task.WhenAny(running); running.Remove(finished); await finished;
             }
         }
-        finally { try { await Task.WhenAll(running.Select(t => t.ContinueWith(_ => { }))); } catch (Exception) { } }
+        finally { try { await Task.WhenAll(running.Select(async t => { try { await t; } catch (Exception) { } })); } catch (Exception) { } }   // awaiting each one OBSERVES its failure: a ContinueWith that ignores the task left it for the finalizer, which the app reports as a crash
         // the best first: a server that dies within minutes goes last, then by ping
         lock (gate) return found.OrderBy(f => f.Stability.Kind == "bad" ? 1 : 0).ThenBy(f => f.PingMs).ToList();
     }

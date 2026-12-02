@@ -9,7 +9,7 @@ public class ProbePortsTests
 {
     [Fact]
     public async Task Checks_started_together_never_get_the_same_local_port()
-    {   // the real OS ports: four checks at a time used to collide on one port («временное ядро не запустилось», or a core that was really another check's)
+    {   // the real OS ports; a property of the new reservation (the old code was measured too and gave no duplicate on win10, so this test does not prove a fix)
         var ports = await Task.WhenAll(Enumerable.Range(0, 400).Select(_ => Task.Run(ProbePorts.Lease)));
         Assert.Equal(ports.Length, ports.Distinct().Count());
         Assert.All(ports, p => Assert.InRange(p, 1, 65535));
@@ -26,12 +26,13 @@ public class ProbePortsTests
 
     [Fact]
     public async Task Polling_a_closed_port_leaves_no_failed_task_that_nobody_watches()
-    {   // on Windows a refused loopback connect takes about two seconds, so a 500 ms poll used to abandon its connect task, which later failed unobserved and became an automatic «crash» report
-        var seen = new List<Exception>(); void Watch(object? _, UnobservedTaskExceptionEventArgs e) { lock (seen) seen.Add(e.Exception); }
+    {   // a guard for the new poll: it cancels its connect and leaves nothing for the finalizer (the old poll was measured on win10 and did not leave unobserved failures either, so this is not a proof of the 2026-12-02 report)
+        var closed = ProbePorts.Lease();
+        // other tests of the same process may leave unobserved failures of their own: only the ones that name THIS port count
+        var seen = new List<Exception>(); void Watch(object? _, UnobservedTaskExceptionEventArgs e) { if (e.Exception.ToString().Contains($":{closed}")) lock (seen) seen.Add(e.Exception); }
         TaskScheduler.UnobservedTaskException += Watch;
         try
         {
-            var closed = ProbePorts.Lease();
             for (int i = 0; i < 12; i++) Assert.False(await ProbePorts.IsOpenAsync(closed, TimeSpan.FromMilliseconds(200)));
             await Task.Delay(3000);   // long enough for every refused connect to finish on Windows
             for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await Task.Delay(100); }

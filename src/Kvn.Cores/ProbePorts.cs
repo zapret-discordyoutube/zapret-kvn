@@ -3,10 +3,9 @@ using System.Net.Sockets;
 
 namespace Kvn.Cores;
 
-/// Local ports of the temporary cores of a check. Two defects of the old code showed on the owner's PC on 2026-12-02, when checks through a tunnel began to run four at a time:
-/// 1. «find a free port, close it, start the core on it later» gave the SAME port to two checks started together (the second core could not bind, and its readiness test «something listens there» then saw the FIRST check's core and called itself ready);
-/// 2. the readiness test connected with `ConnectAsync(...).Wait(500)`: Windows needs about two seconds to refuse a connection to a closed loopback port, so every poll abandoned a connect task that later failed with nobody watching
-///    (a pile of «забытая задача завершилась ошибкой: SocketException» and the same number of automatic crash reports in one second, and 0.5 s lost on each poll).
+/// Local ports of the temporary cores of a check. HARDENING, not a proven fix: on 2026-12-02 the owner's PC showed «временное ядро не запустилось» for two lines of one entry while checks through a tunnel ran four at a time, and a burst of
+/// «забытая задача завершилась ошибкой: SocketException». Two explanations were tried and BOTH were measured on win10 and NOT confirmed: the old «bind port 0, close, use later» gave no duplicate port (0 of 30 rounds of four, 0 of 400 at once), and the old
+/// `ConnectAsync(...).Wait(500)` poll left no unobserved failure there either. What is kept is cheap and harmless: a port is reserved for the check that got it, and a connect that times out is cancelled instead of abandoned. The real cause is still open.
 public static class ProbePorts
 {
     static readonly object Gate = new(); static readonly Dictionary<int, DateTime> Leased = new();
