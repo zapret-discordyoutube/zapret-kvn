@@ -12,7 +12,7 @@ public class LineFailoverTests
     [InlineData("f301.bebebebe." + Zone, "bebebebe")]
     [InlineData("x964.rufristal." + Zone, "rufristal")]
     [InlineData("t.hiprig." + Zone, "hiprig")]
-    [InlineData("hipolyak." + Zone, "lines-example")]   // three labels: the second one, as in the Python rule
+    [InlineData("hipolyak." + Zone, "lines")]   // three labels: the second one, as in the Python rule
     [InlineData("192.0.2.175", "192.0.2.175")]                                     // an address is its own entry
     [InlineData("[2a04:bac0:2000:2f8::1]", "[2a04:bac0:2000:2f8::1]")]
     [InlineData("HOST.Example.", "host.example")]                                        // case and the trailing dot do not matter
