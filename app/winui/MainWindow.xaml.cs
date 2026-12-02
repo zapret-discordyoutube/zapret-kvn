@@ -382,6 +382,8 @@ public sealed partial class MainWindow : Window
     {
         _vm?.Log("INFO", "app", "Повторный запуск программы: показываю окно уже работающей копии");
         AppWindow.Show(); if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore(); Activate();
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); ForegroundWindow.Bring(hwnd);   // a bare Activate() from a background signal does nothing visible: the foreground is taken the way Windows allows (the second start handed the right over)
+        _vm?.Log("INFO", "app", $"Окно показано{(ForegroundWindow.IsForeground(hwnd) ? " и стало активным" : ", но Windows не отдала ему передний план")}");
     }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, string> CallbackNames = new();
     static string NameOf(Action a) => CallbackNames.GetOrAdd(a.Method, m => { var t = m.DeclaringType; while (t?.DeclaringType is not null && t.Name.StartsWith('<')) t = t.DeclaringType; return $"{t?.Name}.{m.Name}"; });

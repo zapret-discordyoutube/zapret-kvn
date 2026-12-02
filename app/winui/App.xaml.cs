@@ -18,7 +18,7 @@ public partial class App : Application
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\KvnNext-show-{id}"); _single = new Mutex(false, $@"Local\KvnNext-{id}");
         bool Own() { try { return _single.WaitOne(0); } catch (AbandonedMutexException) { return true; } }   // the previous copy was killed (Task Manager): its mutex is ours now
         if (Own()) return true;
-        if (!args.Contains("--tray")) { try { _show.Set(); } catch { } }   // a login start in the tray stays silent, a hand start brings the window of the running copy forward
+        if (!args.Contains("--tray")) { ForegroundWindow.AllowAnyProcess(); try { _show.Set(); } catch { } }   /* hand the foreground right over BEFORE signalling: the person just started this copy, the running one may not raise its window without it */   // a login start in the tray stays silent, a hand start brings the window of the running copy forward
         for (int i = 0; i < 12; i++) { Thread.Sleep(250); if (Own()) return true; }   // the old copy may be closing right now
         return false;
     }
