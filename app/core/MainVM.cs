@@ -412,13 +412,20 @@ public sealed class MainVM : Obs
         var vm = new PythonImportVM(found) { PickFile = PickPythonStateFile };
         vm.Apply = read =>
         {
-            var (subs, servers) = PythonImport.Apply(_lib, read.Plan!); int taken = PythonSettingsImport.Apply(read.State!, Cfg); SyncFromLibrary(); Rebuild(); SaveSettings();
-            Log("INFO", "перенос", $"из прежнего приложения: подписок {subs}, серверов {servers}, настроек {taken}, не перенесено {read.Plan!.Skipped.Count}");
-            Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings();   // brought over: the banner is done
+            var (subs, servers, taken) = BringPythonDataOver(read, automatic: false);
             return $"Перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Подписки обновятся сами по расписанию, а «Обновить все» сделает это сразу.";
         };
         await Dialogs.Edit("Перенос из прежнего приложения", vm, "");
     }
+    /// Puts a read state of the old app into the new one (UI thread): the library, the settings that exist in both, the view, the log line. Shared by the window (the person pressed «Перенести») and the automatic import of the first start.
+    (int Subscriptions, int Servers, int Settings) BringPythonDataOver(PythonReadResult read, bool automatic)
+    {
+        var (subs, servers) = PythonImport.Apply(_lib, read.Plan!); int taken = PythonSettingsImport.Apply(read.State!, Cfg); SyncFromLibrary(); Rebuild(); SaveSettings();
+        Log("INFO", "перенос", $"{(automatic ? "автоматически при первом запуске, " : "")}из прежнего приложения: подписок {subs}, серверов {servers}, настроек {taken}, не перенесено {read.Plan!.Skipped.Count}");
+        Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings();   // brought over: the banner is done
+        return (subs, servers, taken);
+    }
+    bool LibraryIsEmpty() { lock (_lib.Gate) return _lib.State.Servers.Count == 0 && _lib.State.Subscriptions.Count == 0; }
     /// The offer to bring the old app's data over: a banner on every page while an old copy is found and the person has neither imported nor dismissed it. It stays across restarts (a one-time toast was missed by
     /// whoever looked away, and then nobody ever got the servers imported). The Settings entry stays for later.
     public bool PythonImportOffer { get => _pythonOffer; private set { if (_pythonOffer != value) { _pythonOffer = value; Raise(nameof(PythonImportOffer)); } } }
@@ -439,13 +446,33 @@ public sealed class MainVM : Obs
     public void ClearToastsForRender() => Toasts.Items.Clear();
     /// Shows the banner without looking for an old app (render mode only).
     public void ShowPythonImportBannerForRender() => PythonImportOffer = true;
+    /// The first start of the new app next to an old (Python) one (owner 2026-12-02: "preserving all subscriptions and keys", with nothing for the person to do): when the library is EMPTY and the old data is readable without a password, it is brought over at once
+    /// (subscriptions, servers, favourites, settings, the NaiveProxy and other keys that live in the links) and a notice says so; the old data stays untouched. A state protected by a data password, or one that cannot be read now, gets the banner with the
+    /// old choice (the password is asked for there); a library that already has servers is left alone. Decided once: `PythonImportDismissed` is set by an import or by the person.
     void OfferPythonImport()
     {
         if (Cfg.PythonImportDismissed) return;
         _ = Task.Run(async () =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(6)); var found = PythonDataFinder.Find(_paths.DataDirectory); if (found.Count == 0) return;
-            _post(() => { if (!Cfg.PythonImportDismissed) PythonImportOffer = true; });
+            await Task.Delay(TimeSpan.FromSeconds(2)); var found = PythonDataFinder.Find(_paths.DataDirectory); if (found.Count == 0) return;
+            var decision = PythonAutoImport.Decide(LibraryIsEmpty(), found, path => PythonImportSession.Read(path, ""));
+            _post(() =>
+            {
+                if (Cfg.PythonImportDismissed) return;
+                switch (decision.Action)
+                {
+                    case AutoImportAction.Import when LibraryIsEmpty():
+                    {
+                        var (subs, servers, taken) = BringPythonDataOver(decision.Read!, automatic: true);
+                        if (subs > 0) UpdateAllCmd.Execute(null);   // the servers of a subscription are made by the new app's own parser from its address: no waiting for the schedule, nothing for the person to press
+                        ShowToast(subs + servers > 0 ? $"Из прежнего Zapret KVN перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Старые данные не тронуты." : $"Из прежнего Zapret KVN перенесены настройки ({taken}): серверов и подписок там не было. Старые данные не тронуты.", level: "success");
+                        break;
+                    }
+                    case AutoImportAction.Import: PythonImportOffer = true; break;   // servers appeared meanwhile: the person chooses
+                    case AutoImportAction.Offer: Log("INFO", "перенос", $"прежнее приложение найдено, но автоматически не перенесено ({decision.Why}): предложен перенос на странице"); PythonImportOffer = true; break;
+                    case AutoImportAction.Nothing when found.Count > 0 && !LibraryIsEmpty(): PythonImportOffer = true; break;   // servers are already here: the old choice stays
+                }
+            });
         });
     }
 
