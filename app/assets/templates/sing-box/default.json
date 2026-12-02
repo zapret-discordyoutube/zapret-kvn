@@ -102,6 +102,14 @@
         "outbound": "direct"
       },
       {
+        "process_path_regex": [
+          "(?i)\\\\Yandex\\\\(YandexBrowser|YaPin)\\\\",
+          "(?i)\\\\MAX\\\\(max|max-service\\\\max-service)\\.exe$"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
         "protocol": "bittorrent",
         "action": "route",
         "outbound": "direct"
