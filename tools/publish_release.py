@@ -33,7 +33,6 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, "/root/zapret-kvn/windows")
 from channel_pointer import KEY_DIR, PRODUCTS, build as build_pointer  # noqa: E402
 from zapret_update.sign import sign_bytes  # noqa: E402
 
@@ -117,7 +116,21 @@ def askpass_env(host: Host) -> tuple[dict, str]:
     return env, tmp
 
 
-def push_pointer(host: Host, channel: str, files: dict[str, bytes], message: str) -> str:
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def refuse_downgrade(current: str | None, new: str, allow: bool) -> None:
+    """A pointer older than the one on the branch is never pushed by accident. On 2026-12-02 a publish script that had hung on a stalled upload outlived its session and, hours later, pushed its stale 0.9.2.0
+    pointer on top of 0.9.3.0: every client was told the older version until the next release. A deliberate rollback says so with --allow-downgrade; the same version again (a re-issue with another rollout or
+    withdrawn list) is fine."""
+    if current is None or allow:
+        return
+    if version_key(new) < version_key(current):
+        raise RuntimeError(f"the branch already points at {current}; refusing to move it back to {new} (a deliberate rollback needs --allow-downgrade)")
+
+
+def push_pointer(host: Host, channel: str, files: dict[str, bytes], message: str, allow_downgrade: bool = False) -> str:
     """One commit on the orphan branch `update-channels`: the four pointer files of the channels. Returns the commit sha."""
     env, tmp = askpass_env(host)
     work = Path(tempfile.mkdtemp(prefix="kvn-pointer-"))
@@ -131,6 +144,9 @@ def push_pointer(host: Host, channel: str, files: dict[str, bytes], message: str
         fetched = git("fetch", "-q", "--depth", "1", url, BRANCH, check=False)
         if fetched.returncode == 0:
             git("checkout", "-q", "-B", BRANCH, "FETCH_HEAD")
+            current_file = work / f"{channel}.json"
+            if current_file.exists():
+                refuse_downgrade(json.loads(current_file.read_text(encoding="utf-8")).get("version"), json.loads(files[f"{channel}.json"])["version"], allow_downgrade)
         else:
             git("checkout", "-q", "--orphan", BRANCH)
         for name, data in files.items():
@@ -173,6 +189,7 @@ def main() -> int:
     parser.add_argument("--key-id", default="kvn-2026a")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--make-latest", action="store_true", help="STABLE only: publish as a normal release that becomes the repository's latest (the bridge is over); without it every release of the new app is a pre-release so that releases/latest stays the Python bridge")
+    parser.add_argument("--allow-downgrade", action="store_true", help="a deliberate rollback: let the pointer move to an OLDER version than the branch holds (never needed for a normal release)")
     parser.add_argument("--pointer-only", action="store_true", help="re-issue the pointer of an already published release (rollout, withdrawn versions): the folder needs only update-manifest.json and release-notes.md is taken from --notes")
     args = parser.parse_args()
 
@@ -258,7 +275,7 @@ def main() -> int:
         _, pointer_sig = sign_bytes(pointer_raw, KEY_DIR / f"{args.key_id}.key")
     files = {f"{args.channel}.json": pointer_raw, f"{args.channel}.json.sig": pointer_sig.encode("ascii")}
     for host in holding:
-        sha = push_pointer(host, args.channel, files, f"{args.channel} {version}")
+        sha = push_pointer(host, args.channel, files, f"{args.channel} {version}", args.allow_downgrade)
         print(f"{host.name}: pointer pushed ({sha[:10]})")
     bad = 0
     for host in holding:   # the public address, the way a client reads it (raw files can be cached for a few minutes)

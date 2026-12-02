@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, "/root/zapret-kvn/windows")
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # tools/zapret_update: the signer lives in next/ now (the Python tree is going away)
 from zapret_update.sign import sign_bytes  # noqa: E402  (the same signer the Python releases use)
 
 TOKEN_FILE = Path("/root/.config/github-api-token")
