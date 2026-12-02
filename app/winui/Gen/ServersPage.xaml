@@ -19,9 +19,13 @@
         <Button x:Name="MoreBtn" Style="{StaticResource GhostButton}"><FontIcon Glyph="&#xE712;" FontSize="16" /></Button>
       </StackPanel>
       <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBox x:Name="FilterBox" Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Поиск по серверам: имя, провайдер, протокол, адрес" ToolTipService.ToolTip="Ищет по имени, провайдеру, протоколу и адресу"/>
-        <ComboBox Grid.Column="1" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Width="170" Margin="8,0,0,0"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="8,0,0,0" VerticalAlignment="Center">
+          <Button Style="{StaticResource GhostButton}" Command="{Binding CollapseAllCmd}" Visibility="{Binding Cfg.IsTree, Converter={StaticResource Vis}}" Padding="10,0" Height="34" AutomationProperties.Name="Свернуть все группы" ToolTipService.ToolTip="Свернуть все группы"><FontIcon Glyph="&#xE70D;" FontSize="14" /></Button>
+          <Button Style="{StaticResource GhostButton}" Command="{Binding ExpandAllCmd}" Visibility="{Binding Cfg.IsTree, Converter={StaticResource Vis}}" Padding="10,0" Height="34" AutomationProperties.Name="Развернуть все группы" ToolTipService.ToolTip="Развернуть все группы"><FontIcon Glyph="&#xE70E;" FontSize="14" /></Button>
+        </StackPanel>
+        <ComboBox Grid.Column="2" ItemsSource="{Binding ProtoNames}" SelectedIndex="{Binding ProtoFilter, Mode=TwoWay}" Width="170" Margin="8,0,0,0"/>
       </Grid>
     </Grid>
       <ItemsControl ItemsSource="{Binding Chips}" Visibility="{Binding HasChips, Converter={StaticResource Vis}}" Margin="20,0,16,8">
@@ -43,13 +47,13 @@
         </ItemsControl>
         <GridView ItemsSource="{Binding Cards}" Visibility="{Binding HasCards, Converter={StaticResource Vis}}" SelectionMode="None" IsItemClickEnabled="False" MaxHeight="360">
           <GridView.ItemTemplate><DataTemplate>
-            <Button Command="{Binding DataContext.OpenGroupCmd, ElementName=Table}" CommandParameter="{Binding}" Width="236" Height="92" Padding="14,10" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" CornerRadius="10">
-              <Grid ColumnSpacing="12">
+            <Button Command="{Binding DataContext.OpenGroupCmd, ElementName=Table}" CommandParameter="{Binding}" Width="196" Height="44" Padding="10,4" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" CornerRadius="8" ToolTipService.ToolTip="{Binding Summary}">
+              <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Border Width="40" Height="28" CornerRadius="4" BorderThickness="1" BorderBrush="#33808080" Visibility="{Binding HasFlag, Converter={StaticResource Vis}}" VerticalAlignment="Top"><Image Source="{Binding FlagCode, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>
-                <Border Width="40" Height="40" CornerRadius="10" Background="#22808080" Visibility="{Binding NoFlag, Converter={StaticResource Vis}}" VerticalAlignment="Top"><FontIcon Glyph="&#xE8B7;" FontSize="18" /></Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/></StackPanel>
-                <StackPanel Grid.Column="2" VerticalAlignment="Top" HorizontalAlignment="Right" Spacing="4"><Border Style="{StaticResource Pill}"><TextBlock Text="{Binding CountText}" Style="{StaticResource Muted}"/></Border><Ellipse Width="8" Height="8" Fill="#2EC27E" HorizontalAlignment="Right" Visibility="{Binding HasConnected, Converter={StaticResource Vis}}"/></StackPanel>
+                <Border Width="28" Height="20" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Visibility="{Binding HasFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><Image Source="{Binding FlagCode, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>
+                <Border Width="28" Height="28" CornerRadius="7" Background="#22808080" Visibility="{Binding NoFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><FontIcon Glyph="&#xE8B7;" FontSize="14" /></Border>
+                <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><Ellipse Width="7" Height="7" Fill="#2EC27E" Visibility="{Binding HasConnected, Converter={StaticResource Vis}}"/><Border Style="{StaticResource Pill}"><TextBlock Text="{Binding CountText}" Style="{StaticResource Muted}"/></Border></StackPanel>
               </Grid>
             </Button>
           </DataTemplate></GridView.ItemTemplate>
