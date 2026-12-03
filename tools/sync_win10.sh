@@ -7,4 +7,4 @@ cat <<'PS' | timeout 90 /root/bin/winps.sh >/dev/null 2>&1 || true
 Remove-Item -Recurse -Force C:\Users\privacy\kvn-next\app\winui\Gen -ErrorAction SilentlyContinue
 Get-ChildItem C:\Users\privacy\kvn-next\src, C:\Users\privacy\kvn-next\tests, C:\Users\privacy\kvn-next\app -Recurse -Include *.cs, *.json -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | Remove-Item -Force
 PS
-tar --exclude=bin --exclude=obj -cf - . | ssh win10 'tar -xf - -C C:/Users/privacy/kvn-next'
+tar --exclude=bin --exclude=obj --exclude=.git -cf - . | ssh win10 'tar -xf - -C C:/Users/privacy/kvn-next'

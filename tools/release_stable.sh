@@ -16,6 +16,8 @@ step "sync + fast tests"
 sh tools/win10_test_fast.sh > "$LOG.tests" 2>&1 || true
 grep -E "Всего|Пройдено|Не пройдено" "$LOG.tests" | sort -u
 if grep -q "\[FAIL\]" "$LOG.tests"; then echo "FAILED tests:"; grep "\[FAIL\]" "$LOG.tests" | sort -u; exit 3; fi
+# no totals line = the tests never ran (a failed sync, a build error): that is not «no failures» (0.9.11 was published once that way, 2026-12-03)
+grep -q "Всего тестов" "$LOG.tests" || { echo "TESTS DID NOT RUN:"; head -20 "$LOG.tests"; exit 3; }
 else step "sync only (SKIP_TESTS)"; sh tools/sync_win10.sh >/dev/null 2>&1; fi
 step "pack on win10 (full)"
 ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\tools\\win10_pack.ps1 -Version $VER" > "$LOG.pack" 2>&1
