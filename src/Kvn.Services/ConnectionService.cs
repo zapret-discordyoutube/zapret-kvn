@@ -44,7 +44,15 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The short waits of a start while another line can be tried: naive/hysteria and amnezia (the person tunes them in Settings → «Автоматика»).
     public Func<(TimeSpan Ready, TimeSpan Amnezia)>? ShortWaits { get; set; }
     /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
-    public bool AppsIpv4Only { get; set; } = true;
+    /// «Семейство адресов для приложений» (owner via main 2026-12-03): "auto" (default) follows the server's row (`zapret-row-caps`): IPv6 only where the row carries it; "v4" = IPv4 only; "dual" = IPv4 and
+    /// IPv6 whatever the row says. An explicit choice always wins.
+    public string AppsFamily { get; set; } = "auto";
+    /// Whether the row of a server carries IPv6 (the library's view of `zapret-row-caps`); null = unknown, IPv4 only.
+    public Func<StoredServer, bool>? RowHasIpv6 { get; set; }
+    /// What programs are told for this server: true = IPv4 only (no AAAA, public IPv6 refused at once in the core).
+    public static bool AppsIpv4For(string family, bool rowHasIpv6) => family switch { "v4" => true, "dual" => false, _ => !rowHasIpv6 };
+    bool AppsIpv4Only(StoredServer server) => AppsIpv4For(AppsFamily, RowHasIpv6?.Invoke(server) ?? false);
+    bool _launchAppsIpv4 = true;
     /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
     public event Action<StoredServer, FamilyAdviceKind>? FamilyAdviceReady;
     /// What the setting says now: "auto" (IPv6 first), "v4" (off, or strict IPv4) or "v6".
@@ -332,7 +340,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
-                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, AppsIpv4Only) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, AppsIpv4Only);
+                bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4;
+                Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")})"));
+                var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, appsIpv4) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, appsIpv4);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
                 {
@@ -498,6 +508,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     {
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
         if (Zapret is { } z && !z.IdleForSwitch) return false;
+        if (AppsIpv4Only(server) != _launchAppsIpv4) return false;   // the address family of the programs is fixed at launch (DNS strategy, IPv6 refusal): another family = a reconnect
         try
         {
             switch (_plan["outcome"]?.ToString())

@@ -22,7 +22,7 @@ public class SidecarPlanTests
         {
             int i = rec!["i"]!.GetValue<int>(); var mode = rec["mode"]!.ToString(); var env = Env(env0); var node = PlanNode.From(imported[i].node, $"real-{i}");
             var plan = mode == "tun" ? RuntimePlanner.PlanTun(doc, node, env, env0["template_path"]!.ToString()) : RuntimePlanner.PlanProxy(doc, node, env, env0["template_path"]!.ToString());
-            problems.AddRange(JsonDiff.Paths(rec["plan"], plan, $"#{i}[{mode}]")); checkedCount++;
+            problems.AddRange(JsonDiff.Paths(NaiveDivergence.Expected(rec["plan"]), plan, $"#{i}[{mode}]")); checkedCount++;   // the documented IPv6 refusal (CorpusPlanTests)
             var tcp = rec["alloc"]!["tcp"]!.AsArray().Select(x => (x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList();
             if (!tcp.SequenceEqual(env.TcpCalls)) problems.Add($"#{i}[{mode}] port allocation calls");
             if (rec["alloc"]!["creds"]!.GetValue<int>() != env.CredentialCount || rec["alloc"]!["udp"]!.GetValue<int>() != env.UdpCount) problems.Add($"#{i}[{mode}] credential/udp allocation count");

@@ -64,7 +64,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy) or nameof(Settings.Tun)) Raise(nameof(ProxyAuthHint));
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
-            if (e.PropertyName == nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsIpv4Only = Cfg.AppsIpv4Only;
+            if (e.PropertyName is nameof(Settings.AppsFamily) or nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsFamily = Cfg.AppsFamily;
             if (e.PropertyName == nameof(Settings.SystemProxy) && _conn is not null) _conn.SystemProxyEnabled = Cfg.SystemProxy;
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
@@ -72,7 +72,8 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsIpv4Only = Cfg.AppsIpv4Only, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsFamily = Cfg.AppsFamily, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn.RowHasIpv6 = server => _lib.RowHasIpv6(server);
         _conn.LocalProxyAllowUdp = () => Cfg.ProxyAuthAllowUdp;
         _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
         // The history of traffic: sessions with the traffic of every program, and totals per day.

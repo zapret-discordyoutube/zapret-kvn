@@ -24,13 +24,13 @@ public static class RuntimePlanner
     public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan); ApplyAppsFamily(runtime, appsIpv4Only);
-        return NaiveIpv6.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
+        return Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
     }
 
     public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env); ApplyAppsFamily(runtime, appsIpv4Only);
-        return NaiveIpv6.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
+        return Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
     }
 
     /// «Только IPv4 для приложений» (on by default): what the programs are told. The template carries it as the DNS strategy `ipv4_only` (no AAAA answers), so ON leaves the template exactly as it is. OFF only takes that strategy out
@@ -397,17 +397,17 @@ public static class RuntimePlanner
     }
 }
 
-/// NaiveProxy exits refuse CONNECT to IPv6 (measured 2026-11-29; the server side confirms 2026-12-03: no IPv6 egress yet). A program that still dials an IPv6 address through a naive line (an address
-/// from a browser's HTTPS record hint or cache; our DNS gives no AAAA with «IPv4 only for apps» on) waited on a dead path and retried: the field archive of 2026-12-02 has 135 failed tunnels to one
-/// Cloudflare IPv6 address in three minutes, the user's «everything hangs». With that switch on, a naive line refuses public IPv6 at once in the core, so the program falls back to IPv4 immediately.
-/// Placed after the leading service rules (sniff, DNS hijack, the helpers' own direct routes: naive's own connection to its server may be IPv6); private and link-local IPv6 stay allowed.
-public static class NaiveIpv6
+/// Public IPv6 refused at once in the core while programs are told IPv4 only (owner via main 2026-12-03: «a row without IPv6 refuses it fast»). Our DNS then gives no AAAA, but a program can still dial an
+/// IPv6 address from a browser's HTTPS-record hint or its cache; through a row that has no IPv6 (all NaiveProxy exits today, every row without `v6` in `zapret-row-caps`) that waited on a dead path and
+/// retried: the field archive of 2026-12-02 has 135 failed tunnels to one Cloudflare IPv6 in three minutes, the user's «everything hangs». Refused, the program falls back to IPv4 immediately.
+/// Placed after the leading service rules (sniff, DNS hijack, the helpers' own process rules: a helper's connection to its server may be IPv6; rules of the app's internal inbounds); private and link-local IPv6 stay allowed.
+public static class Ipv6Refusal
 {
     public static readonly JsonObject Rule = new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }), ["action"] = "reject" };
 
     public static JsonObject Apply(JsonObject plan, bool appsIpv4Only)
     {
-        if (!appsIpv4Only || plan["outcome"]?.ToString() != "naive_sidecar" || plan["singbox_config"] is not JsonObject config) return plan;
+        if (!appsIpv4Only || plan["singbox_config"] is not JsonObject config) return plan;
         Insert(config); return plan;
     }
 
@@ -417,7 +417,7 @@ public static class NaiveIpv6
         var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(config, "route"), "rules");
         if (rules.Any(r => JsonNode.DeepEquals(r, Rule))) return;
         int at = 0;
-        while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null)) at++;
+        while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null || r["inbound"] is not null)) at++;   // the app's own relays (an internal inbound) are never refused
         rules.Insert(at, Rule.DeepClone());
     }
 }

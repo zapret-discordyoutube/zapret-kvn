@@ -298,7 +298,12 @@ public sealed class Settings : Obs
     /// «IPv6 к серверу первым» as a plain switch (on by default; the same name and default as on Android): on is the mode "auto", off is "v4". The strict «Только IPv6» is only in the list below it.
     [System.Text.Json.Serialization.JsonIgnore] public bool Ipv6FirstOn { get => ServerFamilyMode == "auto"; set => ServerFamilyMode = value ? "auto" : "v4"; }
     /// «Только IPv4 для приложений» (on by default; the same name and default as on Android): the programs get no IPv6 addresses of sites. Off takes the template's `ipv4_only` DNS strategy out of the plan; the tunnel has both families either way.
-    bool _appsV4 = true; public bool AppsIpv4Only { get => _appsV4; set => Set(ref _appsV4, value); }
+    bool _appsV4 = true; public bool AppsIpv4Only { get => _appsV4; set => Set(ref _appsV4, value); }   // the switch of 0.9.2-0.9.12, kept only to read older settings
+    /// «Адреса для приложений» (owner via main 2026-12-03, V6): "auto" (default) = IPv6 for programs only where the server's row carries it (`zapret-row-caps`), "v4" = IPv4 only, "dual" = IPv4 and IPv6.
+    /// An explicit choice always wins. Empty = never chosen: a person who had turned the old switch OFF keeps IPv4 and IPv6, everyone else gets «Авто».
+    string _appsFamily = "";
+    public string AppsFamily { get => _appsFamily.Length > 0 ? _appsFamily : (_appsV4 ? "auto" : "dual"); set { if (Set(ref _appsFamily, value ?? "")) Raise(nameof(AppsFamilyIndex)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public int AppsFamilyIndex { get => AppsFamily switch { "v4" => 1, "dual" => 2, _ => 0 }; set => AppsFamily = value switch { 1 => "v4", 2 => "dual", _ => "auto" }; }
     [System.Text.Json.Serialization.JsonIgnore] public int ServerFamilyIndex { get => ServerFamilyMode switch { "v4" => 1, "v6" => 2, _ => 0 }; set => ServerFamilyMode = value switch { 1 => "v4", 2 => "v6", _ => "auto" }; }
     // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
     string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;

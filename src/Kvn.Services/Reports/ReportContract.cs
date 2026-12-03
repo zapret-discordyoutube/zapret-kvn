@@ -43,7 +43,7 @@ public static class ReportContract
     /// The products <see cref="ProductsForScheme"/> can name; an entry of any other product is passed through unchecked.
     public static readonly HashSet<string> MappedProducts = new() { "vless", "hysteria2", "naive", "wireguard", "awg" };
     public static readonly string[] Steps = { "resolve", "connect", "handshake", "auth", "tunnel", "request" };
-    public const string SentDirect = "direct", SentTunnel = "tunnel", ServerIdsHeader = "zapret-server-ids";
+    public const string SentDirect = "direct", SentTunnel = "tunnel", ServerIdsHeader = "zapret-server-ids", RowCapsHeader = "zapret-row-caps";
     static readonly Regex InstallId = new("^[0-9a-f]{32}$", RegexOptions.Compiled), ReportIdRe = new("^[0-9a-f]{32}$", RegexOptions.Compiled), RelayKey = new("^[0-9a-f]{10}$", RegexOptions.Compiled), ServerIdRe = new("^[a-z0-9_-]{1,64}$", RegexOptions.Compiled),
         CodeRe = new("^[a-z][a-z0-9_]{0,47}$", RegexOptions.Compiled), VersionRe = new("^[0-9A-Za-z.+-]{1,32}$", RegexOptions.Compiled), NameRe = new("^[a-z][a-z0-9_-]{0,31}$", RegexOptions.Compiled), NetworkTokenRe = new("^[A-Za-z0-9_.-]{1,256}$", RegexOptions.Compiled),
         ShortRe = new("^[a-z0-9]{1,16}$", RegexOptions.Compiled), SettingRe = new("^[a-z0-9_]{1,24}$", RegexOptions.Compiled), VersionValueRe = new("^[0-9A-Za-z.+_-]{1,32}$", RegexOptions.Compiled), HostNameRe = new("^[A-Za-z0-9.-]{1,253}$", RegexOptions.Compiled),
@@ -194,6 +194,24 @@ public static class ReportContract
         var versions = new List<(string, string)>();
         if (data["versions"] is JsonObject vo) foreach (var kv in vo) if (Plain(kv.Value) is string s) versions.Add((kv.Key, s));
         return Cleaned(new AttemptDetails(Str(data["server_ip"]), Int("port"), Str(data["transport"]), Str(data["security"]), Str(data["network_type"]), settings, versions, Int("warp_retries")));
+    }
+
+    // ---- the row capability header ----
+
+    /// `zapret-row-caps: <server_id>=v4,v6; <server_id>=v4` (vpnbot, live since 2026-12-03 18:29Z): the address families each row of the subscription carries, IPv4 first. The family set is closed
+    /// (`v4`/`v6`, also spelled `ipv4`/`ipv6`); an unknown word is ignored, a malformed entry is skipped. The header is absent when no row carries IPv6 (= every row IPv4 only). Returns the server ids whose
+    /// row carries IPv6.
+    public static HashSet<string> ParseRowCaps(string? value)
+    {
+        var v6 = new HashSet<string>(StringComparer.Ordinal); var raw = value ?? ""; if (raw.Length == 0 || raw.Length > MaxHeaderChars) return v6;
+        foreach (var entry in raw.Split(';'))
+        {
+            var eq = entry.IndexOf('='); if (eq <= 0) continue;
+            var id = entry[..eq].Trim(); if (id.Length == 0) continue;
+            var families = entry[(eq + 1)..].Split(',').Select(f => f.Trim().ToLowerInvariant()).ToList();
+            if (families.Any(f => f is "v6" or "ipv6")) v6.Add(id);
+        }
+        return v6;
     }
 
     // ---- the server-id header ----

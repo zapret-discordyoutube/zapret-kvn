@@ -25,7 +25,7 @@ public class TunnelDnsTests
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-dns-" + Guid.NewGuid().ToString("N")[..8]);
         var template = (JsonObject)JsonNode.Parse(RealData.Text("template.json"))!; var before = NodeServers(template, "proxy");
         var naive = (JsonObject)RuntimePlanner.PlanTun(SingboxContracts.Parse("default.json", RealData.Text("template.json")), Naive(), new SystemPlanEnvironment(bundle, work), "default.json")["singbox_config"]!;
-        var rules = naive["route"]!["rules"]!.AsArray(); int v6 = rules.ToList().FindIndex(r => JsonNode.DeepEquals(r, NaiveIpv6.Rule));
+        var rules = naive["route"]!["rules"]!.AsArray(); int v6 = rules.ToList().FindIndex(r => JsonNode.DeepEquals(r, Ipv6Refusal.Rule));
         Assert.True(v6 > 0, "a naive line refuses public IPv6 (its exits cannot carry it)");
         Assert.All(rules.Take(v6).OfType<JsonObject>(), r => Assert.True(r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null, "only the service rules go before it: naive's own connection to its server stays direct"));
         var after = NodeServers(naive, "proxy");
@@ -40,11 +40,11 @@ public class TunnelDnsTests
         {
             var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var env = new SystemPlanEnvironment(bundle, work + (tun ? "-t" : "-p"));
             var plan = tun ? RuntimePlanner.PlanTun(doc, Naive(), env, "default.json") : RuntimePlanner.PlanProxy(doc, Naive(), env, "default.json");
-            var config = (JsonObject)plan["singbox_config"]!; Assert.Contains(config["route"]!["rules"]!.AsArray(), r => JsonNode.DeepEquals(r, NaiveIpv6.Rule));
+            var config = (JsonObject)plan["singbox_config"]!; Assert.Contains(config["route"]!["rules"]!.AsArray(), r => JsonNode.DeepEquals(r, Ipv6Refusal.Rule));
             var (level, message) = await Kvn.Routing.ConfigCheck.CheckTextAsync(Path.Combine(RealCoreFactAttribute.CoreDir, "sing-box.exe"), config.ToJsonString(), work + "-check");
             Assert.True(level == "success", (tun ? "TUN: " : "proxy: ") + message);
             var off = (JsonObject)(tun ? RuntimePlanner.PlanTun(SingboxContracts.Parse("default.json", RealData.Text("template.json")), Naive(), env, "default.json", appsIpv4Only: false) : RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", RealData.Text("template.json")), Naive(), env, "default.json", appsIpv4Only: false))["singbox_config"]!;
-            Assert.DoesNotContain(off["route"]!["rules"]!.AsArray(), r => JsonNode.DeepEquals(r, NaiveIpv6.Rule));   // «IPv4 only for apps» off: nothing is refused
+            Assert.DoesNotContain(off["route"]!["rules"]!.AsArray(), r => JsonNode.DeepEquals(r, Ipv6Refusal.Rule));   // «IPv4 only for apps» off: nothing is refused
         }
     }
 

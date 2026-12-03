@@ -50,6 +50,8 @@ public sealed class StoredSubscription
     public bool AutoUpdate { get; set; } = true;
     /// `zapret-server-ids` of the last reply: the link name -> the catalogue server (a relay line carries `Via`). Empty = the header did not come.
     public Dictionary<string, Kvn.Services.Reports.ServerRef> ServerIds { get; set; } = new();
+    /// `zapret-row-caps` of the last reply: the catalogue server ids whose row carries IPv6. Empty = the header did not come (every row IPv4 only).
+    public HashSet<string> RowsWithIpv6 { get; set; } = new();
     /// zapret | happ | incy | v2raytun | custom: the headers the request imitates.
     public string ClientProfile { get; set; } = "zapret";
     public string UserAgent { get; set; } = "";
@@ -157,6 +159,18 @@ public sealed class Library
     {
         string? Get(string name) => headers.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
         var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids);
+        sub.RowsWithIpv6 = Kvn.Services.Reports.ReportContract.ParseRowCaps(Get(Kvn.Services.Reports.ReportContract.RowCapsHeader));   // absent = no row carries IPv6
+    }
+
+    /// Whether the row of `server` carries IPv6 (`zapret-row-caps` of its subscription, joined through `zapret-server-ids` by the link name). A server without both headers, of another provider or
+    /// added by hand: false (IPv4 only, the safe default).
+    public bool RowHasIpv6(StoredServer server)
+    {
+        lock (_gate)
+        {
+            var sub = State.Subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId);
+            return sub is not null && sub.RowsWithIpv6.Count > 0 && sub.ServerIds.TryGetValue(server.ProviderName, out var entry) && sub.RowsWithIpv6.Contains(entry.ServerId);
+        }
     }
 
     /// Refreshes one subscription. `proxyPort` > 0 = a VPN is connected and its HTTP port can carry the request (the second route).
