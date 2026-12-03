@@ -45,6 +45,8 @@ public sealed class MeasurementBook(string? path = null, Func<DateTime>? clock =
     public int Count(string id) { lock (_gate) return _logs.TryGetValue(id, out var l) ? l.Raw.Count + l.Days.Sum(d => d.N) : 0; }
 
     /// May this server's `kind` (ping or speed) be measured now? Not within an hour of the last one, answered or not; the clock survives a restart because the samples do.
+    /// Like `Due`, but an answer that FAILED is trusted for `failureGap` only, not for the whole hour (owner 2026-12-03): the usual failure is a bad moment of a mass check, and a search that skips every server for an hour because of it finds nothing.
+    public bool DueAfter(string id, string kind, TimeSpan failureGap) { var last = Last(id, kind); return last is null || _clock() - DateTimeOffset.FromUnixTimeSeconds(last.T).UtcDateTime >= (last.Ok ? MinGap : failureGap); }
     public bool Due(string id, string kind) { var last = Last(id, kind); return last is null || _clock() - DateTimeOffset.FromUnixTimeSeconds(last.T).UtcDateTime >= MinGap; }
 
     /// How steadily the server has held a connection lately: the sessions of the last 7 days. `Median` is in minutes; `Short` counts those that ended within 15 minutes for a bad reason (the line died or the link was lost), the «burps».

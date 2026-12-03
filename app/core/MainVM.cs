@@ -519,7 +519,7 @@ public sealed class MainVM : Obs
                         vm.Items.Add(item); items.Add((item, f.Server.Id)); OnPingFromSearch(row, f.PingMs);
                     }
                     vm.Changed(); vm.Status = found.Count == 0 ? "Рабочих серверов не нашлось" : $"Нашлось рабочих: {found.Count}. Измеряю скорость…";
-                    if (found.Count == 0) vm.Note = "Ни один из проверенных серверов не ответил. Проверьте интернет, включите Zapret (вкладка «Zapret») или попробуйте позже: сервер проверяется не чаще раза в час.";
+                    if (found.Count == 0) vm.Note = "Ни один из проверенных серверов не ответил. Проверьте интернет, включите Zapret (вкладка «Zapret») или попробуйте позже: хороший ответ сервера действует час, неудачный десять минут, потом он проверяется заново.";
                 });
                 if (found.Count > 0)
                 {

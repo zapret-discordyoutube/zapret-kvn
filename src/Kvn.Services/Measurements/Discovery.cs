@@ -3,7 +3,11 @@ using System.Text.Json.Nodes;
 using Kvn.Cores;
 namespace Kvn.Services.Measurements;
 
-public sealed record DiscoveryOptions(int Wanted = 3, int Parallel = 3, double JitterLowSeconds = 0.3, double JitterHighSeconds = 1.2);
+public sealed record DiscoveryOptions(int Wanted = 3, int Parallel = 3, double JitterLowSeconds = 0.3, double JitterHighSeconds = 1.2)
+{
+    /// How long a FAILED check is trusted (a good answer is trusted for an hour): owner 2026-12-03, after a search that skipped every server for an hour found nothing while a manual try worked.
+    public TimeSpan FailureRecheck { get; init; } = TimeSpan.FromMinutes(10);
+}
 public sealed record DiscoveryProgress(int Done, int Total, int Good, int Reused);
 /// A server the search found working: its ping, whether the number is from the last hour (reused, nothing was sent) or measured now, and how steadily it has held connections.
 public sealed record DiscoveryResult(StoredServer Server, int PingMs, bool Reused, MeasurementBook.StabilityInfo Stability);
@@ -30,7 +34,7 @@ public static class Discovery
         var toProbe = new List<StoredServer>();
         foreach (var s in leaders)
         {
-            if (!book.Due(s.Id, MeasureKind.Ping) && book.Last(s.Id, MeasureKind.Ping) is { } last) { reused++; done++; if (last.Ok) { good++; found.Add(new DiscoveryResult(s, (int)last.Value, true, book.Stability(s.Id))); } }
+            if (!book.DueAfter(s.Id, MeasureKind.Ping, opt.FailureRecheck) && book.Last(s.Id, MeasureKind.Ping) is { } last) { reused++; done++; if (last.Ok) { good++; found.Add(new DiscoveryResult(s, (int)last.Value, true, book.Stability(s.Id))); } }
             else toProbe.Add(s);
         }
         int total = leaders.Count; progress?.Report(new DiscoveryProgress(done, total, good, reused));
@@ -44,7 +48,7 @@ public static class Discovery
             ProbeResult r; try { r = await probe(s, ct); } catch (OperationCanceledException) { throw; } catch (Exception e) { r = new ProbeResult(ProbeResult.NoAnswer, Reason: e.Message); }
             if (r.State == ProbeResult.Unmeasured) { lock (gate) done++; progress?.Report(new DiscoveryProgress(done, total, good, reused)); return; }   // not measurable (no core for it): not a verdict
             bool ok = r.State == ProbeResult.Ok && r.PingMs is > 0;
-            foreach (var w in waiters[keyOf[s.Id]]) if (w.Id == s.Id || book.Due(w.Id, MeasureKind.Ping)) book.Add(w.Id, MeasureKind.Ping, ok ? r.PingMs!.Value : 0, ok, "direct", ok ? "" : r.Reason);
+            foreach (var w in waiters[keyOf[s.Id]]) if (w.Id == s.Id || book.DueAfter(w.Id, MeasureKind.Ping, opt.FailureRecheck)) book.Add(w.Id, MeasureKind.Ping, ok ? r.PingMs!.Value : 0, ok, "direct", ok ? "" : r.Reason);
             lock (gate) { done++; if (ok) { good++; found.Add(new DiscoveryResult(s, r.PingMs!.Value, false, book.Stability(s.Id))); } }
             progress?.Report(new DiscoveryProgress(done, total, good, reused));
         }

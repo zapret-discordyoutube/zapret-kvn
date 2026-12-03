@@ -33,4 +33,24 @@ public class DiscoveryTests
         int before = probes; var again = await Discovery.FindAsync(servers, Real, book, opts, null, cts.Token);
         Assert.Equal(before, probes); Assert.True(again.Count >= 3); Assert.All(again, f => Assert.True(f.Reused));         // measured within the hour: nothing is sent
     }
+
+    /// The policy of the hour on the REAL server records of the test person: a failure is trusted for ten minutes only, a good answer for an hour. The probe is scripted (a real network cannot be told when to fail); the servers and the clock are real.
+    [RealCoreFact]
+    public async Task A_failed_check_is_trusted_for_ten_minutes_and_a_good_one_for_an_hour()
+    {
+        var work = Path.Combine(Path.GetTempPath(), "kvn-disc-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(work);
+        var lib = new Library(new StateStore(Path.Combine(work, "state.dat")), new SubscriptionService());
+        using (var srv = new RealBodyServer(RealData.Body("vless"))) await lib.AddSubscriptionAsync("vless", srv.Url);
+        var servers = lib.State.Servers.GroupBy(s => s.Server + ":" + s.Port).Select(g => g.First()).Take(6).ToList(); Assert.True(servers.Count >= 4, "the real subscription holds several distinct servers");
+        var now = new DateTime(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc); var book = new MeasurementBook(null, () => now); bool answering = false; int probes = 0;
+        Task<ProbeResult> Scripted(StoredServer s, CancellationToken ct) { Interlocked.Increment(ref probes); return Task.FromResult(answering ? new ProbeResult(ProbeResult.Ok, PingMs: 80) : new ProbeResult(ProbeResult.NoAnswer, Reason: "no answer")); }
+        var opts = new DiscoveryOptions(Wanted: 3, Parallel: 3); Task NoDelay(TimeSpan t, CancellationToken c) => Task.CompletedTask; var rng = new Random(7);
+        Task<IReadOnlyList<DiscoveryResult>> Search() => Discovery.FindAsync(servers, Scripted, book, opts, null, default, NoDelay, rng);
+        Assert.Empty(await Search()); Assert.Equal(servers.Count, probes);                                   // every server failed at 12:00
+        now = now.AddMinutes(5); Assert.Empty(await Search()); Assert.Equal(servers.Count, probes);          // 12:05: the failures are still trusted, nothing is sent
+        now = now.AddMinutes(6); answering = true; int before = probes; var found = await Search();           // 12:11: failures are older than ten minutes: checked again
+        Assert.True(probes > before, "the failed servers must be checked again after ten minutes"); Assert.Equal(3, found.Count); Assert.All(found, f => Assert.False(f.Reused));
+        now = now.AddMinutes(30); before = probes; var again = await Search();                                // 12:41: good answers are trusted for an hour
+        Assert.Equal(before, probes); Assert.Equal(3, again.Count); Assert.All(again, f => { Assert.True(f.Reused); Assert.Equal(80, f.PingMs); });   // three good answers from the last hour: reused, nothing is sent
+    }
 }
