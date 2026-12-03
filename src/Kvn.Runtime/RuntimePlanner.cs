@@ -422,6 +422,33 @@ public static class Ipv6Refusal
     }
 }
 
+/// The app's own subscription fetches go THROUGH THE VPN first (owner 2026-12-03: «make the subscription loading go through the proxy VPN first and then directly», «it's better this way, safer»: the provider never sees
+/// the request). The fetch reaches the core on a local proxy inbound, where the template's own rules would send a Russian host straight out (`geoip-ru` -> direct), so the subscription hosts on those inbounds are pinned to the
+/// VPN outbound before any other rule. Traffic that arrives through TUN keeps the person's rules, so the direct fallback of the fetch stays direct.
+public static class OwnFetchRoute
+{
+    public static JsonObject Apply(JsonObject plan, IReadOnlyCollection<string> hosts)
+    {
+        if (hosts.Count == 0 || plan["singbox_config"] is not JsonObject config) return plan;
+        Insert(config, hosts); return plan;
+    }
+
+    public static void Insert(JsonObject config, IReadOnlyCollection<string> hosts)
+    {
+        var tags = (config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(i => i["type"]?.ToString() is "socks" or "http" or "mixed" && i["tag"]?.ToString() is { Length: > 0 }).Select(i => i["tag"]!.ToString()).ToList();
+        var names = hosts.Select(h => h.Trim().ToLowerInvariant()).Where(h => h.Length > 0).Distinct().OrderBy(h => h, StringComparer.Ordinal).ToList();
+        if (tags.Count == 0 || names.Count == 0 || config["outbounds"] is not JsonArray outbounds || !outbounds.OfType<JsonObject>().Any(o => o["tag"]?.ToString() == "proxy")) return;
+        var domains = names.Where(h => System.Net.IPAddress.TryParse(h.Trim('[', ']'), out _) is false).ToList(); var ips = names.Except(domains).Select(h => h.Trim('[', ']')).Select(a => a.Contains(':') ? a + "/128" : a + "/32").ToList();
+        var rule = new JsonObject { ["inbound"] = new JsonArray(tags.Select(t => (JsonNode?)t).ToArray()) };
+        if (domains.Count > 0) rule["domain"] = new JsonArray(domains.Select(d => (JsonNode?)d).ToArray()); if (ips.Count > 0) rule["ip_cidr"] = new JsonArray(ips.Select(d => (JsonNode?)d).ToArray());
+        rule["action"] = "route"; rule["outbound"] = "proxy";
+        var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(config, "route"), "rules");
+        if (rules.Any(r => JsonNode.DeepEquals(r, rule))) return;
+        int at = 0; while (at < rules.Count && rules[at] is JsonObject r && r["action"]?.ToString() is "sniff" or "hijack-dns") at++;
+        rules.Insert(at, rule);
+    }
+}
+
 /// A routing rule that sends traffic nowhere stops the whole core: sing-box refuses to start with «parse rule[N]: missing outbound field» (field report 2026-12-03, connect failed every time).
 /// Such a rule can come from any source (an editor, a hand edit, an AI-made config). The RUNTIME copy leaves it out and the person is told which rule; their template is not changed.
 public static class RouteGuard

@@ -21,6 +21,17 @@
             <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
           </StackPanel>
+          <StackPanel Margin="36,0,36,22" Visibility="{Vis HasRecentLines}" Spacing="6">
+            <TextBlock Text="Последние попытки" Style="{StaticResource Muted}"/>
+            <ItemsControl ItemsSource="{Binding RecentLines}"><ItemsControl.ItemTemplate><DataTemplate>
+              <Grid ColumnSpacing="14" Padding="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding When}" Style="{StaticResource Mono}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Side}"/></Border>
+                <TextBlock Grid.Column="3" Text="{Binding Text}" TextWrapping="Wrap" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+              </Grid>
+            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          </StackPanel>
         </StackPanel>
       </Border>
       <Grid>

@@ -109,6 +109,66 @@ public class ReportsV4Tests : IDisposable
         Assert.Equal(("www.gstatic.com", "/generate_204"), NoDataProbe.OtherProvider("cp.cloudflare.com"));
     }
 
+
+    [Fact]
+    public void The_notice_names_only_the_safe_causes_itself_on_the_real_corpus()
+    {
+        // every recorded core line as the start's code: the app names at once only «no internet», «core failed», «key refused»; everything on the server's path waits for vpnbot's verdict
+        var rows = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "runtime_errors.golden.json")))!["rows"]!.AsArray().Select(r => r!["m"]!.GetValue<string>()).ToList();
+        var seen = new HashSet<string>();
+        foreach (var m in rows)
+        {
+            var code = RuntimeErrorsCode(m); var facts = new ReportContract.AttemptFacts(CoreCode: code); var n = FailureNotice.Of("GB 4uka V5", facts, new Dictionary<string, Check>(), null); seen.Add(n.Code);
+            Assert.StartsWith("«GB 4uka V5»: ", n.Text); Assert.Contains(n.Code, FailureNotice.Codes);
+            if (code.StartsWith("LOCAL_", StringComparison.Ordinal)) Assert.Equal(FailureNotice.CoreFailed, n.Code);
+            else if (code == "TARGET_AUTH_REJECTED") Assert.Equal(FailureNotice.KeyRefused, n.Code);
+            else { Assert.Equal(FailureNotice.ServerSilent, n.Code); Assert.Contains("Проверяем на сервере", n.Text); }
+            if (code.StartsWith("TARGET_TLS", StringComparison.Ordinal)) Assert.Equal("handshake", n.Stage);
+            if (code is "TARGET_NETWORK_TIMEOUT" or "TARGET_CONNECTION_REFUSED") Assert.Equal("connect", n.Stage);
+        }
+        Assert.Contains(FailureNotice.CoreFailed, seen); Assert.Contains(FailureNotice.KeyRefused, seen); Assert.Contains(FailureNotice.ServerSilent, seen);
+        // the person's own internet: a lost network, or the neutral site of the path check silent too
+        Assert.Equal(FailureNotice.NoInternet, FailureNotice.Of("x", new ReportContract.AttemptFacts(NetworkLost: true), new Dictionary<string, Check>(), null).Code);
+        Assert.Equal(FailureNotice.NoInternet, FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), new Dictionary<string, Check> { ["control_front"] = new("timeout", 8000), ["control_neutral"] = new("timeout", 8000) }, null).Code);
+        // vpnbot's verdict replaces the neutral line with the full text; the stage stays
+        var v = FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED"), new Dictionary<string, Check>(), "Сервер недоступен из вашей сети.");
+        Assert.Equal(FailureNotice.Verdict, v.Code); Assert.Equal("handshake", v.Stage); Assert.EndsWith("Сервер недоступен из вашей сети.", v.Text);
+        // no data through a live tunnel: the request stage
+        Assert.Equal("request", FailureNotice.Of("x", new ReportContract.AttemptFacts(TrafficFailed: true), new Dictionary<string, Check>(), null).Stage);
+    }
+
+    [Fact]
+    public void The_notice_goes_into_schema_4_reports_with_its_stage()
+    {
+        ReportChecks.V4Live = true;
+        var record = Failed(new LineFacts(Notice: FailureNotice.ServerSilent, NoticeStage: "handshake"));
+        Assert.True(ReportContract.IsValid(record)); Assert.Equal(4, record.Schema);
+        var r = JsonNode.Parse(ReportContract.BatchJson(new string('a', 32), new AppIdentity("zapret-kvn-windows", "0.9.14.0", "windows"), new[] { record }, ReportContract.SentDirect))!["reports"]![0]!;
+        Assert.Equal(4, (int)r["schema"]!); Assert.Equal("server_silent", r["notice"]!.ToString()); Assert.Equal("handshake", r["notice_stage"]!.ToString());
+        Assert.False(ReportContract.IsValid(Failed(new LineFacts(Notice: "blocked")))); Assert.False(ReportContract.IsValid(Failed(new LineFacts(Notice: FailureNotice.None, NoticeStage: "connect"))));
+        Assert.False(ReportContract.IsValid(Failed(new LineFacts(NoticeStage: "connect")))); Assert.False(ReportContract.IsValid(Failed(new LineFacts(Notice: FailureNotice.ServerSilent, NoticeStage: "tls"))));
+        Assert.Equal(new LineFacts(Notice: FailureNotice.ServerSilent, NoticeStage: "handshake"), ReportContract.ParseQueueLine(ReportContract.QueueLine(record))!.Line);
+        ReportChecks.V4Live = false; Assert.Equal(3, Failed(null).Schema);
+    }
+
+    [Fact]
+    public async Task During_an_automatic_switch_the_failure_stays_and_the_verdict_replaces_the_neutral_line()
+    {
+        var ingest = new Ingest(); var seen = new List<FailureReport?>();
+        var r = new ClientReporter(_dir, "0.9.14.0", () => null, () => true, _ => { }, () => _now, ingest, enabled: true, random: new Random(3));
+        r.FailureChanged += f => { lock (seen) seen.Add(f); };
+        var target = new ProbeTarget("a.test", 443, "srv.test", true, false, "vless", "grpc", "tls", "tcp");
+        await r.OnAttempt(new ServerRef("srv-a", "vless"), "vless", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), 3000, _now - 9000, target: target, attempt: 1, name: "GB 4uka · VLESS gRPC · TLS · V5");
+        r.BeginAttempt(2, keepPrevious: true);   // the app left the line by itself
+        var end = Environment.TickCount64 + 6000; while (!SeenVerdict() && Environment.TickCount64 < end) await Task.Delay(20);
+        bool SeenVerdict() { lock (seen) return seen.Any(f => f?.Notice?.Code == FailureNotice.Verdict); }
+        List<FailureReport?> all; lock (seen) all = seen.ToList();
+        Assert.DoesNotContain(null, all);   // never cleared by the switch
+        Assert.Contains(all, f => f!.Notice!.Code == FailureNotice.ServerSilent && f.Notice.Text.Contains("Проверяем на сервере"));
+        var last = all.Last(f => f!.Notice!.Code == FailureNotice.Verdict)!; Assert.Equal("GB 4uka · VLESS gRPC · TLS · V5", last.Line); Assert.Equal("connect", last.Notice!.Stage);
+        r.BeginAttempt(3); lock (seen) Assert.Null(seen[^1]);   // a person's own new connect clears it as before
+    }
+
     sealed class Ingest : IReportTransport
     {
         public readonly List<JsonNode> Bodies = new();

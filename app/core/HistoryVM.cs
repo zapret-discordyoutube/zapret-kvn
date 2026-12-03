@@ -46,7 +46,9 @@ public sealed class HistoryVM : Obs
     readonly TrafficHistory _history; readonly Action<Action> _post; int _period = 1; string _down = "0 B", _up = "0 B", _count = "0";
     public static readonly string[] PeriodNames = { "7 дней", "30 дней", "Всё время" }; static readonly int[] PeriodDays = { 7, 30, 3650 };
     public string[] Periods => PeriodNames;
-    public ObservableCollection<SessionRow> Sessions { get; } = new(); public ObservableCollection<DayRow> Days { get; } = new(); public ObservableCollection<ProgramRow> Programs { get; } = new(); public ObservableCollection<LiveRow> Live { get; } = new();
+    ObservableCollection<SessionRow> _sessions = new(); ObservableCollection<DayRow> _days = new(); ObservableCollection<ProgramRow> _programs = new(); int _refreshGeneration;
+    /// Whole lists, replaced at once by a background refresh (one reset of each list instead of an item-by-item fill on the window thread).
+    public ObservableCollection<SessionRow> Sessions { get => _sessions; private set => Set(ref _sessions, value); } public ObservableCollection<DayRow> Days { get => _days; private set => Set(ref _days, value); } public ObservableCollection<ProgramRow> Programs { get => _programs; private set => Set(ref _programs, value); } public ObservableCollection<LiveRow> Live { get; } = new();
     public Cmd RefreshCmd { get; }
     public HistoryVM(TrafficHistory history, Action<Action> post) { _history = history; _post = post; RefreshCmd = new Cmd(Refresh); Refresh(); }
 
@@ -72,19 +74,34 @@ public sealed class HistoryVM : Obs
     static string RouteText(string route) => route switch { "proxy" => "VPN", "direct" => "Прямой", "mixed" => "Смешанный", _ => route };
     static string RouteKind(string route) => route switch { "proxy" => "good", "direct" => "none", "mixed" => "mid", _ => "none" };
 
+    /// Reads the history and builds every row on a background thread, then swaps the finished lists in on the window thread (owner 2026-12-03: «move the work out of the UI thread, lazy background loading»; it ran
+    /// on the window thread at app start and at every refresh). A later refresh wins over an earlier one still running.
     public void Refresh()
     {
-        int days = PeriodDays[_period]; var sessions = _history.Sessions(days).OrderByDescending(s => s.StartedAt, StringComparer.Ordinal).ToList();
-        TotalDown = FormatBytes(sessions.Sum(s => s.TotalDownload)); TotalUp = FormatBytes(sessions.Sum(s => s.TotalUpload)); SessionCount = sessions.Count.ToString();
-        Sessions.Clear();
+        int generation = ++_refreshGeneration; int days = PeriodDays[_period];
+        Task.Run(() => Build(days)).ContinueWith(t => { if (t.IsCompletedSuccessfully) _post(() => { if (generation == _refreshGeneration) Apply(t.Result); }); }, TaskScheduler.Default);
+    }
+
+    sealed record Built(string Down, string Up, string Count, List<SessionRow> Sessions, List<DayRow> Days, List<ProgramRow> Programs);
+
+    void Apply(Built b)
+    {
+        TotalDown = b.Down; TotalUp = b.Up; SessionCount = b.Count; Sessions = new(b.Sessions); Days = new(b.Days); Programs = new(b.Programs);
+        Raise(nameof(NoSessions), nameof(NoDays), nameof(NoPrograms));
+    }
+
+    Built Build(int days)
+    {
+        var sessions = _history.Sessions(days).OrderByDescending(s => s.StartedAt, StringComparer.Ordinal).ToList();
+        var rows = new List<SessionRow>(sessions.Count);
         foreach (var s in sessions)
         {
             var names = s.Processes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList(); var programs = string.Join(", ", names.Take(5)) + (names.Count > 5 ? $" (+{names.Count - 5})" : "");
-            Sessions.Add(new SessionRow { Date = FormatDate(s.StartedAt), Node = s.NodeName, Mode = ModeText(s.Mode), Duration = FormatDuration(s.StartedAt, s.EndedAt), Down = FormatBytes(s.TotalDownload), Up = FormatBytes(s.TotalUpload), Programs = programs, HasDown = s.TotalDownload > 0 });
+            rows.Add(new SessionRow { Date = FormatDate(s.StartedAt), Node = s.NodeName, Mode = ModeText(s.Mode), Duration = FormatDuration(s.StartedAt, s.EndedAt), Down = FormatBytes(s.TotalDownload), Up = FormatBytes(s.TotalUpload), Programs = programs, HasDown = s.TotalDownload > 0 });
         }
-        Days.Clear(); foreach (var (date, t) in _history.DailyTotals(days).OrderByDescending(kv => kv.Key, StringComparer.Ordinal)) Days.Add(new DayRow { Date = date, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload) });
-        Programs.Clear(); foreach (var (exe, t) in _history.ProcessTotals(days).OrderByDescending(kv => kv.Value.Download)) Programs.Add(new ProgramRow { Name = exe, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload), Route = RouteText(t.Route), RouteKind = RouteKind(t.Route) });
-        Raise(nameof(NoSessions), nameof(NoDays), nameof(NoPrograms));
+        var dayRows = new List<DayRow>(); foreach (var (date, t) in _history.DailyTotals(days).OrderByDescending(kv => kv.Key, StringComparer.Ordinal)) dayRows.Add(new DayRow { Date = date, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload) });
+        var programRows = new List<ProgramRow>(); foreach (var (exe, t) in _history.ProcessTotals(days).OrderByDescending(kv => kv.Value.Download)) programRows.Add(new ProgramRow { Name = exe, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload), Route = RouteText(t.Route), RouteKind = RouteKind(t.Route) });
+        return new Built(FormatBytes(sessions.Sum(s => s.TotalDownload)), FormatBytes(sessions.Sum(s => s.TotalUpload)), sessions.Count.ToString(), rows, dayRows, programRows);
     }
 
     /// The programs of the running session, every two seconds; an empty list when the tunnel is off.

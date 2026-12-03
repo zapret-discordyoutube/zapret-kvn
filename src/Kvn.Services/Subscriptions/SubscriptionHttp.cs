@@ -199,8 +199,10 @@ public sealed class SubscriptionHttp(string appVersion)
         var (url, hint) = ResolveSource(request.Url); if (hint is not null && NormalizeProfile(request.ClientProfile) == "zapret") request = request with { ClientProfile = hint };
         var target = Kvn.Import.UrlSplit.Parse(url); string host = target.Hostname ?? ""; int port = target.Port ?? (target.Scheme == "https" ? 443 : 80);
         bool cleartext = CleartextOverInternet(url); var attempts = new List<(bool Via, int Port)>();
-        if (mode is FetchMode.Auto or FetchMode.Direct && !cleartext) attempts.Add((false, 0));
+        // through the VPN first when it is up, direct after it (owner 2026-12-03: «make the subscription loading go THROUGH THE PROXY VPN FIRST and then directly», «it's better this way, safer»; the VPN route is pinned to the
+        // tunnel by `OwnFetchRoute`); the second route joins after `ProxyHeadStart` and the first usable answer wins
         if (mode is FetchMode.Auto or FetchMode.Proxy && proxyPort > 0) attempts.Add((true, proxyPort));
+        if (mode is FetchMode.Auto or FetchMode.Direct && !cleartext) attempts.Add((false, 0));
         if (attempts.Count == 0) throw new SubscriptionFetchException(cleartext ? FetchFailure.CleartextDirectError : "Активный HTTP-прокси недоступен");
         bool tunnelUntried = mode == FetchMode.Auto && !attempts.Any(a => a.Via);
         bool unconditional = request.Force; var clock = Stopwatch.StartNew(); var limit = deadline ?? Deadline;

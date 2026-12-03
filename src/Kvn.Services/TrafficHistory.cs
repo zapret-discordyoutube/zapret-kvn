@@ -2,12 +2,14 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 namespace Kvn.Services;
 
-public sealed class ProcessTrafficEntry { public long Upload, Download; public string Route = "direct"; }
+public sealed class ProcessTrafficEntry { public long Upload, Download; public string Route = "direct"; public ProcessTrafficEntry Copy() => new() { Upload = Upload, Download = Download, Route = Route }; }
 
 public sealed class TrafficSession
 {
     public string Id = Guid.NewGuid().ToString(), StartedAt = "", NodeName = "", Mode = ""; public string? EndedAt; public long TotalUpload, TotalDownload;
     public Dictionary<string, ProcessTrafficEntry> Processes = new();
+    /// A copy that a reader may walk on any thread while the recorder keeps adding to the running session (the history page builds its rows off the window thread since 2026-12-03).
+    public TrafficSession Copy() => new() { Id = Id, StartedAt = StartedAt, NodeName = NodeName, Mode = Mode, EndedAt = EndedAt, TotalUpload = TotalUpload, TotalDownload = TotalDownload, Processes = Processes.ToDictionary(kv => kv.Key, kv => kv.Value.Copy()) };
 }
 
 /// The history of traffic: sessions with the traffic of each program, and totals per day (port of `diagnostics/traffic_history.py`). Numbers that cannot be true are zeroed on load and on every update: a program's
@@ -187,7 +189,7 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
     public void SavePeriodic() { lock (_lock) if (_current is not null) Save(); }
 
     // ---- queries ----
-    public List<TrafficSession> Sessions(int days = 30) { lock (_lock) { var cutoff = Iso(_clock().AddDays(-days)); return _sessions.Where(s => string.CompareOrdinal(s.StartedAt, cutoff) >= 0).ToList(); } }
+    public List<TrafficSession> Sessions(int days = 30) { lock (_lock) { var cutoff = Iso(_clock().AddDays(-days)); return _sessions.Where(s => string.CompareOrdinal(s.StartedAt, cutoff) >= 0).Select(s => s.Copy()).ToList(); } }
     public Dictionary<string, (long Upload, long Download)> DailyTotals(int days = 30) { lock (_lock) { var cutoff = _clock().AddDays(-days).ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); return _daily.Where(kv => string.CompareOrdinal(kv.Key, cutoff) >= 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal); } }
     /// Program -> (upload, download, route of its first appearance) over the period.
     public Dictionary<string, (long Upload, long Download, string Route)> ProcessTotals(int days = 30)

@@ -54,6 +54,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public string AppsFamily { get; set; } = "auto";
     /// Whether the row of a server carries IPv6 (the library's view of `zapret-row-caps`); null = unknown, IPv4 only.
     public Func<StoredServer, bool>? RowHasIpv6 { get; set; }
+    /// The hosts of the person's subscriptions: on the local proxy inbounds they are pinned to the VPN (`OwnFetchRoute`, owner 2026-12-03: subscriptions load through the VPN first).
+    public Func<IReadOnlyCollection<string>>? SubscriptionHosts { get; set; }
     /// What programs are told for this server: true = IPv4 only (no AAAA, public IPv6 refused at once in the core).
     public static bool AppsIpv4For(string family, bool rowHasIpv6) => family switch { "v4" => true, "dual" => false, _ => !rowHasIpv6 };
     bool AppsIpv4Only(StoredServer server) => AppsIpv4For(AppsFamily, RowHasIpv6?.Invoke(server) ?? false);
@@ -372,6 +374,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 else _hop = null;
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                try { OwnFetchRoute.Apply(plan, SubscriptionHosts?.Invoke() ?? Array.Empty<string>()); } catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }   // never stops a connect
                 if (RouteGuard.DropRulesWithoutOutbound((JsonObject)plan["singbox_config"]!) is { Count: > 0 } brokenRules)
                 {   // the core would refuse to start at all; the rest of the person's routing still works
                     foreach (var line in brokenRules) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Маршрутизация: пропущено " + line));

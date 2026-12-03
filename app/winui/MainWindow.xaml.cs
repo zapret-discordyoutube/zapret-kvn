@@ -124,6 +124,7 @@ public sealed partial class MainWindow : Window
         if (!_pages.TryGetValue(key, out var p))
         {
             p = item.Tabs == null ? Kvn.Ui.Nav.CreateLeaf(key) : new Kvn.Ui.Controls.TabHost(item); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm);
+            if (key is "servers" or "history") Kvn.Ui.Controls.SlideHost.Keep(p);   // heavy lists stay in the tree while hidden (SlideHost.Keep)
             if (item.Tabs != null && tab == null) ((Kvn.Ui.Controls.TabHost)p).Select(item.Tabs[0].Key);
         }
         if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
@@ -450,6 +451,13 @@ public sealed partial class MainWindow : Window
                     if (table is null) { File.AppendAllText(log, "no table found\n"); break; }
                     table.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(File.ReadAllText(file)); await Task.Delay(600);
                     await Warm(); File.AppendAllText(log, $"{bigCount} servers, VARIANT {Path.GetFileNameWithoutExtension(file)}: {await ResetAverage():0} ms per reset\n");
+                }
+            }
+            {   // owner 2026-12-03: «the Servers, Subscriptions and History pages lag when they open»: each page opened from the dashboard, the first time (cold) and three more times (warm), until idle
+                foreach (var page in new[] { "servers/list", "servers/subs", "history", "servers/list" })
+                {
+                    var times = new List<double>(); for (int k = 0; k < 4; k++) { await UntilIdle(() => Open("dashboard")); await Task.Delay(300); times.Add(await UntilIdle(() => Open(page))); await Task.Delay(300); }
+                    File.AppendAllText(log, $"{bigCount} servers, OPEN {page} from the dashboard until idle: first {times[0]:0} ms, then {string.Join(" / ", times.Skip(1).Select(t => t.ToString("0")))} ms\n");
                 }
             }
             Mem("after the search resets"); Note("go to the dashboard and back to the page, until idle", await UntilIdle(() => Open("dashboard")) + await UntilIdle(() => Open("servers/list"))); Mem("after dashboard and back");

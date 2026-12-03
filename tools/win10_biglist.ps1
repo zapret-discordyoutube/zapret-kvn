@@ -4,7 +4,7 @@ $exe = Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter Za
 $env:KVN_SHOT_DATA = "C:\Users\privacy\kvn-run-data"; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
 # $env:KVN_ROW_VARIANTS = "C:\Users\privacy\kvn-next\tools\rowvariants"   # runtime-loaded variants cannot carry compiled bindings: measure the shipped template only
 $env:KVN_BIGLIST_NAMES = "C:\Users\privacy\kvn-next\tests\Kvn.Tests\corpus\server-naming.golden.json"
-foreach ($n in 20, 2000) {
+foreach ($n in 2344) {
   $env:KVN_BIGLIST = "$n"; $out = "$root\n$n"
   $p = Start-Process $exe.FullName -ArgumentList "--shot", $out, "--theme", "dark" -PassThru
   if (-not $p.WaitForExit(240000)) { $p.Kill(); "timeout $n" | Add-Content $log }

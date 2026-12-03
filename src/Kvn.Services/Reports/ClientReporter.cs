@@ -9,7 +9,8 @@ public enum SendStatus { Available, Sending, Sent, Queued, NotOurs }
 
 /// The last failure for the notice: what the path check found and what happened to the report. `DiagnosisText` is vpnbot's verdict text for this report (Russian, shown as is), or `ClientReporter.WaitingText` until it arrives; null - nothing to show yet
 /// (the check is running).
-public sealed record FailureReport(int Attempt, bool Checking, string? DiagnosisText, string? Detail, SendStatus Status);
+/// `Line`: the line's name; `Notice`: what the person is told (`FailureNotice`: the local causes at once, otherwise the neutral line until vpnbot's verdict replaces it).
+public sealed record FailureReport(int Attempt, bool Checking, string? DiagnosisText, string? Detail, SendStatus Status, string Line = "", Notice? Notice = null);
 
 /// How the reporter talks to the ingest: one short connection per request, directly or through the app's local HTTP proxy.
 public interface IReportTransport
@@ -119,15 +120,16 @@ public sealed class ClientReporter
     }
 
     /// The v4 facts of a record (empty while vpnbot does not admit them).
-    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr)
+    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null)
     {
         if (!ReportChecks.V4Live) return new LineFacts(); string? used = null;
         if (target is not null) { used = ReportProbes.LiteralAddress(target.Host); if (used is null) try { used = _serverAddress(target.Host); } catch (Exception) { used = null; } }
-        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr);
+        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "");
     }
 
     /// A new connection attempt: the previous failure leaves the notice.
-    public void BeginAttempt(int attempt) { bool cleared = false; lock (_failureLock) { if (_failure is not null && _failure.Attempt != attempt) { _failure = null; cleared = true; } } if (cleared) FailureChanged?.Invoke(null); }
+    /// `keepPrevious`: the app left the failed line by itself and tries the next one (owner order 2026-12-03): the failure stays on screen, and vpnbot's verdict still replaces its neutral line, until this attempt succeeds or fails.
+    public void BeginAttempt(int attempt, bool keepPrevious = false) { if (keepPrevious) return; bool cleared = false; lock (_failureLock) { if (_failure is not null && _failure.Attempt != attempt) { _failure = null; cleared = true; } } if (cleared) FailureChanged?.Invoke(null); }
 
     /// The «Отправить отчёт» button: a failure without a report yet is written and the queue is sent now. The result arrives through `FailureChanged`.
     public Task ForceReport()
@@ -210,7 +212,7 @@ public sealed class ClientReporter
         // the core's error class: what it printed from the start of the attempt on (the no-data check's own flow included), the start's error last
         var coreErr = ReportChecks.V4Live ? CoreErrClass.Of(_coreLinesSince(p.AttemptedAtMs).Concat(p.StartError.Length > 0 ? new[] { p.StartError } : Array.Empty<string>())) : "";
         return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete,
-            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr));
+            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr, ReportChecks.V4Live ? NoticeOf(p) : null));
     }
 
     static string CarrierOf(ProbeTarget? target, string scheme) => target is not null ? target.Carrier : ReportChecks.CarrierOf(scheme);
@@ -258,7 +260,13 @@ public sealed class ClientReporter
     {
         if (!ReferenceEquals(_failure, p)) return; ServerVerdict? verdict; lock (_lock) verdict = p.Record is not null && _verdicts.TryGetValue(p.Record.ReportId, out var v) ? v : null;
         string? text, detail; if (verdict is not null) { text = verdict.Text; detail = verdict.Detail; } else if (p.Record is not null && !p.Checking) { text = WaitingText; detail = null; } else { text = null; detail = null; }
-        FailureChanged?.Invoke(new FailureReport(p.Attempt, p.Checking, text, detail, p.Status));
+        FailureChanged?.Invoke(new FailureReport(p.Attempt, p.Checking, text, detail, p.Status, p.Name, NoticeOf(p, verdict)));
+    }
+
+    Notice NoticeOf(Pending p, ServerVerdict? verdict = null)
+    {
+        if (verdict is null) lock (_lock) verdict = p.Record is not null && _verdicts.TryGetValue(p.Record.ReportId, out var v) ? v : null;
+        return FailureNotice.Of(p.Name, p.Facts, p.Checks, verdict?.Text);
     }
 
     void ClearFailure() { bool had; lock (_failureLock) { had = _failure is not null; _failure = null; } if (had) FailureChanged?.Invoke(null); }

@@ -4,7 +4,7 @@ namespace Kvn.Core;
 
 /// Says when the window stops answering and WHAT it was busy with (docs/design/logging-v2.md). A thread that is not the window's posts a tiny callback to the window's queue several times a second; if the
 /// callback does not run within the threshold, the window is stalled: while it is, the thread reads what the window thread has open (`Tracing.Doing`) and, once the window answers again, writes ONE line
-/// with the time and the longest-open operation. Quiet mode (stable) pings once a second and only reports stalls of 0.7 s and more; detailed mode (Dev) pings four times a second and reports 120 ms and more.
+/// with the time and the longest-open operation. Quiet mode (stable) pings twice a second and reports stalls of 0.25 s and more (was 1 s / 0.7 s until 2026-12-03); detailed mode (Dev) pings four times a second and reports 120 ms and more.
 public sealed class UiWatchdog : IDisposable
 {
     readonly Func<Action, bool> _enqueue; readonly int _uiThread; readonly Thread _thread; volatile bool _stop;
@@ -22,7 +22,7 @@ public sealed class UiWatchdog : IDisposable
         using var answered = new ManualResetEventSlim(false); var baseline = Snapshot();
         while (!_stop)
         {
-            bool detailed = Tracing.Detailed; int interval = detailed ? 250 : 1000, threshold = detailed ? 120 : 700;
+            bool detailed = Tracing.Detailed; int interval = detailed ? 250 : 500, threshold = detailed ? 120 : 250;   // quiet mode reported only 0.7 s and more: the owner's «slight freeze» (2026-12-03) never reached the journal
             answered.Reset(); long sent = Stopwatch.GetTimestamp();
             if (!_enqueue(() => answered.Set())) { Thread.Sleep(1000); continue; }   // the window is closing
             if (answered.Wait(threshold)) { baseline = Snapshot(); double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }

@@ -24,7 +24,11 @@ public sealed class MainVM : Obs
     string _cfgPath; DateTime _since; int _tick;
     readonly List<string> _startupNotes = new(); readonly AppPaths _paths; readonly Library _lib; readonly ConnectionService _conn; readonly ConnectionSupervisor _sup; readonly SubscriptionScheduler _sched; readonly PingService _pinger; readonly ServerRttSampler _rtt; string _rttLogged = ""; readonly SpeedService _speed; readonly ZapretService _zapret; readonly MaskingRuntime _masking; readonly TrafficHistory _historyStore; string _maskingApplied = "";
     /// The build the person runs, as the Dev line names it: `0.9.0.5` is «0.9.0-dev5» (the fourth number is the build); a tree build without it stays «0.9.0-dev». Reports say which build runs by this text.
-    public static string Version => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? $"{ver.Major}.{ver.Minor}.{ver.Build}-dev" + (ver.Revision > 0 ? ver.Revision.ToString() : "") : "0.9.0-dev";
+    /// The version as people read it. A stable package is `X.Y.Z.0` with `channel.txt` = stable and shows «0.9.13» (owner 2026-12-03: the stable 0.9.13 said «v0.9.13-dev»); a Dev package is `X.Y.Z.N` and shows «0.9.0-devN»;
+    /// a local build without a channel file keeps the «-dev» mark.
+    public static string Version => System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } ver ? VersionLabel(ver, Kvn.Services.Updates.UpdateSettings.ReadChannel(AppContext.BaseDirectory)) : "0.9.0-dev";
+    public static string VersionLabel(System.Version ver, string channel) =>
+        ver.Revision > 0 ? $"{ver.Major}.{ver.Minor}.{ver.Build}-dev{ver.Revision}" : channel == "stable" ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : $"{ver.Major}.{ver.Minor}.{ver.Build}-dev";
     public IDialogs? Dialogs { get; set; }
     public event Action? SeriesChanged;
     /// The installer of an update was started: the app must close so that it can replace the files.
@@ -121,7 +125,10 @@ public sealed class MainVM : Obs
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off"), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
-        _conn.AttemptStarted += n => _reporter.BeginAttempt(n);
+        // an attempt the supervisor started after leaving a failed line keeps that failure on screen (its verdict still arrives); a person's own connect clears it
+        _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
+        _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
+        _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } };
         if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
@@ -863,7 +870,7 @@ public sealed class MainVM : Obs
     /// The wait of a silent fresh line as the person set it (the toast names it); the default is the app's own 5 s.
     public static int FreshSecondsForToast { get; set; } = 5;
     public static string SwitchToastText(string why, string toName) =>
-        why.StartsWith("линия молчит") ? $"Линия не ответила за {Math.Clamp(FreshSecondsForToast, 2, 30)} с. Подключаюсь к «{toName}»" : why == "сервер не поднимается" ? $"Сервер не поднялся. Подключаюсь к «{toName}»" : "Переключено на «" + toName + "»";
+        why.StartsWith("линия молчит") ? $"Линия не ответила за {Math.Clamp(FreshSecondsForToast, 2, 30)} с. Подключаюсь к «{toName}»" : why == "сервер не поднимается" ? $"Сервер не ответил. Подключаюсь к «{toName}»" : "Переключено на «" + toName + "»";
     /// Screenshot runs only: the toast of a silent line left.
     public void PreviewLeftLineToast(string toName) => ShowToast(SwitchToastText("линия молчит: нет ответа через туннель", toName));
 
@@ -882,10 +889,50 @@ public sealed class MainVM : Obs
     // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
     FailureReport? _failure;
     /// Screenshot runs only: the failure block of the dashboard (text, «Отправить отчёт», «Проверить соединение») drawn with a sample sentence, to see its layout.
-    public void PreviewFailure() => SetFailure(new FailureReport(1, false, "Сервер не отвечает на порту 443: путь закрыт между вами и сервером.", null, SendStatus.Available));
-    void SetFailure(FailureReport? f) { _failure = f; Raise(nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
-    bool FailureShown => _failure is not null && _state == ConnState.Off;
-    public string DiagnosisText => !FailureShown ? "" : _failure!.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "";
+    public void PreviewFailure()
+    {
+        var ok = DateTime.Now.AddMinutes(-9); var lost = DateTime.Now.AddMinutes(-3);
+        PutLineResult(new LineResult("NL Amsterdam · VLESS Reality", ok.ToString("HH:mm"), "работает", "подключено", ok));
+        PutLineResult(new LineResult("DE Frankfurt · Hysteria2", lost.ToString("HH:mm"), "у вас", "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.", lost));
+        const string line = "GB 4uka · VLESS gRPC · TLS · V5"; var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED");
+        SetFailure(new FailureReport(1, false, null, null, SendStatus.Available, line, FailureNotice.Of(line, facts, new Dictionary<string, Check>(), null)));   // the neutral line first
+        // then vpnbot's verdict replaces it (a sample sentence of the service's wording; the real one comes in the reply to the report)
+        SetFailure(new FailureReport(1, false, null, null, SendStatus.Sent, line, FailureNotice.Of(line, facts, new Dictionary<string, Check>(), "Сервер не отвечает на порту 443: путь закрыт между вами и сервером.")));
+    }
+    int _autoSwitchPending;
+    string _lastNoticeToast = "";
+    /// The cause goes to the notifications at the top right as well (owner 2026-12-03): the neutral line when the line fails, then vpnbot's full error when its verdict replaces it; the same text is not repeated.
+    void ToastNotice(FailureReport? f)
+    {
+        if (f?.Notice is not { Code: not FailureNotice.None } n || n.Text == _lastNoticeToast) return; _lastNoticeToast = n.Text;
+        ShowToast(n.Text, level: n.Code is FailureNotice.ServerSilent ? "warning" : "error");
+    }
+    void SetFailure(FailureReport? f) { _failure = f; NoteLineResult(f); ToastNotice(f); Raise(nameof(RecentLines), nameof(HasRecentLines), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
+    /// Shown while the app is off AND while it already tries the next line (owner order 2026-12-03: the person sees what broke during the switch, not only after it).
+    bool FailureShown => _failure is not null && _state is ConnState.Off or ConnState.Connecting;
+    /// The cause in plain words (`FailureNotice`: the local causes at once, otherwise «сервер не ответил, проверяем» until vpnbot's verdict replaces it), and what the app does next.
+    public string DiagnosisText
+    {
+        get
+        {
+            if (!FailureShown) return "";
+            var text = _failure!.Notice?.Text ?? (_failure.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "");
+            return _state == ConnState.Connecting && CurrentServer is { } next && next.Name != _failure.Line ? text + $"\nПодключаюсь к «{next.Name}»." : text;
+        }
+    }
+
+    // ---------- the last result of each line tried (owner order 2026-12-03: «your internet / this server / our side» at a glance) ----------
+    public sealed record LineResult(string Name, string When, string Side, string Text, DateTime At);
+    readonly List<LineResult> _lineResults = new(); const int LineResultsKept = 6;
+    public IReadOnlyList<LineResult> RecentLines { get { lock (_lineResults) return _lineResults.OrderByDescending(r => r.At).ToList(); } }
+    public bool HasRecentLines { get { lock (_lineResults) return _lineResults.Any(r => r.Side != "работает"); } }
+    static string SideOf(string code) => code switch { FailureNotice.NoInternet => "у вас", FailureNotice.CoreFailed => "приложение", FailureNotice.KeyRefused => "ключ", FailureNotice.Verdict => "разбор сервиса", _ => "сервер" };
+    void NoteLineResult(FailureReport? f)
+    {
+        if (f?.Notice is not { } n || f.Line.Length == 0) return; var prefix = $"«{f.Line}»: "; var text = n.Text.StartsWith(prefix, StringComparison.Ordinal) ? n.Text[prefix.Length..] : n.Text;
+        PutLineResult(new LineResult(f.Line, DateTime.Now.ToString("HH:mm"), SideOf(n.Code), text, DateTime.Now));
+    }
+    void PutLineResult(LineResult r) { lock (_lineResults) { _lineResults.RemoveAll(x => x.Name == r.Name); _lineResults.Add(r); while (_lineResults.Count > LineResultsKept) _lineResults.Remove(_lineResults.MinBy(x => x.At)!); } Raise(nameof(RecentLines), nameof(HasRecentLines)); }
     public bool HasDiagnosis => DiagnosisText.Length > 0;
     public bool ShowReportButton => FailureShown && _failure!.Status is SendStatus.Available or SendStatus.Sending or SendStatus.Queued;
     public string ReportButtonText => FailureShown && _failure!.Status == SendStatus.Sending ? "Отправляем…" : "Отправить отчёт";
@@ -1097,6 +1144,8 @@ public sealed class MainVM : Obs
     void OnLinkState(LinkState s)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "OnLinkState (смена состояния соединения)", detailMs: 15);
         State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
+        if (s == LinkState.On && CurrentServer is { } working) PutLineResult(new LineResult(working.Name, DateTime.Now.ToString("HH:mm"), "работает", "подключено", DateTime.Now));
+        Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         if (s != LinkState.On) ClearFlows();
         Raise(nameof(TrayTitle), nameof(TraySub));

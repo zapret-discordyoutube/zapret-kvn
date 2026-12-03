@@ -24,7 +24,8 @@ public sealed record AttemptRecord(string ServerId, string Product, Outcome Outc
     public LineFacts LineOrEmpty => Line ?? new LineFacts();
     public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails();
     public IReadOnlyList<(string Probe, Check Check)> ChecksOrEmpty => Checks ?? Array.Empty<(string, Check)>();
-    public int Schema => Carrier.Length > 0 ? ReportContract.Schema : ReportContract.LegacySchema;
+    /// Schema 4 (vpnbot 2026-12-03) carries the reports v4 fields; a live schema never changes, so every report goes as 4 once they are live.
+    public int Schema => Carrier.Length > 0 ? (ReportChecks.V4Live ? ReportContract.SchemaV4 : ReportContract.Schema) : ReportContract.LegacySchema;
 }
 
 public sealed record ServerVerdict(string Detail, string Level, string Confidence, string Text);
@@ -34,7 +35,7 @@ public enum SendAction { Remove, Drop, KeepAndStop, TryOtherPath }
 /// `client_reports/contract.py` admits, because one field outside it refuses the whole batch).
 public static class ReportContract
 {
-    public const int Schema = 3, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
+    public const int Schema = 3, SchemaV4 = 4, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
     public const long MaxElapsedMs = 600_000, MaxAgeMs = 7L * 24 * 3600 * 1000;
     const long FreshnessMarginMs = 3600 * 1000, ClockAheadMs = 5 * 60 * 1000;
     /// A catalogue product word as the zapret-server-ids header names it. The app keeps no product list (vpnbot coordinator 2026-12-03, owner rules «one protocol list» and «a new protocol added quickly»): the header's word goes
@@ -169,6 +170,7 @@ public static class ReportContract
     public static JsonObject LineJson(LineFacts l)
     {
         var o = new JsonObject(); if (l.KeyFp.Length > 0) o["key_fp"] = l.KeyFp; if (l.IpFamily.Length > 0) o["ip_family"] = l.IpFamily; if (l.PrevReportId.Length > 0) o["prev_report_id"] = l.PrevReportId; if (l.CoreErr.Length > 0) o["core_err"] = l.CoreErr;
+        if (l.Notice.Length > 0) o["notice"] = l.Notice; if (l.NoticeStage.Length > 0) o["notice_stage"] = l.NoticeStage;
         return o;
     }
 
@@ -334,7 +336,7 @@ public static class ReportContract
             line["c"] = r.Carrier; if (r.CoreCode.Length > 0) line["k"] = r.CoreCode;
             if (r.ChecksOrEmpty.Count > 0) { var q = new JsonObject(); foreach (var (probe, check) in r.ChecksOrEmpty) q[probe] = CheckJson(check); line["q"] = q; }
             if (r.Complete is not null) line["z"] = r.Complete;
-            var l = r.LineOrEmpty; if (!l.IsEmpty) line["l"] = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr };
+            var l = r.LineOrEmpty; if (!l.IsEmpty) line["l"] = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr, ["no"] = l.Notice, ["ns"] = l.NoticeStage };
         }
         return PyJson.Dumps(line, ensureAscii: true);
     }
@@ -363,7 +365,7 @@ public static class ReportContract
     static LineFacts? LineFrom(JsonNode? node)
     {
         if (node is not JsonObject o) return null; string S(string k) => Plain(o[k]) as string ?? "";
-        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce")); return l.IsEmpty ? null : l;
+        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce"), S("no"), S("ns")); return l.IsEmpty ? null : l;
     }
 
     static string PyStr(JsonObject data, string key)
