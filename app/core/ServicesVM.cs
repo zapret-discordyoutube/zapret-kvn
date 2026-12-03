@@ -57,7 +57,9 @@ public sealed class ServicesVM : Obs
         Refresh();
     }
 
-    string NameOf(string id) => _servers().FirstOrDefault(s => s.StoredId == id)?.Name is { Length: > 0 } n ? n : id;
+    /// The server list; empty while the main window is still being built (the list is made after this page, and a saved pin used to crash every start on null, 0.9.2-0.9.9).
+    IReadOnlyList<ServerItem> Servers => _servers() ?? Array.Empty<ServerItem>();
+    string NameOf(string id) => Servers.FirstOrDefault(s => s.StoredId == id)?.Name is { Length: > 0 } n ? n : id;
 
     /// Reads the ticks from the active config and the servers from the pins and the running slots.
     public void Refresh()
@@ -93,7 +95,7 @@ public sealed class ServicesVM : Obs
         if (_dialogs() is not { } dialogs) return;
         var vm = new ServicePickVM { Hint = $"Сервер для «{row.Title}». Подойдут серверы со своим ядром: Hysteria2, VLESS, VMess, Trojan, Shadowsocks, NaiveProxy и другие. WireGuard и AmneziaWG для сервисов пока не поддерживаются." };
         var current = _getPins().GetValueOrDefault(row.Id) ?? "";
-        foreach (var s in _servers().Where(x => x.SlotCapable).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping))
+        foreach (var s in Servers.Where(x => x.SlotCapable).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping))
             vm.Items.Add(new PickItem { Id = s.StoredId, Name = s.Name, Group = s.Group, Proto = s.Proto, PingText = s.PingText, SpeedText = s.SpeedText });
         vm.Selected = vm.Items.FirstOrDefault(i => i.Id == current);
         if (!await dialogs.Edit($"Сервер для «{row.Title}»", vm, "Закрепить") || vm.Selected is null) return;

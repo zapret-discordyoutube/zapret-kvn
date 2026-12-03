@@ -1438,6 +1438,7 @@ public sealed class MainVM : Obs
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
         Selected = null; _selRow = null; RefreshFilterOptions(); Rebuild();
+        Services?.Refresh();   // the Services page names its pinned servers from this list: it was built before the list existed
     }
 
     // ---------- subscriptions ----------

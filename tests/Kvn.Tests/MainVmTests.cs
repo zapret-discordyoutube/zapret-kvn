@@ -294,3 +294,25 @@ public class RecentEventsTests
         finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }
 }
+
+/// A saved service pin at start (field crash 0.9.2-0.9.9, 2026-12-03: «System.ArgumentNullException (Parameter 'source') at ServicesVM.NameOf ← Refresh ← MainVM..ctor», the app closed at every start; the pin came with the old app's settings):
+/// the main window builds the Services page BEFORE its server list exists, so the page must name a pinned server without the list and name it properly once the list is there.
+public class ServicesPinAtStartTests
+{
+    [Fact]
+    public async Task A_saved_pin_does_not_crash_the_page_built_before_the_server_list_and_the_name_appears_once_the_list_is_there()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-pin-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); var paths = new Kvn.Services.AppPaths(d, Path.Combine(d, "data"));
+        try
+        {
+            await using var conn = new Kvn.Services.ConnectionService(paths) { ApplySystemProxy = false };
+            var slots = new Kvn.Services.SlotController(conn, new Kvn.Services.RoutingConfig(paths), () => Array.Empty<Kvn.Services.SlotCandidate>(), _ => { });
+            var pins = new Dictionary<string, string> { ["youtube"] = "node-1" }; List<ServerItem>? list = null;   // MainVM: `() => All` while All is still null
+            var page = new ServicesVM(slots, conn, () => null, () => list!, () => pins, p => pins = p, _ => { }, (_, _, _) => { }, a => a(), () => Task.CompletedTask);
+            var row = page.Rows.Single(r => r.Id == "youtube"); Assert.True(row.Pinned); Assert.Equal("Закреплён: node-1", row.ServerText);
+            list = new List<ServerItem> { new() { StoredId = "node-1", Name = "Сервер из подписки" } }; page.Refresh();
+            Assert.Equal("Закреплён: Сервер из подписки", row.ServerText);
+        }
+        finally { try { Directory.Delete(d, true); } catch (IOException) { } }
+    }
+}
