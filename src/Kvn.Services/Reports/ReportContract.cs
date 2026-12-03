@@ -36,7 +36,12 @@ public static class ReportContract
     public const int Schema = 3, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
     public const long MaxElapsedMs = 600_000, MaxAgeMs = 7L * 24 * 3600 * 1000;
     const long FreshnessMarginMs = 3600 * 1000, ClockAheadMs = 5 * 60 * 1000;
-    public static readonly HashSet<string> Products = new() { "awg", "hysteria2", "mtproto", "vless", "wireguard" };
+    /// A catalogue product word as the zapret-server-ids header names it. The app keeps no product list (vpnbot coordinator 2026-12-03, owner rules «one protocol list» and «a new protocol added quickly»): the header's word goes
+    /// into the report as given and vpnbot checks it against its catalogue at ingest. A fixed list here dropped every NaiveProxy entry, so no report of ours ever named a Naive server.
+    public static bool IsProduct(string? value) => value is not null && Full(ProductRe, value);
+    static readonly Regex ProductRe = new("^[a-z0-9]{1,16}$", RegexOptions.Compiled);
+    /// The products <see cref="ProductsForScheme"/> can name; an entry of any other product is passed through unchecked.
+    public static readonly HashSet<string> MappedProducts = new() { "vless", "hysteria2", "naive", "wireguard", "awg" };
     public static readonly string[] Steps = { "resolve", "connect", "handshake", "auth", "tunnel", "request" };
     public const string SentDirect = "direct", SentTunnel = "tunnel", ServerIdsHeader = "zapret-server-ids";
     static readonly Regex InstallId = new("^[0-9a-f]{32}$", RegexOptions.Compiled), ReportIdRe = new("^[0-9a-f]{32}$", RegexOptions.Compiled), RelayKey = new("^[0-9a-f]{10}$", RegexOptions.Compiled), ServerIdRe = new("^[a-z0-9_-]{1,64}$", RegexOptions.Compiled),
@@ -99,7 +104,7 @@ public static class ReportContract
 
     public static bool IsValid(AttemptRecord r)
     {
-        bool ours = Full(ServerIdRe, r.ServerId) && Products.Contains(r.Product);
+        bool ours = Full(ServerIdRe, r.ServerId) && IsProduct(r.Product);
         if (r.Foreign is null && !ours) return false;
         if (r.Foreign is not null && (r.ServerId.Length > 0 || r.Product.Length > 0 || !IsValidForeign(r.Foreign))) return false;
         if (!DetailsEqual(r.DetailsOrEmpty, Cleaned(r.DetailsOrEmpty))) return false;
@@ -238,7 +243,7 @@ public static class ReportContract
     /// skips it instead of counting the relay attempt against the target. Every other shape is skipped.
     static ServerRef? ServerIdEntry(JsonObject entry)
     {
-        if (Plain(entry["product"]) is not string product || !Products.Contains(product)) return null;
+        if (Plain(entry["product"]) is not string product || !IsProduct(product)) return null;   // any product word: vpnbot checks it at ingest
         if (entry.ContainsKey("server_id"))
         {
             if (entry.ContainsKey("relay_of") || entry.ContainsKey("via")) return null;
@@ -253,6 +258,7 @@ public static class ReportContract
         var v = (scheme ?? "").Trim().ToLowerInvariant();
         if (v is "vless" or "trojan" or "ss" or "shadowsocks" or "vmess") return new() { "vless" };   // the VLESS product's subscription also carries Trojan/Shadowsocks/VMess lines
         if (v is "hysteria2" or "hy2") return new() { "hysteria2" };
+        if (v is "naive" or "naive+https" or "naive+quic") return new() { "naive" };
         if (v is "wireguard" or "awg" or "amneziawg" or "wg") return new() { "wireguard", "awg" };
         return new();
     }

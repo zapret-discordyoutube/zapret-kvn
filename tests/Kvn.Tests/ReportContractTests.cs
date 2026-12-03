@@ -122,4 +122,17 @@ public class ReportContractTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+
+    [Fact]
+    public void A_product_the_app_has_never_seen_goes_into_the_report_as_the_header_names_it_naive_included()
+    {
+        // the header as vpnbot's subscription_core/server_ids.py encodes it: unpadded base64url of zlib JSON {name: {server_id, product}}; vpnbot sends product "naive" for every /naive/ line
+        var json = Encoding.UTF8.GetBytes("{\"Hipnl Naive\": {\"server_id\": \"hipnl\", \"product\": \"naive\"}, \"Hipnl AWG\": {\"server_id\": \"hipnl\", \"product\": \"awg3\"}, \"Later\": {\"server_id\": \"x1\", \"product\": \"newproto\"}, \"Bad\": {\"server_id\": \"x2\", \"product\": \"New Proto\"}}");
+        using var packed = new MemoryStream(); using (var z = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true)) z.Write(json);
+        var map = ReportContract.ParseServerIds(Convert.ToBase64String(packed.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+        Assert.Equal(new[] { "Hipnl AWG", "Hipnl Naive", "Later" }, map.Keys.OrderBy(k => k, StringComparer.Ordinal));   // only the shape is checked: «New Proto» is not a product word
+        Assert.Equal(("hipnl", "naive"), (map["Hipnl Naive"].ServerId, map["Hipnl Naive"].Product)); Assert.Equal("awg3", map["Hipnl AWG"].Product); Assert.Equal("newproto", map["Later"].Product);
+        Assert.Equal(new[] { "naive" }, ReportContract.ProductsForScheme("naive"));
+        Assert.True(ReportContract.IsProduct("newproto")); Assert.False(ReportContract.IsProduct("New Proto")); Assert.False(ReportContract.IsProduct(""));
+    }
 }

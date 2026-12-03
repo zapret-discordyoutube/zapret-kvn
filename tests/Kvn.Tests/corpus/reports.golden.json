@@ -1365,7 +1365,7 @@
   {
    "rec": {
     "server_id": "srv-1",
-    "product": "other",
+    "product": "Other product",
     "outcome": "connected",
     "failed_step": "",
     "detail": "",
@@ -1400,7 +1400,7 @@
   {
    "rec": {
     "server_id": "srv-1",
-    "product": "other",
+    "product": "Other product",
     "outcome": "failed",
     "failed_step": "",
     "detail": "",
@@ -1454,7 +1454,7 @@
   {
    "rec": {
     "server_id": "srv-1",
-    "product": "other",
+    "product": "Other product",
     "outcome": "failed",
     "failed_step": "connect",
     "detail": "timeout",
@@ -1489,7 +1489,7 @@
   {
    "rec": {
     "server_id": "",
-    "product": "other",
+    "product": "Other product",
     "outcome": "connected",
     "failed_step": "",
     "detail": "",
@@ -12246,6 +12246,11 @@
      "srv-ru",
      "awg",
      ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
+     ""
     ]
    }
   },
@@ -12270,6 +12275,11 @@
     "Имя": [
      "srv-ru",
      "awg",
+     ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
      ""
     ]
    }
@@ -12300,6 +12310,11 @@
      "srv-ru",
      "awg",
      ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
+     ""
     ]
    }
   },
@@ -12328,6 +12343,11 @@
     "Имя": [
      "srv-ru",
      "awg",
+     ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
      ""
     ]
    }
@@ -16883,6 +16903,11 @@
      "srv-ru",
      "awg",
      ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
+     ""
     ]
    }
   },
@@ -16908,6 +16933,11 @@
      "srv-ru",
      "awg",
      ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
+     ""
     ]
    }
   },
@@ -16932,6 +16962,11 @@
     "Имя": [
      "srv-ru",
      "awg",
+     ""
+    ],
+    "Bad2": [
+     "srv-b",
+     "ftp",
      ""
     ]
    }

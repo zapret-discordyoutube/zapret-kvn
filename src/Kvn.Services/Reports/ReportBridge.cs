@@ -25,8 +25,9 @@ public static class ReportBridge
     public static ServerRef? ServerRefFor(StoredServer node, IEnumerable<StoredSubscription> subscriptions)
     {
         if (node.SubscriptionId.Length == 0) return null; var sub = subscriptions.FirstOrDefault(s => s.Id == node.SubscriptionId); if (sub is null || !sub.Service) return null;
-        if (!sub.ServerIds.TryGetValue(node.ProviderName, out var entry)) return null; var products = ReportContract.ProductsForScheme(node.Scheme);
-        return products.Contains(entry.Product) ? entry : null;
+        if (!sub.ServerIds.TryGetValue(node.ProviderName, out var entry)) return null;
+        // a product the scheme map knows must fit the line's scheme; a product the app has never seen is taken as the header names it (vpnbot checks it at ingest, so a new product reports with no release)
+        return !ReportContract.MappedProducts.Contains(entry.Product) || ReportContract.ProductsForScheme(node.Scheme).Contains(entry.Product) ? entry : null;
     }
 
     /// The server of a node as a path-check target: address, port, TLS name, whether TLS, whether UDP.
