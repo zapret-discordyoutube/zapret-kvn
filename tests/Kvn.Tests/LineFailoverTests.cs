@@ -80,7 +80,7 @@ public class SwitchToastTests
 {
     [Theory]
     [InlineData("линия молчит: нет ответа через туннель", "Hipofinki · Rufristal", "Линия не ответила за 5 с. Подключаюсь к «Hipofinki · Rufristal»")]
-    [InlineData("сервер не поднимается", "Tinaveve · Timentry", "Сервер не поднялся. Подключаюсь к «Tinaveve · Timentry»")]
+    [InlineData("сервер не поднимается", "Tinaveve · Timentry", "Сервер не ответил. Подключаюсь к «Tinaveve · Timentry»")]
     [InlineData("умная проверка скорости", "Hipolyak · VLESS WS · TLS · V22", "Переключено на «Hipolyak · VLESS WS · TLS · V22»")]
     public void The_person_is_told_why_the_app_left_a_line_with_the_real_names_of_the_rows(string why, string name, string expected) => Assert.Equal(expected, Kvn.Core.MainVM.SwitchToastText(why, name));
 }
