@@ -13,6 +13,7 @@
   <ItemGroup>
     <None Include="corpus\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\app\assets\templates\sing-box\default.json" Link="shipped\default.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\always-proxy-domains.json" Link="shipped\always-proxy-domains.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="share_peer.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
