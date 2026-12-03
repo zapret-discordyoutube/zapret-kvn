@@ -7,6 +7,7 @@ namespace Kvn.Tests;
 
 /// Owner 2026-12-02: "NaiveProxy servers lose the connection on the Windows client in TUN mode, the user reconnects constantly". A REAL TUN on win10 carried by the real Naive test key that answers (never printed), held for
 /// 100 seconds under steady traffic: one request every 5 s that only the TUN can carry (no proxy), the session's state and the helper's own log lines recorded. A drop shows as a failed request, a state change or a core exit.
+[Collection("RealCores")]
 public class RealNaiveTunTests
 {
     [RealTunFact]

@@ -6,6 +6,7 @@ namespace Kvn.Tests;
 
 /// The optional login and password on the local SOCKS5/HTTP ports (owner 2026-12-02). Planner on the real template and a real node; then a REAL session on the real cores: the user-facing ports refuse without the password and
 /// carry with it, and the app's own checks keep working through the loopback ports that need none.
+[Collection("RealCores")]
 public class ProxyAuthTests
 {
     static PlanNode RealVless() => PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "auth-vless");

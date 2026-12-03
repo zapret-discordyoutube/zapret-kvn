@@ -7,6 +7,7 @@ namespace Kvn.Tests;
 /// Android's finding (2026-12-02): a fixed cost of about 80 KB per server because sing-box builds one Xray instance per VLESS/VMess/Trojan outbound. Does the Windows connection pay the same? A REAL session in proxy mode is started
 /// twice on the real subscription, once with a pool of one server and once with every real server in the pool; the private bytes of sing-box.exe and xray.exe of THAT session are read after the connect has settled. The test measures
 /// and writes the numbers to the timings log; it only fails when a core does not start or the cost per server is absurd (more than 1 MB per server), so it is a measurement, not a guess.
+[Collection("RealCores")]
 public class RealMemoryTests
 {
     static long PrivateBytes(string dir, string name) => Process.GetProcessesByName(name).Where(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } }).Sum(p => { p.Refresh(); return p.PrivateMemorySize64; });

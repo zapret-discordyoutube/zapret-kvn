@@ -24,6 +24,7 @@ public sealed class RealNaiveSlotFactAttribute : FactAttribute
 
 /// NaiveProxy as a service slot on Windows (owner 2026-12-03: parity with Android 0.6.85): the Services page offers it, the plan puts a `naive.exe` of its own behind the slot's loopback relay, the slot's DNS answers IPv4 only,
 /// and a real `naive.exe` started the way the session starts it carries a real HTTPS request. Every test reads a real key; none builds a key by hand.
+[Collection("RealCores")]
 public class NaiveSlotTests
 {
     const int SlotKeyIndex = 0;
