@@ -228,8 +228,10 @@ public class PathTestTests
     {
         var (host, port, secrets) = RealNaiveHost()!.Value; var dir = Path.Combine(Path.GetTempPath(), "kvn-pt-" + Guid.NewGuid().ToString("N")[..8]);
         using var job = new JobObject(); var probe = new NaiveClientProbe(Path.Combine(RealCoreFactAttribute.CoreDir, "naive.exe"), job, runtimeDirectory: dir);
-        var attempt = await probe.AttemptAsync(new PathTarget("r1", host, port, Kind: "naive"), default);
-        Assert.True(attempt.Outcome.Answered(), $"{attempt.Outcome.Ident()} {attempt.Detail}");
+        // a live server on the internet: one silent moment of IT (no answer within the probe's deadline) is not a defect of the client, so up to three attempts, a pause between; one real answer is required
+        var tries = new List<string>(); var attempt = await probe.AttemptAsync(new PathTarget("r1", host, port, Kind: "naive"), default);
+        for (int i = 1; i < 3 && !attempt.Outcome.Answered(); i++) { tries.Add($"{attempt.Outcome.Ident()} {attempt.Detail}"); await Task.Delay(TimeSpan.FromSeconds(5)); attempt = await probe.AttemptAsync(new PathTarget("r1", host, port, Kind: "naive"), default); }
+        Assert.True(attempt.Outcome.Answered(), $"{attempt.Outcome.Ident()} {attempt.Detail} (earlier tries: {string.Join(" | ", tries)})");
         foreach (var secret in secrets) Assert.DoesNotContain(secret, attempt.Detail);
         Assert.Empty(Directory.Exists(dir) ? Directory.GetFiles(dir) : Array.Empty<string>()); try { Directory.Delete(dir, true); } catch (IOException) { }
     }
