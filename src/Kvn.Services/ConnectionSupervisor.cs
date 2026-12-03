@@ -73,6 +73,7 @@ public sealed class ConnectionSupervisor : IDisposable
                     }
                     catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
                     {
+                        await RefreshAfterFailureAsync(server, ct);
                         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
                         var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
@@ -84,6 +85,27 @@ public sealed class ConnectionSupervisor : IDisposable
             }
         }
         finally { _startLine = LineFailover.StartFallbackLines; }   // any other connect (a restart of the same line, a network change) keeps the full wait
+    }
+
+    /// A failed line's subscription is fetched again before the next line is picked (vpnbot coordinator 2026-12-03: apps kept dialling lines the service had deleted since their last fetch, 11 fails and 0 successes): lines the fresh
+    /// fetch no longer lists leave the list at once (the library's reconcile removes them), so they are never dialled again. At most once per subscription per `RefreshOnFailureEvery`, and skipped when it was fetched that recently anyway.
+    /// The switch waits for it at most `RefreshOnFailureWait` (fast failover stays fast; owner 2026-11-29): the fetch goes on in the background and its removals still apply.
+    public static readonly TimeSpan RefreshOnFailureEvery = TimeSpan.FromMinutes(10), RefreshOnFailureWait = TimeSpan.FromSeconds(3);
+    readonly Dictionary<string, DateTime> _refreshedOnFailure = new();
+
+    async Task RefreshAfterFailureAsync(StoredServer failed, CancellationToken ct)
+    {
+        var subId = failed.SubscriptionId; if (subId.Length == 0) return;
+        StoredSubscription? sub; lock (_lib.State) sub = _lib.State.Subscriptions.FirstOrDefault(x => x.Id == subId); if (sub is null) return;
+        if (sub.UpdatedAt is { } fetched && DateTime.Now - fetched < RefreshOnFailureEvery) return;
+        lock (_refreshedOnFailure) { if (_refreshedOnFailure.TryGetValue(subId, out var at) && DateTime.UtcNow - at < RefreshOnFailureEvery) return; _refreshedOnFailure[subId] = DateTime.UtcNow; }
+        int proxyPort = _conn.State == LinkState.On ? _conn.HttpPort : 0; var name = sub.Name;
+        var refresh = Task.Run(async () =>
+        {
+            try { var r = await _lib.UpdateSubscriptionAsync(subId, proxyPort, FetchMode.Auto, false, CancellationToken.None); Log?.Invoke($"[refresh-on-failure] «{name}»: {(r.Success ? $"обновлена после сбоя «{failed.Name}», убрано серверов: {r.Removed}" : "не обновилась: " + r.Message)}"); }
+            catch (Exception e) { Log?.Invoke($"[refresh-on-failure] «{name}»: не обновилась: {e.GetType().Name}"); }
+        });
+        try { await refresh.WaitAsync(RefreshOnFailureWait, ct); } catch (TimeoutException) { Log?.Invoke($"[refresh-on-failure] «{name}»: обновление идёт дольше {RefreshOnFailureWait.TotalSeconds:0} с, переключаюсь, не дожидаясь"); }
     }
 
     /// How often the same line is started again when a core could not bind a local port.
@@ -203,6 +225,7 @@ public sealed class ConnectionSupervisor : IDisposable
     async Task SwitchNextLocked(string reason, bool ignoreHold = false)
     {
         var s = _settings();
+        if (s.AutoSwitch && s.AutoReconnect && !(_manualHold && !ignoreHold) && _lastTarget is { } failed) await RefreshAfterFailureAsync(failed, _cts.Token);
         if (!s.AutoSwitch || !s.AutoReconnect || (_manualHold && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
