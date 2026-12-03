@@ -29,6 +29,7 @@ public static class SlotPlanner
             return outbound;
         }));
         plans = SlotRuntime.Plan(config, servers, mainNodeId, providerTags, ProviderTag, Allocate, prefix => env.LoopbackCredentials(prefix, 24), helpersAllowed);
+        foreach (var p in plans) if (p.Helper?.Core == ProtocolCore.Naive) SlotRuntime.ForceIpv4Dns(config, p.SlotId);
         SlotRuntime.EnsureHelperDirectRoutes(config, plans, helperExecutable);
         plan["slot_plans"] = new JsonArray(plans.Select(p => (JsonNode?)new JsonObject { ["slot"] = p.SlotId, ["member"] = p.MemberTag, ["server"] = p.ServerId, ["helper"] = p.Helper?.Core.ToString(), ["note"] = p.Note }).ToArray());
         return plans;

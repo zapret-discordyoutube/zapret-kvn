@@ -96,8 +96,8 @@ public sealed class ServerItem : Obs
     public string CurrentMark => _cur ? "●" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";
-    /// A server a service may use: AmneziaWG and NaiveProxy have no helper for services yet.
-    public bool SlotCapable => Core is not ("amnezia" or "naive" or "Amnezia" or "Naive");
+    /// A server a service may use: AmneziaWG has no helper for services yet (NaiveProxy has had one since 0.9.7).
+    public bool SlotCapable => Core is not ("amnezia" or "Amnezia");
     public string StoredId { get; set; } = "";
     public bool Manual { get; set; }
     public string LinkText { get; set; } = "";

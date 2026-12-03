@@ -31,7 +31,7 @@ public sealed class PickItem
     public string Id { get; init; } = ""; public string Name { get; init; } = ""; public string Group { get; init; } = ""; public string Proto { get; init; } = ""; public string PingText { get; init; } = ""; public string SpeedText { get; init; } = "";
 }
 
-/// The picker dialog: servers that can carry a service (AWG and NaiveProxy have no helper for it yet).
+/// The picker dialog: servers that can carry a service (AWG has no helper for it yet; NaiveProxy has its own naive.exe per service).
 public sealed class ServicePickVM : Obs
 {
     PickItem? _sel;
@@ -91,7 +91,7 @@ public sealed class ServicesVM : Obs
     internal async void Pick(ServiceRow row)
     {
         if (_dialogs() is not { } dialogs) return;
-        var vm = new ServicePickVM { Hint = $"Сервер для «{row.Title}». Подойдут серверы со своим ядром: Hysteria2, VLESS, VMess, Trojan, Shadowsocks и другие. WireGuard, AmneziaWG и NaiveProxy для сервисов пока не поддерживаются." };
+        var vm = new ServicePickVM { Hint = $"Сервер для «{row.Title}». Подойдут серверы со своим ядром: Hysteria2, VLESS, VMess, Trojan, Shadowsocks, NaiveProxy и другие. WireGuard и AmneziaWG для сервисов пока не поддерживаются." };
         var current = _getPins().GetValueOrDefault(row.Id) ?? "";
         foreach (var s in _servers().Where(x => x.SlotCapable).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping))
             vm.Items.Add(new PickItem { Id = s.StoredId, Name = s.Name, Group = s.Group, Proto = s.Proto, PingText = s.PingText, SpeedText = s.SpeedText });

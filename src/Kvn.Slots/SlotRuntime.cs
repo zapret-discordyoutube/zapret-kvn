@@ -24,6 +24,26 @@ public sealed record SlotServer(SlotNode Node, Func<string, JsonObject> BuildNat
 /// `zapret-slot-relay-<id>`, and behind it that core's own process (owner 2026-11-16: «one per server»). AWG slots are not supported yet: the slot follows the main server and says why.
 public static class SlotRuntime
 {
+    /// The file-name stem of a slot helper's own executable copy (`<name>-slot-<id>.exe`): the same word in the process, the config file and the direct route rule.
+    public static string HelperCoreName(ProtocolCore core) => core switch { ProtocolCore.Hysteria => "hysteria", ProtocolCore.Naive => "naive", _ => "xray" };
+
+    /// The DNS rules of one slot (`zapret-slot-dns-<id>`) of a runtime config.
+    static IEnumerable<JsonObject> SlotDnsRules(JsonObject runtimeConfig, string slotId) =>
+        (runtimeConfig["dns"] as JsonObject)?["rules"] is JsonArray rules ? rules.OfType<JsonObject>().Where(r => Str(r["server"]) == SlotConfig.DnsTag(slotId)) : Enumerable.Empty<JsonObject>();
+
+    /// NaiveProxy exits refuse IPv6 destinations (the CONNECT is answered 200 and then closed), and a slot cannot restart to IPv4 the way the main connection does (its server moves without a restart): the DNS rules of a slot
+    /// whose server is a Naive key never hand out AAAA answers. A rule that already says `ipv4_only` is left as it is. Returns the number of rules changed.
+    public static int ForceIpv4Dns(JsonObject runtimeConfig, string slotId)
+    {
+        int changed = 0;
+        foreach (var rule in SlotDnsRules(runtimeConfig, slotId)) if (!string.Equals(Str(rule["strategy"]), "ipv4_only", StringComparison.OrdinalIgnoreCase)) { rule["strategy"] = "ipv4_only"; changed++; }
+        return changed;
+    }
+
+    /// True when every DNS rule of every given slot already answers IPv4 only: a Naive server may then be moved into those slots without a restart.
+    public static bool SlotsAnswerIpv4Only(JsonObject runtimeConfig, IEnumerable<string> slotIds) =>
+        slotIds.All(id => { var rules = SlotDnsRules(runtimeConfig, id).ToList(); return rules.Count > 0 && rules.All(r => string.Equals(Str(r["strategy"]), "ipv4_only", StringComparison.OrdinalIgnoreCase)); });
+
     public const string RelayPrefix = "zapret-slot-relay-", OutPrefix = "zapret-slot-out-", Loopback = "127.0.0.1";
     /// The helper would dial its server outside sing-box and show the address to the provider (WARP entry, proxy mode).
     public const string HelperFollowsMain = "вход через WARP: в режиме «Прокси» сервер этого сервиса идёт мимо sing-box, сервис использует основной сервер";
@@ -84,7 +104,7 @@ public static class SlotRuntime
                 ReplaceOrAppend(outbounds, native);
                 return new SlotRuntimePlan(slotId, tag, ServerId: node.Id);
             }
-            case ProtocolCore.Hysteria or ProtocolCore.Xray:
+            case ProtocolCore.Hysteria or ProtocolCore.Xray or ProtocolCore.Naive:
                 if (!helpersAllowed) return new SlotRuntimePlan(slotId, SlotConfig.ProxyTag, Note: HelperFollowsMain, ServerId: node.Id);
                 return new SlotRuntimePlan(slotId, relay.Tag, relay.Helper(node.Core, node.Id), ServerId: node.Id);
             default: return new SlotRuntimePlan(slotId, SlotConfig.ProxyTag, Note: "серверы AWG для отдельных сервисов пока не поддерживаются", ServerId: node.Id);

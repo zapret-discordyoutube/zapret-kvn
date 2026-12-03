@@ -95,20 +95,39 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         return target;
     }
 
-    /// The native core of a service slot behind its loopback relay (Hysteria2 or Xray). A helper is NOT watched like the main cores: a slot never fails the main connection. It lives in the session's job object and ends with it.
-    public async Task<ManagedProcess> StartSlotHelperAsync(Kvn.Domain.ProtocolCore core, string slotId, JsonObject config, int relayPort, CancellationToken ct)
+    /// The native core of a service slot behind its loopback relay (Hysteria2, Xray or NaiveProxy). A helper is NOT watched like the main cores: a slot never fails the main connection. It lives in the session's job object and ends with it.
+    /// `secrets`: values of the server's key that must never reach a log (the Naive key's secret and client id), on top of the credentials found inside the config.
+    public async Task<ManagedProcess> StartSlotHelperAsync(Kvn.Domain.ProtocolCore core, string slotId, JsonObject config, int relayPort, CancellationToken ct, IEnumerable<string>? secrets = null)
     {
         if (State != SessionState.Connected || _job is null) throw new InvalidOperationException("Сессия не запущена");
-        bool hysteria = core == Kvn.Domain.ProtocolCore.Hysteria; var coreName = hysteria ? "hysteria" : "xray";
-        CollectSecrets(config, _redactor);
-        var exe = PrepareHelperExe(hysteria ? bundle.Hysteria : bundle.Xray, coreName, slotId);
-        var cfg = Write($"{coreName}-slot-{slotId}.json", hysteria ? (await PinHysteriaServerAsync(config, ct)).Config : config);
-        var args = hysteria ? new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" } : new[] { "run", "-c", cfg };
+        var coreName = core switch { Kvn.Domain.ProtocolCore.Hysteria => "hysteria", Kvn.Domain.ProtocolCore.Naive => "naive", _ => "xray" };   // the same words as SlotRuntime.HelperCoreName (Cores does not reference Slots)
+        CollectSecrets(config, _redactor); if (secrets is not null) foreach (var s in secrets) if (!string.IsNullOrEmpty(s)) _redactor.Add(s);
+        var exe = PrepareHelperExe(core switch { Kvn.Domain.ProtocolCore.Hysteria => bundle.Hysteria, Kvn.Domain.ProtocolCore.Naive => bundle.Naive, _ => bundle.Xray }, coreName, slotId);
+        var cfg = Write($"{coreName}-slot-{slotId}.json", core switch { Kvn.Domain.ProtocolCore.Hysteria => (await PinHysteriaServerAsync(config, ct)).Config, Kvn.Domain.ProtocolCore.Naive => await PinNaiveSlotServerAsync(config, ct), _ => config });
+        var args = core switch { Kvn.Domain.ProtocolCore.Hysteria => new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" }, Kvn.Domain.ProtocolCore.Naive => new[] { cfg }, _ => new[] { "run", "-c", cfg } };
         var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
         process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
         try { await Readiness.WaitTcpAsync("127.0.0.1", relayPort, process.Exited, TimeSpan.FromSeconds(15), coreName, ct); }
         catch { await StopSlotHelperAsync(process); throw; }
+        finally { if (core == Kvn.Domain.ProtocolCore.Naive) { try { File.Delete(cfg); } catch (IOException) { } } }   // naive reads its config at launch; the file holds the key's secret, so it does not stay on the disk
         return process;
+    }
+
+    /// The Naive server of a slot is dialled at an IPv4 address from the trusted DNS (`host-resolver-rules`, Chromium's `MAP name ip` keeps the SNI and the certificate check): the exits of Naive keys have been seen to answer
+    /// an IPv6 CONNECT with 200 and then close it, and a slot cannot restart to IPv4 the way the main connection does. Nothing trusted (or no IPv4 address) leaves the name to naive itself.
+    async Task<JsonObject> PinNaiveSlotServerAsync(JsonObject config, CancellationToken ct)
+    {
+        var clean = (JsonObject)config.DeepClone(); clean.TryAdd("log", "");   // an empty path = the console: the manager reads errors from the pipe
+        if (dns is null || !Uri.TryCreate(clean["proxy"]?.ToString(), UriKind.Absolute, out var uri) || uri.HostNameType != UriHostNameType.Dns) return clean;
+        try
+        {
+            var resolved = await dns.ResolveAsync(uri.Host, ct: ct); if (resolved.Source == "system") return clean;
+            var v4 = ServerFamily.OrderAddresses(uri.Host, resolved.Addresses.Where(a => !a.Contains(':')).ToList(), false, ServerFamily.Memory).FirstOrDefault(); if (v4 is null) return clean;
+            clean["host-resolver-rules"] = $"MAP {uri.Host} {v4}";
+            Emit("log", $"[naive][stage=resolve] адрес сервера сервиса из доверенного DNS ({resolved.Source}), IPv4");
+        }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { }
+        return clean;
     }
 
     public async Task StopSlotHelperAsync(ManagedProcess process) { lock (_helpers) _helpers.Remove(process); await process.DisposeAsync(); }

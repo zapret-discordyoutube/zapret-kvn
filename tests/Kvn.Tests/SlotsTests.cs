@@ -96,7 +96,7 @@ public class SlotsTests
             }
             int port = 11820; var provider = ((JsonObject)s["provider"]!).ToDictionary(kv => kv.Key, kv => kv.Value!.ToString());
             var got = SlotRuntime.Plan(config, assignments, s["main"]?.ToString(), provider, "__app_nodes", () => port++, prefix => ($"u-{prefix}", $"p-{prefix}"), s["helpers_allowed"]!.GetValue<bool>());
-            SlotRuntime.EnsureHelperDirectRoutes(config, got, (core, slot) => $@"C:\\runtime\\slots\\{(core == ProtocolCore.Hysteria ? "hysteria" : "xray")}-slot-{slot}.exe");
+            SlotRuntime.EnsureHelperDirectRoutes(config, got, (core, slot) => $@"C:\\runtime\\slots\\{SlotRuntime.HelperCoreName(core)}-slot-{slot}.exe");
             Assert.True(JsonNode.DeepEquals(s["runtime"], config), "the runtime config differs from Python");
             var want = ((JsonArray)s["plans"]!).Cast<JsonObject>().ToList(); Assert.Equal(want.Count, got.Count);
             for (int i = 0; i < want.Count; i++)

@@ -225,7 +225,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public IReadOnlyList<SlotRuntimePlan> SlotPlans { get; private set; } = Array.Empty<SlotRuntimePlan>();
     /// The nodes the running slots may be moved to (by server id).
     public IReadOnlyDictionary<string, PlanNode>? SlotNodes { get; private set; }
-    string HelperExecutable(Kvn.Domain.ProtocolCore core, string slotId) => Path.GetFullPath(Path.Combine(paths.SlotHelperDirectory, $"{(core == Kvn.Domain.ProtocolCore.Hysteria ? "hysteria" : "xray")}-slot-{slotId}.exe"));
+    string HelperExecutable(Kvn.Domain.ProtocolCore core, string slotId) => Path.GetFullPath(Path.Combine(paths.SlotHelperDirectory, $"{SlotRuntime.HelperCoreName(core)}-slot-{slotId}.exe"));
     public static SlotNode ToSlotNode(SlotCandidate c) => new(c.Server.Id, c.Server.Server, PlanNode.From(c.Server.ToImported(), c.Server.Id).Core, c.IsAlive, c.SpeedMbps, c.PingMs);
     /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
     public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
@@ -420,7 +420,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     async Task StartSlotsAsync(ConnectionSession session, JsonObject plan, IReadOnlyList<SlotRuntimePlan> plans, int clash, string mainId, Dictionary<string, PlanNode> nodes, TunnelMode mode, CancellationToken ct)
     {
         var providerTags = new Dictionary<string, string>(); if (plan["provider_payload"] is not null && plan["selector_tags"] is JsonObject tags) foreach (var kv in tags) providerTags[kv.Key] = kv.Value!.ToString();
-        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || _warpActive is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n);
+        var slots = new SlotRuntimeService(session, plans, clash, providerTags, mainId, () => mode == TunnelMode.Tun || _warpActive is not { Length: > 0 }, n => Masking is { } m ? m.Mask(n) : n, SlotRuntime.SlotsAnswerIpv4Only((JsonObject)plan["singbox_config"]!, plans.Select(x => x.SlotId)));
         slots.Log += text => Log?.Invoke(new SessionEvent(DateTime.Now, "slots", text)); slots.Changed += () => SlotsChanged?.Invoke();
         slots.HelperFailed += (slot, node) => { lock (SlotFailed) { if (!SlotFailed.TryGetValue(slot, out var set)) SlotFailed[slot] = set = new(); set.Add(node); } };
         Slots = slots; SlotNodes = nodes;

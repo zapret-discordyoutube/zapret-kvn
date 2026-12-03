@@ -4,8 +4,8 @@ namespace Kvn.Slots;
 /// What the assigner knows about a server (the fields of the profile `Node` that the choice reads). `IsAlive`: the last check's verdict (null = never checked).
 public sealed record SlotNode(string Id, string Server, ProtocolCore Core, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, int SortOrder = 0)
 {
-    /// AWG and NaiveProxy have no slot helper yet: the page lists only the other servers.
-    public bool SlotCapable => Core is not (ProtocolCore.Amnezia or ProtocolCore.Naive);
+    /// AWG has no slot helper yet: the page lists only the other servers. NaiveProxy carries a slot since 0.9.7 (owner 2026-12-03, parity with Android 0.6.85): its own naive.exe behind the slot relay.
+    public bool SlotCapable => Core is not ProtocolCore.Amnezia;
 }
 
 public sealed record SlotAssignment(string SlotId, SlotNode? Node, bool Pinned = false, string Reason = "");
