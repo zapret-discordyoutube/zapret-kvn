@@ -579,6 +579,9 @@ public sealed class MainVM : Obs
     /// Whether this server may be measured now by a batch action (an hour has passed since the last time); the page of one server can always re-check it.
     bool MayMeasure(string id, string kind) => Book.Due(id, kind);
 
+    /// Windows ends the session (shutdown, restart, sign-out): the process is ended without the exit path, so the system proxy goes back now, synchronously, and the settings are written.
+    public void OnWindowsSessionEnd() { try { _conn.ReleaseProxyForSessionEnd(); } catch (Exception) { } try { FlushSettings(); } catch (Exception) { } }
+
     public void Shutdown()
     {
         EndSession("exit"); try { _bookTimer?.Dispose(); Book.Save(); } catch (Exception) { }

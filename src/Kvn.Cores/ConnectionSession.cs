@@ -29,6 +29,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public int HttpPort { get; private set; }
     /// The ports the APP's own checks use: the user-facing ports, or, with a password on those, the loopback inbounds that need none.
     public int InternalSocksPort { get; private set; }
+    /// The core's control API (0 = none): the probe asks the core's own DNS through it.
+    public int ClashApiPort { get; private set; }
     public int InternalHttpPort { get; private set; }
     /// The Wintun adapter name when the plan runs in TUN mode.
     public string? TunInterface { get; private set; }
@@ -158,7 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var front = Write("sing-box.json", plan["singbox_config"]!);
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
-            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); InternalSocksPort = plan["internal_socks_port"]?.GetValue<int>() ?? SocksPort; InternalHttpPort = plan["internal_http_port"]?.GetValue<int>() ?? HttpPort; int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
+            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); InternalSocksPort = plan["internal_socks_port"]?.GetValue<int>() ?? SocksPort; InternalHttpPort = plan["internal_http_port"]?.GetValue<int>() ?? HttpPort; int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; ClashApiPort = clash;
             TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
             // The front does not need the relay to be listening (its outbound connects lazily), so both come up at the same time: the start takes
             // the slower of the two instead of their sum. The first failure cancels the other.
@@ -550,10 +552,31 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public async Task<TimeSpan> ProbeAsync(string url = "http://cp.cloudflare.com/generate_204", TimeSpan? timeout = null, CancellationToken ct = default)
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
+        // The request below hands its NAME to the server (the exit resolves it), so it never touches the core's own DNS, which every program in TUN mode needs: a line whose DNS is dead looked alive
+        // while every new site hung (field report 2026-12-03, owner: such a line is dead, switch). The core's DNS router is asked in parallel through its control API.
+        var dnsCheck = ClashApiPort > 0 && ProbeDns ? DnsProbeAsync(ClashApiPort, timeout ?? TimeSpan.FromSeconds(12), ct) : Task.CompletedTask;
+        _ = dnsCheck.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // observed even when the request below fails first
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
         var clock = System.Diagnostics.Stopwatch.StartNew(); using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         if ((int)reply.StatusCode >= 400) throw new SessionException("ProbeFailed", $"Проверка через туннель: HTTP {(int)reply.StatusCode}", Tail());
-        return clock.Elapsed;
+        var elapsed = clock.Elapsed; await dnsCheck; return elapsed;
+    }
+
+    /// The switch (engineering rule 5): off leaves the probe as it was before 0.9.12.
+    public static bool ProbeDns { get; set; } = true;
+    /// Large real domains; a fresh label in front of one makes every probe a new name, so no cache answers and the query takes the default route (the DNS through the server).
+    static readonly string[] DnsProbeDomains = { "wikipedia.org", "github.com", "mozilla.org", "python.org", "debian.org", "kernel.org" };
+
+    /// One query through the core's DNS router (`GET /dns/query` of the control API, the same rules programs get). Any answer, «no such name» included, proves the DNS path works; the core answers
+    /// HTTP 500 when its DNS gave no answer in its own time limit.
+    static async Task DnsProbeAsync(int clashApiPort, TimeSpan timeout, CancellationToken ct)
+    {
+        var name = $"kvn{Guid.NewGuid().ToString("N")[..10]}.{DnsProbeDomains[Random.Shared.Next(DnsProbeDomains.Length)]}";
+        using var api = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = timeout };
+        HttpResponseMessage reply;
+        try { reply = await api.GetAsync($"http://127.0.0.1:{clashApiPort}/dns/query?name={name}&type=A", ct); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { throw new SessionException("ProbeFailed", "Проверка DNS через туннель: нет ответа", Array.Empty<string>(), e); }
+        using (reply) if (!reply.IsSuccessStatusCode) throw new SessionException("ProbeFailed", $"Проверка DNS через туннель: DNS сервера не ответил (HTTP {(int)reply.StatusCode})", Array.Empty<string>());
     }
 
     /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).

@@ -9,6 +9,17 @@ namespace Kvn.Tests;
 /// Parity with the reference planner on the shipped template; the real subscription holds none of these protocols, so no live server is involved.
 /// The ONE place where the C# planner deliberately differs from the archived Python planner that recorded `plans.golden.json`: a SOCKS node inside TLS. Python gave it to sing-box with a `tls` field the real core refuses
 /// (`decode config: outbounds[0].tls: json: unknown field "tls"`); C# gives it to Xray, whose `socks` outbound carries any transport (owner 2026-11-30). Records with that Python shape are checked for the Xray shape instead of for equality.
+/// The second documented divergence (0.9.12, field report 2026-12-03): on a NaiveProxy line with «IPv4 only for apps» on, the C# planner refuses public IPv6 in the core (`NaiveIpv6`: naive exits
+/// refuse IPv6 CONNECT). The expected Python plan gets exactly this rule at the same place, everything else is still compared byte for byte.
+public static class NaiveDivergence
+{
+    public static JsonNode? Expected(JsonNode? pythonPlan)
+    {
+        if (pythonPlan is not JsonObject p || p["naive_sidecar"] is not JsonObject) return pythonPlan;   // a whole plan or the WARP record (no `outcome` there)
+        var plan = (JsonObject)p.DeepClone(); NaiveIpv6.Insert((JsonObject)plan["singbox_config"]!); return plan;
+    }
+}
+
 public static class PythonSocksTlsDivergence
 {
     public static bool Recorded(JsonNode? node)
@@ -65,7 +76,7 @@ public class CorpusPlanTests
             if (plan is null) { problems.Add($"{tag}: python plans, c# refuses: {failure}"); continue; }
             if (PythonSocksTlsDivergence.Recorded(rec["plan"])) { if (PythonSocksTlsDivergence.Problem(plan) is { } why) problems.Add($"{tag}: {why}"); else outcomes["xray socks tls"] = outcomes.GetValueOrDefault("xray socks tls") + 1; continue; }
             outcomes[plan["outcome"]!.ToString()] = outcomes.GetValueOrDefault(plan["outcome"]!.ToString()) + 1;
-            problems.AddRange(JsonDiff.Paths(rec["plan"], plan, tag).Take(6));
+            problems.AddRange(JsonDiff.Paths(NaiveDivergence.Expected(rec["plan"]), plan, tag).Take(6));
             var tcp = rec["alloc"]!["tcp"]!.AsArray().Select(x => (x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList();
             if (!tcp.SequenceEqual(env.TcpCalls)) problems.Add($"{tag}: port allocation calls");
             if (rec["alloc"]!["creds"]!.GetValue<int>() != env.CredentialCount || rec["alloc"]!["udp"]!.GetValue<int>() != env.UdpCount) problems.Add($"{tag}: credential/udp allocation count");
@@ -112,7 +123,12 @@ public class CorpusPlanTests
             Assert.Equal("ipv4_only", onConfig["dns"]!["strategy"]!.ToString());          // the shipped template carries it, ON leaves it
             Assert.Null(offConfig["dns"]!["strategy"]);                                    // OFF takes it out
             var expected = (JsonObject)onConfig.DeepClone(); ((JsonObject)expected["dns"]!).Remove("strategy");
-            Assert.True(JsonNode.DeepEquals(expected, offConfig), "OFF must change nothing but the DNS strategy");
+            if (on["outcome"]!.ToString() == "naive_sidecar")   // the switch also governs the naive IPv6 refusal (0.9.12): ON has the rule, OFF has not, nothing else differs
+            {
+                var rules = expected["route"]!["rules"]!.AsArray(); int at = rules.ToList().FindIndex(r => JsonNode.DeepEquals(r, NaiveIpv6.Rule));
+                Assert.True(at >= 0, "ON must refuse public IPv6 on a naive line"); rules.RemoveAt(at);
+            }
+            Assert.True(JsonNode.DeepEquals(expected, offConfig), "OFF must change nothing but the DNS strategy (and, on a naive line, the IPv6 refusal)");
         }
         Assert.True(planned > 30, "the plan corpus is missing or too small");
     }

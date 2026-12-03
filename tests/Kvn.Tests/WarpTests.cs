@@ -37,7 +37,7 @@ public class WarpTests
             }
             if (plan is null) { problems.Add($"{tag}: python plans, c# refuses: {failure}"); continue; }
             if (PythonSocksTlsDivergence.Recorded(rec["after"])) { if (PythonSocksTlsDivergence.Problem(plan) is { } why) problems.Add($"{tag}: {why}"); continue; }   // the one documented divergence (see CorpusPlanTests)
-            var after = rec["after"]!.AsObject(); var got = new JsonObject();
+            var after = (JsonObject)NaiveDivergence.Expected(rec["after"]!.AsObject())!; var got = new JsonObject();   // the documented naive DNS divergence (see CorpusPlanTests)
             foreach (var key in new[] { "singbox_config", "provider_payload", "xray_sidecar", "hysteria_sidecar", "amnezia_sidecar", "naive_sidecar", "warp_entry", "warp_udp_relays" }) got[key] = plan[key]?.DeepClone();
             problems.AddRange(JsonDiff.Paths(after, got, tag).Take(6));
             var hop = after["warp_entry"]!.AsObject(); if (hop["chained"]!.GetValue<int>() + hop["rerouted"]!.GetValue<int>() > 0) hops++; relays += after["warp_udp_relays"]!.AsArray().Count;

@@ -151,12 +151,13 @@ public sealed class SubscriptionHttp(string appVersion)
                 if (ReferenceEquals(done, bypass)) { Note?.Invoke("подписка открыта в обход блокировки (адрес через DoH, TLS по частям)"); return result with { Route = "bypass" }; }
                 return result;
             }
-            var error = done.Exception!.GetBaseException();
+            // a racer can end CANCELLED (its own deadline, or the other racer cancelled it): it has no Exception; treated as a timeout of that route, never a crash of the whole fetch (NullReferenceException on win10, 2026-12-03)
+            var error = done.Exception?.GetBaseException() ?? new TimeoutException("маршрут загрузки подписки прерван по времени");
             if (ct.IsCancellationRequested) { all.Cancel(); throw error; }
             if (ReferenceEquals(done, race))
             {
                 raceError = error;
-                if (error is not SubscriptionUnreachableException) { all.Cancel(); foreach (var other in pending) _ = other.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); throw error; }   // the server answered (or refused): that is the answer
+                if (error is not SubscriptionUnreachableException && !done.IsCanceled) { all.Cancel(); foreach (var other in pending) _ = other.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); throw error; }   // the server answered (or refused): that is the answer
             }
             else bypassError = error;
         }

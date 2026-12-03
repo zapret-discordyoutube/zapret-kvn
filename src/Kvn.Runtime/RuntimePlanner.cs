@@ -24,13 +24,13 @@ public static class RuntimePlanner
     public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan); ApplyAppsFamily(runtime, appsIpv4Only);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
+        return NaiveIpv6.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
     }
 
     public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env); ApplyAppsFamily(runtime, appsIpv4Only);
-        return PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily);
+        return NaiveIpv6.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
     }
 
     /// «Только IPv4 для приложений» (on by default): what the programs are told. The template carries it as the DNS strategy `ipv4_only` (no AAAA answers), so ON leaves the template exactly as it is. OFF only takes that strategy out
@@ -394,6 +394,57 @@ public static class RuntimePlanner
             ["config"] = HysteriaConfig.BuildUriClientConfig(rawLink, node.Outbound, ProxyHost, relayPort, user, password), ["context"] = Identity(node),
         };
         return plan;
+    }
+}
+
+/// NaiveProxy exits refuse CONNECT to IPv6 (measured 2026-11-29; the server side confirms 2026-12-03: no IPv6 egress yet). A program that still dials an IPv6 address through a naive line (an address
+/// from a browser's HTTPS record hint or cache; our DNS gives no AAAA with «IPv4 only for apps» on) waited on a dead path and retried: the field archive of 2026-12-02 has 135 failed tunnels to one
+/// Cloudflare IPv6 address in three minutes, the user's «everything hangs». With that switch on, a naive line refuses public IPv6 at once in the core, so the program falls back to IPv4 immediately.
+/// Placed after the leading service rules (sniff, DNS hijack, the helpers' own direct routes: naive's own connection to its server may be IPv6); private and link-local IPv6 stay allowed.
+public static class NaiveIpv6
+{
+    public static readonly JsonObject Rule = new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }), ["action"] = "reject" };
+
+    public static JsonObject Apply(JsonObject plan, bool appsIpv4Only)
+    {
+        if (!appsIpv4Only || plan["outcome"]?.ToString() != "naive_sidecar" || plan["singbox_config"] is not JsonObject config) return plan;
+        Insert(config); return plan;
+    }
+
+    /// Puts the rule after the leading service rules of `config` (idempotent).
+    public static void Insert(JsonObject config)
+    {
+        var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(config, "route"), "rules");
+        if (rules.Any(r => JsonNode.DeepEquals(r, Rule))) return;
+        int at = 0;
+        while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null)) at++;
+        rules.Insert(at, Rule.DeepClone());
+    }
+}
+
+/// A routing rule that sends traffic nowhere stops the whole core: sing-box refuses to start with «parse rule[N]: missing outbound field» (field report 2026-12-03, connect failed every time).
+/// Such a rule can come from any source (an editor, a hand edit, an AI-made config). The RUNTIME copy leaves it out and the person is told which rule; their template is not changed.
+public static class RouteGuard
+{
+    /// Top-level route rules whose action is `route` (written or by default) with no outbound, or an outbound that does not exist, are removed. Returns a line per removed rule
+    /// (its number in the person's list and what it matched), for the journal and the notice.
+    public static List<string> DropRulesWithoutOutbound(JsonObject runtimeConfig)
+    {
+        var dropped = new List<string>();
+        if (runtimeConfig["route"] is not JsonObject route || route["rules"] is not JsonArray rules) return dropped;
+        var tags = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var section in new[] { "outbounds", "endpoints" }) if (runtimeConfig[section] is JsonArray list) foreach (var o in list.OfType<JsonObject>()) if (o["tag"]?.ToString() is { Length: > 0 } t) tags.Add(t);
+        for (int i = rules.Count - 1; i >= 0; i--)
+        {
+            if (rules[i] is not JsonObject r) continue;
+            var action = r["action"]?.ToString() ?? "route"; if (action != "route") continue;
+            var outbound = r["outbound"] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
+            if (outbound.Length > 0 && tags.Contains(outbound)) continue;
+            var matched = string.Join(", ", r.Where(kv => kv.Key is not ("action" or "outbound")).Select(kv => kv.Key)).Trim();
+            dropped.Insert(0, $"правило №{i + 1} ({(matched.Length > 0 ? matched : "без условий")}): {(outbound.Length == 0 ? "не указан выход" : $"нет выхода «{outbound}»")}");
+            rules.RemoveAt(i);
+        }
+        return dropped;
     }
 }
 

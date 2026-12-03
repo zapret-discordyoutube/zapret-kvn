@@ -289,7 +289,16 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     }
 
     /// A previous run may have died with the system proxy on: put it back before anything else.
-    public void RecoverFromCrash() => _proxy.Restore();
+    /// At start: a run that ended without giving the proxy back (crash, kill, power loss) left a marker; the user's values return.
+    public void RecoverFromCrash() => ReleaseProxy("при запуске, после прошлого запуска");
+
+    /// Gives the Windows system proxy back and says in the journal what happened (field report 2026-12-03: a dead proxy stayed after the VPN was off).
+    void ReleaseProxy(string when)
+    {
+        var outcome = _proxy.Restore();
+        if (outcome == ProxyReleaseOutcome.NothingToDo) return;
+        Log?.Invoke(new SessionEvent(DateTime.Now, "log", outcome == ProxyReleaseOutcome.Restored ? $"Системный прокси Windows возвращён к прежнему ({when})" : $"Системный прокси Windows не тронут ({when}): его изменили, пока VPN был включён"));
+    }
 
     public async Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
     {
@@ -348,6 +357,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 else _hop = null;
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                if (RouteGuard.DropRulesWithoutOutbound((JsonObject)plan["singbox_config"]!) is { Count: > 0 } brokenRules)
+                {   // the core would refuse to start at all; the rest of the person's routing still works
+                    foreach (var line in brokenRules) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Маршрутизация: пропущено " + line));
+                    Notice?.Invoke($"В маршрутизации {(brokenRules.Count == 1 ? "есть правило" : $"есть {brokenRules.Count} правила")} без выхода, они пропущены, чтобы подключение работало: {string.Join("; ", brokenRules)}. Исправьте их на странице «Маршрутизация».");
+                }
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
@@ -375,6 +389,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             {
                 Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0));
                 if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
+                if (ApplySystemProxy) ReleaseProxy("неудачная попытка подключения");   // the proxy may already point at this attempt's port (it is set at 90 %): never leave it on a dead port
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
                 _session = null; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); Current = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); throw;
             }
@@ -409,7 +424,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     }
 
     /// The system proxy goes back first and synchronously: a dead proxy left behind is the worst failure (the user has no internet), so nothing may stand in front of it.
-    public void RestoreSystemProxy() { if (ApplySystemProxy) _proxy.Restore(); }
+    public void RestoreSystemProxy() { if (ApplySystemProxy) ReleaseProxy("при выходе"); }
+    /// Windows is ending the session (shutdown, restart, sign-out): the proxy goes back before the process is ended.
+    public void ReleaseProxyForSessionEnd() { if (ApplySystemProxy) ReleaseProxy("Windows завершает сеанс"); }
 
     /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
     public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
@@ -424,7 +441,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             if (_session is null) { if (State != LinkState.Off) Set(LinkState.Off); return; }
             Set(LinkState.Stopping);
             _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; if (_processes is not null) await _processes; } catch { } _trafficCts = null; _traffic = null; _processes = null; History?.EndSession(); T("счётчик трафика остановлен");
-            if (ApplySystemProxy) _proxy.Restore();
+            if (ApplySystemProxy) ReleaseProxy("отключение");
             var s = _session; _session = null; s.Event -= OnSessionEvent; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); await s.DisposeAsync(); T("ядра остановлены");
             Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
         }

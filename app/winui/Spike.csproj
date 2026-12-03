@@ -26,7 +26,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="App.xaml.cs;MainWindow.xaml.cs;ForegroundWindow.cs;WindowMemory.cs;TourLayer.cs;TrayMenuWindow.cs;Gen\**\*.cs;..\ui-shared\**\*.cs" />
+    <Compile Include="App.xaml.cs;MainWindow.xaml.cs;ForegroundWindow.cs;SessionEndHook.cs;WindowMemory.cs;TourLayer.cs;TrayMenuWindow.cs;Gen\**\*.cs;..\ui-shared\**\*.cs" />
     <Content Include="..\assets\flags\*.png" Link="flags\%(Filename)%(Extension)"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\templates\sing-box\default.json" Link="templates\sing-box\default.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <Content Include="..\assets\sing-box-schema\singbox-schema.json" Link="schema\singbox-schema.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
