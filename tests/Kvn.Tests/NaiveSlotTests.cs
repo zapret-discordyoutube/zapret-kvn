@@ -134,3 +134,29 @@ public class NaiveSlotTests
         Assert.Equal(0, System.Diagnostics.Process.GetProcessesByName("naive-slot-youtube").Length);
     }
 }
+
+public sealed class RealTemplateFactAttribute : FactAttribute { public RealTemplateFactAttribute() { if (!RealData.Available) Skip = "no real template here"; } }
+
+/// A slot that starts on the main server can be moved to a Hysteria2, Xray or Naive server while the connection runs (SlotRuntimeService.MoveAsync): the helper's own connection to its server must be routed DIRECT from
+/// the first second, so the rule for every helper copy is in the launch config, not only for the helpers that happen to run at launch.
+public class SlotHelperRouteTests
+{
+    static string Exe(ProtocolCore core, string slot) => $@"C:\runtime\slots\{SlotRuntime.HelperCoreName(core)}-slot-{slot}.exe";
+
+    [RealTemplateFact]
+    public void Every_helper_copy_of_every_ticked_slot_is_routed_direct_even_when_no_helper_runs_at_launch()
+    {
+        var config = SlotConfig.Apply((JsonObject)JsonNode.Parse(RealData.Text("template.json"))!, new[] { "youtube", "ai" });
+        var plans = SlotRuntime.Plan(config, new Dictionary<string, SlotServer?>(), "main", new Dictionary<string, string>(), "__app_nodes", () => 11840, p => ("u", "p"));
+        Assert.All(plans, p => Assert.Null(p.Helper));   // every slot follows the main server at launch
+        SlotRuntime.EnsureSlotHelperCopiesDirect(config, plans, Exe);
+        var rules = ((JsonArray)config["route"]!["rules"]!).OfType<JsonObject>().Where(r => r["process_path"] is JsonArray pp && pp.Any(x => x!.ToString().Contains("-slot-"))).ToList();
+        var rule = Assert.Single(rules); Assert.Equal("direct", rule["outbound"]!.ToString());
+        var paths = ((JsonArray)rule["process_path"]!).Select(x => x!.ToString()).ToHashSet();
+        foreach (var slot in new[] { "youtube", "ai" }) foreach (var core in SlotRuntime.HelperCores) Assert.Contains(Exe(core, slot), paths);
+        Assert.Equal(6, paths.Count);
+        Assert.Equal(0, ((JsonArray)config["route"]!["rules"]!).IndexOf(rule));   // ahead of the user's routing
+        // running it again changes nothing
+        var before = config.ToJsonString(); SlotRuntime.EnsureSlotHelperCopiesDirect(config, plans, Exe); Assert.Equal(before, config.ToJsonString());
+    }
+}

@@ -137,6 +137,14 @@ public static class SlotRuntime
         };
     }
 
+    /// The cores that can run as a helper behind a slot relay.
+    public static readonly ProtocolCore[] HelperCores = { ProtocolCore.Hysteria, ProtocolCore.Xray, ProtocolCore.Naive };
+
+    /// The direct route for the executable copies of EVERY helper a slot could run, not only the helpers present at launch: a slot that starts on the main server (or on a sing-box server) can be moved to a Hysteria2, Xray or Naive
+    /// server while the connection runs, and that helper's own connection to its server must not re-enter the TUN either. A copy that is never started costs nothing: the rule names a path that no process has.
+    public static void EnsureSlotHelperCopiesDirect(JsonObject runtimeConfig, IEnumerable<SlotRuntimePlan> plans, Func<ProtocolCore, string, string> executable) =>
+        EnsureHelperDirectRoutes(runtimeConfig, plans.SelectMany(p => HelperCores.Select(core => p with { Helper = new SlotHelper(core, p.ServerId ?? "", 0, "", "") })), executable);
+
     /// A slot helper's own connection to its server must not re-enter the TUN (the same app-owned safety contract as the main Hysteria sidecar's `process_path -> direct`): one rule ahead of the user's routing, for the
     /// executables of the helpers this launch runs (each slot helper runs from its own copy, `executable(core, slotId)`).
     public static void EnsureHelperDirectRoutes(JsonObject runtimeConfig, IEnumerable<SlotRuntimePlan> plans, Func<ProtocolCore, string, string> executable)
