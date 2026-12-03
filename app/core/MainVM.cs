@@ -61,7 +61,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy) or nameof(Settings.ListMode)) { if (e.PropertyName == nameof(Settings.GroupBy)) _trail.Clear(); Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
-            if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy)) Raise(nameof(ProxyAuthHint));
+            if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy) or nameof(Settings.Tun)) Raise(nameof(ProxyAuthHint));
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName == nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsIpv4Only = Cfg.AppsIpv4Only;
@@ -286,7 +286,7 @@ public sealed class MainVM : Obs
 
     /// What the password on the local ports does right now (the card under «Порты локального прокси»).
     public string ProxyAuthHint => !Cfg.ProxyAuthEnabled ? "Выключено: порты открыты без пароля"
-        : Cfg.SystemProxy ? "Пока включён системный прокси Windows, пароль не действует: система не умеет его передавать. Выключите системный прокси, и пароль начнёт действовать"
+        : !Cfg.Tun && Cfg.SystemProxy ? "Пока включён системный прокси Windows, пароль не действует: система не умеет его передавать. Выключите системный прокси, и пароль начнёт действовать"
         : "Включено: порты прокси требуют логин и пароль (при следующем подключении). Пароль закрывает порты от других устройств и программ, которые его не знают; программа на этом же компьютере всё же может найти служебный порт приложения без пароля";
     /// Two ports in the dynamic range that are free right now, for a person who does not want the well-known 1390/1391 (they apply at the next connection).
     public Cmd RandomProxyPortsCmd => new(() =>

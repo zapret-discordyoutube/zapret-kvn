@@ -547,6 +547,8 @@ public sealed partial class MainWindow : Window
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
         Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
+        await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-off.png"));
+        _vm.Cfg.ProxyAuthEnabled = true; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-on.png")); bool sysBefore = _vm.Cfg.SystemProxy; _vm.Cfg.SystemProxy = false; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-active.png")); _vm.Cfg.SystemProxy = sysBefore; _vm.Cfg.ProxyAuthEnabled = false; _vm.Cfg.ProxyAuthPassword = "";
         await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
         /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));
