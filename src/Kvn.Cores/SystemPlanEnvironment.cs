@@ -11,6 +11,8 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
     /// Set by the connection service from the settings; the planner asks for these two ports first.
     /// Ports a core could not bind at an earlier try (see `LocalPortFailure`): never offered again by this service.
     public ISet<int> AvoidPorts { get; set; } = new HashSet<int>();
+    public (string User, string Password)? LocalProxyAuth { get; set; }
+    public bool LocalProxyBlocksUdp { get; set; }
     public (int Socks, int Http) RequestedProxyPorts { get; set; } = (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
     public SpeedTestPaths SpeedTest { get; } = new(System.IO.Path.Combine(dataDirectory, "speedtest", "xray-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "hysteria-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "sing-box-speedtest.exe"));
 

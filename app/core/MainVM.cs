@@ -61,6 +61,7 @@ public sealed class MainVM : Obs
             if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy) or nameof(Settings.ListMode)) { if (e.PropertyName == nameof(Settings.GroupBy)) _trail.Clear(); Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
+            if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy)) Raise(nameof(ProxyAuthHint));
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName == nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsIpv4Only = Cfg.AppsIpv4Only;
@@ -72,6 +73,8 @@ public sealed class MainVM : Obs
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
         _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsIpv4Only = Cfg.AppsIpv4Only, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn.LocalProxyAllowUdp = () => Cfg.ProxyAuthAllowUdp;
+        _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
@@ -281,6 +284,19 @@ public sealed class MainVM : Obs
         });
     }
 
+    /// What the password on the local ports does right now (the card under «Порты локального прокси»).
+    public string ProxyAuthHint => !Cfg.ProxyAuthEnabled ? "Выключено: порты открыты без пароля"
+        : Cfg.SystemProxy ? "Пока включён системный прокси Windows, пароль не действует: система не умеет его передавать. Выключите системный прокси, и пароль начнёт действовать"
+        : "Включено: порты прокси требуют логин и пароль (при следующем подключении). Пароль закрывает порты от других устройств и программ, которые его не знают; программа на этом же компьютере всё же может найти служебный порт приложения без пароля";
+    /// Two ports in the dynamic range that are free right now, for a person who does not want the well-known 1390/1391 (they apply at the next connection).
+    public Cmd RandomProxyPortsCmd => new(() =>
+    {
+        int Free() { using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); return ((System.Net.IPEndPoint)l.LocalEndpoint).Port; }
+        int socks = Free(), http = Free(); while (http == socks) http = Free();
+        Cfg.ProxySocksPort = socks; Cfg.ProxyHttpPort = http; ShowToast($"Порты: SOCKS5 {socks}, HTTP {http} (с ближайшего подключения)");
+    });
+    public Cmd NewProxyPasswordCmd => new(() => { Cfg.ProxyAuthPassword = Settings.NewProxyPassword(); ShowToast("Новый пароль сделан, он начнёт действовать при следующем подключении"); });
+    public Cmd CopyProxyAuthCmd => new(() => { CopyRequested?.Invoke($"{Cfg.ProxyAuthUser}:{Cfg.ProxyAuthPassword}"); ShowToast("Логин и пароль скопированы"); });
     /// What to type into the other device: this PC's addresses and the ports of the running connection (or a note while there is none).
     public string LanProxyHint
     {
@@ -288,7 +304,7 @@ public sealed class MainVM : Obs
         {
             if (!Cfg.LanProxy) return "Выключено: прокси доступен только на этом компьютере";
             var addresses = LanFirewall.LanAddresses(_conn.TunInterface); var a = addresses.Count > 0 ? string.Join(" или ", addresses) : "адрес компьютера в сети";
-            return _conn.State == LinkState.On ? $"На другом устройстве: прокси {a}, порт {_conn.HttpPort} (HTTP) или {_conn.SocksPort} (SOCKS5)" : $"На другом устройстве: прокси {a}; порты видны при подключении";
+            return _conn.State == LinkState.On ? $"На другом устройстве: прокси {a}, порт {_conn.UserHttpPort} (HTTP) или {_conn.UserSocksPort} (SOCKS5)" : $"На другом устройстве: прокси {a}; порты видны при подключении";
         }
     }
 
@@ -889,8 +905,8 @@ public sealed class MainVM : Obs
     public string CurrentName => _cur?.Name ?? "Сервер не выбран"; public string CurrentProto => _cur?.Proto ?? "—"; public string CurrentCore => _cur?.Core ?? "—";
     /// The facts the hero card of the dashboard shows beside the scene: how the traffic goes (TUN or the system proxy) and the server with its protocol and core.
     /// The local proxy as the programs see it: the real ports while connected, the chosen ones before (they may move by 2 if busy).
-    public string ProxySocksText => $"127.0.0.1:{(State != ConnState.Off && _conn.SocksPort > 0 ? _conn.SocksPort : Cfg.ProxySocksPort)}";
-    public string ProxyHttpText => $"127.0.0.1:{(State != ConnState.Off && _conn.HttpPort > 0 ? _conn.HttpPort : Cfg.ProxyHttpPort)}";
+    public string ProxySocksText => $"127.0.0.1:{(State != ConnState.Off && _conn.UserSocksPort > 0 ? _conn.UserSocksPort : Cfg.ProxySocksPort)}";
+    public string ProxyHttpText => $"127.0.0.1:{(State != ConnState.Off && _conn.UserHttpPort > 0 ? _conn.UserHttpPort : Cfg.ProxyHttpPort)}";
     public string ProxyNote => State == ConnState.On ? "Работает, пока есть соединение. Порты меняются в настройках." : "Откроется при подключении. Порты меняются в настройках.";
     public Cmd SetProxyModeCmd => new(() => Cfg.Tun = false); public Cmd SetTunModeCmd => new(() => Cfg.Tun = true);
     public Cmd CopySocksCmd => new(() => { CopyRequested?.Invoke(ProxySocksText); ShowToast("Скопировано: SOCKS5 " + ProxySocksText); });

@@ -226,6 +226,16 @@ public sealed class Settings : Obs
     int _socksPort = 1390, _httpPort = 1391;
     public int ProxySocksPort { get => _socksPort; set => Set(ref _socksPort, Math.Clamp(value, 1024, 65535)); }
     public int ProxyHttpPort { get => _httpPort; set => Set(ref _httpPort, Math.Clamp(value, 1024, 65535)); }
+    // An optional login and password on those two ports (off by default; owner 2026-12-02). Turning it on makes a random password at once, so it is never empty. It protects the ports from other devices (when the proxy is shared on the
+    // network) and from programs that do not know it; it does not apply while the Windows system proxy is on (the system proxy cannot carry a password), and the app's own checks use loopback ports that need none.
+    bool _proxyAuth; string _proxyUser = "zapret", _proxyPass = "";
+    public bool ProxyAuthEnabled { get => _proxyAuth; set { if (Set(ref _proxyAuth, value) && value && _proxyPass.Length == 0) ProxyAuthPassword = NewProxyPassword(); } }
+    public string ProxyAuthUser { get => _proxyUser; set => Set(ref _proxyUser, string.IsNullOrWhiteSpace(value) ? "zapret" : value.Trim()); }
+    public string ProxyAuthPassword { get => _proxyPass; set => Set(ref _proxyPass, value ?? ""); }
+    bool _proxyUdp;
+    /// UDP through the SOCKS5 port while it has a password: off by default (owner 2026-12-02).
+    public bool ProxyAuthAllowUdp { get => _proxyUdp; set => Set(ref _proxyUdp, value); }
+    public static string NewProxyPassword() { const string alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16); return new string(bytes.Select(b => alphabet[b % alphabet.Length]).ToArray()); }
     /// `#RRGGBB`; used when `AccentFollowsSystem` is off.
     public string AccentHex { get => _accentHex; set => Set(ref _accentHex, value); }
     /// The detailed journal (every slow operation with its time, connection stages, window stalls): on by default in Dev builds, off in the stable one (it costs a little at every step); a person can turn it on for support.

@@ -11,6 +11,7 @@ public static class SingboxContracts
 {
     public const string PublicProxyListen = "0.0.0.0", LoopbackProxyListen = "127.0.0.1";
     public const int DefaultSocksPort = 1390, DefaultHttpPort = 1391, ClashApiPort = 19090;
+    public const string InternalSocksTag = "app-internal-socks-in", InternalHttpTag = "app-internal-http-in";
     static readonly HashSet<string> ProxyInboundTypes = new() { "socks", "http", "mixed" };
 
     /// `text` is what Python's text-mode file read yields: universal newlines (CRLF and CR become LF) before hashing and parsing.
@@ -62,9 +63,18 @@ public static class SingboxContracts
             if (socks != http && Available(socks) && Available(http)) { selection = new(wanted.Socks, wanted.Http, socks, http); break; }
         }
         if (selection is null) throw new InvalidOperationException("Не удалось подобрать свободные локальные SOCKS/HTTP порты для sing-box.");
-        inbounds.Add(new JsonObject { ["type"] = "mixed", ["tag"] = "socks-in", ["listen"] = listen, ["listen_port"] = selection.SocksPort });
-        inbounds.Add(new JsonObject { ["type"] = "http", ["tag"] = "http-in", ["listen"] = listen, ["listen_port"] = selection.HttpPort });
-        return selection;
+        var socksIn = new JsonObject { ["type"] = "mixed", ["tag"] = "socks-in", ["listen"] = listen, ["listen_port"] = selection.SocksPort };
+        var httpIn = new JsonObject { ["type"] = "http", ["tag"] = "http-in", ["listen"] = listen, ["listen_port"] = selection.HttpPort };
+        inbounds.Add(socksIn); inbounds.Add(httpIn);
+        if (env.LocalProxyAuth is not { } auth) return selection;
+        // A password on the ports of the Settings: the two inbounds ask for it. The app's own checks (probes, smart switch, reports, updates) must not need it, so they get two loopback inbounds of their own on ephemeral ports.
+        foreach (var inbound in new[] { socksIn, httpIn }) inbound["users"] = new JsonArray(new JsonObject { ["username"] = auth.User, ["password"] = auth.Password });
+        if (env.LocalProxyBlocksUdp) EnsureArray(EnsureObject(payload, "route"), "rules").Insert(0, new JsonObject { ["inbound"] = new JsonArray((JsonNode?)"socks-in"), ["network"] = "udp", ["action"] = "reject" });
+        var taken = new HashSet<int>(excluded) { selection.SocksPort, selection.HttpPort };
+        int internalSocks = env.FindFreePort(selection.HttpPort + 100, null, taken, true); taken.Add(internalSocks); int internalHttp = env.FindFreePort(internalSocks + 1, null, taken, true);
+        inbounds.Add(new JsonObject { ["type"] = "mixed", ["tag"] = InternalSocksTag, ["listen"] = "127.0.0.1", ["listen_port"] = internalSocks });
+        inbounds.Add(new JsonObject { ["type"] = "http", ["tag"] = InternalHttpTag, ["listen"] = "127.0.0.1", ["listen_port"] = internalHttp });
+        return selection with { InternalSocksPort = internalSocks, InternalHttpPort = internalHttp };
     }
 
     /// Gives clash_api a bindable port (Windows may reserve 19090); no free port -> clash_api is removed, live metrics are secondary.

@@ -41,7 +41,9 @@ public static class RuntimePlanner
         if (runtime["dns"] is JsonObject dns && string.Equals(dns["strategy"]?.ToString(), "ipv4_only", StringComparison.OrdinalIgnoreCase)) dns.Remove("strategy");
     }
 
-    static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash) => new()
+    static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash)
+    {
+        var plan = new JsonObject
     {
         ["outcome"] = outcome, ["source_path"] = sourcePath, ["text_hash"] = doc.TextHash, ["singbox_config"] = runtime, ["has_proxy_outbound"] = hasProxy, ["used_selected_node"] = used,
         ["xray_sidecar"] = null, ["hysteria_sidecar"] = null, ["amnezia_sidecar"] = null, ["naive_sidecar"] = null,
@@ -49,6 +51,9 @@ public static class RuntimePlanner
         ["selector_tags"] = null, ["provider_payload"] = null, ["selected_outbound_tag"] = "", ["hybrid_relay_selector_tags"] = new JsonArray(), ["hybrid_relay_selected_tag"] = "",
         ["slot_plans"] = new JsonArray(), ["warp_entry"] = null, ["warp_udp_relays"] = new JsonArray(), ["warp_entry_millis"] = 0,
     };
+        if (sel.InternalSocksPort > 0) { plan["internal_socks_port"] = sel.InternalSocksPort; plan["internal_http_port"] = sel.InternalHttpPort; }   // only with a password on the local ports: the plan is otherwise byte for byte what it was
+        return plan;
+    }
 
     static int? FindProxyOutboundIndex(JsonNode? outbounds)
     {

@@ -26,7 +26,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public StoredServer? Current { get => _current; private set { _current = value; CurrentChanged?.Invoke(value); } } StoredServer? _current;
     public event Action<StoredServer?>? CurrentChanged;
     public TunnelMode Mode { get; private set; }
-    public int HttpPort => _session?.HttpPort ?? 0;
+    /// The port the APP's own checks use (probes, smart switch, reports, updates): the user-facing one, or the loopback port that needs no password when the local ports have one.
+    public int HttpPort => _session?.InternalHttpPort ?? 0;
+    /// The port people use (Settings, system proxy, other programs).
+    public int UserHttpPort => _session?.HttpPort ?? 0;
     /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
     public string? TunInterface => _session?.TunInterface;
     public DateTime? ConnectedAt { get; private set; }
@@ -52,8 +55,19 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     HashSet<int> AvoidSnapshot() { lock (_avoidGate) return new HashSet<int>(_avoidPorts); }
     public void AvoidPort(int port) { lock (_avoidGate) { if (_avoidPorts.Count < 64) _avoidPorts.Add(port); } }
     public int ProxySocksPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultSocksPort;
+    /// The login and password the person put on the local ports, or null (off). Read at every connect.
+    public Func<(string User, string Password)?>? LocalProxyAuth { get; set; }
+    /// True while the person allowed UDP through the SOCKS5 port that has a password.
+    public Func<bool>? LocalProxyAllowUdp { get; set; }
+    (string User, string Password)? ResolveProxyAuth(TunnelMode mode)
+    {
+        if (LocalProxyAuth?.Invoke() is not { } auth || auth.Password.Length == 0) return null;
+        if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Пароль локального прокси не применён: системный прокси Windows не умеет передавать пароль. Выключите системный прокси, и пароль начнёт действовать")); return null; }
+        return auth;
+    }
     public int ProxyHttpPort { get; set; } = Kvn.Runtime.SingboxContracts.DefaultHttpPort;
-    public int SocksPort => _session?.SocksPort ?? 0;
+    public int SocksPort => _session?.InternalSocksPort ?? 0;
+    public int UserSocksPort => _session?.SocksPort ?? 0;
     /// Set false for tests and machines where the system proxy must stay untouched.
     public bool ApplySystemProxy { get; set; } = true;
     /// The person's switch «Системный прокси Windows»: off = the proxy ports still listen for programs that are set up by hand, but Windows' own proxy setting is not touched.
@@ -304,7 +318,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     else await zapret.PrepareAsync(node, _connectCts.Token);
                 }
                 Stage(0.18, "Обход и маскировка готовы");
-                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot() };
+                var proxyAuth = ResolveProxyAuth(mode);
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot(), LocalProxyAuth = proxyAuth, LocalProxyBlocksUdp = proxyAuth is not null && !(LocalProxyAllowUdp?.Invoke() ?? false) };
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();

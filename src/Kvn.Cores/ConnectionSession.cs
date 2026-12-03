@@ -27,6 +27,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public SessionState State { get; private set; } = SessionState.Idle;
     public int SocksPort { get; private set; }
     public int HttpPort { get; private set; }
+    /// The ports the APP's own checks use: the user-facing ports, or, with a password on those, the loopback inbounds that need none.
+    public int InternalSocksPort { get; private set; }
+    public int InternalHttpPort { get; private set; }
     /// The Wintun adapter name when the plan runs in TUN mode.
     public string? TunInterface { get; private set; }
     /// How long Windows took to remove the adapter after the stop; -1 = still there after the wait.
@@ -155,7 +158,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var front = Write("sing-box.json", plan["singbox_config"]!);
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
-            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
+            SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); InternalSocksPort = plan["internal_socks_port"]?.GetValue<int>() ?? SocksPort; InternalHttpPort = plan["internal_http_port"]?.GetValue<int>() ?? HttpPort; int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0;
             TunInterface = plan["singbox_config"]!["inbounds"] is JsonArray ins ? ins.OfType<JsonObject>().FirstOrDefault(i => i["type"]?.ToString()?.ToLowerInvariant() == "tun")?["interface_name"]?.ToString() : null;
             // The front does not need the relay to be listening (its outbound connects lazily), so both come up at the same time: the start takes
             // the slower of the two instead of their sum. The first failure cancels the other.
@@ -528,6 +531,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 using (Kvn.Domain.Tracing.Timed("подключение", "sing-box: ждём порты и API", detailMs: 0, slowMs: 8000)) {
                 await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
                 await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
+                if (InternalHttpPort != HttpPort) await Readiness.WaitTcpAsync("127.0.0.1", InternalHttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP, app)", ct);
                 if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
                 if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct); }
                 return;
@@ -546,7 +550,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public async Task<TimeSpan> ProbeAsync(string url = "http://cp.cloudflare.com/generate_204", TimeSpan? timeout = null, CancellationToken ct = default)
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
-        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{HttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
         var clock = System.Diagnostics.Stopwatch.StartNew(); using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         if ((int)reply.StatusCode >= 400) throw new SessionException("ProbeFailed", $"Проверка через туннель: HTTP {(int)reply.StatusCode}", Tail());
         return clock.Elapsed;
