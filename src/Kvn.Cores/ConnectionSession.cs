@@ -579,6 +579,18 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         using (reply) if (!reply.IsSuccessStatusCode) throw new SessionException("ProbeFailed", $"Проверка DNS через туннель: DNS сервера не ответил (HTTP {(int)reply.StatusCode})", Array.Empty<string>());
     }
 
+    /// `tunnel_dns` of a report (reports v4): the same query as the start's DNS probe, its outcome as a probe result instead of an exception. HTTP 200 (any answer, «no such name» included) proves the core's DNS path; the core answers
+    /// 500 when its resolver gave nothing in its own limit (`timeout`); the control API itself not answering proves nothing about the path (`unknown`).
+    public static async Task<string> TunnelDnsResultAsync(int clashApiPort, TimeSpan timeout)
+    {
+        if (clashApiPort <= 0) return "unknown";
+        var name = $"kvn{Guid.NewGuid().ToString("N")[..10]}.{DnsProbeDomains[Random.Shared.Next(DnsProbeDomains.Length)]}";
+        using var api = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = timeout };
+        try { using var reply = await api.GetAsync($"http://127.0.0.1:{clashApiPort}/dns/query?name={name}&type=A"); return reply.IsSuccessStatusCode ? "answered" : (int)reply.StatusCode == 500 ? "timeout" : "unknown"; }
+        catch (TaskCanceledException) { return "timeout"; }
+        catch (HttpRequestException) { return "unknown"; }
+    }
+
     /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).
     async Task WatchAsync(CancellationToken ct)
     {

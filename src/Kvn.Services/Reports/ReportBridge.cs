@@ -81,6 +81,8 @@ public static class ReportBridge
         var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code);
         // a VLESS start proves nothing about the server by itself: after a success the reporter makes one HTTPS request through the Xray relay (owner decision 19.11.2026)
         var relay = a.Succeeded && a.Relay is not null && ReportContract.ProductsForScheme(a.Server.Scheme).Contains("vless") ? a.Relay : null;
-        return reporter.OnAttempt(reference, a.Server.Scheme, facts, a.ElapsedMs, a.StartedAtMs, relay, target, a.Number, a.Server.Name);
+        // reports v4: the key's fingerprint only for a server of the service (vpnbot holds those keys; a person's own key means nothing there), the start's error for the core's error class
+        var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprint.ForNode(a.Server.OutboundJson) : "";
+        return reporter.OnAttempt(reference, a.Server.Scheme, facts, a.ElapsedMs, a.StartedAtMs, relay, target, a.Number, a.Server.Name, keyFp: keyFp, startError: a.Succeeded || a.Cancelled ? null : a.ErrorMessage);
     }
 }

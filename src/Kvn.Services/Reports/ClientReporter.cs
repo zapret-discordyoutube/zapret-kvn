@@ -66,6 +66,9 @@ public sealed class ClientReporter
     readonly Func<Relay, Task<string>> _relayCheck; readonly Func<AttemptDetails> _context; readonly Func<string, string?> _serverAddress; readonly AppErrors.Store _appErrors;
     readonly ReportContract.ReportClock _clock = new(); readonly Dictionary<string, long> _sentOffsets = new(), _failedHosts = new(), _probedAt = new(), _flowCheckedAt = new(); readonly Dictionary<string, ServerVerdict> _verdicts = new();
     readonly object _lock = new(), _failureLock = new(); readonly FlushGate _flushGate = new(); volatile bool _stoppedUntilNext; Pending? _failure;
+    readonly Func<long, IReadOnlyList<string>> _coreLinesSince; (string Id, string Line, long At)? _lastFailure;
+    /// An attempt on another line this soon after a failure names it (`prev_report_id`): the failover's or the person's next line is the control line of the failed one (agreed with vpnbot 2026-12-03 instead of a control probe).
+    public const long PrevLinkMs = 120_000;
     public event Action<FailureReport?>? FailureChanged;
     public bool Enabled => _enabled;
 
@@ -73,12 +76,15 @@ public sealed class ClientReporter
     {
         public readonly int Attempt = attempt; public readonly ServerRef? Ref = reference; public readonly string Scheme = scheme, Name = name; public ReportContract.AttemptFacts Facts = facts; public readonly long ElapsedMs = elapsedMs, AttemptedAtMs = attemptedAtMs; public readonly ProbeTarget? Target = target;
         public bool Checking, Checked; public Relay? Relay; public Dictionary<string, Check> Checks = new(); public string? ProbedAddress; public object? Warp; public AttemptRecord? Record;
+        public string ReportId = ReportContract.NewReportId(), KeyFp = "", StartError = "", PrevReportId = "";
         public SendStatus Status = reference is null && target is null ? SendStatus.NotOurs : SendStatus.Available;
     }
 
     public ClientReporter(string root, string appVersion, Func<int?> tunnelProxyPort, Func<bool>? directIsDirect = null, Action<string>? log = null, Func<long>? nowMs = null, IReportTransport? transport = null, BlockProbe? probe = null, Func<int?, Task<Check?>>? flowProbe = null,
-        NoDataProbe? noDataProbe = null, Func<Relay, Task<string>>? relayCheck = null, Func<AttemptDetails>? context = null, Func<string, string?>? serverAddress = null, bool enabled = false, Random? random = null)
+        NoDataProbe? noDataProbe = null, Func<Relay, Task<string>>? relayCheck = null, Func<AttemptDetails>? context = null, Func<string, string?>? serverAddress = null, bool enabled = false, Random? random = null,
+        Func<long, IReadOnlyList<string>>? coreLinesSince = null)
     {
+        _coreLinesSince = coreLinesSince ?? (_ => Array.Empty<string>());
         _root = root; _enabled = enabled; _log = log ?? (_ => { }); _now = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); if (!_enabled) _log("[client-report] off (a Dev build or a test run): nothing is written or sent");
         _app = new AppIdentity(AppName, SafeVersion(appVersion), Platform); _queue = new ReportQueue(Path.Combine(root, "queue.jsonl"));
         // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an older version is left behind and a fresh one is asked (the value itself stays opaque)
@@ -92,10 +98,32 @@ public sealed class ClientReporter
     // ---- entry points (any thread; work goes to the thread pool) ----
 
     /// One finished attempt; `relay` asks for the VLESS probe before the verdict. A report is written only for a server of the service; the path check and the notice work for any server.
-    public Task OnAttempt(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay = null, ProbeTarget? target = null, int attempt = 0, string name = "", object? warp = null)
+    public Task OnAttempt(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay = null, ProbeTarget? target = null, int attempt = 0, string name = "", object? warp = null,
+        string keyFp = "", string? startError = null)
     {
         if (reference is null && (facts.Succeeded || facts.Cancelled) && relay is null) { if (facts.Succeeded) ClearFailure(); return Task.CompletedTask; }
-        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp));
+        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp, keyFp, startError ?? ""));
+    }
+
+    static string LineKey(ServerRef? reference, ProbeTarget? target) => reference is not null ? $"{reference.ServerId}|{reference.Via}" : "foreign|" + (target?.Host ?? "");
+
+    /// The failed attempt this one follows, if it was on another line less than `PrevLinkMs` before; a failure becomes the one the next attempt follows.
+    string PrevFor(string line, long attemptedAtMs, string? failedId = null)
+    {
+        lock (_lock)
+        {
+            var prev = _lastFailure is { } f && f.Line != line && attemptedAtMs - f.At is >= 0 and <= PrevLinkMs ? f.Id : "";
+            if (failedId is not null) _lastFailure = (failedId, line, attemptedAtMs);
+            return prev;
+        }
+    }
+
+    /// The v4 facts of a record (empty while vpnbot does not admit them).
+    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr)
+    {
+        if (!ReportChecks.V4Live) return new LineFacts(); string? used = null;
+        if (target is not null) { used = ReportProbes.LiteralAddress(target.Host); if (used is null) try { used = _serverAddress(target.Host); } catch (Exception) { used = null; } }
+        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr);
     }
 
     /// A new connection attempt: the previous failure leaves the notice.
@@ -122,7 +150,7 @@ public sealed class ClientReporter
 
     // ---- work ----
 
-    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp)
+    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp, string keyFp, string startError)
     {
         bool udp = ReportChecks.IsUdpScheme(scheme); Relay? noData = null; Check? health = null;
         if (relay is not null)
@@ -136,10 +164,12 @@ public sealed class ClientReporter
         {
             var found = new Dictionary<string, Check>();
             if (facts.Succeeded) { var flow = await CheckFlow(target); if (flow is not null) found["flow"] = flow; ClearFailure(); }
-            if (reference is not null) Write(reference, ReportContract.OutcomeOf(facts), elapsedMs, attemptedAtMs, Details(target, null, warp), carrier: CarrierOf(target, scheme), coreCode: "", found: found);
+            if (reference is not null) Write(reference, ReportContract.OutcomeOf(facts), elapsedMs, attemptedAtMs, Details(target, null, warp), carrier: CarrierOf(target, scheme), coreCode: "", found: found,
+                line: LineOf(target, keyFp, facts.Succeeded ? PrevFor(LineKey(reference, target), attemptedAtMs) : "", ""));
             return;
         }
-        var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp };
+        var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp, KeyFp = keyFp, StartError = startError };
+        pending.PrevReportId = PrevFor(LineKey(reference, target), attemptedAtMs, pending.ReportId);
         if (health is not null && ReportContract.AttemptCoreCode(facts).Length == 0) pending.Checks[ReportChecks.Health] = health;   // a fact the app already has (vpnbot 2026-11-20): it costs no traffic, so no rarity limit; it goes with the first copy
         await OnFailure(pending);
     }
@@ -177,7 +207,10 @@ public sealed class ClientReporter
     AttemptRecord? WriteFailure(Pending p, bool flush = true, bool? complete = null, string reportId = "")
     {
         var foreign = p.Ref is null ? ForeignOf(p) : null; if (p.Ref is null && foreign is null) return null;
-        return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete, reportId: reportId);
+        // the core's error class: what it printed from the start of the attempt on (the no-data check's own flow included), the start's error last
+        var coreErr = ReportChecks.V4Live ? CoreErrClass.Of(_coreLinesSince(p.AttemptedAtMs).Concat(p.StartError.Length > 0 ? new[] { p.StartError } : Array.Empty<string>())) : "";
+        return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete,
+            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr));
     }
 
     static string CarrierOf(ProbeTarget? target, string scheme) => target is not null ? target.Carrier : ReportChecks.CarrierOf(scheme);
@@ -230,12 +263,12 @@ public sealed class ClientReporter
 
     void ClearFailure() { bool had; lock (_failureLock) { had = _failure is not null; _failure = null; } if (had) FailureChanged?.Invoke(null); }
 
-    AttemptRecord? Write(ServerRef? reference, Outcome outcome, long elapsedMs, long attemptedAtMs, AttemptDetails? details = null, ForeignServer? foreign = null, bool flush = true, string carrier = "tcp", string coreCode = "", Dictionary<string, Check>? found = null, bool? complete = null, string reportId = "")
+    AttemptRecord? Write(ServerRef? reference, Outcome outcome, long elapsedMs, long attemptedAtMs, AttemptDetails? details = null, ForeignServer? foreign = null, bool flush = true, string carrier = "tcp", string coreCode = "", Dictionary<string, Check>? found = null, bool? complete = null, string reportId = "", LineFacts? line = null)
     {
         if ((reference is null && foreign is null) || !_enabled) return null;
         if (_tokens.NeedsRefresh(_now()) && _now() - Interlocked.Read(ref _tokenFailedAt) >= TokenRetryMs) RefreshTokenAsync().GetAwaiter().GetResult();   // a refresh that failed is not repeated for every report: on a network where the ingest is silent each one would wait for all the names
         var record = new AttemptRecord(reference?.ServerId ?? "", reference?.Product ?? "", outcome, "", "", Math.Max(0, Math.Min(elapsedMs, ReportContract.MaxElapsedMs)), attemptedAtMs, _tokens.Current(_now()), foreign, ReportContract.Cleaned(details ?? new AttemptDetails()),
-            reportId.Length > 0 ? reportId : ReportContract.NewReportId(), reference?.Via ?? "", ReportChecks.Carriers.Contains(carrier) ? carrier : "tcp", ReportChecks.CoreCodeOf(coreCode), ReportChecks.Ordered(found ?? new Dictionary<string, Check>()), complete);
+            reportId.Length > 0 ? reportId : ReportContract.NewReportId(), reference?.Via ?? "", ReportChecks.Carriers.Contains(carrier) ? carrier : "tcp", ReportChecks.CoreCodeOf(coreCode), ReportChecks.Ordered(found ?? new Dictionary<string, Check>()), complete, line is { IsEmpty: false } ? line : null);
         _queue.Add(record);
         var who = reference is not null ? $"{reference.Product}/{reference.ServerId}" + (reference.Via.Length > 0 ? $" via {reference.Via}" : "") : $"foreign {foreign?.Protocol}"; var code = record.CoreCode.Length > 0 ? " " + record.CoreCode : ""; var part = complete switch { false => ", first copy", true => ", completion", _ => "" };
         _log($"[client-report] {who} {outcome.ToString().ToLowerInvariant()}{code}, {record.ChecksOrEmpty.Count} checks{part}, queued {_queue.Size()}");

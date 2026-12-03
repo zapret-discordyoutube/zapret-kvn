@@ -28,6 +28,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public TunnelMode Mode { get; private set; }
     /// The port the APP's own checks use (probes, smart switch, reports, updates): the user-facing one, or the loopback port that needs no password when the local ports have one.
     public int HttpPort => _session?.InternalHttpPort ?? 0;
+    /// The control API of the running core (0: none): the reporter's `tunnel_dns` asks the core's own resolver through it.
+    public int ClashApiPort => _session?.ClashApiPort ?? 0;
+    /// The latest lines the cores printed, with their time (reports v4 `core_err`): kept small, read only when a report is written.
+    readonly Queue<(long AtMs, string Text)> _coreLines = new(); const int CoreLinesKept = 200;
+    public IReadOnlyList<string> CoreLinesSince(long sinceMs) { lock (_coreLines) return _coreLines.Where(l => l.AtMs >= sinceMs).Select(l => l.Text).ToList(); }
     /// The port people use (Settings, system proxy, other programs).
     public int UserHttpPort => _session?.HttpPort ?? 0;
     /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
@@ -424,6 +429,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     void OnSessionEvent(SessionEvent e)
     {
         Log?.Invoke(e);
+        if (e.Kind == "log") lock (_coreLines) { _coreLines.Enqueue((DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), e.Text)); while (_coreLines.Count > CoreLinesKept) _coreLines.Dequeue(); }
         if (State == LinkState.Connecting) { if (e.Kind == "start") Stage(Math.Min(0.76, _stageShare + 0.12), e.Text); else if (e.Kind == "connected") Stage(0.80, "Соединение поднято, проверяю связь"); }
         if (_hop is { } hop && e.Kind == "log")
         {

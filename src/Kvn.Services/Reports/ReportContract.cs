@@ -19,8 +19,9 @@ public sealed record AttemptDetails(string? ServerIp = null, int? Port = null, s
 /// One attempt in the device queue; install id and `sent_via` are added when sent. `Complete` (vpnbot «completion live» 2026-11-19): false = the first copy, sent at once while the path check runs; true = the same report_id whole,
 /// after the check; null = a report that is final at once.
 public sealed record AttemptRecord(string ServerId, string Product, Outcome Outcome, string FailedStep, string Detail, long ElapsedMs, long AttemptedAtMs, string NetworkToken, ForeignServer? Foreign = null, AttemptDetails? Details = null,
-    string ReportId = "", string Via = "", string Carrier = "", string CoreCode = "", IReadOnlyList<(string Probe, Check Check)>? Checks = null, bool? Complete = null)
+    string ReportId = "", string Via = "", string Carrier = "", string CoreCode = "", IReadOnlyList<(string Probe, Check Check)>? Checks = null, bool? Complete = null, LineFacts? Line = null)
 {
+    public LineFacts LineOrEmpty => Line ?? new LineFacts();
     public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails();
     public IReadOnlyList<(string Probe, Check Check)> ChecksOrEmpty => Checks ?? Array.Empty<(string, Check)>();
     public int Schema => Carrier.Length > 0 ? ReportContract.Schema : ReportContract.LegacySchema;
@@ -111,6 +112,8 @@ public static class ReportContract
         if (r.ElapsedMs < 0 || r.ElapsedMs > MaxElapsedMs) return false; if (r.AttemptedAtMs <= 0) return false;
         if (r.Detail.Length > 0 && !Full(CodeRe, r.Detail)) return false; if (r.NetworkToken.Length > 0 && !IsNetworkToken(r.NetworkToken)) return false; if (r.ReportId.Length > 0 && !Full(ReportIdRe, r.ReportId)) return false;
         if (r.Via.Length > 0 && (r.Foreign is not null || !Full(RelayKey, r.Via))) return false;
+        // reports v4: schema 3 only, and only once vpnbot admits the fields; a link to itself is no link
+        if (!r.LineOrEmpty.IsEmpty && (!ReportChecks.V4Live || r.Carrier.Length == 0 || !r.LineOrEmpty.IsValid || (r.LineOrEmpty.PrevReportId.Length > 0 && r.LineOrEmpty.PrevReportId == r.ReportId))) return false;
         if (r.Carrier.Length > 0)
             // schema 3: no app verdict, only facts
             return ReportChecks.Carriers.Contains(r.Carrier) && r.FailedStep.Length == 0 && r.Detail.Length == 0 && r.CoreCode == ReportChecks.CoreCodeOf(r.CoreCode) && r.ChecksOrEmpty.Count <= ReportChecks.Probes.Length && ReportChecks.AreValidChecks(r.ChecksOrEmpty)
@@ -149,6 +152,7 @@ public static class ReportContract
                 item["carrier"] = r.Carrier; if (r.CoreCode.Length > 0) item["core_code"] = r.CoreCode;
                 if (r.ChecksOrEmpty.Count > 0) { var c = new JsonObject(); foreach (var (probe, check) in r.ChecksOrEmpty) c[probe] = CheckJson(check); item["checks"] = c; }
                 if (r.Complete is not null) item["complete"] = r.Complete;
+                foreach (var kv in LineJson(r.LineOrEmpty)) item[kv.Key] = kv.Value?.DeepClone();
             }
             else { if (r.Outcome == Outcome.Failed) item["failed_step"] = r.FailedStep; if (r.Detail.Length > 0) item["detail"] = r.Detail; }
             item["elapsed_ms"] = r.ElapsedMs;
@@ -159,6 +163,13 @@ public static class ReportContract
             reports.Add(item);
         }
         return PyJson.Dumps(new JsonObject { ["reports"] = reports }, ensureAscii: false);
+    }
+
+    /// The reports v4 fields of a record, by their contract names; only known values.
+    public static JsonObject LineJson(LineFacts l)
+    {
+        var o = new JsonObject(); if (l.KeyFp.Length > 0) o["key_fp"] = l.KeyFp; if (l.IpFamily.Length > 0) o["ip_family"] = l.IpFamily; if (l.PrevReportId.Length > 0) o["prev_report_id"] = l.PrevReportId; if (l.CoreErr.Length > 0) o["core_err"] = l.CoreErr;
+        return o;
     }
 
     /// The optional schema 2 fields: only known values (absent = unknown).
@@ -323,6 +334,7 @@ public static class ReportContract
             line["c"] = r.Carrier; if (r.CoreCode.Length > 0) line["k"] = r.CoreCode;
             if (r.ChecksOrEmpty.Count > 0) { var q = new JsonObject(); foreach (var (probe, check) in r.ChecksOrEmpty) q[probe] = CheckJson(check); line["q"] = q; }
             if (r.Complete is not null) line["z"] = r.Complete;
+            var l = r.LineOrEmpty; if (!l.IsEmpty) line["l"] = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr };
         }
         return PyJson.Dumps(line, ensureAscii: true);
     }
@@ -340,10 +352,18 @@ public static class ReportContract
             long L(string k) => PyInt(data, k);
             ForeignServer? foreign = data["g"] is JsonObject g ? new ForeignServer(Plain(g["h"])?.ToString() ?? "", Plain(g["p"])?.ToString() ?? "", Plain(g["m"])?.ToString() ?? "") : null;
             string Opt(string k) { var p = Plain(data[k]); return p is string s ? s : p is null || p is false || (p is long l && l == 0) ? "" : p.ToString() ?? ""; }
-            var record = new AttemptRecord(S("s"), S("p"), OutcomeOf(data["o"] is JsonValue ov && ov.TryGetValue<string>(out var os) ? os : throw new FormatException()), S("f"), S("d"), L("e"), L("t"), S("n"), foreign, data["x"] is JsonObject x ? DetailsFrom(x) : new AttemptDetails(), Opt("r"), Opt("w"), Opt("c"), Opt("k"), ChecksFrom(data["q"]), Plain(data["z"]) is bool z ? z : null);
+            var record = new AttemptRecord(S("s"), S("p"), OutcomeOf(data["o"] is JsonValue ov && ov.TryGetValue<string>(out var os) ? os : throw new FormatException()), S("f"), S("d"), L("e"), L("t"), S("n"), foreign, data["x"] is JsonObject x ? DetailsFrom(x) : new AttemptDetails(), Opt("r"), Opt("w"), Opt("c"), Opt("k"), ChecksFrom(data["q"]), Plain(data["z"]) is bool z ? z : null, LineFrom(data["l"]));
+            // a line written while the v4 fields were live, read by a build where they are off: the fields go, the report stays
+            if (!IsValid(record) && record.Line is not null) record = record with { Line = null };
             return IsValid(record) ? record : null;
         }
         catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException) { return null; }
+    }
+
+    static LineFacts? LineFrom(JsonNode? node)
+    {
+        if (node is not JsonObject o) return null; string S(string k) => Plain(o[k]) as string ?? "";
+        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce")); return l.IsEmpty ? null : l;
     }
 
     static string PyStr(JsonObject data, string key)

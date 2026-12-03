@@ -11,11 +11,21 @@ public static class ReportChecks
     public const string Health = "health"; public const bool HealthLive = true;
     /// The WARP entry hop's start (owner 2026-11-25): the app's own account registration and whether the hop's tunnel came up. Off until vpnbot admits the two names: a report with an unknown probe is refused whole.
     public const string WarpRegister = "warp_register", WarpTunnel = "warp_tunnel"; public const bool WarpLive = false;
-    public static readonly string[] Probes = new[] { "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443", "tls_real", "tls_neutral", "tls_front", "quic_neutral", "quic_target", "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" }
+    /// Reports v4 (owner order 2026-12-03 via the vpnbot coordinator: «show at what level the problem is, and whether it is the server's side or the user's»; fields agreed with the vpnbot reports chat the same evening): the probes
+    /// `tunnel_c` (a second network through the tunnel) and `tunnel_dns` (one query through the core's own resolver), and the record fields `key_fp`, `ip_family`, `prev_report_id`, `core_err`. Off until vpnbot's ingest admits all six in one
+    /// release: a report with an unknown probe or field is refused whole. A property, not a constant, so the tests can prove the live shape.
+    public static bool V4Live { get; set; }
+    public const string TunnelC = "tunnel_c", TunnelDns = "tunnel_dns";
+    static readonly string[] BaseProbes = new[] { "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443", "tls_real", "tls_neutral", "tls_front", "quic_neutral", "quic_target", "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" }
         .Concat(HealthLive ? new[] { Health } : Array.Empty<string>()).Concat(WarpLive ? new[] { WarpRegister, WarpTunnel } : Array.Empty<string>()).ToArray();
+    static readonly string[] LiveProbes = BaseProbes.Concat(new[] { TunnelC, TunnelDns }).ToArray();
+    public static string[] Probes => V4Live ? LiveProbes : BaseProbes;
     /// Probes that move data: only they may carry `b`.
-    public static readonly HashSet<string> FlowProbes = new() { "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" };
-    public static readonly HashSet<string> DnsProbes = new() { "dns_system", "dns_doh" };
+    public static readonly HashSet<string> FlowProbes = new() { "tunnel_a", "tunnel_b", TunnelC, "direct_a", "direct_b", "flow" };
+    public static readonly HashSet<string> DnsProbes = new() { "dns_system", "dns_doh", TunnelDns };
+    /// `core_err`: the core's own error class for the failed flow (the agreed closed set; any other value is refused by vpnbot).
+    public static readonly HashSet<string> CoreErrs = new() { "eof", "reset", "timeout", "refused", "tls", "dns", "auth", "closed", "other" };
+    public static readonly HashSet<string> IpFamilies = new() { "v4", "v6" };
     public const string Answered = "answered", Timeout = "timeout", Reset = "reset", Refused = "refused", Unknown = "unknown", NxDomain = "nxdomain";   // reset: RST or EOF after the connection was up; refused: RST to SYN
     public static readonly string[] Results = { Answered, Timeout, Reset, Refused, Unknown };
     public const long MaxCheckMs = 60_000, MaxCheckBytes = 1_000_000_000;

@@ -257,8 +257,12 @@ public sealed class BlockProbe(Func<IReadOnlyList<string>> frontHosts, Random? r
 /// Tunnel up, no data (owner 2026-11-19): the same connectivity-check service by a literal address (`tunnel_a`: no DNS in the tunnel) and by its name (`tunnel_b`: DNS through the tunnel), and the same two directly (`direct_a`/`direct_b`) when requests are
 /// really direct. The address comes from our DoH outside the tunnel; the names are the relay check's own.
 public sealed class NoDataProbe(Random? rng = null, Func<string, Task<HashSet<string>>>? dohLookup = null, Func<Relay, string, string, string, TimeSpan, Task>? throughRelay = null, Func<string, string, string, TimeSpan, Task>? direct = null,
-    Func<long>? clock = null, Func<TimeSpan, Task>? pause = null, TimeSpan? timeout = null)
+    Func<long>? clock = null, Func<TimeSpan, Task>? pause = null, TimeSpan? timeout = null, Func<Task<string>>? tunnelDns = null, Func<bool>? tunnelDnsReady = null)
 {
+    /// `tunnel_c` (reports v4): the same kind of check on ANOTHER provider's network, so "the exit has no internet" is told from "one site is blocked" (agreed with vpnbot 2026-12-03: Google picked -> Cloudflare, Cloudflare picked -> Google).
+    public static (string Name, string Path) OtherProvider(string picked) => picked.EndsWith("cloudflare.com", StringComparison.Ordinal) ? ("www.gstatic.com", "/generate_204") : ("cp.cloudflare.com", "/generate_204");
+    /// `tunnel_dns`: one query through the core's own resolver (null: the session has no control API, the probe is not run).
+    readonly Func<Task<string>>? _tunnelDns = tunnelDns; readonly Func<bool> _tunnelDnsReady = tunnelDnsReady ?? (() => true);
     readonly Random _rng = rng ?? Random.Shared; readonly Func<long> _clock = clock ?? (() => Environment.TickCount64); readonly Func<TimeSpan, Task> _pause = pause ?? (t => Task.Delay(t));
     readonly Func<string, Task<HashSet<string>>> _doh = dohLookup ?? (host => new BootstrapDns().ResolveDohAsync(host)); readonly TimeSpan _timeout = timeout ?? TimeSpan.FromSeconds(8);
     readonly Func<Relay, string, string, string, TimeSpan, Task> _relay = throughRelay ?? ((r, t, n, p, to) => ReportProbes.HttpsThroughRelayAsync(r, t, n, p, to));
@@ -270,14 +274,21 @@ public sealed class NoDataProbe(Random? rng = null, Func<string, Task<HashSet<st
     {
         var (name, _, path) = ReportProbes.HttpsEndpoints[_rng.Next(ReportProbes.HttpsEndpoints.Length)]; string? address;
         try { address = ReportProbes.Pick((await _doh(name)).Where(a => !a.Contains(':'))); } catch (Exception e) when (e is IOException or SocketException or BootstrapDnsException) { address = null; }
-        var plan = new List<(string Probe, Func<Task> Work)> { ("tunnel_b", () => _relay(relay, name, name, path, _timeout)) }; if (address is not null) plan.Add(("tunnel_a", () => _relay(relay, address, name, path, _timeout))); Shuffle(plan);
-        if (directAllowed) { var direct = new List<(string, Func<Task>)> { ("direct_b", () => _direct(name, name, path, _timeout)) }; if (address is not null) direct.Add(("direct_a", () => _direct(address, name, path, _timeout))); Shuffle(direct); plan.AddRange(direct); }
+        Func<Task<string>> Fetch(Func<Task> work) => async () => { await work(); return ReportChecks.Answered; };
+        var plan = new List<(string Probe, Func<Task<string>> Work)> { ("tunnel_b", Fetch(() => _relay(relay, name, name, path, _timeout))) }; if (address is not null) plan.Add(("tunnel_a", Fetch(() => _relay(relay, address, name, path, _timeout))));
+        if (ReportChecks.V4Live)
+        {
+            var (other, otherPath) = OtherProvider(name); plan.Add((ReportChecks.TunnelC, Fetch(() => _relay(relay, other, other, otherPath, _timeout))));
+            if (_tunnelDns is not null && _tunnelDnsReady()) plan.Add((ReportChecks.TunnelDns, _tunnelDns));
+        }
+        Shuffle(plan);
+        if (directAllowed) { var direct = new List<(string, Func<Task<string>>)> { ("direct_b", Fetch(() => _direct(name, name, path, _timeout))) }; if (address is not null) direct.Add(("direct_a", Fetch(() => _direct(address, name, path, _timeout)))); Shuffle(direct); plan.AddRange(direct); }
         var found = new Dictionary<string, Check>();
         for (int i = 0; i < plan.Count; i++)
         {
             if (i > 0) await _pause(TimeSpan.FromSeconds(ReportProbes.Gap.Min + _rng.NextDouble() * (ReportProbes.Gap.Max - ReportProbes.Gap.Min)));
             var started = _clock(); string result;
-            try { await plan[i].Work(); result = ReportChecks.Answered; } catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or TimeoutException) { result = ReportProbes.NoDataResult(plan[i].Probe, e, TimeSpan.FromMilliseconds(_clock() - started)); } catch (Exception) { result = ReportChecks.Unknown; }
+            try { result = await plan[i].Work(); } catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException or TimeoutException) { result = ReportProbes.NoDataResult(plan[i].Probe, e, TimeSpan.FromMilliseconds(_clock() - started)); } catch (Exception) { result = ReportChecks.Unknown; }
             found[plan[i].Probe] = new Check(result, ReportChecks.ClampMs(_clock() - started));
         }
         return found;
