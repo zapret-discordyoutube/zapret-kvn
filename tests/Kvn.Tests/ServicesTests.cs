@@ -372,7 +372,10 @@ public class PrepareRealAppData
         foreach (var (name, key) in new[] { ("Test VLESS", "vless_subscription_url"), ("Test Hysteria2", "hysteria2_subscription_url") })
             await lib.AddSubscriptionAsync(name, root.GetProperty(key).GetString()!);
         lib.AddLink(root.GetProperty("awg_conf").GetString()!);
-        File.WriteAllText(Path.Combine(dir, "prepared.txt"), $"subscriptions {lib.State.Subscriptions.Count}, servers {lib.State.Servers.Count}");
+        // the NaiveProxy subscription of the test person (vpnbot /naive/v1/, 2026-12-03), when the file has it; KVN_PREPARE_SELECT=naive selects its first line, so an AutoConnect run connects through a real naive server
+        if (root.TryGetProperty("naive_subscription_url", out var naive) && naive.GetString() is { Length: > 0 } naiveUrl) await lib.AddSubscriptionAsync("Test NaiveProxy", naiveUrl);
+        if (Environment.GetEnvironmentVariable("KVN_PREPARE_SELECT") is { Length: > 0 } scheme && lib.State.Servers.FirstOrDefault(s => s.Scheme == scheme && s.SubscriptionId.Length > 0) is { } pick) lib.Select(pick.Id);
+        File.WriteAllText(Path.Combine(dir, "prepared.txt"), $"subscriptions {lib.State.Subscriptions.Count}, servers {lib.State.Servers.Count}, service subscriptions {lib.State.Subscriptions.Count(x => x.Service)}, naive ids {lib.State.Subscriptions.Where(x => x.Name == "Test NaiveProxy").Sum(x => x.ServerIds.Count)}, selected {lib.State.Servers.FirstOrDefault(s => s.Id == lib.State.SelectedServerId)?.Scheme ?? "none"}");
     }
 }
 
