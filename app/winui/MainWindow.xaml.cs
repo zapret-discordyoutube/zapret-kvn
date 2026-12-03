@@ -426,14 +426,17 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()); await idle.Task; return clock.Elapsed.TotalMilliseconds;
             }
             void Note(string what, double ms) => File.AppendAllText(log, $"{bigCount} servers, {what}: {ms:0} ms\n");
+            // memory of THIS process at a phase boundary (owner 2026-12-02: «Windows memory with a big subscription»): private bytes as the system counts them, then the managed heap after a forced full collection
+            void Mem(string when) { var me = System.Diagnostics.Process.GetCurrentProcess(); me.Refresh(); double priv = me.PrivateMemorySize64 / 1048576.0, ws = me.WorkingSet64 / 1048576.0; GC.Collect(2, GCCollectionMode.Forced, true); GC.WaitForPendingFinalizers(); File.AppendAllText(log, $"{bigCount} servers, MEMORY {when}: private {priv:0} MB, working set {ws:0} MB, managed heap after GC {GC.GetTotalMemory(true) / 1048576.0:0.0} MB\n"); }
+            Mem("at start, before the list");
             var names = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Environment.GetEnvironmentVariable("KVN_BIGLIST_NAMES")!)).RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).Where(n => n.Trim().Length > 0).ToList();
             string[] protos = { "VLESS WS", "VLESS gRPC", "VLESS Reality", "Hysteria2", "AmneziaWG", "VMess" }, countries = { "de", "nl", "fi", "ru", "pl", "us", "se", "gb" };
             Open("dashboard"); await Task.Delay(1200);
             _vm.All.Clear(); _vm.All.AddRange(Enumerable.Range(0, bigCount).Select(i => new Kvn.Core.ServerItem { Id = i, Name = names[i % names.Count], Country = countries[i % countries.Length], Group = "Подписка " + (i % 4), Proto = protos[i % protos.Length], Core = i % 6 == 3 ? "Hysteria" : "Xray", Address = "h" + i + ".example", Ping = i % 5 == 0 ? 0 : 20 + i % 300 }));
-            Note("the view-model builds the rows (group by country + type)", await UntilIdle(() => _vm.Cfg.GroupBy = "country+type")); Note("rows in the list", _vm.Rows.Count);
+            Note("the view-model builds the rows (group by country + type)", await UntilIdle(() => _vm.Cfg.GroupBy = "country+type")); Note("rows in the list", _vm.Rows.Count); Mem("list built, page not opened");
             Note("open the page the first time, until idle", await UntilIdle(() => Open("servers/list")));
             File.AppendAllText(log, $"{bigCount} servers, ROW HANDLER of the page after the first open: {Kvn.Ui.Pages.ServersPage.RowHandlerTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} ms in {Kvn.Ui.Pages.ServersPage.RowHandlerCalls} calls, {Kvn.Ui.Pages.ServersPage.RowsRealized} rows realized\n");
-            await Task.Delay(800);
+            await Task.Delay(800); Mem("servers page opened once");
             if (true)
             { var variantDir = Environment.GetEnvironmentVariable("KVN_ROW_VARIANTS") ?? "";   // which part of the row makes it slow: every variant of the real row template, the same reset (a search and its clearing) three times
                 ListView? FindTable(DependencyObject? o) { if (o is null) return null; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is ListView lv && lv.Name == "Table") return lv; if (FindTable(c) is { } r) return r; } return null; }
@@ -448,7 +451,12 @@ public sealed partial class MainWindow : Window
                     await Warm(); File.AppendAllText(log, $"{bigCount} servers, VARIANT {Path.GetFileNameWithoutExtension(file)}: {await ResetAverage():0} ms per reset\n");
                 }
             }
-            Note("go to the dashboard and back to the page, until idle", await UntilIdle(() => Open("dashboard")) + await UntilIdle(() => Open("servers/list")));
+            Mem("after the search resets"); Note("go to the dashboard and back to the page, until idle", await UntilIdle(() => Open("dashboard")) + await UntilIdle(() => Open("servers/list"))); Mem("after dashboard and back");
+            for (int block = 1; block <= 5; block++)   // does the private memory plateau (a one-time warm-up of composition surfaces) or keep growing with every navigation (a leak)?
+            {
+                for (int round = 0; round < 10; round++) { await UntilIdle(() => Open("dashboard")); await UntilIdle(() => Open("servers/list")); }
+                Mem($"after {block * 10} more dashboard-and-back rounds");
+            }
             await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-biglist.png"));
             Note("one keystroke in the search box (\"vless\"), until idle", await UntilIdle(() => _vm.Search = "vless")); Note("search cleared, until idle", await UntilIdle(() => _vm.Search = ""));
             Note("expand/collapse all, until idle", await UntilIdle(() => _vm.CollapseAllCmd.Execute(null)) + await UntilIdle(() => _vm.ExpandAllCmd.Execute(null)));
@@ -464,7 +472,7 @@ public sealed partial class MainWindow : Window
                 for (int round = 0; round < 6; round++) { for (int i = 0; i < 400; i++) _vm.Log("INFO", "bench", $"строка журнала {round}/{i}: подключение, разбор ответа, проверка связи"); times.Add(await UntilIdle(() => _vm.FlushLogsNow())); await Task.Delay(300); }
                 times.Sort(); File.AppendAllText(log, $"{bigCount} servers, JOURNAL burst of 400 lines into the open Logs page, flush until idle: median {times[times.Count / 2]:0} ms, worst {times[^1]:0} ms\n");
             }
-            File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
+            Mem("at the end (after the journal burst)"); File.AppendAllText(log, "done\n"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); return;
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_ROWS") == "1")
         {   // the rows of the server list through a real connection and a real switch: off, connecting, connected (green, in its own place), switching (amber + line), switched
