@@ -98,7 +98,7 @@ public class AutoSwitchOffTests
     }
 
     // ---- the settled-line rule on a TCP line: a real local Xray (VLESS over TCP) is the active line, it runs long enough to count as settled, then it is killed ----
-    sealed class LocalXray : IDisposable
+    internal sealed class LocalXray : IDisposable
     {
         readonly Process _p; readonly string _work; public string Link { get; }
         public LocalXray(CoreBundle bundle, string label)

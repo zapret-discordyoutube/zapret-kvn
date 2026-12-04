@@ -87,9 +87,12 @@ public sealed class UpdateVM : Obs
     async Task<(UpdateOffer? Offer, UpdatePlan? Plan)> CheckCoreAsync()
     {
         _failed = false; Busy = true; Status = "Проверяю…"; _offer = null; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ShowInstall)); Notes = "";
-        var offer = await FindOfferAsync();
-        bool bad = offer is not null && _files.IsBad(offer.Version); if (bad) offer = null;
-        UpdatePlan? plan = null; if (offer is not null && _files.Available) plan = await Task.Run(() => _files.Plan(offer.Manifest));
+        // the search, the signature check of the pointer (Ed25519 on BigInteger: about 200 ms, seen on the window thread in a trace on win10 2026-12-05) and the file plan run on the thread pool; only the result is posted
+        var (offer, bad, plan) = await Task.Run(async () =>
+        {
+            var found = await FindOfferAsync(); bool refused = found is not null && _files.IsBad(found.Version); if (refused) found = null;
+            return (found, refused, found is not null && _files.Available ? _files.Plan(found.Manifest) : null);
+        });
         _post(() =>
         {
             _offer = offer; _plan = plan; Raise(nameof(HasOffer), nameof(StateKey), nameof(StateGlyph), nameof(StateColor), nameof(ShowInstall)); Notes = offer?.Notes ?? ""; Busy = false;

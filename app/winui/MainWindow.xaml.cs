@@ -76,6 +76,13 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
             });
         }
+        if (int.TryParse(Environment.GetEnvironmentVariable("KVN_RECONNECT_SELFTEST"), out var reconnects) && reconnects > 0)
+        {   /* proof for what the window does around a connect (tools/win10_connect_trace.ps1): after the start's auto-connect, the power button's own command off and on again, N times */
+            _ = Task.Run(async () =>
+            {
+                for (int i = 0; i < reconnects; i++) { await Task.Delay(12000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); await Task.Delay(4000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+            });
+        }
         _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };

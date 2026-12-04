@@ -139,7 +139,9 @@ public partial class ServersPage : UserControl, IPage
         cols.Changed += () => { if (applyQueued) return; applyQueued = true; DispatcherQueue.TryEnqueue(() => { applyQueued = false; ApplyAll(cols); }); };
         HeaderGrid.RightTapped += (_, e) => { ShowColumnsMenu(vm, e.GetPosition(HeaderGrid)); e.Handled = true; };
         Table.SelectionChanged += (_, _) => vm.SetSelectedRows(Table.SelectedItems.OfType<ServerRow>());
-        Table.DoubleTapped += (_, _) => { if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };
+        // a click anywhere on a group row (owner 2026-12-05: «clicking on a row should expand or collapse the subscription») folds or unfolds it, like its chevron; the chevron's own button keeps its click
+        Table.Tapped += (_, e) => { if (HeaderRowOf(e.OriginalSource) is { } header) { header.ToggleCmd?.Execute(null); e.Handled = true; } };
+        Table.DoubleTapped += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is ServerRow { IsHeader: true }) return; if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };   // a double click on a group row never connects the server selected before
         // Enter on the selected server switches to it, like a double click (arrows move the selection, as in any list)
         // handledEventsToo: the list item takes Enter for itself (it marks the key handled), so a plain KeyDown handler never saw it. The row that has the keyboard focus is the one to switch to, even if the selection did not follow the arrow keys.
         Table.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
@@ -189,6 +191,14 @@ public partial class ServersPage : UserControl, IPage
         };
         ViewFlyout.Attach(ViewBtn, vm);
         Overflow.Attach(MoreBtn, ("Импорт из ссылки…", "\uE896", vm.ImportCmd), ("Свернуть все группы", "\uE70D", vm.CollapseAllCmd), ("Развернуть все группы", "\uE70E", vm.ExpandAllCmd));
+    }
+
+    /// The group row under a click, or null for a server row and for a click on a button inside the row (the chevron folds by itself; counting that click here too would fold and unfold at once).
+    static ServerRow? HeaderRowOf(object? source)
+    {
+        if ((source as FrameworkElement)?.DataContext is not ServerRow { IsHeader: true } row) return null;
+        for (var e = source as DependencyObject; e is not null and not ListViewItem; e = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(e)) if (e is ButtonBase) return null;
+        return row;
     }
 }
 #endif

@@ -54,7 +54,10 @@ public sealed class ConnectionSupervisor : IDisposable
     /// until the user switches the automatic switching off and on again (a server the user chose is not replaced behind their back).
     /// A connect that fails because of THE LINE (a core that does not come up, a name that does not resolve) goes on with another line of another entry, at most three lines for one click (the same limit as Android):
     /// the failed line is out for 1, 5, then 10 minutes. A failure that is not the line's (no cores found, the strict family unavailable, Zapret missing) is not retried.
-    public async Task ConnectAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
+    // Every entrance runs on the thread pool (owner 2026-12-05, «move everything out of the GUI into a separate thread»): the window thread only starts the work. Before, the continuation after the connect ran on
+    // the window thread and read the network adapters there (`NetworkFingerprint.Current`): 270-430 ms on the owner's PC with 14 adapters, a 0.4-0.7 s freeze right after every «Подключено».
+    public Task ConnectAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default) => Task.Run(() => ConnectCoreAsync(server, mode, manual, ct));
+    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct)
     {
         try
         {
@@ -138,7 +141,8 @@ public sealed class ConnectionSupervisor : IDisposable
     // Only the LAST pick of the person is carried out, and only one switch works at a time. Two quick clicks used to run two switches side by side: the second one reached `ConnectAsync` while the first had already
     // brought a connection up, and the person got «Не удалось подключиться: Уже подключено» although the server was connected. Now a new pick cancels the running one (its connect stops and the cores are cleaned up) and waits its turn.
     readonly SemaphoreSlim _switchGate = new(1, 1); readonly object _switchLock = new(); CancellationTokenSource? _switchCts; int _switchSeq;
-    public async Task SwitchAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default)
+    public Task SwitchAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default) => Task.Run(() => SwitchCoreAsync(server, mode, manual, ct));
+    async Task SwitchCoreAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct)
     {
         int mine = Interlocked.Increment(ref _switchSeq); CancellationTokenSource mineCts;
         lock (_switchLock) { _switchCts?.Cancel(); mineCts = _switchCts = CancellationTokenSource.CreateLinkedTokenSource(ct); }
@@ -150,15 +154,16 @@ public sealed class ConnectionSupervisor : IDisposable
             if (manual) { ResetCycle(true); _manualHold = true; }
             _desired = true; _mode = mode; _lastTarget = server;
             if (await _conn.TrySwitchAsync(server, mineCts.Token)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
-            await _conn.DisconnectAsync(); await ConnectAsync(server, mode, false, mineCts.Token);
+            await _conn.DisconnectAsync(); await ConnectCoreAsync(server, mode, false, mineCts.Token);
         }
         finally { _switchGate.Release(); lock (_switchLock) { if (ReferenceEquals(_switchCts, mineCts)) _switchCts = null; } mineCts.Dispose(); }
     }
 
-    public async Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; await _conn.DisconnectAsync(); }
+    public Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; return _conn.DisconnectAsync(); }
 
     /// Restart the connection on `server` by the app's own decision (the selected server changed in a refreshed subscription): not a manual choice, nothing is pinned.
-    public async Task ReconnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
+    public Task ReconnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default) => Task.Run(() => ReconnectCoreAsync(server, mode, ct));
+    async Task ReconnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct)
     {
         await _busy.WaitAsync(ct);
         try { _desired = true; _mode = mode; _lastTarget = server; await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
@@ -241,7 +246,8 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// The smart check (a confirmed slow server, a dead YouTube cluster on the main server) moves the connection to a better one: through the running pool when the target is in it (no restart), otherwise a reconnect.
     /// Not a manual choice: nothing is pinned, the anti-flutter is shared with the dead-link detector.
-    public async Task SwitchSmartAsync(StoredServer target, string reason)
+    public Task SwitchSmartAsync(StoredServer target, string reason) => Task.Run(() => SwitchSmartCoreAsync(target, reason));
+    async Task SwitchSmartCoreAsync(StoredServer target, string reason)
     {
         try { await _busy.WaitAsync(_cts.Token); } catch (OperationCanceledException) { return; }
         try
