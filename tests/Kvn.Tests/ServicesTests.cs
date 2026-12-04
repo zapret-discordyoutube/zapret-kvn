@@ -83,10 +83,12 @@ public class ServicesTests
         Assert.Equal("Test Sub", sub.Name); Assert.Equal(30, sub.UsedBytes); Assert.Equal(300, sub.TotalBytes); Assert.Equal(6, sub.UpdateHours); Assert.NotNull(sub.ExpiresAt);
         Assert.StartsWith("User-Agent: ZapretKVN/", server.LastUserAgent);
         // The file holds secrets: it must not contain any readable part of a link, the address or the subscription URL.
+        lib.Flush();   // the state file is written off the caller's thread
         var raw = Encoding.UTF8.GetString(File.ReadAllBytes(paths.StateFile));
         Assert.DoesNotContain("vless://", raw); Assert.DoesNotContain("127.0.0.1", raw); Assert.DoesNotContain(lib.State.Servers[0].Server, raw);
         // Reload from disk equals memory; a favorite survives an update (ids come from the content).
         lib.SetFavorite(lib.State.Servers[1].Id, true); lib.Select(lib.State.Servers[2].Id);
+        lib.Flush();
         var again = new Library(new StateStore(paths.StateFile), new SubscriptionService());
         Assert.Equal(expected, again.State.Servers.Count); Assert.True(again.State.Servers[1].Favorite); Assert.Equal(lib.State.Servers[2].Id, again.Selected!.Id);
         await again.UpdateSubscriptionAsync(sub.Id);

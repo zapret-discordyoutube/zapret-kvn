@@ -24,5 +24,24 @@ public static class NetworkFingerprint
         catch (NetworkInformationException) { }
         return "";
     }
+    /// The adapters a TUN start can leave through, for the journal (field report 2026-12-04: on one PC every direct connection out of the TUN, the NaiveProxy and Hysteria helpers' own included, got no answer
+    /// while the same servers worked in the proxy mode; which adapter carried them was nowhere to be read). Names and kinds only, never an address. The first one is where Windows sends a default route first.
+    public static string Describe(string? ownTunInterface = null)
+    {
+        var all = new List<string>();
+        try
+        {
+            foreach (var n in NetworkInterface.GetAllNetworkInterfaces().OrderBy(IndexOf))
+            {
+                if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                if (ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase)) continue;
+                var props = n.GetIPProperties(); bool v4 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any)), v6 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetworkV6 && !g.Address.Equals(System.Net.IPAddress.IPv6Any));
+                if (!v4 && !v6) continue;   // no default route through it: never a way out
+                all.Add($"«{n.Name}» ({n.Description}, {n.NetworkInterfaceType}, шлюз {(v4 && v6 ? "IPv4+IPv6" : v4 ? "IPv4" : "IPv6")})");
+            }
+        }
+        catch (NetworkInformationException) { }
+        return all.Count == 0 ? "адаптеров со шлюзом нет" : string.Join("; ", all);
+    }
     static int IndexOf(NetworkInterface n) { try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue; } catch (NetworkInformationException) { return int.MaxValue; } }
 }

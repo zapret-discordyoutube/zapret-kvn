@@ -22,10 +22,13 @@ public sealed class StateStore(string path)
         }
     }
 
-    public void Save<T>(T state)
+    public void Save<T>(T state) => Write(Serialize(state));
+    /// The two halves of `Save`, for a caller that must hold its lock only while the state is read (`Library`): the JSON under the lock, the encryption and the disk outside it.
+    public static byte[] Serialize<T>(T state) => JsonSerializer.SerializeToUtf8Bytes(state, Json);
+    public void Write(byte[] json)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var blob = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(state, Json), Entropy, DataProtectionScope.CurrentUser);
+        var blob = ProtectedData.Protect(json, Entropy, DataProtectionScope.CurrentUser);
         var tmp = path + ".tmp"; File.WriteAllBytes(tmp, blob);
         if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
     }

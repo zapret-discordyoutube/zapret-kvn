@@ -280,10 +280,29 @@ public sealed class Library
     public StoredServer? Selected { get { lock (_gate) return State.Servers.FirstOrDefault(s => s.Id == State.SelectedServerId); } }
     /// Settings of a subscription the user may change (profile, interval, auto-update, HWID).
     public void Edit(string id, Action<StoredSubscription> change) { lock (_gate) { var s = State.Subscriptions.FirstOrDefault(x => x.Id == id); if (s is null) return; change(s); } Save(); }
-    void Save() { lock (_gate) _store.Save(State); Changed?.Invoke(); }
+    /// The state file is written OFF the caller's thread (2026-12-04: a click on «Подключить» selected the server and wrote the whole encrypted list of 1400+ servers on the window's thread: 340-430 ms
+    /// of a frozen window on every connect in a field journal). Saves that come while a write runs are merged into one more write; `Flush` waits until everything asked so far is on disk (exit, tests).
+    void Save() { Schedule(); Changed?.Invoke(); }
+    readonly object _writeGate = new(); bool _dirty, _writing; Task _writer = Task.CompletedTask;
+    void Schedule() { lock (_writeGate) { _dirty = true; if (_writing) return; _writing = true; _writer = Task.Run(WriteLoop); } }
+    void WriteLoop()
+    {
+        while (true)
+        {
+            lock (_writeGate) { if (!_dirty) { _writing = false; return; } _dirty = false; }
+            try { byte[] json; lock (_gate) json = StateStore.Serialize(State); _store.Write(json); }   // only the JSON is made under the lock; encryption and the disk happen outside it
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { SaveFailed?.Invoke(e); }
+        }
+    }
+    /// A write of the state file failed (the disk, the rights): the next change tries again; the app writes it to the journal.
+    public event Action<Exception>? SaveFailed;
+    /// Everything changed so far is on disk when this returns (a measurement still in its few-second delay included).
+    public void Flush() { if (_saveTimer is { } t) { t.Change(Timeout.Infinite, Timeout.Infinite); bool late; lock (_gate) { late = _measuredPending; _measuredPending = false; } if (late) Schedule(); } Task w; lock (_writeGate) w = _writer; w.Wait(); }
+    bool _measuredPending;
+    void ScheduleMeasured() { _measuredPending = true; _saveTimer ??= new Timer(_ => { lock (_gate) _measuredPending = false; Schedule(); }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite); }
     /// For the importer of the old app's data: the lock that guards the state, and a save after it changed the state in one piece.
     public object Gate => _gate;
-    public void SaveNow() => Save();
+    public void SaveNow() { Save(); Flush(); }
 
     /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
     public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false)
@@ -292,7 +311,7 @@ public sealed class Library
         {
             var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
             if (pingMs is { } p) { s.PingMs = p; s.PingViaTunnel = viaTunnel; } if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
-            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+            ScheduleMeasured();
         }
     }
     /// Remember the passively read round trip to the server (the file is written a few seconds later, like the other measurements).
@@ -301,7 +320,7 @@ public sealed class Library
         lock (_gate)
         {
             var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null || s.ToServerMs == ms) return; s.ToServerMs = ms;
-            _saveTimer ??= new Timer(_ => { lock (_gate) { try { _store.Save(State); } catch (IOException) { } } }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite);
+            ScheduleMeasured();
         }
     }
     Timer? _saveTimer;

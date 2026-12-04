@@ -16,6 +16,7 @@ public class MeasuredPersistTests
             firstId = lib.State.Servers[0].Id; secondId = lib.State.Servers[1].Id;
             lib.SetMeasured(firstId, 123, null); lib.SetMeasured(firstId, null, 4.5); lib.SetMeasured(secondId, 9999, -1);   // a ping, then a speed of the same server; a dead one
             await Task.Delay(4500);   // the write comes a few seconds after the last measurement
+            lib.Flush();              // and runs off the caller's thread: wait for it to land
         }
         var again = new Library(new StateStore(file), new SubscriptionService()); var a = again.State.Servers.First(s => s.Id == firstId); var b = again.State.Servers.First(s => s.Id == secondId);
         Assert.Equal((123, 4.5), (a.PingMs, a.SpeedMbps)); Assert.NotNull(a.MeasuredAt); Assert.Equal((9999, -1.0), (b.PingMs, b.SpeedMbps));

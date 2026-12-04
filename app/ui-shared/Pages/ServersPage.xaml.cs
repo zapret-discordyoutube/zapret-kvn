@@ -127,6 +127,7 @@ public partial class ServersPage : UserControl, IPage
     public void Attach(MainVM vm)
     {
         var cols = vm.Columns; ApplyColumns(cols, HeaderGrid); BuildGrips(cols);
+        vm.CtrlDown = () => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);   // Ctrl+click on a header adds a sort key
         Table.ContainerContentChanging += (_, a) =>
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); RowHandlerCalls++; if (a.Phase == 0 && !a.InRecycleQueue) RowsRealized++;

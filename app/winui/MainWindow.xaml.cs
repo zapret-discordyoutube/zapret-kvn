@@ -570,6 +570,8 @@ public sealed partial class MainWindow : Window
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
         _vm.Cfg.GroupBy = "type+country"; _vm.Cfg.GroupSmart = false; await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-grouped-plain.png"));
+        // a header click sorts by that column alone (owner 2026-12-04): one mark in the header, countries by their Russian name, the servers inside a country A to Z
+        { var sortBefore = _vm.Cfg.SortBy; var groupBefore = _vm.Cfg.GroupBy; _vm.Cfg.GroupBy = ""; _vm.Cfg.SortBy = "name-,ping"; _vm.SortCmd.Execute("country"); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-servers-sorted-country.png")); _vm.Cfg.SortBy = sortBefore; _vm.Cfg.GroupBy = groupBefore; await Task.Delay(300); }
         // A popup is not part of a render, so it is drawn as a card OVER the page it belongs to, where it really appears (owner 2026-12-01: a popup drawn as a page left huge empty strips at both sides; "I forbid ever making such empty spaces")
         async Task ShotOverlay(FrameworkElement card, string file)
         {

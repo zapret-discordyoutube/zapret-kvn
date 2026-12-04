@@ -39,7 +39,9 @@ public static class Socks5Probe
             await s.WriteAsync(new byte[] { 5, 1, 0, 3, (byte)h.Length }.Concat(h).Concat(new byte[] { 1, 0xBB }).ToArray(), cts.Token);
             var head = await ReadAsync(s, 4, cts.Token); if (head[1] != 0) return $"SOCKS CONNECT rejected (reply {head[1]})";
             await ReadAsync(s, head[3] switch { 1 => 4, 4 => 16, _ => (await ReadAsync(s, 1, cts.Token))[0] } + 2, cts.Token);
-            using var tls = new System.Net.Security.SslStream(s, false); await tls.AuthenticateAsClientAsync(host);
+            // the handshake under the same limit and cancellation as every other step: without the token a server that stalled the TLS held the probe past its 4 s and a Stop press waited for it
+            // (field journal 2026-12-04: «стоп: замок взят (6833 мс)» during a NaiveProxy start)
+            using var tls = new System.Net.Security.SslStream(s, false); await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions { TargetHost = host }, cts.Token);
             await tls.WriteAsync(Encoding.ASCII.GetBytes($"HEAD {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"), cts.Token);
             var status = new byte[5]; int got = 0; while (got < 5) { int n = await tls.ReadAsync(status.AsMemory(got), cts.Token); if (n == 0) break; got += n; }
             return got == 5 && Encoding.ASCII.GetString(status) == "HTTP/" ? null : "HTTPS endpoint returned no HTTP response";

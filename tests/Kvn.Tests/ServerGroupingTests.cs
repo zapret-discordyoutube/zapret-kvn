@@ -13,7 +13,7 @@ public class ServerGroupingTests
         return doc.RootElement.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!).Where(n => n.Trim().Length > 0).Select(n =>
         {
             var p = ServerNaming.Parse(n); i++;
-            return new ServerFacts(n, i % 3 == 0 ? "Подписка A" : "Подписка B", p.Flag.Length > 0 ? p.Flag : "?", n.Contains("gRPC") ? "VLESS gRPC" : n.Contains("Hysteria", StringComparison.OrdinalIgnoreCase) ? "Hysteria2" : n.StartsWith("awg") ? "AmneziaWG" : "VLESS", n.Contains("Hysteria", StringComparison.OrdinalIgnoreCase) ? "Hysteria" : "Xray", p.Key, "h" + i, i % 7 == 0, i % 5 == 0 ? 0 : i % 11 == 0 ? 9999 : 20 + i % 300, i % 4 == 0 ? 0 : i % 9);
+            return new ServerFacts(n, i % 3 == 0 ? "Подписка A" : "Подписка B", Kvn.Core.ServerMapper.Country(n)   /* the code the app itself reads from the flag («de», «—» for none), not the emoji */, n.Contains("gRPC") ? "VLESS gRPC" : n.Contains("Hysteria", StringComparison.OrdinalIgnoreCase) ? "Hysteria2" : n.StartsWith("awg") ? "AmneziaWG" : "VLESS", n.Contains("Hysteria", StringComparison.OrdinalIgnoreCase) ? "Hysteria" : "Xray", p.Key, "h" + i, i % 7 == 0, i % 5 == 0 ? 0 : i % 11 == 0 ? 9999 : 20 + i % 300, i % 4 == 0 ? 0 : i % 9);
         }).ToList();
     }
 
@@ -57,14 +57,33 @@ public class ServerGroupingTests
     public void Filters_combine_and_sort_is_stable_with_several_keys()
     {
         var items = Real();
-        var f = new ServerFilter(Text: "vless", Country: items.First(x => x.Country != "?").Country, Status: "alive"); var hit = items.Where(f.Matches).ToList();
+        var f = new ServerFilter(Text: "vless", Country: items.First(x => x.Country != "—").Country, Status: "alive"); var hit = items.Where(f.Matches).ToList();
         Assert.NotEmpty(hit); Assert.All(hit, x => { Assert.Equal(f.Country, x.Country); Assert.True(x.Ping is > 0 and < 9999); });
         Assert.Equal(items.Count, items.Count(new ServerFilter().Matches)); Assert.Equal(items.Count(x => x.Favorite), items.Count(new ServerFilter(FavoritesOnly: true).Matches));
         var keys = SortKey.Parse("country,ping-"); Assert.Equal("country,ping-", SortKey.Join(keys));
         var sorted = ServerSort.Sort(items, x => x, keys).ToList(); Assert.Equal(items.Count, sorted.Count);
-        for (int i = 1; i < sorted.Count; i++) { int c = string.Compare(sorted[i - 1].Country, sorted[i].Country, StringComparison.CurrentCultureIgnoreCase); Assert.True(c <= 0); }
+        // by the country NAME the person reads, the servers without a country at the end (owner 2026-12-04: the order of the codes behind the flags matched nothing on the screen)
+        var known = sorted.TakeWhile(x => ServerSort.KnownCountry(x.Country)).ToList(); Assert.All(sorted.Skip(known.Count), x => Assert.False(ServerSort.KnownCountry(x.Country)));
+        Assert.Contains(sorted, x => !ServerSort.KnownCountry(x.Country));
+        for (int i = 1; i < known.Count; i++) Assert.True(string.Compare(CountryNames.Title(known[i - 1].Country), CountryNames.Title(known[i].Country), StringComparison.CurrentCultureIgnoreCase) <= 0, $"{known[i - 1].Country} before {known[i].Country}");
+        var down = ServerSort.Sort(items, x => x, SortKey.Parse("country-")).ToList(); Assert.False(ServerSort.KnownCountry(down[^1].Country), "last: " + down[^1].Country); Assert.True(ServerSort.KnownCountry(down[0].Country), "first: " + down[0].Country + " / " + string.Join(",", down.Take(5).Select(x => x.Country)));
         var byPing = ServerSort.Sort(items, x => x, SortKey.Parse("ping")).ToList();
         Assert.True(byPing.TakeWhile(x => x.Ping is > 0 and < 9999).Zip(byPing.Skip(1), (a, b) => b.Ping <= 0 || b.Ping >= 9999 || a.Ping <= b.Ping).All(b => b));   // measured first, ascending
         Assert.Equal(GroupLevels.Join(GroupLevels.Parse("country+country+bogus+type")), "country+type");
+    }
+
+    [Fact]
+    public void A_header_click_sorts_by_that_column_alone_and_ctrl_adds_a_key()
+    {
+        // the owner's screenshot 2026-12-04: country ▲ first, a hidden second key, name ▼ third from an earlier click: inside each country the servers ran backwards
+        var stale = SortKey.Parse("country,ping,name-");
+        Assert.Equal("name", SortKey.Join(SortKey.Click(stale, "name", false)));            // a plain click: that column alone, ascending
+        Assert.Equal("country-", SortKey.Join(SortKey.Click(stale, "country", false)));     // the first key clicked again: turned around, the rest dropped
+        Assert.Equal("country,ping,name", SortKey.Join(SortKey.Click(stale, "name", true)));  // Ctrl: turned around in its place
+        Assert.Equal("country,ping,name-,protocol", SortKey.Join(SortKey.Click(stale, "protocol", true)));   // Ctrl: a new key goes last
+        Assert.Equal("country,ping,name-", SortKey.Join(SortKey.Click(stale, "bogus", false)));
+        // on the real names: after a click on «country» the servers inside a country are in the name order again
+        var items = Real(); var sorted = ServerSort.Sort(items, x => x, SortKey.Click(stale, "country", false)).ToList();
+        foreach (var g in sorted.GroupBy(x => x.Country)) { var names = g.Select(x => x.Name).ToList(); Assert.Equal(names.OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList(), names); }
     }
 }

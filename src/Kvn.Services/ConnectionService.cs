@@ -315,7 +315,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         Log?.Invoke(new SessionEvent(DateTime.Now, "log", outcome == ProxyReleaseOutcome.Restored ? $"Системный прокси Windows возвращён к прежнему ({when})" : $"Системный прокси Windows не тронут ({when}): его изменили, пока VPN был включён"));
     }
 
-    public async Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default)
+    /// Every entry of the service runs on the thread pool, never on the caller's thread (2026-12-04 field journal: the synchronous first part of a start, the template, the plan, the files of the cores, ran on the
+    /// window's thread up to its first real wait: «ToggleConnect — 417 мс»). The events reach the window through its own dispatcher, as they always did for the automatic switches.
+    public Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default) => Task.Run(() => ConnectCoreAsync(server, mode, ct), CancellationToken.None);
+
+    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -348,6 +352,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4;
+                if (mode == TunnelMode.Tun) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "TUN: выход наружу через адаптеры со шлюзом: " + NetworkFingerprint.Describe()));   // more than one = the core picks one of them for every direct connection
                 Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")})"));
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, appsIpv4) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, appsIpv4);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
@@ -513,7 +518,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front,
     /// the session has no switchable pool, or a Zapret rule is in play: the new server's rule needs the full path). Two paths: the sing-box selector of its own pool (one Clash API call), and the Xray pool
     /// (the balancer is pinned to the other server and sing-box moves to the other relay, see `ConnectionSession.SwitchXrayPoolAsync`).
-    public async Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default)
+    public Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default) => Task.Run(() => TrySwitchCoreAsync(server, ct), CancellationToken.None);
+    async Task<bool> TrySwitchCoreAsync(StoredServer server, CancellationToken ct)
     {
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
         if (Zapret is { } z && !z.IdleForSwitch) return false;

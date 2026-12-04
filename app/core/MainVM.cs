@@ -90,7 +90,7 @@ public sealed class MainVM : Obs
         _conn.PoolProvider = () => _lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(new Kvn.Domain.NodeInfo(x.Scheme, x.Outbound["protocol"]?.ToString(), x.Outbound["type"]?.ToString(), (x.Outbound["streamSettings"] as System.Text.Json.Nodes.JsonObject)?["security"]?.ToString())) is Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray).ToList();
         _masking = new MaskingRuntime(() => Cfg.MaskingValue()); _conn.Masking = _masking; _maskingApplied = Cfg.MaskingDocument;
         var subscriptionService = new SubscriptionService(Version); subscriptionService.Http.Note += t => _post(() => { Log("INFO", "subs", t); ShowToast("Подписка " + t); });
-        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); _lib.DefaultHwid = () => Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
+        _lib = new Library(new StateStore(_paths.StateFile), subscriptionService); _lib.DefaultHwid = () => Kvn.Services.DeviceIds.Hwid(_paths.DataDirectory); _lib.SaveFailed += e => _post(() => Log("WARN", "app", "Список серверов не записан на диск: " + e.Message + " (повторю при следующем изменении)")); Tracing.Mark($"список серверов и подписок прочитан ({_lib.State.Servers.Count} серверов)");
         _lib.Fetched += f => Log("INFO", "subs", $"Подписка «{f.Name}»: ответ за {(int)f.Elapsed.TotalMilliseconds} мс ({RouteWords(f.Route)}), {(f.NotModified ? "не изменилась" : $"серверов {f.Nodes}")}");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
@@ -597,7 +597,7 @@ public sealed class MainVM : Obs
         EndSession("exit"); try { _bookTimer?.Dispose(); Book.Save(); } catch (Exception) { }
         try { _watchCts?.Cancel(); } catch (ObjectDisposedException) { }
         try { if (_colsSaveTimerField is not null) Cfg.ServerColumns = Columns.Save(); } catch (Exception) { }   // a layout still waiting for its save goes to disk now
-        FlushSettings();
+        FlushSettings(); try { _lib.Flush(); } catch (AggregateException) { }   // the list of servers is written off the window's thread: what is still on its way goes to disk now
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
         _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
@@ -1372,13 +1372,14 @@ public sealed class MainVM : Obs
     public string CountText { get => _count; private set => Set(ref _count, value); }
     public string Search { get => _search; set { if (Set(ref _search, value)) Rebuild(); } }
     public int ProtoFilter { get => _protoFilter; set { if (Set(ref _protoFilter, value)) Rebuild(); } }
-    /// A click on a column header: the column becomes the first sort key (a second click turns it around), the keys it pushed down stay as tie-breakers.
+    /// A click on a column header: the list is sorted by that column alone (a second click turns it around); with Ctrl held the column joins the keys instead (`SortKey.Click`).
     public Cmd SortCmd => new(p =>
     {
-        var column = (p as string ?? "ping") switch { "group" => "source", "proto" => "protocol", var c => c }; var keys = SortKey.Parse(Cfg.SortBy).ToList();
-        var first = keys.FirstOrDefault(); var next = first is not null && first.Column == column ? new SortKey(column, !first.Descending) : new SortKey(column, false);
-        keys.RemoveAll(k => k.Column == column); keys.Insert(0, next); Cfg.SortBy = SortKey.Join(keys.Take(3));
+        var column = (p as string ?? "ping") switch { "group" => "source", "proto" => "protocol", var c => c };
+        Cfg.SortBy = SortKey.Join(SortKey.Click(SortKey.Parse(Cfg.SortBy), column, CtrlDown()));
     });
+    /// Whether Ctrl is held at the moment of a header click; the window fills it (the view model knows no keyboard).
+    public Func<bool> CtrlDown { get; set; } = () => false;
     string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : "\u2002" + (i + 1)); }   // an en space before the sort level: the triangle glyph comes from a symbol font whose ink is wider than its advance, a digit right after it overlapped the arrow
     public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
     void RaiseMarks() => Raise(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
