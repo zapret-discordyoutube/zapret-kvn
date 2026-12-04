@@ -385,6 +385,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     foreach (var line in brokenRules) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Маршрутизация: пропущено " + line));
                     Notice?.Invoke($"В маршрутизации {(brokenRules.Count == 1 ? "есть правило" : $"есть {brokenRules.Count} правила")} без выхода, они пропущены, чтобы подключение работало: {string.Join("; ", brokenRules)}. Исправьте их на странице «Маршрутизация».");
                 }
+                if (mode == TunnelMode.Tun) await KeepSlotHelpersOutOfTunAsync(plan, slotPlans, slotNodeCache, _connectCts.Token);   // the slots' own NaiveProxy / Hysteria copies, like the main helper (HelperOutsideTun)
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
@@ -473,6 +474,18 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     }
 
     /// Starts the helpers of the slots and pins their selectors. A slot never fails the main connection: whatever goes wrong here is a line in the log and the slot follows the main server.
+    /// A slot's own NaiveProxy or Hysteria copy dials its server with its own sockets exactly like the main helper: its server's addresses leave the TUN too (HelperOutsideTun), before the core starts.
+    async Task KeepSlotHelpersOutOfTunAsync(JsonObject plan, IReadOnlyList<SlotRuntimePlan> slotPlans, Dictionary<string, PlanNode> nodes, CancellationToken ct)
+    {
+        if (plan["singbox_config"] is not JsonObject config) return;
+        foreach (var slot in slotPlans)
+        {
+            if (slot.Helper is not { Core: Kvn.Domain.ProtocolCore.Naive or Kvn.Domain.ProtocolCore.Hysteria } helper || !nodes.TryGetValue(helper.NodeId, out var node) || node.Server.Length == 0) continue;
+            try { HelperOutsideTun.Apply(config, HelperExecutable(helper.Core, slot.SlotId), (await Dns.ResolveAsync(node.Server, ct: ct)).Addresses); }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { }   // no address: the slot copy keeps its process rule
+        }
+    }
+
     async Task StartSlotsAsync(ConnectionSession session, JsonObject plan, IReadOnlyList<SlotRuntimePlan> plans, int clash, string mainId, Dictionary<string, PlanNode> nodes, TunnelMode mode, CancellationToken ct)
     {
         var providerTags = new Dictionary<string, string>(); if (plan["provider_payload"] is not null && plan["selector_tags"] is JsonObject tags) foreach (var kv in tags) providerTags[kv.Key] = kv.Value!.ToString();

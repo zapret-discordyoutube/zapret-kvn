@@ -157,6 +157,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var outcome = plan["outcome"]?.ToString();
             if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar" or "naive_sidecar" or "native_singbox"))
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
+            await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             var front = Write("sing-box.json", plan["singbox_config"]!);
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
@@ -403,6 +404,25 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
             await Discard(proc);
         }
+    }
+
+    /// The addresses of the NaiveProxy / Hysteria server go into the TUN's `route_exclude_address` (see `HelperOutsideTun`). Resolved through the same trusted DNS as the pin a moment later (cached), before the TUN
+    /// exists. Nothing is excluded without a TUN, without an answer, or when the WARP entry leads the helper into its hop.
+    async Task KeepHelperServerOutOfTunAsync(JsonObject plan, string outcome, CancellationToken ct)
+    {
+        if (dns is null || plan["singbox_config"] is not JsonObject config) return;
+        var (host, exe, name) = outcome switch
+        {
+            "naive_sidecar" => (plan["naive_sidecar"]?["server_host"]?.ToString() ?? "", bundle.Naive, "NaiveProxy"),
+            "hysteria_sidecar" => (plan["hysteria_sidecar"]?["config"]?["server"]?.ToString() is { Length: > 0 } server ? Kvn.Import.UrlSplit.Parse(server).Hostname ?? "" : "", bundle.Hysteria, "Hysteria"),
+            _ => ("", "", ""),
+        };
+        if (host.Length == 0 || !(config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Any(i => i["type"]?.ToString() == "tun")) return;
+        IReadOnlyList<string> addresses;
+        try { addresses = (await dns.ResolveAsync(host, ct: ct)).Addresses.ToList(); }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { Emit("log", $"[tun] адрес сервера {name} не узнан заранее: его соединение пойдёт через правило программы"); return; }
+        int added = Kvn.Runtime.HelperOutsideTun.Apply(config, exe, addresses);
+        Emit("log", added > 0 ? $"[tun] сервер {name} вне TUN: адресов {added}, соединение помощника идёт мимо адаптера" : $"[tun] сервер {name} остаётся в TUN (вход через WARP или адрес не известен)");
     }
 
     /// The trusted address naive is pinned to for this attempt, or null (nothing pinned: the name is left for naive to resolve).
