@@ -5,7 +5,8 @@ using Kvn.Cores;
 namespace Kvn.Services.Reports;
 
 /// What a connect attempt looked like when it ended (the facts the reporter turns into a report).
-public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool Succeeded, bool Cancelled, string? ErrorMessage, long ElapsedMs, long StartedAtMs, int Number, Relay? Relay, int HttpPort);
+/// `ErrorKind`: the session's own failure kind (`SessionException.Kind`, e.g. "ProbeFailed": the core came up and the check through it failed).
+public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool Succeeded, bool Cancelled, string? ErrorMessage, long ElapsedMs, long StartedAtMs, int Number, Relay? Relay, int HttpPort, string ErrorKind = "");
 
 /// Whether this build may report to the service. The reports go to a production service (vpnbot's ingest). Owner decision 2026-11-28: Dev builds report too. The switch stays a constant (not a setting) so a test or tool build can turn it off in one place;
 /// `persist` is false in tests and tools, which never write or send.
@@ -73,16 +74,25 @@ public static class ReportBridge
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return ""; }
     }
 
+    /// The key's fingerprint of a stored line. A NaiveProxy outbound carries no credentials (it is safe to export); its key is the link's own client id and secret, «user:pass» as on Android
+    /// (vpnbot 2026-12-04: key_fp was missing on every Windows NaiveProxy row).
+    public static string KeyFingerprintOf(StoredServer s)
+    {
+        if (s.Scheme.StartsWith("naive", StringComparison.OrdinalIgnoreCase)) { try { var k = Kvn.Import.NaiveKey.Parse(s.Link); return KeyFingerprint.Of($"{k.ClientId}:{k.Secret}"); } catch (Exception) { return ""; } }
+        return KeyFingerprint.ForNode(s.OutboundJson);
+    }
+
     /// An ended attempt, as the reporter wants it: the core's code from what it said, the carrier and transport from the node.
     public static Task Report(ClientReporter reporter, ConnectAttempt a, IEnumerable<StoredSubscription> subscriptions)
     {
         var reference = ServerRefFor(a.Server, subscriptions); var target = ProbeTargetFor(a.Server);
         string? code = a.Succeeded || a.Cancelled || a.ErrorMessage is null ? null : RuntimeErrors.Classify(a.ErrorMessage).Code;
-        var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code);
+        // the core came up and the check through it got nothing: the request stage (vpnbot 2026-12-04: notice_stage was empty on 6 of 7 failed Windows rows)
+        var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code, TrafficFailed: !a.Succeeded && !a.Cancelled && a.ErrorKind == "ProbeFailed");
         // a VLESS start proves nothing about the server by itself: after a success the reporter makes one HTTPS request through the Xray relay (owner decision 19.11.2026)
         var relay = a.Succeeded && a.Relay is not null && ReportContract.ProductsForScheme(a.Server.Scheme).Contains("vless") ? a.Relay : null;
         // reports v4: the key's fingerprint only for a server of the service (vpnbot holds those keys; a person's own key means nothing there), the start's error for the core's error class
-        var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprint.ForNode(a.Server.OutboundJson) : "";
+        var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprintOf(a.Server) : "";
         return reporter.OnAttempt(reference, a.Server.Scheme, facts, a.ElapsedMs, a.StartedAtMs, relay, target, a.Number, a.Server.Name, keyFp: keyFp, startError: a.Succeeded || a.Cancelled ? null : a.ErrorMessage);
     }
 }

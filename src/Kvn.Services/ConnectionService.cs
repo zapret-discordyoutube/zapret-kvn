@@ -405,7 +405,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             }
             catch (Exception attemptError)
             {
-                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0));
+                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0, attemptError is Kvn.Cores.SessionException se ? se.Kind : ""));
                 if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
                 if (ApplySystemProxy) ReleaseProxy("неудачная попытка подключения");   // the proxy may already point at this attempt's port (it is set at 90 %): never leave it on a dead port
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }

@@ -169,6 +169,18 @@ public class ReportsV4Tests : IDisposable
         r.BeginAttempt(3); lock (seen) Assert.Null(seen[^1]);   // a person's own new connect clears it as before
     }
 
+
+    [RealNaiveSlotFact]
+    public void A_naive_line_has_its_key_fingerprint_from_the_link_since_its_outbound_carries_no_credentials()
+    {
+        // vpnbot 2026-12-04: key_fp was missing on every Windows NaiveProxy row; the outbound is credential-free on purpose, the key is the link's «user:pass» (as Android)
+        var node = Kvn.Import.LinkParser.ParseSingle(RealNaiveSlotFactAttribute.KeyText(0)); Assert.StartsWith("naive", node.Scheme);
+        var server = new Kvn.Services.StoredServer { Scheme = node.Scheme, Link = node.Link, OutboundJson = node.Outbound.ToJsonString() };
+        Assert.Equal("", KeyFingerprint.ForNode(server.OutboundJson));   // nothing to read in the outbound itself
+        var userInfo = Uri.UnescapeDataString(new Uri(node.Link.Substring(node.Link.IndexOf("://", StringComparison.Ordinal) - "https".Length)).UserInfo);
+        Assert.Equal(KeyFingerprint.Of(userInfo), Kvn.Services.Reports.ReportBridge.KeyFingerprintOf(server)); Assert.Matches("^[0-9a-f]{12}$", ReportBridge.KeyFingerprintOf(server));
+    }
+
     sealed class Ingest : IReportTransport
     {
         public readonly List<JsonNode> Bodies = new();
