@@ -28,7 +28,7 @@ public class ReleaseAtomFallbackTests
         var tags = UpdateClient.AtomTags(File.ReadAllText(Corpus("release-feed.atom.real.xml")));
         Assert.Equal(10, tags.Count); Assert.Equal("v0.9.0-dev11", tags[0]); Assert.Contains("v0.9.0-dev2", tags);
         Assert.Equal("v0.9.0-dev11", tags.OrderByDescending(t => UpdateClient.TagVersion(t)).First());
-        Assert.Equal("https://github.com/zapret-discordyoutube/zapret-kvn-next/releases.atom", UpdateClient.AtomFeedOf(UpdateSettings.FeedUrl));
+        Assert.Equal("https://github.com/zapret-discordyoutube/zapret-kvn-next/releases.atom", UpdateClient.AtomFeedOf(UpdateSettings.FeedUrlOf("dev")));
         Assert.Null(UpdateClient.AtomFeedOf("https://git.zapret.moe/api/v1/repos/zapretkvn/zapret-kvn/releases/latest"));
     }
 
@@ -36,15 +36,15 @@ public class ReleaseAtomFallbackTests
     public async Task A_refused_api_falls_back_to_the_atom_feed_and_the_signed_list_still_decides()
     {
         var replay = new RealCaptures(); using var http = new HttpClient(replay); var client = new UpdateClient(http, "zapret-kvn-next", "dev", UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl);
-        var offer = await client.CheckAsync(UpdateSettings.FeedUrl, "0.9.0.10");
+        var offer = await client.CheckAsync(UpdateSettings.FeedUrlOf("dev"), "0.9.0.10");
         Assert.NotNull(offer); Assert.Equal("0.9.0.11", offer!.Version);
         Assert.Equal("https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev11/" + offer.Manifest.Installer!.Name, offer.InstallerUrl);
         Assert.Equal(offer.Signed!.UrlOf(offer.Manifest.Pack!.Name), "https://github.com/zapret-discordyoutube/zapret-kvn-next/releases/download/v0.9.0-dev11/" + offer.Manifest.Pack!.Name);
         Assert.StartsWith("https://api.github.com/", replay.Asked[0]); Assert.EndsWith("/releases.atom", replay.Asked[1]);   // the API first, then the feed
-        Assert.Null(await client.CheckAsync(UpdateSettings.FeedUrl, "0.9.0.11"));   // nothing newer: not an error
+        Assert.Null(await client.CheckAsync(UpdateSettings.FeedUrlOf("dev"), "0.9.0.11"));   // nothing newer: not an error
         // a list whose signature does not match is refused on this route too
         var tampered = File.ReadAllBytes(Corpus("release-dev11.manifest.real.json")); tampered[200] ^= 1;
-        using var bad = new HttpClient(new Tamper(tampered)); var e = await Assert.ThrowsAsync<ManifestException>(() => new UpdateClient(bad, "zapret-kvn-next", "dev", UpdateSettings.TrustedKeys).CheckAsync(UpdateSettings.FeedUrl, "0.9.0.10")); Assert.Equal("sign", e.Code);
+        using var bad = new HttpClient(new Tamper(tampered)); var e = await Assert.ThrowsAsync<ManifestException>(() => new UpdateClient(bad, "zapret-kvn-next", "dev", UpdateSettings.TrustedKeys).CheckAsync(UpdateSettings.FeedUrlOf("dev"), "0.9.0.10")); Assert.Equal("sign", e.Code);
     }
 
     sealed class Tamper(byte[] manifest) : HttpMessageHandler

@@ -325,12 +325,23 @@ public class LiveUpdateTests : IDisposable
     readonly string _work = Path.Combine(Path.GetTempPath(), "kvn-live-" + Guid.NewGuid().ToString("N")[..8]);
     public void Dispose() { try { Directory.Delete(_work, true); } catch (IOException) { } }
 
+    /// The owner's PC 2026-12-05: no pointer source answered (TLS refused), the release list was read instead and it was the Dev repository's, so a stable app refused a Dev list on every check. The stable channel's list is the stable repository's,
+    /// and its newest signed list is a stable one newer than the version the owner had.
+    [LiveUpdateFact]
+    public async Task The_stable_release_list_is_the_stable_repository_and_gives_a_stable_signed_list()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next-test");
+        var client = new UpdateClient(http, "zapret-kvn", "stable", UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl);
+        var signed = await client.FetchSignedAsync(UpdateSettings.FeedUrlOf("stable"), "0.9.20.0"); Assert.NotNull(signed);
+        Assert.Equal("zapret-kvn", signed!.Manifest.Product); Assert.Equal("stable", signed.Manifest.Channel); Assert.True(ReleaseManifest.CompareVersions(signed.Manifest.Version, "0.9.21.0") >= 0, signed.Manifest.Version);
+    }
+
     [LiveUpdateFact]
     public async Task The_real_public_feed_gives_a_signed_release_and_the_update_stages_from_the_real_pack_by_ranges()
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) }; http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretKVN-Next-test");
         var client = new UpdateClient(http, UpdateSettings.Product, UpdateSettings.Channel, UpdateSettings.TrustedKeys, UpdateSettings.IsTrustedUrl);
-        var signed = await client.FetchSignedAsync(UpdateSettings.FeedUrl, "0.9.0.0"); Assert.NotNull(signed);
+        var signed = await client.FetchSignedAsync(UpdateSettings.FeedUrlOf("dev"), "0.9.0.0"); Assert.NotNull(signed);
         var m = signed!.Manifest; Assert.Equal("zapret-kvn-next", m.Product); Assert.Equal("dev", m.Channel); Assert.NotNull(m.Pack); Assert.NotNull(m.Installer); Assert.True(ReleaseManifest.CompareVersions(m.Version, "0.9.0.0") > 0);
         var old = PackageInventory.Scan(RealPackagesFactAttribute.Old); var plan = UpdatePlan.Make(m, old);
         Assert.False(plan.UseInstaller, plan.Reason); Assert.True(plan.FetchBytes < plan.PackBytes);

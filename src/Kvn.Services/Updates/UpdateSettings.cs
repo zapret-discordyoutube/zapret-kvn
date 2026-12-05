@@ -10,7 +10,10 @@ public static class UpdateSettings
     /// The product of the signed lists and of the pointer of the channel: the Dev line is its own product, the stable line carries the name the old app had (`zapret-kvn`), so the signed lists stay the same kind.
     public static string Product { get; } = Channel == "stable" ? "zapret-kvn" : "zapret-kvn-next";
     public static string ReadChannel(string folder) { try { return File.ReadAllText(Path.Combine(folder, "channel.txt")).Trim().ToLowerInvariant() == "stable" ? "stable" : "dev"; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "dev"; } }
-    public const string FeedUrl = "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=10";
+    /// The release list read only when no pointer source answers (the owner's network 2026-12-05: git.zapret.moe and raw.githubusercontent.com refused TLS while api.github.com answered). Each channel reads the repository its releases are in: Dev
+    /// builds are published to `zapret-kvn-next`, stable ones to `zapret-kvn`. A stable app reading the Dev repository found a Dev list and refused it («список выпуска для zapret-kvn-next/dev, а нужен zapret-kvn/stable») every check.
+    public static string FeedUrl => FeedUrlOf(Channel);
+    public static string FeedUrlOf(string channel) => channel == "stable" ? "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn/releases?per_page=10" : "https://api.github.com/repos/zapret-discordyoutube/zapret-kvn-next/releases?per_page=10";
     /// The pointer files of a channel (docs/design/update-system-v2.md): raw files of the branch `update-channels` of the repository on Forgejo and on its GitHub mirror, both asked at once; the newest valid pointer wins.
     public static readonly IReadOnlyList<string> PointerSources = new[] { "https://git.zapret.moe/zapretkvn/zapret-kvn/raw/branch/update-channels/", "https://raw.githubusercontent.com/zapret-discordyoutube/zapret-kvn/update-channels/" };
     public static readonly IReadOnlyDictionary<string, byte[]> TrustedKeys = new Dictionary<string, byte[]>
