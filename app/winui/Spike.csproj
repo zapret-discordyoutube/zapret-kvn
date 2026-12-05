@@ -24,6 +24,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DefineConstants>$(DefineConstants);WINUI</DefineConstants>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- Owner 2026-12-05 «memory leak»: with debugger support on, .NET's ComWrappers records EVERY marshal of a managed object for the debugger (RegisterManagedObjectWrapperForDiagnostics appends the same wrapper again), so each PropertyChanged of MainVM
+         seen by a native {Binding} grew one list without bound (134 MB array after 2 h on the owner's PC, heap dump). The app is never debugged in the field: the switch turns that bookkeeping off. -->
+    <DebuggerSupport>false</DebuggerSupport>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="App.xaml.cs;MainWindow.xaml.cs;ForegroundWindow.cs;SessionEndHook.cs;WindowMemory.cs;TourLayer.cs;TrayMenuWindow.cs;Gen\**\*.cs;..\ui-shared\**\*.cs" />

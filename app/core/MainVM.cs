@@ -1207,9 +1207,9 @@ public sealed class MainVM : Obs
         if (_state != ConnState.On) return;
         _down = t.DownBps / 1e6; _up = t.UpBps / 1e6; _totDown += _down / 8; _totUp += _up / 8;
         Stats.Add(new Reading(t.At, _down, _up, _ping)); Array.Copy(DownSeries, 1, DownSeries, 0, 89); DownSeries[89] = _down; Array.Copy(UpSeries, 1, UpSeries, 0, 89); UpSeries[89] = _up;
-        SeriesChanged?.Invoke(); RaiseSpeeds(); Raise(nameof(DownValue), nameof(UpValue)); RaiseStats();
+        SeriesChanged?.Invoke(); RaiseSpeeds(); RaiseChanged(nameof(DownValue), nameof(UpValue)); RaiseStats();
     }
-    void RaiseSpeeds() => Raise(nameof(DownText), nameof(UpText), nameof(TotalDownText), nameof(TotalUpText));
+    void RaiseSpeeds() => RaiseChanged(nameof(DownText), nameof(UpText), nameof(TotalDownText), nameof(TotalUpText));
 
     void Tick() { _tick++; if (_state != ConnState.On) return; var up = DateTime.Now - _since; Uptime = $"{(int)up.TotalHours:00}:{up.Minutes:00}:{up.Seconds:00}"; }
     public void Prefill() { }
@@ -1323,7 +1323,7 @@ public sealed class MainVM : Obs
     public bool ShowDown { get => _showDown; set => Set(ref _showDown, value); } public bool ShowUp { get => _showUp; set => Set(ref _showUp, value); }
     public bool ChartOpen { get => _chartOpen; private set => Set(ref _chartOpen, value); }
     public Cmd OpenChartCmd => new(() => ChartOpen = true); public Cmd CloseChartCmd => new(() => ChartOpen = false);
-    void RaiseStats() => Raise(nameof(PeakDownLine), nameof(PeakUpLine), nameof(PeakDownSub), nameof(PeakUpSub), nameof(SessionDownText), nameof(SessionUpText), nameof(LaunchesLine), nameof(PeakDownText), nameof(PeakUpText), nameof(PeakDownWhen), nameof(PeakUpWhen), nameof(AvgDownText), nameof(AvgUpText), nameof(SessionText), nameof(SessionPeakText), nameof(LaunchesText), nameof(LaunchesSince), nameof(TotalText));
+    void RaiseStats() => RaiseChanged(nameof(PeakDownLine), nameof(PeakUpLine), nameof(PeakDownSub), nameof(PeakUpSub), nameof(SessionDownText), nameof(SessionUpText), nameof(LaunchesLine), nameof(PeakDownText), nameof(PeakUpText), nameof(PeakDownWhen), nameof(PeakUpWhen), nameof(AvgDownText), nameof(AvgUpText), nameof(SessionText), nameof(SessionPeakText), nameof(LaunchesText), nameof(LaunchesSince), nameof(TotalText));
     public string PeakDownSub => $"Мбит/с · {Stats.PeakDownWhen}"; public string PeakUpSub => $"Мбит/с · {Stats.PeakUpWhen}";
     public string SessionDownText => $"↓ {TrafficStats.Bytes(Stats.SessionDownMb)}"; public string SessionUpText => $"↑ {TrafficStats.Bytes(Stats.SessionUpMb)}";
     public string PeakDownLine => $"Пик {Stats.PeakDown:0.0} · {Stats.PeakDownWhen}"; public string PeakUpLine => $"Пик {Stats.PeakUp:0.0} · {Stats.PeakUpWhen}";
@@ -1382,7 +1382,7 @@ public sealed class MainVM : Obs
     public Func<bool> CtrlDown { get; set; } = () => false;
     string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : "\u2002" + (i + 1)); }   // an en space before the sort level: the triangle glyph comes from a symbol font whose ink is wider than its advance, a digit right after it overlapped the arrow
     public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
-    void RaiseMarks() => Raise(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
+    void RaiseMarks() => RaiseChanged(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
     // ---- the other filters of the list (every one optional; "" = any) ----
     public string SourceFilter { get => _srcFilter; set { if (Set(ref _srcFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
     public string CountryFilter { get => _countryFilter; set { if (Set(ref _countryFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }

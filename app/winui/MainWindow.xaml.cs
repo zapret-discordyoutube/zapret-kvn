@@ -337,7 +337,7 @@ public sealed partial class MainWindow : Window
 
     // One line a minute in the journal: how much CPU the app itself used, in what state the window and the connection were, and which graphics adapter the picture runs on. It lets a person (or a report) say what the
     // app costs on THEIR machine without any tool: the same numbers as Task Manager, taken over a minute (the first measurement of 2026-11-29 showed 27 % of a core on a machine without a GPU).
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new(); Kvn.Core.UiWatchdog? _watchdog; long _perfSceneFrames; (int, int, int, TimeSpan) _perfGc; Dictionary<int, TimeSpan> _perfKids = new();
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new(); Kvn.Core.UiWatchdog? _watchdog; long _perfSceneFrames; (int, int, int, TimeSpan) _perfGc; long _perfRaised; Dictionary<int, TimeSpan> _perfKids = new();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     void StartPerfLog()
     {
@@ -366,6 +366,11 @@ public sealed partial class MainWindow : Window
                 var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
                 _perfGc = gc;
+                // Where the private bytes are (owner 2026-12-05: «memory leak»): the .NET heap against the rest of the process. A leak of managed objects shows as «after the last full collection» growing; a leak outside the heap shows as «вне кучи» growing while that stays flat. Read from the collector's own record, so nothing is forced.
+                {
+                    const double Mb = 1048576.0; var info = GC.GetGCMemoryInfo(); var full = GC.GetGCMemoryInfo(GCKind.FullBlocking); double Gen(GCMemoryInfo i, int g) => i.GenerationInfo.Length > g ? i.GenerationInfo[g].SizeAfterBytes / Mb : 0; double committed = info.TotalCommittedBytes / Mb;
+                    Kvn.Domain.Tracing.Write("INFO", "perf", $"куча .NET: занято {GC.GetTotalMemory(false) / Mb:0} МБ, зафиксировано {committed:0} МБ, фрагментация {info.FragmentedBytes / Mb:0} МБ; после последней полной сборки (№{full.Index}): поколения {Gen(full, 0):0}/{Gen(full, 1):0}/{Gen(full, 2):0} МБ, большие объекты {Gen(full, 3):0} МБ, закреплённые {Gen(full, 4):0} МБ, выжило {full.PromotedBytes / Mb:0} МБ; вне кучи около {p.PrivateMemorySize64 / Mb - committed:0} МБ; уведомлений окну {Kvn.Core.Obs.RaisedTotal - _perfRaised} за минуту, слушателей у главной модели {_vm.Listeners}"); _perfRaised = Kvn.Core.Obs.RaisedTotal;
+                }
                 if (Kvn.Domain.Tracing.Detailed)
                 {
                     var kids = new List<string>(); var seen = new Dictionary<int, TimeSpan>();
