@@ -15,7 +15,7 @@
     {
       "code": "LOCAL_RELAY_AUTH_REJECTED",
       "action": "stop",
-      "pattern": "(?:no matching auth method|no acceptable authentication methods|SOCKS authentication (?:method )?rejected|SOCKS credentials.*rejected)"
+      "pattern": "(?:no matching auth method|no acceptable authentication methods|SOCKS authentication (?:method )?rejected|SOCKS credentials.*rejected|proxy/socks: invalid username or password)"
     },
     {
       "code": "TARGET_PIN_MISMATCH",

@@ -22,6 +22,18 @@ public class RuntimeErrorsTests
         Assert.True(n >= 140 && codes.Count >= 10, $"{n} lines, {codes.Count} codes");
     }
 
+    /// A wrong password on OUR loopback SOCKS relay inbound is a local fact, never «the server refused the key» (vpnbot 2026-12-05: VLESS relay rows dapog carried core_code auth; a VLESS server never tells
+    /// a client its key is wrong). The two lines are what the real Xray 26.11.9 (676eaf6, the shipped core) printed on win10 when curl came to its password inbound with a wrong password.
+    [Fact]
+    public void Xray_refusing_a_local_client_on_the_relay_inbound_is_a_local_code_not_a_key_verdict()
+    {
+        var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "corpus", "xray-socks-inbound-wrong-password.log")).Where(l => l.Contains("invalid username or password")).ToList();
+        Assert.Equal(2, lines.Count);
+        foreach (var l in lines) Assert.Equal(("LOCAL_RELAY_AUTH_REJECTED", "stop"), RuntimeErrors.Classify(l));
+        Assert.Equal("", Kvn.Services.Reports.CoreErrClass.Of(lines));
+        Assert.Equal("TARGET_AUTH_REJECTED", RuntimeErrors.Classify("[hysteria][attempt=1 stage=remote_handshake] ERROR authentication failed").Code);
+    }
+
     [Fact]
     public void The_journal_groups_by_text_without_numbers_evicts_the_least_recently_seen_and_keeps_the_order_like_Python()
     {
