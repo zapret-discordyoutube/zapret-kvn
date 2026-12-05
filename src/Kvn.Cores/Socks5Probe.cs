@@ -25,29 +25,40 @@ public static class Socks5Probe
 
     /// One HTTPS request through the relay (`HEAD path`), proving a real egress: SOCKS5 CONNECT by domain name (the far side resolves it), TLS to that name,
     /// an HTTP status line back. Returns null on success, otherwise the reason (never longer than `timeout` in total).
-    public static async Task<string?> HttpsAsync(int relayPort, string user, string password, string host, string path, TimeSpan timeout, CancellationToken ct)
+    public static async Task<string?> HttpsAsync(int relayPort, string user, string password, string host, string path, TimeSpan timeout, CancellationToken ct) => (await HttpsStagedAsync(relayPort, user, password, host, path, timeout, null, ct)).Error;
+
+    /// What one start probe got to (vpnbot/owner 2026-12-05: «everything should open»; failed starts on some networks had the first requests time out while later ones through the same tunnel answered). `Accepted`: the relay's
+    /// CONNECT reply came, and the stock naive and Hysteria clients send it only after the server took the stream (measured on win10: naive with a dead server address sends no reply at all), so the line is alive and only the site behind it is slow.
+    public readonly record struct Staged(string? Error, bool Accepted, long AcceptedMs);
+
+    /// `afterAccept`: once the server took the stream, the TLS and the HTTP answer get this long instead of what is left of `timeout` (a slow mobile path needs more than 4 s for a TLS handshake through a fresh tunnel).
+    public static async Task<Staged> HttpsStagedAsync(int relayPort, string user, string password, string host, string path, TimeSpan timeout, TimeSpan? afterAccept, CancellationToken ct)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeout);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeout); var clock = System.Diagnostics.Stopwatch.StartNew(); long acceptedMs = -1;
         try
         {
             using var c = new TcpClient(); await c.ConnectAsync("127.0.0.1", relayPort, cts.Token); var s = c.GetStream();
             var u = Encoding.ASCII.GetBytes(user); var p = Encoding.ASCII.GetBytes(password);
-            await s.WriteAsync(new byte[] { 5, 1, 2 }, cts.Token); if ((await ReadAsync(s, 2, cts.Token))[1] != 2) return "SOCKS: the relay rejected the authentication method";
+            await s.WriteAsync(new byte[] { 5, 1, 2 }, cts.Token); if ((await ReadAsync(s, 2, cts.Token))[1] != 2) return new("SOCKS: the relay rejected the authentication method", false, -1);
             await s.WriteAsync(new[] { (byte)1, (byte)u.Length }.Concat(u).Concat(new[] { (byte)p.Length }).Concat(p).ToArray(), cts.Token);
-            if ((await ReadAsync(s, 2, cts.Token))[1] != 0) return "SOCKS: the relay rejected the credentials";
+            if ((await ReadAsync(s, 2, cts.Token))[1] != 0) return new("SOCKS: the relay rejected the credentials", false, -1);
             var h = Encoding.ASCII.GetBytes(host);
             await s.WriteAsync(new byte[] { 5, 1, 0, 3, (byte)h.Length }.Concat(h).Concat(new byte[] { 1, 0xBB }).ToArray(), cts.Token);
-            var head = await ReadAsync(s, 4, cts.Token); if (head[1] != 0) return $"SOCKS CONNECT rejected (reply {head[1]})";
+            var head = await ReadAsync(s, 4, cts.Token); if (head[1] != 0) return new($"SOCKS CONNECT rejected (reply {head[1]})", false, -1);
             await ReadAsync(s, head[3] switch { 1 => 4, 4 => 16, _ => (await ReadAsync(s, 1, cts.Token))[0] } + 2, cts.Token);
+            acceptedMs = clock.ElapsedMilliseconds; if (afterAccept is { } more) cts.CancelAfter(more);
             // the handshake under the same limit and cancellation as every other step: without the token a server that stalled the TLS held the probe past its 4 s and a Stop press waited for it
             // (field journal 2026-12-04: «стоп: замок взят (6833 мс)» during a NaiveProxy start)
             using var tls = new System.Net.Security.SslStream(s, false); await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions { TargetHost = host }, cts.Token);
             await tls.WriteAsync(Encoding.ASCII.GetBytes($"HEAD {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"), cts.Token);
             var status = new byte[5]; int got = 0; while (got < 5) { int n = await tls.ReadAsync(status.AsMemory(got), cts.Token); if (n == 0) break; got += n; }
-            return got == 5 && Encoding.ASCII.GetString(status) == "HTTP/" ? null : "HTTPS endpoint returned no HTTP response";
+            return new(got == 5 && Encoding.ASCII.GetString(status) == "HTTP/" ? null : "HTTPS endpoint returned no HTTP response", true, acceptedMs);
         }
         catch (Exception e) when (e is IOException or SocketException or System.Security.Authentication.AuthenticationException or OperationCanceledException && !ct.IsCancellationRequested)
-        { return e is OperationCanceledException ? $"no answer in {timeout.TotalSeconds:0} s" : $"{e.GetType().Name}: {e.Message}"; }
+        {
+            var why = e is OperationCanceledException ? $"no answer in {clock.Elapsed.TotalSeconds:0} s" : $"{e.GetType().Name}: {e.Message}";
+            return new(acceptedMs >= 0 ? $"{why} (the server took the stream in {acceptedMs} ms, the site did not answer)" : why, acceptedMs >= 0, acceptedMs);
+        }
     }
 
     static async Task<byte[]> ReadAsync(NetworkStream s, int count, CancellationToken ct)

@@ -267,7 +267,10 @@ public sealed class ConnectionSupervisor : IDisposable
     DateTime _lastKeptNote = DateTime.MinValue;
     /// A probe through the tunnel failed and the line was KEPT anyway: say why, with the numbers, at most once in 10 s. Two opposite reports of 2026-12-02 (a dead line never left, a live line called dead) could not be settled from the logs,
     /// because nothing said which rule protected or condemned the line; the next archive will.
-    void NoteKept(string why, bool fresh) { var now = DateTime.UtcNow; if (now - _lastKeptNote < TimeSpan.FromSeconds(10)) return; _lastKeptNote = now; Log?.Invoke($"[supervisor] проверка через туннель не прошла, линия оставлена: {why}{(fresh ? " (новая линия)" : "")}"); }
+    void NoteKept(string why, bool fresh) { var now = DateTime.UtcNow; if (now - _lastKeptNote < TimeSpan.FromSeconds(10)) return; _lastKeptNote = now; Log?.Invoke($"[supervisor] проверка через туннель не прошла ({_probeWhy}), линия оставлена: {why}{(fresh ? " (новая линия)" : "")}"); }
+    /// Which half of the probe failed (owner PC 2026-12-05: the probe failed while 6.3 MB/s flowed, and the journal could not say whether the request or the DNS query was the one): the session's own words, else the exception kind.
+    string _probeWhy = "";
+    static string ProbeFailure(Exception e) => e is Kvn.Cores.SessionException se ? se.Message : e is TaskCanceledException or TimeoutException ? "запрос через туннель не получил ответа" : $"{e.GetType().Name}: {e.Message}";
 
     async Task ProbeLoopAsync(CancellationToken ct)
     {
@@ -278,7 +281,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
-                bool alive; try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
+                bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
                 if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps)
                 {
                     if (!alive) NoteKept(IsUdp(_lastTarget) && !fresh ? $"линия UDP, окно новой линии прошло" : $"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
@@ -290,7 +293,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
                 if (staying is not null) { NoteKept(staying, fresh); continue; }
                 if (!fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
-                _linkDownSince = null;
+                _linkDownSince = null; Log?.Invoke($"[supervisor] проверка через туннель: {_probeWhy}");
                 await _busy.WaitAsync(ct);
                 try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast); } } finally { _busy.Release(); }
             }

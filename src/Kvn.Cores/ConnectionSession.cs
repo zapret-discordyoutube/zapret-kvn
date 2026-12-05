@@ -321,12 +321,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var proc = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
             await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null && StrictFamily is null ? other : null;
-            var errors = new Dictionary<string, string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); int turn = 0; bool retry = false;
-            while (clock.Elapsed < HysteriaReadyWait)
+            var errors = new Dictionary<string, string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); int turn = 0; bool retry = false, accepted = false; var hyStarted = DateTime.UtcNow; var hyDeadline = hyStarted + HysteriaReadyWait;
+            while (DateTime.UtcNow < hyDeadline)
             {
                 if (proc.Exited.IsCompleted) throw new CoreExitedException("Hysteria", proc.Exited.Result);
                 var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
-                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                var staged = await Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, ct); var outcome = staged.Error;
+                if (staged.Accepted && !accepted) { accepted = true; hyDeadline = Rescue(hyDeadline, hyStarted, "hysteria", staged.AcceptedMs); }
                 if (outcome is null)
                 {
                     // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
@@ -335,7 +336,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     return;
                 }
                 errors[host] = outcome;
-                if (fallback is not null && clock.Elapsed + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                if (fallback is not null && !accepted && clock.Elapsed + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
                 await Task.Delay(1000, ct);
             }
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {HysteriaReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер Hysteria: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
@@ -343,6 +344,18 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             Emit("log", $"[hysteria][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
             await Discard(proc);
         }
+    }
+
+    /// A line whose server TOOK the first stream is alive even when the site behind it is slow to answer (vpnbot/owner 2026-12-05 «everything should open»: on some networks the first requests through a fresh tunnel timed out while later ones
+    /// answered, and the 5 s window of the fast failover declared such lines dead one after another). Such a line gets the full wait of a slow start, and each request after the server took it gets `AcceptedProbeWait`. A line whose server never
+    /// answers keeps the short window. Off = the start check as before 0.9.22.
+    public static bool AcceptedRescue { get; set; } = true;
+    public static readonly TimeSpan AcceptedProbeWait = TimeSpan.FromSeconds(8), AcceptedLineWait = TimeSpan.FromSeconds(25);
+    DateTime Rescue(DateTime deadline, DateTime started, string core, long acceptedMs)
+    {
+        var longer = started + AcceptedLineWait; if (!AcceptedRescue || longer <= deadline) return deadline;
+        Emit("log", $"[{core}][stage=accepted] сервер принял соединение за {acceptedMs} мс, сайт пока не ответил: линия жива, жду ответа до {AcceptedLineWait.TotalSeconds:0} с вместо {(deadline - started).TotalSeconds:0} с");
+        return longer;
     }
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
@@ -381,12 +394,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             }
             finally { try { File.Delete(cfg); } catch (IOException) { } }
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
-            var errors = new Dictionary<string, string>(); var started = DateTime.UtcNow; var deadline = started + NaiveReadyWait; int turn = 0; bool retry = false;
+            var errors = new Dictionary<string, string>(); var started = DateTime.UtcNow; var deadline = started + NaiveReadyWait; int turn = 0; bool retry = false, accepted = false;
             while (DateTime.UtcNow < deadline)
             {
                 if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
                 var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
-                var outcome = await Socks5Probe.HttpsAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), ct);
+                var staged = await Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, ct); var outcome = staged.Error;
+                if (staged.Accepted && !accepted) { accepted = true; deadline = Rescue(deadline, started, "naive", staged.AcceptedMs); }
                 if (outcome is null)
                 {
                     // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
@@ -395,8 +409,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     return;
                 }
                 errors[host] = outcome;
-                // The next probe would start after the 1 s pause: give up on this family when that is past the window.
-                if (fallback is not null && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
+                // The next probe would start after the 1 s pause: give up on this family when that is past the window (not when this family's server already took a stream: it is alive, only slow).
+                if (fallback is not null && !accepted && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
                 await Task.Delay(1000, ct);
             }
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
