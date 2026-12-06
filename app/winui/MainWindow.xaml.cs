@@ -76,6 +76,33 @@ public sealed partial class MainWindow : Window
                 DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
             });
         }
+        if (Environment.GetEnvironmentVariable("KVN_HIDE_SELFTEST") is { Length: > 0 } hideSpec)
+        {   /* proof for «the window opens slowly after a long time in the background» (owner 2026-12-06, tools/win10_hide_restore.ps1): "tray:1,10,40" or "min:…" = hide (or minimise) for each number of
+               minutes, bring it back the way the tray icon does, and log how long until the window thread answers and until the first frame is drawn */
+            var parts = hideSpec.Split(':'); bool minimise = parts[0] == "min"; var minutes = parts[^1].Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var log = Path.Combine(Environment.GetEnvironmentVariable("KVN_HIDE_SELFTEST_LOG") ?? Path.GetTempPath(), "hide-restore.log");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(20000);
+                foreach (var m in minutes)
+                {
+                    DispatcherQueue.TryEnqueue(() => { if (minimise && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(); else AppWindow.Hide(); });
+                    File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} {(minimise ? "minimised" : "hidden")} for {m} min\n");
+                    await Task.Delay(TimeSpan.FromMinutes(m));
+                    var sw = System.Diagnostics.Stopwatch.StartNew(); var frame = new TaskCompletionSource<double>(); var answered = new TaskCompletionSource<double>(); double showMs = 0;
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        EventHandler<object>? h = null; h = (_, _) => { CompositionTarget.Rendering -= h; frame.TrySetResult(sw.Elapsed.TotalMilliseconds); }; CompositionTarget.Rendering += h;
+                        ToggleFromTray(); showMs = sw.Elapsed.TotalMilliseconds;
+                        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => answered.TrySetResult(sw.Elapsed.TotalMilliseconds));
+                    });
+                    var done = await Task.WhenAny(Task.WhenAll(frame.Task, answered.Task), Task.Delay(30000));
+                    File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} shown after {m} min: Show() returned at {showMs:0} ms, window thread free at {(answered.Task.IsCompleted ? answered.Task.Result.ToString("0") : ">30000")} ms, first frame at {(frame.Task.IsCompleted ? frame.Task.Result.ToString("0") : ">30000")} ms\n");
+                    await Task.Delay(15000);
+                }
+                File.AppendAllText(log, "HIDEDONE\n"); DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
+            });
+        }
         if (int.TryParse(Environment.GetEnvironmentVariable("KVN_RECONNECT_SELFTEST"), out var reconnects) && reconnects > 0)
         {   /* proof for what the window does around a connect (tools/win10_connect_trace.ps1): after the start's auto-connect, the power button's own command off and on again, N times */
             _ = Task.Run(async () =>
@@ -344,7 +371,7 @@ public sealed partial class MainWindow : Window
         if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();
         using (var p0 = System.Diagnostics.Process.GetCurrentProcess()) _perfCpu = p0.TotalProcessorTime; _perfAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
-        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
+        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId, GetCurrentThreadId()); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
         _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
         // The summary is gathered off the window thread: reading the threads and the other processes of the machine took about 0.3 s, and the watchdog caught it as a freeze of the window once a minute. Only what belongs to the window is read here.
         _perfTimer.Tick += (_, _) =>
@@ -547,6 +574,7 @@ public sealed partial class MainWindow : Window
         {   /* the dashboard through a REAL connection and REAL traffic: the harness downloads through the tunnel's own HTTP proxy, nothing is previewed or replayed, so the wave, the beads and the live connections are what the core really reports */
             Open("dashboard"); await Task.Delay(1200); var liveRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = liveRows[2]; _vm.ConnectSelectedCmd.Execute(null);
             for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            if (Environment.GetEnvironmentVariable("KVN_SHOT_LIVE_PING") == "1") for (int i = 0; i < 400 && !_vm.HasServerPing; i++) await Task.Delay(250);   // the picture after the first own ping (25-70 s after the connect): «задержка N мс» under the server
             var liveLog = Path.Combine(dir, "live.log"); File.AppendAllText(liveLog, $"state={_vm.State} proxy={_vm.Cfg.ProxyHttpPort}\n");
             using var stop = new CancellationTokenSource(); var handler = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"), UseProxy = true }; using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
             var urls = new[] { "https://speed.cloudflare.com/__down?bytes=300000000", "https://speed.cloudflare.com/__down?bytes=300000001", "https://www.google.com/", "https://www.wikipedia.org/", "https://github.com/", "https://www.youtube.com/" };

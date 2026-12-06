@@ -7,11 +7,12 @@ namespace Kvn.Core;
 /// with the time and the longest-open operation. Quiet mode (stable) pings twice a second and reports stalls of 0.25 s and more (was 1 s / 0.7 s until 2026-12-03); detailed mode (Dev) pings four times a second and reports 120 ms and more.
 public sealed class UiWatchdog : IDisposable
 {
-    readonly Func<Action, bool> _enqueue; readonly int _uiThread; readonly Thread _thread; volatile bool _stop;
+    readonly Func<Action, bool> _enqueue; readonly int _uiThread; readonly Thread _thread; volatile bool _stop; readonly uint _nativeUiThread;
     int _stalls; double _worstMs, _maxLatencyMs; long _pings; readonly object _gate = new();
 
-    public UiWatchdog(Func<Action, bool> enqueue, int uiManagedThreadId)
-    { _enqueue = enqueue; _uiThread = uiManagedThreadId; _thread = new Thread(Run) { IsBackground = true, Name = "ui-watchdog", Priority = ThreadPriority.AboveNormal }; _thread.Start(); }
+    /// `nativeUiThread` (GetCurrentThreadId of the window thread) turns on the module samples of a stall (`ThreadSampler`); 0 leaves them out.
+    public UiWatchdog(Func<Action, bool> enqueue, int uiManagedThreadId, uint nativeUiThread = 0)
+    { _enqueue = enqueue; _uiThread = uiManagedThreadId; _nativeUiThread = nativeUiThread; _thread = new Thread(Run) { IsBackground = true, Name = "ui-watchdog", Priority = ThreadPriority.AboveNormal }; _thread.Start(); }
 
     /// The numbers since the last call, for the minute summary: pings answered, the slowest answer, stalls and the worst stall.
     public (long Pings, double MaxLatencyMs, int Stalls, double WorstStallMs) Take()
@@ -20,6 +21,7 @@ public sealed class UiWatchdog : IDisposable
     void Run()
     {
         using var answered = new ManualResetEventSlim(false); var baseline = Snapshot();
+        ThreadSampler? sampler = null; try { if (_nativeUiThread != 0) sampler = new ThreadSampler(_nativeUiThread); } catch (Exception) { sampler = null; }
         while (!_stop)
         {
             bool detailed = Tracing.Detailed; int interval = detailed ? 250 : 500, threshold = detailed ? 120 : 250;   // quiet mode reported only 0.7 s and more: the owner's «slight freeze» (2026-12-03) never reached the journal
@@ -27,12 +29,15 @@ public sealed class UiWatchdog : IDisposable
             if (!_enqueue(() => answered.Set())) { Thread.Sleep(1000); continue; }   // the window is closing
             if (answered.Wait(threshold)) { baseline = Snapshot(); double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }
             // stalled: watch what the window thread has open until it answers (at most a minute), keeping the longest-open operation seen
-            string? path = null; double pathMs = 0;
+            string? path = null; double pathMs = 0; sampler?.Begin();
             while (!_stop && !answered.Wait(50) && Stopwatch.GetElapsedTime(sent).TotalSeconds < 60)
+            {
                 if (Tracing.Doing(_uiThread) is { } d && d.Ms >= pathMs) { path = d.Path; pathMs = d.Ms; }
+                try { sampler?.Sample(); } catch (Exception) { }   // where the thread is, by module: says what «outside tracked operations» was (owner 2026-12-06)
+            }
             if (_stop) return; double total = Stopwatch.GetElapsedTime(sent).TotalMilliseconds;
             lock (_gate) { _pings++; _stalls++; if (total > _worstMs) _worstMs = total; if (total > _maxLatencyMs) _maxLatencyMs = total; }
-            Tracing.Write("WARN", "ui", $"интерфейс не отвечал {total:0} мс; занят: {(path is null ? "чем-то вне отслеживаемых операций (сборка мусора, рисование или чужой код)" : $"{path} ({pathMs:0} мс на этом шаге)")}; {Evidence(baseline)}");
+            Tracing.Write("WARN", "ui", $"интерфейс не отвечал {total:0} мс; занят: {(path is null ? "чем-то вне отслеживаемых операций (сборка мусора, рисование или чужой код)" : $"{path} ({pathMs:0} мс на этом шаге)")}; {Evidence(baseline)}{(sampler?.Summary() is { } where ? "; " + where : "")}");
             baseline = Snapshot(); Thread.Sleep(interval);
         }
     }

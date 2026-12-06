@@ -945,7 +945,7 @@ public sealed class MainVM : Obs
     public Cmd SendReportCmd => Cmd.Async(async () => { await _reporter.ForceReport(); });
 
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
-    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); } }
+    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); } }
     public string StateKey => _state.ToString().ToLowerInvariant();
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
     public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
@@ -973,7 +973,9 @@ public sealed class MainVM : Obs
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);
-    public string PingNowText => _state == ConnState.On ? $"{_ping} мс" : "—";
+    public string PingNowText => _state == ConnState.On && _ping > 0 ? $"{_ping} мс" : "—";
+    /// The small line under the server's name on the connection picture: the measured delay while connected, otherwise nothing at all (a lone «—» there read as a stray underscore, owner 2026-12-06).
+    public string ServerPingText => _state == ConnState.On && _ping > 0 ? $"задержка {_ping} мс" : ""; public bool HasServerPing => ServerPingText.Length > 0;
     public double[] DownSeries { get; } = new double[90]; public double[] UpSeries { get; } = new double[90];
     public Cmd ConnectCmd { get; } public Cmd PingAllCmd { get; }
     int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : _multi.Count > 1 ? $"Пинг выбранных ({_multi.Count})" : "Пинг всех";
@@ -1173,7 +1175,7 @@ public sealed class MainVM : Obs
         else if (s == LinkState.Off)
         {
             EndSession(); Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
-            StopPingSchedule(); _rtt.Stop(); Raise(nameof(PingNowText)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
+            StopPingSchedule(); _rtt.Stop(); _ping = 0; Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
         }
     }
 
@@ -1208,7 +1210,7 @@ public sealed class MainVM : Obs
     async Task MeasurePing()
     {
         if (_conn.State != LinkState.On || CurrentServer == null) return;
-        try { if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); Book.Add(CurrentServer.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, _ping, true, "self"); CurrentServer.PingViaTunnel = false; CurrentServer.PingLeg = 0; CurrentServer.Ping = _ping; _lib.SetMeasured(CurrentServer.StoredId, _ping, null); Raise(nameof(PingNowText)); RefreshTop(); }
+        try { if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); Book.Add(CurrentServer.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, _ping, true, "self"); CurrentServer.PingViaTunnel = false; CurrentServer.PingLeg = 0; CurrentServer.Ping = _ping; _lib.SetMeasured(CurrentServer.StoredId, _ping, null); Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); RefreshTop(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
     }
 

@@ -16,7 +16,7 @@ namespace Kvn.Ui.Controls;
 public sealed class TrafficChart : UserControl
 {
     readonly Canvas _c = new() { Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)) };
-    MainVM? _vm; bool _full; Point? _hover;
+    MainVM? _vm; bool _full, _stale; Point? _hover;
     public bool Full { get => _full; set { _full = value; Refresh(); } }
 
     public TrafficChart()
@@ -29,7 +29,7 @@ public sealed class TrafficChart : UserControl
     public void ShowHoverAt(double fraction) { double L = _full ? 58 : 0, R = _full ? 20 : 0; _hover = new Point(L + (ActualWidth - L - R) * fraction, ActualHeight * 0.4); Refresh(); }
     public void Attach(MainVM vm)
     {
-        _vm = vm; vm.SeriesChanged += Refresh;
+        _vm = vm; vm.SeriesChanged += Refresh; vm.WindowVisibleChanged += () => { if (vm.WindowVisible && _stale) Refresh(); };
         vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainVM.ChartRange) or nameof(MainVM.ShowDown) or nameof(MainVM.ShowUp)) Refresh(); };
         Refresh();
     }
@@ -50,7 +50,9 @@ public sealed class TrafficChart : UserControl
 
     void Refresh()
     {
-        if (_vm == null) return; double W = ActualWidth, H = ActualHeight; if (W < 40 || H < 30) return; _c.Children.Clear(); _c.Width = W; _c.Height = H;
+        if (_vm == null) return;
+        if (!_vm.WindowVisible) { _stale = true; return; }   // a hidden or minimised window draws nothing: the chart was rebuilt every second in the tray (10-36 ms of the window thread each time, owner journal 2026-12-06); drawn once when it is seen again
+        _stale = false; double W = ActualWidth, H = ActualHeight; if (W < 40 || H < 30) return; _c.Children.Clear(); _c.Width = W; _c.Height = H;
         double L = _full ? 58 : 0, R = _full ? 20 : 0, T = _full ? 30 : 6, B = _full ? 32 : 6, pw = W - L - R, ph = H - T - B;
         double range = _full ? _vm.RangeSeconds : 90; var now = DateTime.Now; var from = now.AddSeconds(-range);
         var all = _vm.Stats.Samples; int first = all.Count; for (int i = all.Count - 1; i >= 0 && all[i].At >= from; i--) first = i;
