@@ -621,6 +621,7 @@ public sealed partial class MainWindow : Window
         _vm.Zapret.PickTcpCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-strategy-page.png")); CloseFullPage(); await Task.Delay(400);
         _vm.OpenChartCmd.Execute(null); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-chart-full.png"));
         _overlay?.HoverAt(0.6); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-chart-hover.png")); _vm.CloseChartCmd.Execute(null); await Task.Delay(300);
+        { var proxyShotSys = _vm.Cfg.SystemProxy; var proxyShotTun = _vm.Cfg.Tun; _vm.Cfg.Tun = false; _vm.Cfg.SystemProxy = false; Open("dashboard"); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-sysproxy-off.png")); await ScrollPageToEnd(); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-dashboard-sysproxy-off-bottom.png")); _vm.Cfg.SystemProxy = proxyShotSys; _vm.Cfg.Tun = proxyShotTun; await Task.Delay(300); }   // proxy mode with the Windows proxy off: the «Режим» card says so (owner 2026-12-06)
         foreach (var n in Kvn.Ui.Nav.Items)
             foreach (var tab in (IEnumerable<Kvn.Ui.Tab?>)(n.Tabs ?? new Kvn.Ui.Tab?[] { null }))
             {

@@ -69,7 +69,8 @@ public sealed class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName is nameof(Settings.AppsFamily) or nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsFamily = Cfg.AppsFamily;
-            if (e.PropertyName == nameof(Settings.SystemProxy) && _conn is not null) _conn.SystemProxyEnabled = Cfg.SystemProxy;
+            // The «Системный прокси Windows» switch is only Windows' own proxy setting: while a proxy-mode tunnel is up it applies at once (owner 2026-12-06: «I'm turning off the system proxy, but the mode stays enabled»).
+            if (e.PropertyName == nameof(Settings.SystemProxy)) { if (_conn is not null) { _conn.SystemProxyEnabled = Cfg.SystemProxy; _ = _conn.ApplySystemProxyLiveAsync(Cfg.SystemProxy); } Raise(nameof(ModeText), nameof(ModeHint), nameof(SystemProxyHint)); }
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
             if (e.PropertyName == nameof(Settings.WarpEntry)) OnWarpChanged();
@@ -964,8 +965,10 @@ public sealed class MainVM : Obs
     public Cmd SetProxyModeCmd => new(() => Cfg.Tun = false); public Cmd SetTunModeCmd => new(() => Cfg.Tun = true);
     public Cmd CopySocksCmd => new(() => { CopyRequested?.Invoke(ProxySocksText); ShowToast("Скопировано: SOCKS5 " + ProxySocksText); });
     public Cmd CopyHttpCmd => new(() => { CopyRequested?.Invoke(ProxyHttpText); ShowToast("Скопировано: HTTP " + ProxyHttpText); });
-    public string ModeText => Cfg.Tun ? "Режим TUN" : "Системный прокси";
-    public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : "Через туннель идут программы с прокси Windows";
+    public string ModeText => Cfg.Tun ? "Режим TUN" : Cfg.SystemProxy ? "Системный прокси" : "Прокси без системного";
+    /// The caption under the switch says what the switch does NOW (it was a fixed «Выключен: …» under a switch that was on: owner's screenshot 2026-12-06).
+    public string SystemProxyHint => Cfg.SystemProxy ? "Включён: пока VPN подключён, Windows направляет программы через туннель" : "Выключен: порты ниже работают, но Windows их сама не использует";
+    public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : Cfg.SystemProxy ? "Через туннель идут программы с прокси Windows" : "Windows программы не направляет: через туннель идут только программы, где прокси указан вручную";
     public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 && !string.Equals(CurrentCore, CurrentProto, StringComparison.OrdinalIgnoreCase) ? " · " + CurrentCore : "");
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
@@ -1249,7 +1252,7 @@ public sealed class MainVM : Obs
             return (true, $"выбирать не обязательно: подключится «{next.Name}»");
         }),
         (CurrentServer is null ? "Родное ядро" : $"Родное ядро · {CurrentCore}", () => on ? (true, "работает") : (null, "VPN выключен: проверка не применима")),
-        (Cfg.Tun ? "Режим TUN" : "Системный прокси", () =>
+        (ModeText, () =>
         {
             if (!on) return (null, "VPN выключен: проверка не применима");
             if (Cfg.Tun) return (true, "весь трафик идёт через туннель");

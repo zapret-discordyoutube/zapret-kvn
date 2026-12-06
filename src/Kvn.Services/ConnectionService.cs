@@ -453,6 +453,20 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Windows is ending the session (shutdown, restart, sign-out): the proxy goes back before the process is ended.
     public void ReleaseProxyForSessionEnd() { if (ApplySystemProxy) ReleaseProxy("Windows завершает сеанс"); }
 
+    /// The «Системный прокси Windows» switch while a proxy-mode tunnel is up: it is only Windows' own proxy setting, so it is applied at once instead of at the next connection (owner 2026-12-06,
+    /// «I'm turning off the system proxy, but the mode stays enabled»). Under the gate, so it never races a start or a stop; a start in progress already reads `SystemProxyEnabled` itself.
+    public Task ApplySystemProxyLiveAsync(bool on) => Task.Run(async () =>
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (!ApplySystemProxy || _session is null || State != LinkState.On || Mode != TunnelMode.Proxy) return;
+            if (on) { _proxy.Enable("127.0.0.1", _session.HttpPort); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Системный прокси Windows включён сразу, без переподключения: 127.0.0.1:{_session.HttpPort}")); }
+            else ReleaseProxy("системный прокси выключен в настройках");
+        }
+        finally { _gate.Release(); }
+    });
+
     /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
     public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
 

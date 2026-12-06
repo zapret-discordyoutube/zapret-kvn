@@ -50,10 +50,10 @@
               </Button>
             </Grid>
             <Grid Visibility="{Vis Cfg.IsProxyMode}" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel><TextBlock Text="Системный прокси Windows"/><TextBlock Text="Выключен: порты ниже работают, но Windows их сама не использует" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel><TextBlock Text="Системный прокси Windows"/><TextBlock Text="{Binding SystemProxyHint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/></StackPanel>
               <Toggle Grid.Column="1" Bind="Cfg.SystemProxy" VerticalAlignment="Center"/>
             </Grid>
-            <TextBlock Text="Режим применяется при следующем подключении." Style="{StaticResource Muted}" FontSize="11"/>
+            <TextBlock Text="TUN или прокси — со следующего подключения, системный прокси Windows включается и выключается сразу." Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
             <TextBlock Text="Локальный прокси" Style="{StaticResource Section}" Margin="0,6,0,0"/>
             <Grid ColumnSpacing="10" RowSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <TextBlock Text="SOCKS5" Style="{StaticResource Muted}" VerticalAlignment="Center" MinWidth="52"/><TextBlock Grid.Column="1" Text="{Binding ProxySocksText}" Style="{StaticResource Mono}" VerticalAlignment="Center"/><Button Grid.Column="2" Command="{Binding CopySocksCmd}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="30" MinHeight="30" ToolTipService.ToolTip="Копировать"><Icon Glyph="E8C8" Size="13"/></Button>
