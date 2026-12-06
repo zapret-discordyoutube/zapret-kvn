@@ -27,7 +27,8 @@ public class ContractLayerTests
         {
             var mode = rec!["mode"]!.ToString(); var env = Env(golden);
             var (runtime, sel, clash) = mode == "tun" ? SingboxContracts.ApplyForTun(doc, env) : SingboxContracts.ApplyForProxy(doc, env);
-            problems.AddRange(JsonDiff.Paths(rec["payload"], runtime, $"[{mode}].payload"));
+            var expected = rec["payload"]!.DeepClone(); if (mode != "tun" && expected is JsonObject e) SingboxContracts.UnbindProxyMode(e);   // documented divergence 0.9.26 (CorpusPlanTests): proxy mode does not tie the core's sockets to an interface
+            problems.AddRange(JsonDiff.Paths(expected, runtime, $"[{mode}].payload"));
             var s = rec["selection"]!;
             if (s["socks_port"]!.GetValue<int>() != sel.SocksPort || s["http_port"]!.GetValue<int>() != sel.HttpPort || s["requested_socks_port"]!.GetValue<int>() != sel.RequestedSocksPort) problems.Add($"[{mode}] selection");
             if (rec["clash_api_port"]!.GetValue<int>() != clash) problems.Add($"[{mode}] clash port");
