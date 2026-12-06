@@ -139,7 +139,12 @@ public static class SingboxContracts
     /// The contract layer for proxy mode (`plan_singbox_proxy_runtime`'s first half).
     public static (JsonObject runtime, ProxyPortSelection selection, int clashApiPort) ApplyForProxy(SingboxDocument doc, IPlanEnvironment env)
     {
-        var rt = (JsonObject)doc.Payload.DeepClone(); StripProxyInbounds(rt); StripTunInbounds(rt);
+        var rt = (JsonObject)doc.Payload.DeepClone(); StripProxyInbounds(rt); StripTunInbounds(rt); UnbindProxyMode(rt);
         var sel = EnsureProxyRuntimeContract(rt, env); int clash = EnsureMetricsContract(rt, env); return (rt, sel, clash);
     }
+
+    /// Proxy mode has no TUN of ours, so nothing must steer the core's own sockets around it: `auto_detect_interface` only ties every outgoing socket to the interface sing-box guessed as the default.
+    /// On a PC where that tie is wrong, every dial fails in 1 ms with «connectex: The requested address is not valid in its context» (WSAEADDRNOTAVAIL) while the same PC's ordinary sockets work (owner's journal 2026-12-06,
+    /// 0.9.3: all server dials of the protect path failed, the app's own direct checks answered; upstream SagerNet/sing-box#4573). So in proxy mode the core dials like any program, by the system's routes. TUN mode keeps it: there it prevents loops.
+    public static void UnbindProxyMode(JsonObject runtime) { if (runtime["route"] is JsonObject route && route.ContainsKey("auto_detect_interface")) route["auto_detect_interface"] = false; }
 }

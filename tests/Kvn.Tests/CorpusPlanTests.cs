@@ -11,12 +11,15 @@ namespace Kvn.Tests;
 /// (`decode config: outbounds[0].tls: json: unknown field "tls"`); C# gives it to Xray, whose `socks` outbound carries any transport (owner 2026-11-30). Records with that Python shape are checked for the Xray shape instead of for equality.
 /// The second documented divergence (0.9.12, V6 0.9.13): while programs are told IPv4 only (the planner default), the C# planner refuses public IPv6 in the core (`Ipv6Refusal`), for every product.
 /// The expected Python plan gets exactly this rule at the same place, everything else is still compared byte for byte.
+/// The third (0.9.26): proxy-mode plans set `route.auto_detect_interface` to false (`SingboxContracts.UnbindProxyMode`); TUN plans keep it.
 public static class NaiveDivergence
 {
     public static JsonNode? Expected(JsonNode? pythonPlan)
     {
         if (pythonPlan is not JsonObject p || p["singbox_config"] is not JsonObject) return pythonPlan;   // a whole plan or the WARP record
-        var plan = (JsonObject)p.DeepClone(); Ipv6Refusal.Insert((JsonObject)plan["singbox_config"]!); return plan;
+        var plan = (JsonObject)p.DeepClone(); var config = (JsonObject)plan["singbox_config"]!; Ipv6Refusal.Insert(config);
+        if (!((config["inbounds"] as JsonArray)?.OfType<JsonObject>().Any(i => i["type"]?.ToString() == "tun") ?? false)) SingboxContracts.UnbindProxyMode(config);   // third divergence (0.9.26): proxy mode does not tie the core's sockets to an interface
+        return plan;
     }
 }
 
@@ -83,6 +86,24 @@ public class CorpusPlanTests
         }
         Assert.True(count > 30, "the plan corpus is missing or too small");
         Assert.True(problems.Count == 0, $"{problems.Count} differences over {count} plans ({string.Join(", ", outcomes.Select(o => o.Key + " " + o.Value))}):\n" + string.Join("\n", problems.Take(30)));
+    }
+
+    /// Owner's journal 2026-12-06: in proxy mode every dial of the core failed with WSAEADDRNOTAVAIL because sing-box tied its sockets to the interface it guessed. Proxy mode now leaves the choice to the system's routes; TUN keeps the tie (loop prevention).
+    [Fact]
+    public void Proxy_mode_does_not_tie_the_cores_sockets_to_an_interface_and_tun_mode_does_on_the_real_template()
+    {
+        var golden = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "plans.golden.json")))!.AsObject(); var env0 = golden["env"]!.AsObject();
+        var doc = SingboxContracts.Parse("default.json", File.ReadAllText(Path.Combine(Dir, "template.json"))); Assert.Equal(true, doc.Payload["route"]?["auto_detect_interface"]?.GetValue<bool>());
+        var paths = env0["paths"]!.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value!.ToString()); var src = env0["template_path"]!.ToString();
+        IPlanEnvironment Env() => new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths);
+        int checkedPlans = 0;
+        foreach (var rec in golden["records"]!.AsArray().Where(r => r!["error"] is null && r["mode"]!.ToString() is "proxy" or "tun").Take(20))
+        {
+            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); bool tun = rec["mode"]!.ToString() == "tun";
+            var plan = tun ? RuntimePlanner.PlanTun(doc, node, Env(), src) : RuntimePlanner.PlanProxy(doc, node, Env(), src);
+            Assert.Equal(tun, plan["singbox_config"]!["route"]!["auto_detect_interface"]!.GetValue<bool>()); checkedPlans++;
+        }
+        Assert.True(checkedPlans >= 10);
     }
 
     [Fact]
