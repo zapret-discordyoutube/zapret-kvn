@@ -60,6 +60,13 @@ public static partial class XrayControl
         return found;
     }
 
+    /// The core's own words for the refused outbound: the last part of its «failed to load config» chain (for example «unknown config id: gecko»).
+    public static string RefusalReason(IEnumerable<string> lines)
+    {
+        var line = lines.LastOrDefault(l => FailedOutbound().IsMatch(l ?? "")) ?? ""; var cut = line.LastIndexOf(" > ", StringComparison.Ordinal);
+        return (cut >= 0 ? line[(cut + 3)..] : line).Trim() is { Length: > 0 } r ? r : "ядро не смогло собрать его настройки";
+    }
+
     /// Removes the outbound the core refused; false when the config has no such outbound.
     public static bool Prune(JsonObject config, string tag)
     {

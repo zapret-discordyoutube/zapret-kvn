@@ -120,7 +120,7 @@ public static partial class SubscriptionPayload
                 var raw = candidate.ToJsonString(Compact); var node = LinkParser.ParseSingle(raw);
                 var problem = NodeValidation.Problem(node); if (problem != null) throw new SubscriptionParseException(problem);
                 var tag = Text(candidate["tag"]); if (tag.Length > 0) node = node with { Name = tag };
-                node = node with { Link = raw };
+                if (!(node.Scheme == "hysteria2" && Low(candidate["protocol"]) == "hysteria")) node = node with { Link = raw };   // a converted Xray hysteria keeps its hy2:// link: the Hysteria core starts only from it
                 if (JsonEndpoint(candidate) is var (server, port)) node = node with { Server = server, Port = port };
                 nodes.Add(node);
             }

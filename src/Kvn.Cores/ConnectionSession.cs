@@ -267,7 +267,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException)
                     {
                         await Task.Delay(100, ct);   // the last lines of the core may still be on their way from the pipe
-                        var tag = XrayControl.FailedOutboundTag(sidecar.Log.Tail(80));
+                        var lines = sidecar.Log.Tail(80); var tag = XrayControl.FailedOutboundTag(lines);
+                        // The SELECTED server is never pruned: an Xray without it routes the balancer's empty pick to its first remaining outbound, the protect path, which leaves
+                        // DIRECTLY, and the session reported Connected with the user's traffic outside the tunnel (win10 2026-12-06, a real key the core cannot build).
+                        if (tag.Length > 0 && tag == (plan["selected_outbound_tag"]?.ToString() ?? ""))
+                            throw new SessionException("StartFailed", $"Xray не принял выбранный сервер: {XrayControl.RefusalReason(lines)}", lines.ToList(), e);
                         if (tag.Length == 0 || attempt >= XrayControl.MaxPoolPruneRetries || !XrayControl.Prune(config, tag)) throw;
                         _pruned.Add(tag); await Discard(sidecar);
                         Emit("log", $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");

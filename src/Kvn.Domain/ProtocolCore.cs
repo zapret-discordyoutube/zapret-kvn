@@ -24,6 +24,10 @@ public static class ProtocolOwner
         if (protocol is "wireguard" or "awg") return ProtocolCore.Amnezia;
         // The official v2 client cannot consume Hysteria v1 configurations.
         if (protocol is "hy2" or "hysteria2") return ProtocolCore.Hysteria;
+        // An Xray-JSON `protocol: hysteria` (v2) whose fields fit a hy2:// link is turned into that link at import (`XrayHysteria`) and lands
+        // above. One that stays Xray JSON carries something only Xray speaks (another finalmask, several pins, ECH), so Xray is its native core;
+        // sing-box has no converter for it (owner PC 2026-12-05 «bs-fallback-1»: «нельзя конвертировать в native sing-box outbound»).
+        if (protocol == "hysteria" && node.OutboundProtocol != null) return ProtocolCore.Xray;
         return ProtocolCore.SingBox;
     }
 }

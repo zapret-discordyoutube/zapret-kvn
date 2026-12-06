@@ -53,7 +53,7 @@ public class RealCoreTests
         await PageThroughTunnel(source, PlanNode.From(imported[index].node, $"real-{index}"));
     }
 
-    static async Task PageThroughTunnel(string source, PlanNode node)
+    internal static async Task PageThroughTunnel(string source, PlanNode node)
     {
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-m3-" + Guid.NewGuid().ToString("N")[..8]);
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));

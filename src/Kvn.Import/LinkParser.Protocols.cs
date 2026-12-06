@@ -242,6 +242,7 @@ public static partial class LinkParser
         else if (payload["endpoints"] is JsonArray eps && eps.Count > 0) outbound = PickProxy(eps, "endpoints");
         else throw new LinkParseException("JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`");
         string protocol = StrOr(outbound["protocol"], StrOr(outbound["type"], "custom")); string tag = StrOr(outbound["tag"], protocol);
+        if (protocol == "hysteria" && XrayHysteria.ToLink(outbound, StrOr(outbound["tag"]), out _) is { } hy2) return ParseHysteria2(hy2);   // official Hysteria core, see XrayHysteria
         string server = ""; int port = 0;
         if (Truthy(outbound["type"]) && !Truthy(outbound["protocol"]))
         {

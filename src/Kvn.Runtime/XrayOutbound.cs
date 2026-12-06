@@ -7,7 +7,7 @@ namespace Kvn.Runtime;
 /// Ports of `engines/xray_outbound_compat.py` and `engines/tls_fingerprint.py`.
 public static class XrayOutbound
 {
-    static readonly HashSet<string> KcpNetworks = new() { "kcp", "mkcp" }, NoHeaderTypes = new() { "", "none" }, QuicNetworks = new() { "quic", "kcp", "mkcp" };
+    static readonly HashSet<string> KcpNetworks = new() { "kcp", "mkcp" }, NoHeaderTypes = new() { "", "none" }, QuicNetworks = new() { "quic", "kcp", "mkcp", "hysteria" };   // hysteria: Xray's Hysteria2 transport is QUIC, a uTLS fingerprint does not apply
     static readonly string[] PrivateDomainSuffixes = { "lan", "localdomain", "example", "invalid", "localhost", "test", "local", "home.arpa", "internal" };
     public const string BrowserTlsFingerprint = "chrome";
     static string Low(JsonNode? n) => (n is null ? "" : n is JsonValue v && v.TryGetValue<string>(out var s) ? s : n.ToString()).Trim().ToLowerInvariant();
