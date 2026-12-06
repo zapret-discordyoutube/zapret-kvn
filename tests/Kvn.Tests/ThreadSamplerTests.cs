@@ -39,14 +39,15 @@ public class ThreadSamplerTests
     {
         var data = File.ReadAllBytes(typeof(object).Assembly.Location);   // a real file of several MB: the runtime's own System.Private.CoreLib
         var text = SampleWhile(stop => { while (!stop.IsSet) { using var z = new ZLibStream(Stream.Null, CompressionLevel.SmallestSize); z.Write(data); } });
-        Assert.Contains("System.IO.Compression.Native", text.Split(';')[0]);
+        Assert.Contains("System.IO.Compression.Native", text.Split("; пример:")[0]);
     }
 
     [Fact]
     public void A_thread_spinning_in_managed_code_is_named_as_dotnet_code()
     {
         var text = SampleWhile(stop => { double x = 0; while (!stop.IsSet) for (int i = 0; i < 100000; i++) x += Math.Sqrt(i); GC.KeepAlive(x); });
-        Assert.StartsWith("окно было в (снимков 20): код .NET", text);
+        Assert.StartsWith("окно было в (снимков 20): ", text);
+        Assert.Contains("код .NET", text.Split("; пример:")[0]);   // among the top places: in the full parallel suite other tests' collections pause this thread inside the runtime part of the time (gate 0.9.28)
     }
 
     [Fact]
