@@ -46,11 +46,17 @@ public sealed class ServerItem : Obs
     public string Sni { get; set; } = "";
     public string Transport { get; set; } = "tcp";
     int _ping; bool _fav, _cur;
-    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan)); } }
+    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
     /// How many columns the address may take: its own and, while this row has no ping, no «До сервера» and no speed (owner 2026-11-30: «if we don't have a ping there, nothing needs to be cut off»), the three empty ones beside it.
     public int AddressSpan => _ping > 0 || _pingBusy || _pingNote.Length > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
     /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
-    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText)); } }
+    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText), nameof(PingSubText), nameof(HasPingSub), nameof(PingDetail)); } }
+    /// With `PingViaTunnel`: the active line's own trip to the same target, measured in the same round (owner 2026-12-06: two real numbers, the check itself bigger); 0 = not measured.
+    int _pingLeg; public int PingLeg { get => _pingLeg; set { if (Set(ref _pingLeg, value)) Raise(nameof(PingSubText), nameof(HasPingSub), nameof(PingDetail)); } }
+    /// The small line under the ping of a server checked through the tunnel.
+    public string PingSubText => !_pingVia || _pingBusy || _ping <= 0 || _ping >= 9999 ? "" : Kvn.Cores.TunnelPing.SubText(_pingLeg);
+    public bool HasPingSub => PingSubText.Length > 0;
+    public string PingMethod => Kvn.Cores.TunnelPing.Method;
     public bool Favorite { get => _fav; set { if (Set(ref _fav, value)) Raise(nameof(Star)); } }
     bool _target;
     public bool IsCurrent { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentMark), nameof(RowState)); } }
@@ -65,13 +71,13 @@ public sealed class ServerItem : Obs
     public string PingText => _pingBusy ? "…" : _ping <= 0 ? (_pingNote.Length > 0 ? "н/д" : "") : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
     // The state of a check, shown in the row at once: «…» while it is queued or running, «н/д» (with the reason on hover) when the policy turned the server down, the value the moment it ends.
     bool _pingBusy; string _pingNote = "";
-    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
+    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
     /// Why the last check was not made; empty when it was (or none was asked).
     public string PingNote { get => _pingNote; set { if (Set(ref _pingNote, value ?? "")) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
     string _stabText = "", _stabKind = "none";
     /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
     public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
-    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? _lastGoodNote : PingText;
+    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? _lastGoodNote : PingSubText.Length > 0 ? $"{PingText}, {PingSubText}" : PingText;
     /// A timeout keeps the last real answer with its age in the hover text: a failed re-check must not erase what the server did answer.
     string _lastGoodNote = ""; public string LastGoodNote { get => _lastGoodNote; set { if (Set(ref _lastGoodNote, value ?? "")) Raise(nameof(PingDetail)); } }
     public string PingKind => _pingBusy || _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";

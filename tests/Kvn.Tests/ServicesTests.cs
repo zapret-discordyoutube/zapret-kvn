@@ -567,7 +567,7 @@ public class PingTests
             foreach (var h in hysteria.Take(3))
             {
                 var direct = await probe.ProbeNodeAsync(h, ct: cts.Token); report.Add($"hy2 DIRECT (control): {direct.State} {direct.PingMs} ms {direct.Reason}");
-                var r = await probe.ProbeNodeAsync(h, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"hy2 through the tunnel: {r.State} {r.PingMs} ms {r.Reason}");
+                var r = await probe.ProbeNodeAsync(h, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"hy2 through the tunnel: {r.State} {r.PingMs} ms, leg {r.LegMs} ms {r.Reason}"); if (r.State == ProbeResult.Ok) Assert.True(r.LegMs > 0, "the active line's trip was not measured beside a Hysteria2 check: " + string.Join("; ", report));
                 if (direct.State == ProbeResult.Ok) { Assert.True(r.State == ProbeResult.Ok && r.ViaTunnel, "Hysteria2 that answers directly must answer through the live tunnel by its own core and the relay (it got the decoy page while the relay dropped the password): " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); hy2Through++; }
             }
             Assert.True(hy2Through > 0 || hysteria.Count == 0, "no real Hysteria2 server was measured through the tunnel: " + string.Join("; ", report));
@@ -575,8 +575,8 @@ public class PingTests
             {
                 var nd = await probe.ProbeNodeAsync(naive, ct: cts.Token); report.Add($"naive DIRECT (control): {nd.State} {nd.PingMs} ms {nd.Reason}");
                 Assert.True(nd.State == ProbeResult.Ok, "NaiveProxy checked directly (no tunnel) by its own core: " + nd.State + " " + nd.Reason); Assert.InRange(nd.PingMs!.Value, 1, 20000);
-                var r = await probe.ProbeNodeAsync(naive, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"naive via relay: {r.State} {r.PingMs} ms {r.Reason}");
-                Assert.True(r.State == ProbeResult.Ok, "NaiveProxy through the tunnel: " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); Assert.True(r.ViaTunnel);
+                var r = await probe.ProbeNodeAsync(naive, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort); report.Add($"naive via relay: {r.State} {r.PingMs} ms, leg {r.LegMs} ms {r.Reason}");
+                Assert.True(r.State == ProbeResult.Ok, "NaiveProxy through the tunnel: " + r.State + " " + r.Reason + " || " + string.Join("; ", report)); Assert.True(r.ViaTunnel); Assert.True(r.LegMs > 0, "the active line's ping was not measured beside a NaiveProxy check: " + string.Join("; ", report));
             }
         }
         finally { await session.StopAsync(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "relay: " + string.Join(" | ", report.Select(r => r.Length > 160 ? r[..160] : r).Select(r => r.Replace('\n', ' ').Replace('\r', ' '))) + Environment.NewLine); }

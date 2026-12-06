@@ -559,7 +559,7 @@ public sealed class MainVM : Obs
         vm.Changed(); await Dialogs!.Edit("Найти рабочий", vm, "");
     }
     /// A ping the search just took shows in the table like any other.
-    void OnPingFromSearch(ServerItem row, int ms) { row.PingViaTunnel = false; row.Ping = ms; _lib.SetMeasured(row.StoredId, ms, null); }
+    void OnPingFromSearch(ServerItem row, int ms) { row.PingViaTunnel = false; row.PingLeg = 0; row.Ping = ms; _lib.SetMeasured(row.StoredId, ms, null); }
 
     // ---------- everything measured about every server (ping, speed, the round trip to the server, the length of every connection) ----------
     /// Kept in `measurements.json` and shown on the server's page; `Due` enforces «a server is measured at most once an hour».
@@ -1020,8 +1020,15 @@ public sealed class MainVM : Obs
     void OnPingMeasured(PingOutcome o)
     {
         var row = All.FirstOrDefault(x => x.StoredId == o.ServerId); if (row is null) return; row.PingBusy = false;
+        // Through the live tunnel the number is the check itself; the active line's own trip, measured in the same round, is shown beside it, smaller (owner 2026-12-06, `TunnelPing`).
+        int leg = o.Result.ViaTunnel ? o.Result.LegMs ?? 0 : 0;
         if (o.Result.State != ProbeResult.Unmeasured) Book.Add(row.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, o.Result.State == ProbeResult.Ok ? o.Result.PingMs ?? 0 : 0, o.Result.State == ProbeResult.Ok, o.Result.ViaTunnel ? "tunnel" : "direct", o.Result.State == ProbeResult.Ok ? "" : o.Result.Reason);
-        if (o.Result.State == ProbeResult.Ok) { row.PingNote = ""; row.PingViaTunnel = o.Result.ViaTunnel; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel); if (_announceEach) ShowToast($"{row.Name}: {row.PingText}"); }
+        if (o.Result.State == ProbeResult.Ok)
+        {
+            row.PingNote = ""; row.PingViaTunnel = o.Result.ViaTunnel; row.PingLeg = leg; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel, leg);
+            if (o.Result.ViaTunnel) Log("INFO", "ping", $"«{row.Name}» через туннель: {row.Ping} мс, текущий сервер в том же проходе {(leg > 0 ? leg + " мс" : "не измерен")}");
+            if (_announceEach) ShowToast($"{row.Name}: {row.PingText}");
+        }
         else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.LastGoodNote = LastGoodNoteOf(row.StoredId); row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
         else { row.PingNote = o.Result.Reason; Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_announceEach) ShowToast($"{row.Name}: н/д. {o.Result.Reason}"); }
         if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && !_announceEach && _silentStreak.Note(o.Result.State == ProbeResult.Ok) && _pinger.Busy)
@@ -1198,7 +1205,7 @@ public sealed class MainVM : Obs
     async Task MeasurePing()
     {
         if (_conn.State != LinkState.On || CurrentServer == null) return;
-        try { if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); Book.Add(CurrentServer.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, _ping, true, "self"); CurrentServer.PingViaTunnel = false; CurrentServer.Ping = _ping; _lib.SetMeasured(CurrentServer.StoredId, _ping, null); Raise(nameof(PingNowText)); RefreshTop(); }
+        try { if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); Book.Add(CurrentServer.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, _ping, true, "self"); CurrentServer.PingViaTunnel = false; CurrentServer.PingLeg = 0; CurrentServer.Ping = _ping; _lib.SetMeasured(CurrentServer.StoredId, _ping, null); Raise(nameof(PingNowText)); RefreshTop(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
     }
 
@@ -1481,7 +1488,7 @@ public sealed class MainVM : Obs
         All.Clear(); int n = 0;
         foreach (var st in _lib.State.Servers)
         {
-            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p; if (item.Ping >= 9999) item.LastGoodNote = LastGoodNoteOf(st.Id);   // what was measured is remembered with the server, a fresher value of this run wins; a timeout keeps the last real answer in its hover text
+            var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.PingLeg = st.PingViaTunnel ? st.PingLegMs : 0; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p; if (item.Ping >= 9999) item.LastGoodNote = LastGoodNoteOf(st.Id);   // what was measured is remembered with the server, a fresher value of this run wins; a timeout keeps the last real answer in its hover text
             ApplyStability(item); All.Add(item);
         }
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);

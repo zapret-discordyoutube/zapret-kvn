@@ -415,7 +415,9 @@ public sealed partial class MainWindow : Window
         Directory.CreateDirectory(dir); string theme = Arg("--theme") ?? "light";
         if (Environment.GetEnvironmentVariable("KVN_SHOT_NOTES") is { Length: > 0 } notes && File.Exists(notes)) _vm.Updates.PreviewNotes(File.ReadAllText(notes));
         // Screenshot runs only: every third row that has a real stored ping is drawn as a ping taken through the tunnel (the mark is a flag on the row; no tunnel is up while photographing).
-        if (Environment.GetEnvironmentVariable("KVN_SHOT_VIA") == "1") { int n = 0; foreach (var r in _vm.All.Where(x => x.Ping is > 0 and < 9999)) if (n++ % 3 == 0) r.PingViaTunnel = true; }
+        // The pings checked live during the run reset the mark, so it is laid again right before the list page is photographed; the small number is the connected row's own stored ping (render only).
+        void MarkVia() { if (Environment.GetEnvironmentVariable("KVN_SHOT_VIA") != "1") return; int n = 0, leg = _vm.All.FirstOrDefault(x => x.IsCurrent)?.Ping is int c and > 0 and < 9999 ? c : 0; foreach (var r in _vm.All.Where(x => x.Ping is > 0 and < 9999 && !x.IsCurrent)) if (n++ % 3 == 0) { r.PingViaTunnel = true; r.PingLeg = leg; } }
+        MarkVia();
         if (Environment.GetEnvironmentVariable("KVN_SHOT_TRAY") == "1")
         {
             await Task.Delay(1500);
@@ -623,7 +625,7 @@ public sealed partial class MainWindow : Window
             foreach (var tab in (IEnumerable<Kvn.Ui.Tab?>)(n.Tabs ?? new Kvn.Ui.Tab?[] { null }))
             {
                 Open(tab == null ? n.Key : n.Key + "/" + tab.Key);
-                await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") await Task.Delay(500);
+                await Task.Delay(n.Key == "dashboard" ? 1700 : 1000); if (tab?.Key == "list") { await Task.Delay(500); MarkVia(); await Task.Delay(300); }
                 await Save(Path.Combine(dir, $"{theme}-{n.Key}{(tab == null ? "" : "-" + tab.Key)}.png"));
             }
         { // the config page: the real template with the mistakes a person makes (a wrong value, a field the core does not know), then the completion of a key

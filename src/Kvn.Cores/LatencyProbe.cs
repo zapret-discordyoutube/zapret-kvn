@@ -11,7 +11,8 @@ namespace Kvn.Cores;
 
 /// `State`: ok (the server answered, `PingMs` is the RTT) | no_answer (the core did not reach the target through the server) | unmeasured (nothing to measure it
 /// with, or the address cannot be learned: never taken for "dead").
-public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null, IReadOnlyDictionary<string, ServiceVerdict>? Services = null, bool ViaTunnel = false)
+/// `LegMs` (a check THROUGH the live tunnel only): the active line's own trip to the same target, measured the same way and in the same round while the temporary core was still up (see `TunnelPing`).
+public sealed record ProbeResult(string State, int? PingMs = null, string Reason = "", double? Mbps = null, IReadOnlyDictionary<string, ServiceVerdict>? Services = null, bool ViaTunnel = false, int? LegMs = null)
 {
     public const string Ok = "ok", NoAnswer = "no_answer", Unmeasured = "unmeasured";
     public bool Measured => State != Unmeasured;
@@ -268,7 +269,21 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         throw new IOException(failure ?? "нет ответа");
     }
 
-    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct, int viaPort = 0, int viaSocksPort = 0) => WarpEntryActive && viaPort <= 0 ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port => node.Core == ProtocolCore.Naive ? await NaiveRttAsync(port, viaPort > 0, ct) : new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct), ViaTunnel: viaPort > 0), ct, viaPort, viaSocksPort);
+    Task<ProbeResult> ProbeOnceAsync(PlanNode node, bool useTrustedAddress, CancellationToken ct, int viaPort = 0, int viaSocksPort = 0) => WarpEntryActive && viaPort <= 0 ? Task.FromResult(new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal)) : WithCoreAsync(node, useTrustedAddress, async port =>
+    {
+        var naive = node.Core == ProtocolCore.Naive;
+        var r = naive ? await NaiveRttAsync(port, viaPort > 0, ct) : new ProbeResult(ProbeResult.Ok, await WarmRttAsync(port, ct: ct), ViaTunnel: viaPort > 0);
+        // Through the live tunnel the active line's own ping to the same target is taken right now, while this core is still up, so the small number beside the check is of the same moment (`TunnelPing`).
+        if (viaPort > 0 && r.State == ProbeResult.Ok && !ct.IsCancellationRequested) r = r with { LegMs = await LegRttAsync(viaPort, ct) };
+        return r;
+    }, ct, viaPort, viaSocksPort);
+
+    /// The active line's own ping to the probe target through its HTTP proxy on `viaPort` (the same warm request as its ping in the table). Null when it did not answer.
+    public static async Task<int?> LegRttAsync(int viaPort, CancellationToken ct)
+    {
+        try { return await WarmRttAsync(viaPort, ct: ct); }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+    }
 
     /// Runs `measure` against the HTTP proxy of a temporary core that carries ONLY this server (the same core that connects the VPN). The core is stopped and its config deleted afterwards.
     async Task<ProbeResult> WithCoreAsync(PlanNode node, bool useTrustedAddress, Func<int, Task<ProbeResult>> measure, CancellationToken ct, int viaPort = 0, int viaSocksPort = 0)

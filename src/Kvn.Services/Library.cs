@@ -25,6 +25,8 @@ public sealed class StoredServer
     public int PingMs { get; set; }
     /// That ping was taken through the tunnel that was up (see `ProbeResult.ViaTunnel`).
     public bool PingViaTunnel { get; set; }
+    /// With `PingViaTunnel`: the active line's own trip to the same target, measured in the same round (`ProbeResult.LegMs`); 0 = not measured.
+    public int PingLegMs { get; set; }
     /// The last «До сервера» (ms, read from the kernel's statistics of the tunnel's own connection; 0 = never read).
     public int ToServerMs { get; set; }
     public double SpeedMbps { get; set; }
@@ -305,12 +307,12 @@ public sealed class Library
     public void SaveNow() { Save(); Flush(); }
 
     /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
-    public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false)
+    public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false, int legMs = 0)
     {
         lock (_gate)
         {
             var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return;
-            if (pingMs is { } p) { s.PingMs = p; s.PingViaTunnel = viaTunnel; } if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
+            if (pingMs is { } p) { s.PingMs = p; s.PingViaTunnel = viaTunnel; s.PingLegMs = viaTunnel ? legMs : 0; } if (speedMbps is { } v) s.SpeedMbps = v; s.MeasuredAt = DateTime.UtcNow;
             ScheduleMeasured();
         }
     }

@@ -74,7 +74,11 @@ public class ProbeViaTunnelTests
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await session.StartAsync(plan, cts.Token);
             var via = await probe.ProbeNodeAsync(other, viaPort: session.HttpPort);
             Assert.True(via.State == ProbeResult.Ok, $"{via.State}: {via.Reason}"); Assert.True(via.ViaTunnel); Assert.True(via.PingMs > 0);
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"probe via tunnel: {via.PingMs} ms, directly {direct.PingMs} ms{Environment.NewLine}");
+            // The second number (owner 2026-12-06): the active line's own trip to the same target, taken in the same round, is the same kind of number as the active line's ping.
+            Assert.True(via.LegMs > 0, "the active line's trip was not measured");
+            var self = await LatencyProbe.WarmRttAsync(session.HttpPort);   // the active line's ping as the table shows it, a moment later
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"probe via tunnel: {via.PingMs} ms, leg {via.LegMs} ms (active ping {self} ms), directly {direct.PingMs} ms{Environment.NewLine}");
+            Assert.True(Math.Abs(via.LegMs!.Value - self) < Math.Max(60, self / 2), $"leg {via.LegMs} ms is not the active line's trip (its ping {self} ms)");
             int dead; { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); dead = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); }
             var control = await probe.ProbeNodeAsync(other, viaPort: dead);
             Assert.Equal(ProbeResult.Unmeasured, control.State); Assert.True(control.ViaTunnel); Assert.Contains("через туннель", control.Reason);   // never «dead»: the server may only be unreachable from the tunnel
