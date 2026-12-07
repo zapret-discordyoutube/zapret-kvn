@@ -57,4 +57,24 @@ public class TracingTests
         var stats = dog.Take(); Assert.True(stats.Stalls >= 1); Assert.True(stats.WorstStallMs >= 600);
         stop = true; queue.CompleteAdding(); ui.Join(2000);
     }
+
+    [Fact]
+    public void The_watchdog_says_when_posting_its_check_blocked_and_stays_quiet_about_it_otherwise()
+    {
+        // owner 2026-12-07 23:03: a 3.7 s stall with one sample; the line now tells a blocked post (or a process that stood still) from a busy window thread
+        using var cap = new Capture(detailed: true); var queue = new BlockingCollection<Action>(); var stop = false; int uiId = 0; var block = 0;
+        var ui = new Thread(() => { uiId = Environment.CurrentManagedThreadId; while (!stop) { if (queue.TryTake(out var a, 20)) a(); } }) { IsBackground = true, Name = "fake-window" }; ui.Start();
+        while (uiId == 0) Thread.Sleep(5);
+        using var dog = new UiWatchdog(a => { if (queue.IsAddingCompleted) return false; if (Interlocked.Exchange(ref block, 0) == 1) Thread.Sleep(600); queue.Add(a); return true; }, uiId);
+        queue.Add(() => Thread.Sleep(400));   // an ordinary busy window: no word about the post
+        var deadline = DateTime.UtcNow.AddSeconds(8); while (!cap.Lines.Any(l => l.Area == "ui") && DateTime.UtcNow < deadline) Thread.Sleep(50);
+        Assert.DoesNotContain("постановка проверки", cap.Lines.First(l => l.Area == "ui").Text);
+        Thread.Sleep(600); int before = cap.Lines.Count(l => l.Area == "ui");
+        Volatile.Write(ref block, 1); var spin = DateTime.UtcNow.AddSeconds(5); while (Volatile.Read(ref block) == 1 && DateTime.UtcNow < spin) Thread.Sleep(1);
+        queue.Add(() => Thread.Sleep(1000));   // the post now blocks 600 ms and lands behind a busy window, so the check is late AND the post was slow
+        deadline = DateTime.UtcNow.AddSeconds(8); while (!cap.Lines.Any(l => l.Area == "ui" && l.Text.Contains("постановка проверки")) && DateTime.UtcNow < deadline) Thread.Sleep(50);
+        Assert.Matches(@"постановка проверки в окно заняла [5-9]\d\d мс", cap.Lines.Last(l => l.Area == "ui").Text);
+        Assert.Equal("", UiWatchdog.Late(40, 20)); Assert.Contains("стоял весь процесс", UiWatchdog.Late(0, 3400));
+        stop = true; queue.CompleteAdding(); ui.Join(2000);
+    }
 }
