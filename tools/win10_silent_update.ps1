@@ -24,6 +24,6 @@ try {
   if (-not $done) { L "NO silent restart into $ExpectVersion within $WaitSeconds s; journal: $(if (Test-Path "$root\update\journal.json") { (Get-Content "$root\update\journal.json" -Raw) -replace '\s+', ' ' } else { 'none' })" }
   Start-Sleep 10
   $log = Get-ChildItem "$root\data\logs" -Recurse -File -Filter app*.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2
-  foreach ($f in $log) { Get-Content $f.FullName | Where-Object { $_ -match 'update|тихое|запущен' } | Select-Object -Last 10 | ForEach-Object { L "  $_" } }
+  foreach ($f in $log) { Get-Content $f.FullName | Where-Object { $_ -match 'update| app ' } | Select-Object -Last 10 | ForEach-Object { L "  $_" } }
   L ($(if ($done) { "SILENT UPDATE OK" } else { "SILENT UPDATE FAILED" }))
 } finally { Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force; "SILENTDONE" | Add-Content $out }
