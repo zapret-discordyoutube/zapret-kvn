@@ -4,7 +4,7 @@
 param([string]$Plan = "min:30,hide:30,min:60")
 $log = Join-Path $env:TEMP "kvn-restore-test.log"; "" | Set-Content $log
 function L($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss.fff') $m" | Add-Content $log }
-Add-Type @'
+try { Add-Type -ErrorAction Stop -TypeDefinition '
 using System; using System.Runtime.InteropServices;
 public static class W {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
@@ -16,14 +16,14 @@ public static class W {
   [DllImport("user32.dll")] static extern bool EnumWindows(Cb cb, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
-  public static IntPtr Main(uint pid) { IntPtr found = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var c = new System.Text.StringBuilder(256); GetClassName(h, c, 256); if (p == pid && c.ToString() == "WinUIDesktopWin32WindowClass") { found = h; return false; } return true; }, IntPtr.Zero); return found; }
+  public static IntPtr Find(uint pid) { IntPtr found = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); var c = new System.Text.StringBuilder(256); GetClassName(h, c, 256); if (p == pid && c.ToString() == "WinUIDesktopWin32WindowClass") { found = h; return false; } return true; }, IntPtr.Zero); return found; }
   public static double Answer(IntPtr h) { var sw = System.Diagnostics.Stopwatch.StartNew(); IntPtr r; SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 0, 30000, out r); return sw.Elapsed.TotalMilliseconds; }
 }
-'@
+' } catch { L "Add-Type failed: $($_.Exception.Message)"; L "RESTOREDONE"; exit }   # Add-Type treats warnings as errors (a static Main() is one)
 # the main window is found by its WinUI class, not by MainWindowHandle: that is 0 while the window is hidden in the tray, which is where the app usually sits (login start with --tray)
 $p = Get-Process ZapretKVN -ErrorAction SilentlyContinue | Select-Object -First 1
-$h = if ($p) { [W]::Main([uint32]$p.Id) } else { [IntPtr]::Zero }
-if ($h -eq [IntPtr]::Zero) { L "no ZapretKVN window"; L "RESTOREDONE"; exit }
+$h = if ($p) { [W]::Find([uint32]$p.Id) } else { [IntPtr]::Zero }
+if (-not $h -or $h -eq [IntPtr]::Zero) { L "no ZapretKVN window"; L "RESTOREDONE"; exit }
 L "process $($p.Id) version $($p.MainModule.FileVersionInfo.FileVersion) window $h plan $Plan"
 foreach ($step in $Plan.Split(',')) {
   $kind, $min = $step.Split(':'); $min = [double]$min
