@@ -11,11 +11,14 @@ namespace Kvn.Services.Reports;
 public sealed class DiagnosticsUpload
 {
     public const int MaxPartGzipBytes = 256 * 1024, MaxUploadBytes = 4 * 1024 * 1024, MaxButtonPerDay = 5;
+    /// The journal a press sends at once (m0ioo 2026-12-07 on the first real uploads: 3.7 MB a press left the live tail no room under the 4 MB cap, and the intake keeps 128 MB a day for everyone):
+    /// about 1.25 MB of the newest lines; the live tail may use what is left of the 4 MB, never more.
+    public const int ButtonTailBytes = 1_250_000;
     public static readonly TimeSpan LiveFor = TimeSpan.FromMinutes(10), LiveEvery = TimeSpan.FromSeconds(30), AutomaticEvery = TimeSpan.FromHours(24);
     public static readonly string[] Triggers = { "button", "live", "memory", "frozen", "failures", "crash" };
 
-    /// Off until the intake answers 202 on /v1/diagnostics (the button stays hidden, automatic triggers only write the journal). `KVN_DIAG_UPLOAD=1` turns it on for the whole-cycle test.
-    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_UPLOAD") == "1";
+    /// On since the intake answers 202 on /v1/diagnostics (2026-12-07 19:12 MSK, release 01b9da4069f1); `KVN_DIAG_UPLOAD=0` turns it off (the button hides, automatic triggers only write the journal).
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_UPLOAD") != "0";
 
     /// «KVN-3F9A-C21B-7E04»: the first 12 hex of the install id in groups of four (the admin lookup takes it with or without dashes).
     public static string ShortCode(string installId)
@@ -87,7 +90,7 @@ public sealed class DiagnosticsUpload
         if (!Enabled) return new(false, Code, "Отправка диагностики ещё не включена на сервере", "", 0);
         if (!Allow("button", MaxButtonPerDay)) return new(false, Code, "Сегодня диагностика уже отправлялась пять раз: следующая отправка завтра", "", 0);
         var uploadId = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        var chunks = Chunks(logTail); int parts = chunks.Count; string code = Code;
+        var chunks = Chunks(logTail, ButtonTailBytes); int parts = chunks.Count; string code = Code; long used = chunks.Sum(c => (long)Encoding.UTF8.GetByteCount(c));
         for (int i = 0; i < parts; i++)
         {
             bool last = i == parts - 1 && liveLines is null;
@@ -96,13 +99,14 @@ public sealed class DiagnosticsUpload
             if (r.Code.Length > 0) code = r.Code;
         }
         Note("button");
-        if (liveLines is not null) _ = Task.Run(() => LiveAsync(uploadId, parts, liveLines, ct), CancellationToken.None);
+        if (liveLines is not null) _ = Task.Run(() => LiveAsync(uploadId, parts, used, liveLines, ct), CancellationToken.None);
         return new(true, code, $"Диагностика отправлена · {code}", uploadId, parts);
     }
 
-    async Task LiveAsync(string uploadId, int sentParts, Func<IReadOnlyList<string>> liveLines, CancellationToken ct)
+    async Task LiveAsync(string uploadId, int sentParts, long usedBytes, Func<IReadOnlyList<string>> liveLines, CancellationToken ct)
     {
-        var until = _now() + LiveFor; int part = sentParts;
+        var until = _now() + LiveFor; int part = sentParts; long room = MaxUploadBytes - 64 * 1024 - usedBytes;   // the intake counts the whole upload, tail included
+        bool full = false;
         try
         {
             while (true)
@@ -111,12 +115,12 @@ public sealed class DiagnosticsUpload
                 await Task.Delay(final ? (left > TimeSpan.Zero ? left : TimeSpan.Zero) : LiveEvery, ct);
                 var lines = liveLines();
                 if (lines.Count == 0 && !final) continue;
-                foreach (var chunk in Chunks(lines, 1_000_000))
-                {
-                    var r = await SendPartAsync(Part(uploadId, ++part, 0, final, "live", null, chunk), ct);
-                    if (r.Error is not null) { _log($"[diagnostics] live tail stopped: {r.Error}"); return; }
-                }
-                if (final) { _log($"[diagnostics] live tail finished, {part} parts"); return; }
+                var text = Chunks(lines, (int)Math.Clamp(room, 0, 1_000_000))[0]; long size = Encoding.UTF8.GetByteCount(text); room -= size;
+                long wanted = lines.Sum(l => (long)Encoding.UTF8.GetByteCount(l) + 1);
+                if (size < wanted || room <= 16 * 1024) { final = true; full = true; }   // the 4 MB of the upload are (almost) used: this part closes it
+                var r = await SendPartAsync(Part(uploadId, ++part, 0, final, "live", null, text), ct);
+                if (r.Error is not null) { _log($"[diagnostics] live tail stopped: {r.Error}"); return; }
+                if (final) { _log($"[diagnostics] live tail finished, {part} parts{(full ? " (the upload is full)" : "")}"); return; }
             }
         }
         catch (OperationCanceledException) { }

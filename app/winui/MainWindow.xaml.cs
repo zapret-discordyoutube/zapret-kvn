@@ -625,6 +625,18 @@ public sealed partial class MainWindow : Window
             Open("settings/general"); await Task.Delay(1500); { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 0, null, true); await Task.Delay(700); } await Save(Path.Combine(dir, $"{theme}-settings-code.png"));   // the install code row (diagnostics, 2026-12-07)
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_DIAG") == "1")
+        {   /* the whole cycle of the diagnostics upload (docs/design/diagnostics-upload.md): a real built app presses «Отправить диагностику» against the live intake; the code it shows must
+               be found by the admin lookup. Real journal lines are written first, so the upload carries a real tail. */
+            Kvn.Services.Reports.DiagnosticsUpload.Enabled = true; _vm.Raise_UploadEnabledForShot();
+            var diagLog = Path.Combine(dir, "diag.log"); Open("logs"); await Task.Delay(1500);
+            _vm.SendDiagnosticsUploadCmd.Execute(null);
+            for (int i = 0; i < 120 && (_vm.Uploading || !_vm.HasUploadNote); i++) await Task.Delay(250);
+            File.AppendAllText(diagLog, $"code={_vm.InstallCode} note={_vm.UploadNote}\n");
+            await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-diag-sent.png"));
+            File.AppendAllText(diagLog, string.Join("\n", _vm.LogVisible.Where(l => l.Source == "diag").Select(l => $"{l.Time} {l.Level} {l.Text}")) + "\n");
+            return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")
         {
             Open("updates"); await Task.Delay(1200);

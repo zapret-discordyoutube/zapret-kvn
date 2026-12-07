@@ -19,6 +19,8 @@ public sealed partial class MainVM
     public string InstallCodeLine => $"Код установки: {InstallCode}";
     public Cmd CopyInstallCodeCmd => new(() => { CopyRequested?.Invoke($"{InstallCode} ({_reporter.InstallId()})"); ShowToast("Код установки скопирован: " + InstallCode); });
     public bool UploadEnabled => DiagnosticsUpload.Enabled;
+    /// Picture runs only: the switch was turned on after the page was built.
+    public void Raise_UploadEnabledForShot() => Raise(nameof(UploadEnabled));
     bool _uploading; string _uploadNote = "";
     public bool Uploading { get => _uploading; private set { if (Set(ref _uploading, value)) Raise(nameof(UploadButtonText)); } }
     public string UploadButtonText => _uploading ? "Отправляем…" : "Отправить диагностику";
@@ -120,6 +122,7 @@ public sealed partial class MainVM
     /// A crash about to end the process: one cleaned summary, waited for at most three seconds.
     public void SendCrashSummary(Exception e)
     {
+        if (!_persist) return;
         try
         {
             var summary = BuildDiagnosticsSummary(automatic: true); summary["crash"] = new JsonObject { ["code"] = e.GetType().Name, ["frames"] = new JsonArray(AppErrors.FramesOf(AppErrors.Innermost(e)).Take(16).Select(f => (JsonNode?)f).ToArray()) };
@@ -131,7 +134,7 @@ public sealed partial class MainVM
     void Automatic(string trigger, JsonObject detail)
     {
         Log("WARN", "diag", $"сработал автоматический сбор диагностики «{trigger}»: {detail.ToJsonString()}{(DiagnosticsUpload.Enabled ? "" : " (отправка на сервер пока выключена)")}");
-        if (!DiagnosticsUpload.Enabled) return;
+        if (!DiagnosticsUpload.Enabled || !_persist) return;   // a test or picture run never sends on its own (the button, pressed on purpose, still does)
         var summary = BuildDiagnosticsSummary(automatic: true); summary["trigger_detail"] = detail;
         _ = Task.Run(async () => { var r = await Upload.SendAutomaticAsync(trigger, summary); _post(() => Log("INFO", "diag", r.Sent ? $"автоматическая диагностика «{trigger}» отправлена · {r.Code}" : $"автоматическая диагностика «{trigger}» не отправлена: {r.Message}")); });
     }
