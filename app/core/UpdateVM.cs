@@ -164,7 +164,7 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
             });
             _log($"update {offer.Version}: staged by files, {FormatMb(plan.FetchBytes)} downloaded");
             if (restart) { _post(() => { Status = "Новая версия собрана и проверена по подписанному списку, перезапускаю…"; _files.RequestRestart(); _exit(); }); return; }
-            _post(() => { _staged = true; _stagedVersion = offer.Version; Busy = false; Progress = 1; Raise(nameof(Staged), nameof(ShowInstall)); PickFunny(false); Status = $"Версия {offer.Version} скачана и проверена: применится при следующем запуске"; _toast($"Обновление {offer.Version} скачано, применится при следующем запуске программы"); });
+            _post(() => { _staged = true; _stagedVersion = offer.Version; StagedAt = DateTime.UtcNow; Busy = false; Progress = 1; Raise(nameof(Staged), nameof(ShowInstall)); PickFunny(false); Status = $"Версия {offer.Version} скачана и проверена: применится при следующем запуске"; _toast($"Обновление {offer.Version} скачано, применится при следующем запуске программы"); });
             return;
         }
         Status = "Загружаю установщик…";
@@ -192,6 +192,11 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     public Cmd IconCmd => new(() => { if (_staged) RestartNowCmd.Execute(null); else if (ShowInstall) InstallCmd.Execute(null); else CheckCmd.Execute(null); });
     public string IconHint => _staged ? "Перезапустить и обновить" : ShowInstall ? "Установить обновление" : "Проверить обновления";
     public bool Staged => _staged; public Cmd RestartNowCmd => new(() => { _files.RequestRestart(); _exit(); });
+    /// When the waiting update was downloaded and checked (null: none waits).
+    public DateTime? StagedAt { get; private set; }
+    public string StagedVersion => _stagedVersion;
+    /// The silent update (owner 2026-12-07: «update the app silently, even if traffic is coming through»): restart into the downloaded version hidden in the tray, connecting again when the VPN was on.
+    public void RestartSilently(bool reconnect) { if (!_staged) return; _files.RequestRestart(silent: true, reconnect: reconnect); _exit(); }
 
     public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }
 

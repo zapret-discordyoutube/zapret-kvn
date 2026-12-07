@@ -138,4 +138,23 @@ public sealed partial class MainVM
         var summary = BuildDiagnosticsSummary(automatic: true); summary["trigger_detail"] = detail;
         _ = Task.Run(async () => { var r = await Upload.SendAutomaticAsync(trigger, summary); _post(() => Log("INFO", "diag", r.Sent ? $"автоматическая диагностика «{trigger}» отправлена · {r.Code}" : $"автоматическая диагностика «{trigger}» не отправлена: {r.Message}")); });
     }
+
+    // ---- the silent update (owner 2026-12-07 19:42: «we need to update the app silently, preferably even if there is traffic», «the update is fast») ----
+    // An app that runs for days never reached «the next start», so a user stayed on 0.9.18 with the memory leak fixed in 0.9.21. Now: an update downloaded and checked at least 30 minutes ago,
+    // the window hidden: restart into it in the tray (and connect again when the VPN was on). A quiet moment (no traffic for two minutes) is preferred for up to another 30 minutes, then it
+    // goes anyway. Never while the window is open: the person may be in the middle of something.
+    public static readonly TimeSpan SilentUpdateAfter = TimeSpan.FromMinutes(30), SilentUpdateQuietWait = TimeSpan.FromMinutes(30), QuietFor = TimeSpan.FromMinutes(2);
+    Timer? _silentTimer; DateTime _lastBusy = DateTime.UtcNow;
+    void StartSilentUpdates() => _silentTimer ??= new Timer(_ => _post(CheckSilentUpdate), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    void CheckSilentUpdate()
+    {
+        if (_down + _up >= 0.05) _lastBusy = DateTime.UtcNow;
+        if (!_persist || !Cfg.AutoUpdate || !Updates.Staged || Updates.StagedAt is not { } at || WindowVisible) return;
+        var now = DateTime.UtcNow; if (now - at < SilentUpdateAfter) return;
+        bool quiet = now - _lastBusy >= QuietFor, late = now - at >= SilentUpdateAfter + SilentUpdateQuietWait;
+        if (!quiet && !late) return;
+        bool reconnect = State == ConnState.On;
+        Log("INFO", "update", $"тихое обновление до {Updates.StagedVersion}: окно скрыто, {(quiet ? "трафика нет" : "трафик идёт, ждать дольше не стали")}; перезапуск в трей{(reconnect ? " с переподключением" : "")}");
+        Journal.FlushAndWait(TimeSpan.FromSeconds(2)); Updates.RestartSilently(reconnect);
+    }
 }

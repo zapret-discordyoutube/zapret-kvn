@@ -118,7 +118,7 @@ public sealed partial class MainWindow : Window
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
         NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
-        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
     }
 
     /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in

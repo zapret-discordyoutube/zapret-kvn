@@ -42,10 +42,11 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     static readonly SemaphoreSlim StageGate = new(1, 1);
 
     /// The new version is staged: start the launcher, which waits for this process to end, swaps the folders and starts the new app. The caller exits right after.
-    public void RequestRestart()
+    /// `silent`: the new app starts hidden in the tray (a silent update while nobody looks); `reconnect`: it connects again to the last server (the VPN was on before the restart).
+    public void RequestRestart(bool silent = false, bool reconnect = false)
     {
         if (Root is null) return; var launcher = Path.Combine(Root, AppSwap.LauncherName);
-        Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true, WorkingDirectory = Root, Arguments = "--apply-update" });
+        Process.Start(new ProcessStartInfo(launcher) { UseShellExecute = true, WorkingDirectory = Root, Arguments = "--apply-update" + (silent ? " --tray" : "") + (reconnect ? " --reconnect" : "") });
     }
 
     /// Called once the app is up. The new version adopts its own signed list for the sharing; after it has run for a while it confirms itself, which tells the launcher the swap worked (otherwise the next starts roll back).
