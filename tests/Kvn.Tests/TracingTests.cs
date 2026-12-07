@@ -74,6 +74,10 @@ public class TracingTests
         queue.Add(() => Thread.Sleep(1000));   // the post now blocks 600 ms and lands behind a busy window, so the check is late AND the post was slow
         deadline = DateTime.UtcNow.AddSeconds(8); while (!cap.Lines.Any(l => l.Area == "ui" && l.Text.Contains("постановка проверки")) && DateTime.UtcNow < deadline) Thread.Sleep(50);
         Assert.Matches(@"постановка проверки в окно заняла [5-9]\d\d мс", cap.Lines.Last(l => l.Area == "ui").Text);
+        // a post that blocks while the window itself is free is still a stall: the check counts from before the post
+        Thread.Sleep(600); Volatile.Write(ref block, 1); int seen = cap.Lines.Count(l => l.Area == "ui" && l.Text.Contains("постановка проверки"));
+        deadline = DateTime.UtcNow.AddSeconds(8); while (cap.Lines.Count(l => l.Area == "ui" && l.Text.Contains("постановка проверки")) == seen && DateTime.UtcNow < deadline) Thread.Sleep(50);
+        Assert.True(cap.Lines.Count(l => l.Area == "ui" && l.Text.Contains("постановка проверки")) > seen);
         Assert.Equal("", UiWatchdog.Late(40, 20)); Assert.Contains("стоял весь процесс", UiWatchdog.Late(0, 3400));
         stop = true; queue.CompleteAdding(); ui.Join(2000);
     }
