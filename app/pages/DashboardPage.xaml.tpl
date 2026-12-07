@@ -20,6 +20,7 @@
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Vis ShowReportButton}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080"/>
             <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Vis HasReportNote}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding InstallCodeLine}" Style="{StaticResource Muted}" FontSize="12" IsTextSelectionEnabled="True" ToolTipService.ToolTip="Пришлите этот код поддержке или снимок экрана: по нему находятся отчёты этой программы"/>
           </StackPanel>
           <StackPanel Margin="36,0,36,22" Visibility="{Vis HasRecentLines}" Spacing="6">
             <TextBlock Text="Последние попытки" Style="{StaticResource Muted}"/>
@@ -92,6 +93,26 @@
             <Border x:Name="CardUp" Grid.Column="2" Style="{StaticResource Card}" Padding="14,12"><Grid ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="40" Height="40" CornerRadius="10" Background="#22808080" VerticalAlignment="Center"><Icon Glyph="E916" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Uptime}" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="Время в сети" Style="{StaticResource Muted}" FontSize="12"/></StackPanel></Grid></Border>
             <Border x:Name="CardTraf" Grid.Column="4" Style="{StaticResource Card}" Padding="14,12"><Grid ColumnSpacing="14"><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="40" Height="40" CornerRadius="10" Background="#22808080" VerticalAlignment="Center"><Icon Glyph="E8EE" Size="18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock FontSize="22" FontWeight="SemiBold"><Run Text="{Binding TotalDownText, Mode=OneWay}"/></TextBlock><TextBlock Text="Принято за сеанс" Style="{StaticResource Muted}" FontSize="12"/></StackPanel></Grid></Border>
           </Grid>
+          <Border x:Name="CardApps" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">
+            <StackPanel>
+              <Grid Margin="0,0,0,6"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Text="Программы сейчас" Style="{StaticResource Section}"/><TextBlock Text="{Binding Programs.SummaryText}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/></StackPanel>
+                <Button Grid.Column="1" Command="{Binding GoCmd}" CommandParameter="programs" Padding="12,5" CornerRadius="8"><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Все программы" FontSize="12"/><Icon Glyph="E76C" Size="11"/></StackPanel></Button>
+              </Grid>
+              <TextBlock Text="Здесь появятся программы, которые выходят в сеть, когда VPN включён" Style="{StaticResource Muted}" FontSize="12" Visibility="{Vis Programs.NoTop}" Margin="0,6"/>
+              <ItemsControl ItemsSource="{Binding Programs.Top}">
+                <ItemsControl.ItemTemplate><DataTemplate>
+                  <Grid ColumnSpacing="12" Height="44"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*" MinWidth="120"/><ColumnDefinition Width="120"/><ColumnDefinition Width="100"/><ColumnDefinition Width="86"/></Grid.ColumnDefinitions>
+                    <ctl:ProgramIcon Path="{Binding Path}" Letter="{Binding Letter}" Width="28" Height="28" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding TopHost}" Style="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/></StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Brush PingBrush RouteKind}"/><TextBlock Text="{Binding RouteText}" Style="{StaticResource Muted}" FontSize="12"/></StackPanel>
+                    <Grid Grid.Column="3" VerticalAlignment="Center"><Border Height="5" CornerRadius="3" Background="{{R:SubtleFillColorSecondaryBrush}}"/><Border Height="5" CornerRadius="3" Width="{Binding ShareWidth}" MaxWidth="110" HorizontalAlignment="Left" Background="{{R:AccentFillColorDefaultBrush}}"/></Grid>
+                    <StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right"><TextBlock Text="{Binding SpeedText}" FontWeight="SemiBold" HorizontalAlignment="Right"/><TextBlock Text="{Binding TotalText}" Style="{StaticResource Muted}" FontSize="11" HorizontalAlignment="Right"/></StackPanel>
+                  </Grid>
+                </DataTemplate></ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Grid>
     </StackPanel>

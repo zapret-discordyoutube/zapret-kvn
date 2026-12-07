@@ -2,7 +2,16 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 namespace Kvn.Services;
 
-public sealed class ProcessTrafficEntry { public long Upload, Download; public string Route = "direct"; public ProcessTrafficEntry Copy() => new() { Upload = Upload, Download = Download, Route = Route }; }
+public sealed class ProcessTrafficEntry
+{
+    public long Upload, Download; public string Route = "direct";
+    /// The program's file (its icon and real name), and its busiest sites with their bytes (2026-12-07, the «Программы» page). Older files have neither: they read as empty.
+    public string Path = ""; public Dictionary<string, long> Hosts = new(StringComparer.Ordinal);
+    public ProcessTrafficEntry Copy() => new() { Upload = Upload, Download = Download, Route = Route, Path = Path, Hosts = new Dictionary<string, long>(Hosts, StringComparer.Ordinal) };
+}
+
+/// One program over a period of the history: its traffic, how it went (proxy | direct | mixed), its file, its busiest sites, in how many sessions it appeared and when last.
+public sealed record ProgramTotal(string Exe, long Upload, long Download, string Route, string Path, IReadOnlyList<(string Host, long Bytes)> Hosts, int Sessions, string LastSeen);
 
 public sealed class TrafficSession
 {
@@ -113,13 +122,25 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
     TrafficSession FromJson(JsonObject o)
     {
         var s = new TrafficSession { Id = o["id"] is { } id && Str(id).Length > 0 ? Str(id) : _newId(), StartedAt = Str(o["started_at"]), EndedAt = o["ended_at"] is JsonValue e && e.TryGetValue<string>(out var es) ? es : null, NodeName = Str(o["node_name"]), Mode = Str(o["mode"]), TotalUpload = NumOr0(o["total_upload"]), TotalDownload = NumOr0(o["total_download"]) };
-        if (o["processes"] is JsonObject ps) foreach (var (k, v) in ps) s.Processes[k] = v is JsonObject po ? new ProcessTrafficEntry { Upload = NumOr0(po["upload"]), Download = NumOr0(po["download"]), Route = Str(po["route"], "direct") } : new ProcessTrafficEntry();
+        if (o["processes"] is JsonObject ps) foreach (var (k, v) in ps)
+        {
+            var entry = v is JsonObject po ? new ProcessTrafficEntry { Upload = NumOr0(po["upload"]), Download = NumOr0(po["download"]), Route = Str(po["route"], "direct"), Path = po["path"] is JsonValue pv && pv.TryGetValue<string>(out var path) ? path : "" } : new ProcessTrafficEntry();
+            if (v is JsonObject pho && pho["hosts"] is JsonObject hs) foreach (var (h, b) in hs) { long n = NumOr0(b); if (n > 0) entry.Hosts[h] = n; }
+            s.Processes[k] = entry;
+        }
         return s;
     }
 
     static string Json(TrafficSession s)
     {
-        var processes = new JsonObject(); foreach (var (k, e) in s.Processes) processes[k] = new JsonObject { ["upload"] = e.Upload, ["download"] = e.Download, ["route"] = e.Route };
+        var processes = new JsonObject();
+        foreach (var (k, e) in s.Processes)
+        {
+            var po = new JsonObject { ["upload"] = e.Upload, ["download"] = e.Download, ["route"] = e.Route };
+            if (e.Path.Length > 0) po["path"] = e.Path;
+            if (e.Hosts.Count > 0) { var hs = new JsonObject(); foreach (var (h, b) in e.Hosts.OrderByDescending(kv => kv.Value)) hs[h] = b; po["hosts"] = hs; }
+            processes[k] = po;
+        }
         var o = new JsonObject { ["id"] = s.Id, ["started_at"] = s.StartedAt, ["ended_at"] = s.EndedAt, ["node_name"] = s.NodeName, ["mode"] = s.Mode, ["total_upload"] = s.TotalUpload, ["total_download"] = s.TotalDownload, ["processes"] = processes };
         return o.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     }
@@ -145,7 +166,7 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
     public event Action<string>? Written;
     void Save()
     {
-        var payload = Serialize(); Written?.Invoke(payload);
+        _dirty = false; var payload = Serialize(); Written?.Invoke(payload);
         try { Directory.CreateDirectory(Path.GetDirectoryName(file)!); var tmp = Path.ChangeExtension(file, ".tmp"); File.WriteAllText(tmp, payload); File.Move(tmp, file, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -169,9 +190,12 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
             {
                 if (!s.Processes.TryGetValue(p.Exe, out var e)) { e = new ProcessTrafficEntry { Route = p.Route }; s.Processes[p.Exe] = e; }
                 e.Upload = p.Upload; e.Download = p.Download;
+                if (p.Path.Length > 0) e.Path = p.Path;
+                if (p.Hosts.Count > 0) { e.Hosts.Clear(); foreach (var (h, b) in p.Hosts) e.Hosts[h] = b; }
                 if (e.Route != p.Route) e.Route = e.Route != "mixed" ? "mixed" : e.Route;
                 up += p.Upload; down += p.Download;
             }
+            if (up != s.TotalUpload || down != s.TotalDownload) _dirty = true;   // only a change of the bytes makes the next periodic save write
             s.TotalUpload = up; s.TotalDownload = down; Sanitize(s);
         }
     }
@@ -185,8 +209,9 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
         _current.EndedAt = Iso(_clock()); _current = null; Save();
     }
 
-    /// Called every 30 seconds while a session runs.
-    public void SavePeriodic() { lock (_lock) if (_current is not null) Save(); }
+    /// Called every 30 seconds while a session runs; writes only when the session's bytes changed since the last write (an idle link rewrote the whole file twice a minute, audit 2026-12-07).
+    public void SavePeriodic() { lock (_lock) if (_current is not null && _dirty) Save(); }
+    bool _dirty;
 
     // ---- queries ----
     public List<TrafficSession> Sessions(int days = 30) { lock (_lock) { var cutoff = Iso(_clock().AddDays(-days)); return _sessions.Where(s => string.CompareOrdinal(s.StartedAt, cutoff) >= 0).Select(s => s.Copy()).ToList(); } }
@@ -198,6 +223,26 @@ public sealed class TrafficHistory(string file, Func<DateTimeOffset>? clock = nu
         foreach (var s in Sessions(days)) foreach (var (exe, e) in s.Processes) { var t = totals.TryGetValue(exe, out var x) ? x : (0L, 0L, e.Route); totals[exe] = (t.Item1 + e.Upload, t.Item2 + e.Download, t.Item3); }
         return totals;
     }
+
+    /// Every program of the period with its file and busiest sites merged over the sessions, the largest traffic first (the «Программы» page).
+    public List<ProgramTotal> ProgramTotals(int days = 30)
+    {
+        var acc = new Dictionary<string, ProgramAcc>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in Sessions(days))
+            foreach (var (exe, e) in s.Processes)
+            {
+                if (!acc.TryGetValue(exe, out var a)) acc[exe] = a = new ProgramAcc { Route = e.Route };
+                a.Up += e.Upload; a.Down += e.Download; a.Sessions++;
+                if (a.Route != e.Route) a.Route = "mixed";
+                if (e.Path.Length > 0) a.Path = e.Path;
+                foreach (var (h, b) in e.Hosts) a.Hosts[h] = a.Hosts.GetValueOrDefault(h) + b;
+                if (string.CompareOrdinal(s.StartedAt, a.Last) > 0) a.Last = s.StartedAt;
+            }
+        return acc.Select(kv => new ProgramTotal(kv.Key, kv.Value.Up, kv.Value.Down, kv.Value.Route, kv.Value.Path, kv.Value.Hosts.OrderByDescending(h => h.Value).Take(ProcessTrafficCollector.HostsKept).Select(h => (h.Key, h.Value)).ToList(), kv.Value.Sessions, kv.Value.Last))
+            .OrderByDescending(p => p.Upload + p.Download).ToList();
+    }
+
+    sealed class ProgramAcc { public long Up, Down; public string Route = "direct", Path = "", Last = ""; public int Sessions; public Dictionary<string, long> Hosts = new(StringComparer.Ordinal); }
 
     void CleanupOld()
     {

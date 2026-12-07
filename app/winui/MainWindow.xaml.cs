@@ -153,7 +153,7 @@ public sealed partial class MainWindow : Window
 
     void Go(string key, string? tab = null)
     {
-        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack();
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard");
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         if (!_pages.TryGetValue(key, out var p))
         {
@@ -393,6 +393,7 @@ public sealed partial class MainWindow : Window
                 var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
                 _perfGc = gc;
+                { p.Refresh(); int privMb = (int)(p.PrivateMemorySize64 / 1048576); DispatcherQueue.TryEnqueue(() => _vm.NoteMemory(privMb)); }   // the automatic memory trigger of the diagnostics (far over normal: one cleaned summary a day)
                 // Where the private bytes are (owner 2026-12-05: «memory leak»): the .NET heap against the rest of the process. A leak of managed objects shows as «after the last full collection» growing; a leak outside the heap shows as «вне кучи» growing while that stays flat. Read from the collector's own record, so nothing is forced.
                 {
                     const double Mb = 1048576.0; var info = GC.GetGCMemoryInfo(); var full = GC.GetGCMemoryInfo(GCKind.FullBlocking); double Gen(GCMemoryInfo i, int g) => i.GenerationInfo.Length > g ? i.GenerationInfo[g].SizeAfterBytes / Mb : 0; double committed = info.TotalCommittedBytes / Mb;
@@ -517,6 +518,16 @@ public sealed partial class MainWindow : Window
                 var steps = new List<double>(); for (int i = 0; i < 60; i++) { double dx = i % 2 == 0 ? 40 : -40; steps.Add(await UntilIdle(() => Kvn.Ui.Pages.ServersPage.ApplyDrag(cols, c, startW, right, dx))); }
                 steps.Sort(); File.AppendAllText(log, $"{bigCount} servers, DRAG of a column edge, one pointer move until idle: median {steps[steps.Count / 2]:0.0} ms, 95th {steps[(int)(steps.Count * 0.95)]:0.0} ms, worst {steps[^1]:0.0} ms ({1000.0 / Math.Max(1, steps[steps.Count / 2]):0} moves per second at the median)\n");
             }
+            {   // opening the Logs page from another page with a full journal (owner 2026-12-07: 0.2-0.7 s hitches on opening it), and what new lines cost while the page is closed
+                // real journal lines are long (core output, stall reports with module chains): the length is what the row's text layout pays for
+                string tail = string.Concat(Enumerable.Repeat(" [1207/171236.654:INFO:net\\tools\\naive\\naive_connection.cc:286] Connection 1703 to 8.8.8.8:53 via HTTPS v42.example.net:443; окно было в (снимков 9): d3d11 ← ntdll ← dcomp ← ucrtbase ← dcomp 33%", 6));
+                void Lines(int n, int r) { for (int i = 0; i < n; i++) _vm.Log("INFO", "bench", $"строка журнала {r}/{i}:{tail}"); }
+                var opens = new List<double>(); var closed = new List<double>();
+                for (int round = 0; round < 6; round++) { Open("dashboard"); await Task.Delay(700); Lines(120, round); closed.Add(await UntilIdle(() => _vm.FlushLogsNow())); await Task.Delay(300); opens.Add(await UntilIdle(() => Open("logs"))); await Task.Delay(500); }
+                opens.Sort(); closed.Sort();
+                File.AppendAllText(log, $"{bigCount} servers, JOURNAL page opened with a full journal, until idle: median {opens[opens.Count / 2]:0} ms, worst {opens[^1]:0} ms\n");
+                File.AppendAllText(log, $"{bigCount} servers, JOURNAL 120 lines while the page is CLOSED, flush until idle: median {closed[closed.Count / 2]:0} ms, worst {closed[^1]:0} ms\n");
+            }
             {   // a burst of journal lines into the OPEN Logs page (a connect writes hundreds): the flush on the window thread and the list reacting to it, until idle
                 Open("logs"); await Task.Delay(1200); var times = new List<double>();
                 for (int round = 0; round < 6; round++) { for (int i = 0; i < 400; i++) _vm.Log("INFO", "bench", $"строка журнала {round}/{i}: подключение, разбор ответа, проверка связи"); times.Add(await UntilIdle(() => _vm.FlushLogsNow())); await Task.Delay(300); }
@@ -582,6 +593,36 @@ public sealed partial class MainWindow : Window
             for (int k = 0; k < 6; k++) { await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-live-{k}.png")); File.AppendAllText(liveLog, $"k={k} state={_vm.State} flows={_vm.Flows.Count} down={_vm.DownValue} up={_vm.UpValue}\n"); }
             stop.Cancel(); try { await Task.WhenAll(workers); } catch (Exception) { }
             File.AppendAllText(liveLog, "--- the app journal of the run (last 60 lines) ---\n" + string.Join("\n", _vm.LogVisible.TakeLast(60).Select(l => $"{l.Time} {l.Level} {l.Source}: {l.Text}")) + "\n");
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_APPS") == "1")
+        {   /* the «Программы» page and the dashboard block through a REAL connection: real programs of the machine (curl, PowerShell, Edge) download through the tunnel's own HTTP proxy, so the
+               names, icons, routes and sites are what the core reports for them; nothing is previewed */
+            _vm.AttachHistoryForShot(); Open("dashboard"); await Task.Delay(1200); var appRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = appRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
+            var appLog = Path.Combine(dir, "apps.log"); var px = $"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"; File.AppendAllText(appLog, $"state={_vm.State}\n");
+            var started = new List<System.Diagnostics.Process>();
+            void Run(string file, string args) { try { if (File.Exists(file) || !file.Contains('\\')) { var pr = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true }); if (pr is not null) started.Add(pr); File.AppendAllText(appLog, $"started {Path.GetFileName(file)}\n"); } } catch (Exception e) { File.AppendAllText(appLog, $"{file}: {e.Message}\n"); } }
+            Run(@"C:\Windows\System32\curl.exe", $"-s -L -o NUL -x {px} https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe");
+            Run(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", $"-NoProfile -Command \"while($true){{ try {{ Invoke-WebRequest -UseBasicParsing -Proxy {px} https://www.wikipedia.org/ | Out-Null; Invoke-WebRequest -UseBasicParsing -Proxy {px} https://github.com/ | Out-Null }} catch {{}}; Start-Sleep 1 }}\"");
+            var edge = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; var edgeData = Path.Combine(Path.GetTempPath(), "kvn-shot-edge");
+            Run(edge, $"--headless=new --no-sandbox --disable-gpu --no-first-run --proxy-server={px} --user-data-dir=\"{edgeData}\" https://www.youtube.com/ https://www.google.com/");
+            using var stopApps = new CancellationTokenSource(); using var own = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy(px), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(60) };
+            var ownWork = Task.Run(async () => { var buf = new byte[65536]; while (!stopApps.IsCancellationRequested) { try { using var r = await own.GetAsync("https://www.google.com/", HttpCompletionOption.ResponseHeadersRead, stopApps.Token); using var st = await r.Content.ReadAsStreamAsync(stopApps.Token); while (await st.ReadAsync(buf, stopApps.Token) > 0) { } } catch (Exception) { await Task.Delay(500); } } });
+            await Task.Delay(14000);
+            File.AppendAllText(appLog, $"alive={string.Join(", ", started.Select(pr => { try { return $"{pr.ProcessName}:{(pr.HasExited ? "exit " + pr.ExitCode : "running")}"; } catch (Exception) { return "?"; } }))}\n");
+            { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, sv.ScrollableHeight, null, true); await Task.Delay(900); }   // the block sits under the fold
+            await Save(Path.Combine(dir, $"{theme}-apps-dashboard.png"));
+            File.AppendAllText(appLog, $"top={string.Join(", ", _vm.Programs.Top.Select(t => $"{t.Title}[{(t.Path.Length > 0 ? "path" : "no path")}] {t.SpeedText} {t.TotalText}"))}\n");
+            Open("programs"); await Task.Delay(4500); await Save(Path.Combine(dir, $"{theme}-apps-now.png"));
+            if (_vm.Programs.Items.FirstOrDefault() is { } first) { first.Expanded = true; await Task.Delay(2500); await Save(Path.Combine(dir, $"{theme}-apps-details.png")); first.Expanded = false; }
+            File.AppendAllText(appLog, $"items={string.Join(", ", _vm.Programs.Items.Select(t => $"{t.Title}:{t.RouteText}:{t.Hosts.Count} hosts"))}\n");
+            stopApps.Cancel(); foreach (var pr in started) { try { pr.Kill(true); } catch (Exception) { } }
+            try { await ownWork; } catch (Exception) { }
+            _vm.ConnectCmd.Execute(null); for (int i = 0; i < 40 && _vm.State != Kvn.Core.ConnState.Off; i++) await Task.Delay(250); await Task.Delay(1500);
+            _vm.Programs.PeriodIndex = 1; await Task.Delay(3000); await Save(Path.Combine(dir, $"{theme}-apps-24h.png"));
+            File.AppendAllText(appLog, $"24h items={_vm.Programs.Items.Count} history: {_vm.HistoryCountsForShot()}\n");
+            Open("settings/general"); await Task.Delay(1500); { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 0, null, true); await Task.Delay(700); } await Save(Path.Combine(dir, $"{theme}-settings-code.png"));   // the install code row (diagnostics, 2026-12-07)
             return;
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_UPDATE") == "1")

@@ -40,6 +40,12 @@ public static class ClashApi
         try { return await Http.GetStringAsync($"http://127.0.0.1:{clashApiPort}/connections", ct); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return null; }
     }
+    /// The same answer as UTF-8 bytes: the reading of every two seconds parses these directly (the text form made a UTF-16 copy and a transcode back on each reading).
+    public static async Task<byte[]?> ConnectionsBytesAsync(int clashApiPort, CancellationToken ct = default)
+    {
+        try { return await Http.GetByteArrayAsync($"http://127.0.0.1:{clashApiPort}/connections", ct); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return null; }
+    }
 }
 
 /// Per-program traffic while a tunnel runs: every two seconds the list of connections is read and summed by program (see `ProcessTrafficCollector`). The reading is the only polling of the app against a core:
@@ -68,7 +74,7 @@ public static class ProcessTrafficMonitor
         {
             try { await Task.Delay(Interval, ct); } catch (OperationCanceledException) { return; }
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            var text = await ClashApi.ConnectionsTextAsync(clashApiPort, ct); if (text is null) continue;
+            var text = await ClashApi.ConnectionsBytesAsync(clashApiPort, ct); if (text is null) continue;
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp(), t2, t3, t4;
             try
             {

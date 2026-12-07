@@ -312,7 +312,12 @@ public sealed class Library
     /// A write of the state file failed (the disk, the rights): the next change tries again; the app writes it to the journal.
     public event Action<Exception>? SaveFailed;
     /// Everything changed so far is on disk when this returns (a measurement still in its few-second delay included).
-    public void Flush() { if (_saveTimer is { } t) { t.Change(Timeout.Infinite, Timeout.Infinite); bool late; lock (_gate) { late = _measuredPending; _measuredPending = false; } if (late) Schedule(); } Task w; lock (_writeGate) w = _writer; w.Wait(); }
+    public void Flush()
+    {
+        if (_saveTimer is { } t) { t.Change(Timeout.Infinite, Timeout.Infinite); bool late; lock (_gate) { late = _measuredPending; _measuredPending = false; } if (late) Schedule(); }
+        if (_slowTimer is { } st) { st.Change(Timeout.Infinite, Timeout.Infinite); bool slow; lock (_gate) { slow = _slowPending; _slowPending = false; _slowArmed = false; } if (slow) Schedule(); }
+        Task w; lock (_writeGate) w = _writer; w.Wait();
+    }
     bool _measuredPending;
     void ScheduleMeasured() { _measuredPending = true; _saveTimer ??= new Timer(_ => { lock (_gate) _measuredPending = false; Schedule(); }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite); }
     /// For the importer of the old app's data: the lock that guards the state, and a save after it changed the state in one piece.
@@ -334,11 +339,17 @@ public sealed class Library
     {
         lock (_gate)
         {
-            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null || s.ToServerMs == ms) return; s.ToServerMs = ms;
-            ScheduleMeasured();
+            var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null || s.ToServerMs == ms) return;
+            // The value changes a little on every reading (every 20-40 s), and each save rewrote the whole encrypted list (6 MB on the owner's PC, audit 2026-12-07): the new figure is kept in memory at
+            // once, and the file follows at most every ten minutes; a real change (by more than 10 % and 5 ms) is the only thing that arms that write.
+            int old = s.ToServerMs; s.ToServerMs = ms;
+            if (old > 0 && Math.Abs(ms - old) < Math.Max(5, old / 10)) return;
+            _slowPending = true; _slowTimer ??= new Timer(_ => { lock (_gate) { _slowArmed = false; if (!_slowPending) return; _slowPending = false; } Schedule(); }, null, Timeout.Infinite, Timeout.Infinite);
+            if (!_slowArmed) { _slowArmed = true; _slowTimer.Change(SlowSaveEvery, Timeout.InfiniteTimeSpan); }
         }
     }
-    Timer? _saveTimer;
+    Timer? _saveTimer, _slowTimer; bool _slowPending, _slowArmed;
+    public static readonly TimeSpan SlowSaveEvery = TimeSpan.FromMinutes(10);
 }
 
 public sealed record SubscriptionFetched(string Name, string Route, TimeSpan Elapsed, int Nodes, bool NotModified);

@@ -18,6 +18,8 @@ public interface IReportTransport
     /// POST /v1/reports: the status (null when nothing answered), the answer of an accepted batch and the `Date` header of the reply.
     Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct);
     Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct);
+    /// POST /v1/diagnostics with a gzip body (docs/design/diagnostics-upload.md): the status, the reply and the Retry-After seconds of a 429. A transport that does not know the path answers nothing.
+    Task<(int? Status, byte[]? Body, int? RetryAfter)> PostDiagnosticsAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, int?)>((null, null, null));
 }
 
 public sealed class HttpReportTransport : IReportTransport
@@ -34,6 +36,20 @@ public sealed class HttpReportTransport : IReportTransport
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); var date = response.Headers.TryGetValues("Date", out var d) ? d.FirstOrDefault() : null; int status = (int)response.StatusCode; byte[]? reply = null;
             if (status is 200 or 202) { try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length < MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.ToArray(); } catch (IOException) { } }
             return (status, reply, date);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return (null, null, null); }
+    }
+
+    public async Task<(int? Status, byte[]? Body, int? RetryAfter)> PostDiagnosticsAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct)
+    {
+        try
+        {
+            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/diagnostics") { Content = new ByteArrayContent(gzipBody) };
+            request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = true;
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); int status = (int)response.StatusCode;
+            int? retry = response.Headers.RetryAfter?.Delta is { } delta ? (int)delta.TotalSeconds : null;
+            byte[]? reply = null; try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.Length <= MaxReplyBytes ? all.ToArray() : null; } catch (Exception e) when (e is IOException or HttpRequestException) { }
+            return (status, reply, retry);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return (null, null, null); }
     }
@@ -369,6 +385,20 @@ public sealed class ClientReporter
         return action.Value;
     }
 
+    /// One part of a diagnostics upload, over the same hosts and routes as the reports (direct first, then through the tunnel); a host that does not answer, or answers 5xx, is skipped like for a batch.
+    public async Task<(int? Status, string Reply, int? RetryAfter)> SendDiagnosticsPartAsync(byte[] gzipBody, CancellationToken ct = default)
+    {
+        foreach (var (via, proxyPort) in Routes())
+            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+            {
+                var (status, reply, retry) = await _transport.PostDiagnosticsAsync(host, gzipBody, proxyPort, ct);
+                if (status is null or >= 500) { NoteFailed(host); continue; }
+                _log($"[diagnostics] part {gzipBody.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}");
+                return (status, reply is null ? "" : Encoding.UTF8.GetString(reply), retry);
+            }
+        return (null, "", null);
+    }
+
     List<(string Via, int? Port)> Routes()
     {
         var routes = new List<(string, int?)>(); if (_directIsDirect()) routes.Add((ReportContract.SentDirect, null)); var port = _tunnelProxyPort();
@@ -442,7 +472,8 @@ public sealed class ClientReporter
         if (data is JsonObject o && o["network_token"] is JsonValue v && v.TryGetValue<string>(out var token) && ReportContract.IsNetworkToken(token)) { _tokens.Store(new ReportContract.NetworkToken(token, _now())); _log("[client-report] network token received"); } else Interlocked.Exchange(ref _tokenFailedAt, _now());
     }
 
-    string InstallId()
+    /// The install's id (32 hex, the one every report carries): shown to the person as a short code (`DiagnosticsUpload.ShortCode`) and sent with a diagnostics upload.
+    public string InstallId()
     {
         lock (_lock)
         {

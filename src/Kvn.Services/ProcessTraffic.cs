@@ -2,7 +2,13 @@ using System.Text.Json;
 namespace Kvn.Services;
 
 /// One program's traffic in the session so far (port of `ProcessTrafficSnapshot`). `Route`: proxy | direct | mixed.
-public sealed record ProcessTrafficSnapshot(string Exe, long Upload, long Download, int Connections, int TotalConnections, string Route, long ProxyBytes, long DirectBytes, string TopHost, double DownSpeed, double UpSpeed);
+public sealed record ProcessTrafficSnapshot(string Exe, long Upload, long Download, int Connections, int TotalConnections, string Route, long ProxyBytes, long DirectBytes, string TopHost, double DownSpeed, double UpSpeed)
+{
+    /// The program's full path as the core saw it (its icon and its real name come from the file); empty when the core did not know the owner.
+    public string Path { get; init; } = "";
+    /// The sites the program talked to in the session, the busiest first (at most `ProcessTrafficCollector.HostsKept`), with their bytes: closed connections included.
+    public IReadOnlyList<(string Host, long Bytes)> Hosts { get; init; } = Array.Empty<(string, long)>();
+}
 
 /// Per-program traffic from the sing-box clash API `/connections` (port of `platform/windows/process_traffic_collector.py`): the owner of each connection is its `processPath`, the route is told by the whole chain
 /// (a hybrid or a pool puts the node's tag first and `proxy` last, so ANY element with "proxy" means the tunnel). Bytes of a connection that closed are kept per program, so the total never goes down.
@@ -12,8 +18,12 @@ public sealed class ProcessTrafficCollector
     static readonly HashSet<string> Hidden = new(StringComparer.Ordinal) { "xray.exe", "sing-box.exe", "tun2socks.exe" };   // the app's own cores are not the user's traffic
     readonly Dictionary<string, string> _owner = new(); readonly Dictionary<string, int> _connTotal = new(); readonly Dictionary<string, (long Up, long Down)> _connBytes = new();
     readonly Dictionary<string, (long Up, long Down)> _closed = new(), _prevTotal = new(); double _prevTime;
+    // per program: the sites of its CLOSED connections (bytes), its path; per connection: its site
+    readonly Dictionary<string, Dictionary<string, long>> _closedHosts = new(); readonly Dictionary<string, string> _connHost = new(), _path = new();
+    /// How many sites of a program are kept: the details of a program show its busiest sites, not every address it touched.
+    public const int HostsKept = 8;
 
-    public void Reset() { _owner.Clear(); _connTotal.Clear(); _connBytes.Clear(); _closed.Clear(); _prevTotal.Clear(); _prevTime = 0; }
+    public void Reset() { _owner.Clear(); _connTotal.Clear(); _connBytes.Clear(); _closed.Clear(); _prevTotal.Clear(); _prevTime = 0; _closedHosts.Clear(); _connHost.Clear(); _path.Clear(); }
 
     /// The app's own cores are not the user's traffic (`Hidden`).
     public static bool IsOwnCore(string exe) => Hidden.Contains(exe);
@@ -46,6 +56,7 @@ public sealed class ProcessTrafficCollector
                     active.Add(id); if (!_owner.ContainsKey(id)) _connTotal[exe] = _connTotal.GetValueOrDefault(exe) + 1;
                     _owner[id] = exe; _connBytes[id] = (up, down);
                 }
+                if (processPath.Length > 0) _path[exe] = processPath;
                 entry.Up += up; entry.Down += down; entry.Conns++;
                 // Route and the bytes per route. The chain runs from the leaf to the root.
                 if (conn.TryGetProperty("chains", out var chains) && chains.ValueKind == JsonValueKind.Array && chains.GetArrayLength() > 0)
@@ -53,14 +64,18 @@ public sealed class ProcessTrafficCollector
                     if (IsProxiedChain(chains)) { entry.Routes.Add("proxy"); entry.ProxyBytes += total; } else { entry.Routes.Add("direct"); entry.DirectBytes += total; }
                 }
                 var host = Text(meta, "host"); if (host.Length == 0) host = Text(meta, "destinationIP");
-                if (host.Length > 0) entry.Hosts[host] = entry.Hosts.GetValueOrDefault(host) + total;
+                if (host.Length > 0) { entry.Hosts[host] = entry.Hosts.GetValueOrDefault(host) + total; if (id.Length > 0) _connHost[id] = host; }
                 if (entry.Display == exe && processPath.Length > 0) entry.Display = BaseName(processPath);   // the original case for display
             }
         // A connection that vanished: its last bytes go to the closed total of its program.
         foreach (var id in _connBytes.Keys.Where(k => !active.Contains(k)).ToList())
         {
             var (up, down) = _connBytes[id]; _connBytes.Remove(id);
-            if (_owner.Remove(id, out var owner)) { var prev = _closed.GetValueOrDefault(owner); _closed[owner] = (prev.Up + up, prev.Down + down); }
+            if (_owner.Remove(id, out var owner))
+            {
+                var prev = _closed.GetValueOrDefault(owner); _closed[owner] = (prev.Up + up, prev.Down + down);
+                if (_connHost.Remove(id, out var gone)) { if (!_closedHosts.TryGetValue(owner, out var hs)) _closedHosts[owner] = hs = new(StringComparer.Ordinal); hs[gone] = hs.GetValueOrDefault(gone) + up + down; Trim(hs); }
+            }
         }
         double dt = _prevTime > 0 ? Math.Max(0.5, nowSeconds - _prevTime) : 2.0; _prevTime = nowSeconds;
         var result = new List<ProcessTrafficSnapshot>();
@@ -70,8 +85,13 @@ public sealed class ProcessTrafficCollector
             string top = ""; long best = long.MinValue; foreach (var (h, b) in s.Hosts) if (b > best) { best = b; top = h; }   // the first largest wins a tie, in the order of first appearance
             var closed = _closed.GetValueOrDefault(exe); long totalUp = s.Up + closed.Up, totalDown = s.Down + closed.Down;
             var prev = _prevTotal.GetValueOrDefault(exe); double upSpeed = Math.Max(0.0, (totalUp - prev.Up) / dt), downSpeed = Math.Max(0.0, (totalDown - prev.Down) / dt); _prevTotal[exe] = (totalUp, totalDown);
-            result.Add(new ProcessTrafficSnapshot(s.Display, totalUp, totalDown, s.Conns, _connTotal.GetValueOrDefault(exe), route, s.ProxyBytes, s.DirectBytes, top, downSpeed, upSpeed));
+            var hosts = new Dictionary<string, long>(s.Hosts, StringComparer.Ordinal); if (_closedHosts.TryGetValue(exe, out var closedHosts)) foreach (var (h, b) in closedHosts) hosts[h] = hosts.GetValueOrDefault(h) + b;
+            result.Add(new ProcessTrafficSnapshot(s.Display, totalUp, totalDown, s.Conns, _connTotal.GetValueOrDefault(exe), route, s.ProxyBytes, s.DirectBytes, top, downSpeed, upSpeed)
+            { Path = _path.GetValueOrDefault(exe, ""), Hosts = hosts.OrderByDescending(kv => kv.Value).Take(HostsKept).Select(kv => (kv.Key, kv.Value)).ToList() });
         }
         return result.OrderByDescending(r => r.Upload + r.Download).ToList();   // OrderBy is stable, like Python's sort
     }
+
+    /// A program that opens thousands of short connections to different addresses keeps only its busiest sites (bounded memory for a long session).
+    static void Trim(Dictionary<string, long> hosts) { if (hosts.Count <= HostsKept * 4) return; foreach (var k in hosts.OrderBy(kv => kv.Value).Take(hosts.Count - HostsKept * 2).Select(kv => kv.Key).ToList()) hosts.Remove(k); }
 }

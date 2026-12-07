@@ -13,6 +13,7 @@ public static class Nav
     public static readonly NavItem[] Items =
     {
         new("dashboard", "Главная", "\uE80F"),
+        new("programs", "Программы", "\uE71D"),
         new("servers", "Серверы", "\uE774", false, new Tab[] { new("list", "Список"), new("subs", "Подписки"), new("services", "Сервисы") }),
         new("routing", "Маршрутизация", "\uE8AB", false, new Tab[] { new("rules", "Правила"), new("structure", "Структура"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }),
         new("zapret", "Zapret", "\uE72E", false, new Tab[] { new("run", "Обход"), new("presets", "Пресеты") }),
@@ -26,7 +27,7 @@ public static class Nav
     };
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
-        "dashboard" => new DashboardPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "run" => new ZapretPage(), "presets" => new ZapretPresetsPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
+        "dashboard" => new DashboardPage(), "programs" => new ProgramsPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "run" => new ZapretPage(), "presets" => new ZapretPresetsPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
         "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(),
         _ => throw new ArgumentException(key),
     };

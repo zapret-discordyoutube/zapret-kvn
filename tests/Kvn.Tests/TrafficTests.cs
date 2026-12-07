@@ -48,6 +48,35 @@ public class TrafficTests
     static string DailyJson(Dictionary<string, (long Upload, long Download)> d) { var o = new JsonObject(); foreach (var k in d.Keys.OrderBy(x => x, StringComparer.Ordinal)) o[k] = new JsonObject { ["upload"] = d[k].Upload, ["download"] = d[k].Download }; return o.ToJsonString(); }
     static string DailyJson(JsonNode? n) { var src = (JsonObject)n!; var o = new JsonObject(); foreach (var k in src.Select(kv => kv.Key).OrderBy(x => x, StringComparer.Ordinal)) o[k] = new JsonObject { ["upload"] = src[k]!["upload"]!.GetValue<long>(), ["download"] = src[k]!["download"]!.GetValue<long>() }; return o.ToJsonString(); }
 
+    static JsonNode WithoutNewFields(string text)
+    {
+        var root = JsonNode.Parse(text)!;
+        foreach (var session in root["sessions"]!.AsArray()) if (session?["processes"] is JsonObject ps) foreach (var (_, p) in ps) if (p is JsonObject o) { o.Remove("path"); o.Remove("hosts"); }
+        return root;
+    }
+
+    [Fact]
+    public void Each_program_keeps_its_file_and_busiest_sites_through_the_save_and_the_periods_merge_them()
+    {
+        using var rig = new Rig(); var history = rig.Make(); var collector = new ProcessTrafficCollector();
+        rig.Now = At(0); history.StartSession("Test node", "singbox");
+        List<ProcessTrafficSnapshot> last = new();
+        for (int i = 0; i < Recorded.Count; i++) { rig.Now = At(i * 0.4); using var doc = JsonDocument.Parse(Recorded[i]!["payload"]!.ToJsonString()); last = collector.Collect(doc.RootElement, Recorded[i]!["at"]!.GetValue<double>() + 1000.0); history.UpdateSession(last); }
+        // the real answers name each program's file and the sites it opened; a site of a connection that already closed is still counted
+        var busiest = last.First(); Assert.EndsWith(busiest.Exe, busiest.Path, StringComparison.OrdinalIgnoreCase); Assert.NotEmpty(busiest.Hosts); Assert.True(busiest.Hosts.Count <= ProcessTrafficCollector.HostsKept);
+        Assert.True(busiest.Hosts.Zip(busiest.Hosts.Skip(1)).All(p => p.First.Bytes >= p.Second.Bytes), "sites are sorted, the busiest first");
+        rig.Now = At(Recorded.Count * 0.4 + 5); history.EndSession();
+        // a second session of the same programs: the period sums them, keeps the file, merges the sites and counts the sessions
+        rig.Now = At(3600); history.StartSession("Second node", "singbox"); history.UpdateSession(last); rig.Now = At(3700); history.EndSession(); rig.Now = At(3800);
+        var reloaded = rig.Make(history.Serialize());   // the same text read by a new instance: what the app sees after a restart
+        reloaded.Load();
+        var totals = reloaded.ProgramTotals(30); var top = totals.First(t => string.Equals(t.Exe, busiest.Exe, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, top.Sessions); Assert.Equal(busiest.Path, top.Path); Assert.Equal((busiest.Upload + busiest.Download) * 2, top.Upload + top.Download);
+        Assert.Equal(busiest.Hosts[0].Host, top.Hosts[0].Host); Assert.Equal(busiest.Hosts[0].Bytes * 2, top.Hosts[0].Bytes);
+        // a file of the older format (no path, no sites) still reads, with empty ones
+        var old = rig.Make(S(((JsonObject)Golden["result"]!)["serialized"])); old.Load(); Assert.All(old.ProgramTotals(3650), t => { Assert.Equal("", t.Path); Assert.Empty(t.Hosts); });
+    }
+
     [Fact]
     public void A_whole_session_is_written_summed_and_queried_like_in_Python()
     {
@@ -63,7 +92,10 @@ public class TrafficTests
         history.UpdateSession(new[] { Snap("chrome.exe", 1000, 2000, "proxy") }); history.UpdateSession(new[] { Snap("chrome.exe", 1500, 2600, "direct"), Snap("curl.exe", 10, 20, "direct") });
         rig.Now = At(n * 0.4 + 3700); history.EndSession(); rig.Now = At(n * 0.4 + 7200);
         var want = (JsonObject)Golden["result"]!;
-        Assert.Equal(S(want["serialized"]), history.Serialize()); Assert.Equal(want["writes"]!.GetValue<int>(), rig.Writes); Assert.Equal(S(want["last_write"]), rig.LastWrite);
+        // The Python file plus two fields of 2026-12-07 (each program's «path» and «hosts», for the «Программы» page): without them the text is still the Python one, as JSON; a periodic save writes only a change.
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(S(want["serialized"])), WithoutNewFields(history.Serialize())), "the history file differs from the Python one beyond path/hosts");
+        Assert.True(rig.Writes <= want["writes"]!.GetValue<int>() && rig.Writes >= 4, $"writes {rig.Writes}"); Assert.True(JsonNode.DeepEquals(JsonNode.Parse(S(want["last_write"])), WithoutNewFields(rig.LastWrite)));
+        Assert.Contains("\"path\":", history.Serialize());
         Assert.Equal(want["sessions"]!.AsArray().Count, history.Sessions(30).Count); Assert.Equal(DailyJson(want["daily"]), DailyJson(history.DailyTotals(30)));
         var processes = history.ProcessTotals(30); var wantProcesses = (JsonObject)want["processes"]!; Assert.Equal(wantProcesses.Count, processes.Count);
         foreach (var (exe, v) in wantProcesses) { var p = processes[exe]; Assert.True(p.Upload == v!["upload"]!.GetValue<long>() && p.Download == v["download"]!.GetValue<long>() && p.Route == S(v["route"]), exe); }

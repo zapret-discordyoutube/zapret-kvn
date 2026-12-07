@@ -117,6 +117,13 @@ public sealed class ServerItem : Obs
     public void Touch() => Raise(nameof(Name), nameof(Proto), nameof(Details), nameof(Core), nameof(Link));
 }
 
+/// The lines of the Журнал page: an observable list that can be replaced in ONE change notification. Clearing and re-adding the last 300 lines sent 301 notifications, each handled by the list
+/// on the window thread (owner 2026-12-07: 0.2-0.7 s hitches when the page opened).
+public sealed class LogLines : System.Collections.ObjectModel.ObservableCollection<LogLine>
+{
+    public void ReplaceAll(IEnumerable<LogLine> lines) { CheckReentrancy(); Items.Clear(); foreach (var l in lines) Items.Add(l); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Count")); OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]")); OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset)); }
+}
+
 /// The rows of the server table: an ordinary observable list that can also be replaced in ONE change notification (a re-sort of thousands of servers must not send thousands of them).
 public sealed class BulkRows : System.Collections.ObjectModel.ObservableCollection<ServerRow>
 {
@@ -186,6 +193,10 @@ public sealed class LogLine
     public string Level { get; init; } = "INFO";
     public string Source { get; init; } = "";
     public string Text { get; init; } = "";
+    /// What the row of the Журнал page draws: a row is one line wide, but a trimmed TextBlock still lays out the WHOLE string to find where to cut it, and core and stall lines run to
+    /// hundreds or thousands of characters (owner 2026-12-07: text layout in the samples of the page's hitches). Search, «Сохранить» and the archive keep the full text.
+    public string Shown => _shown ??= Text.Length <= ShownMax ? Text : Text[..ShownMax] + " …"; string? _shown;
+    public const int ShownMax = 600;   // wider than any window row (about 330 monospace characters at 2560 px)
 }
 
 public sealed class CoreInfo : Obs

@@ -18,7 +18,7 @@ namespace Kvn.Core;
 
 public enum ConnState { Off, Connecting, On, Stopping }
 
-public sealed class MainVM : Obs
+public sealed partial class MainVM : Obs
 {
     readonly Action<Action> _post; readonly Timer _timer;
     string _cfgPath; DateTime _since; int _tick;
@@ -55,8 +55,8 @@ public sealed class MainVM : Obs
         if (persist)
         {   // the measuring journal (docs/design/logging-v2.md): operations name themselves and their time; the lines come from any thread, so they go through queues the window drains four times a second
             Tracing.Detailed = Cfg.DetailedLog;
-            Tracing.Sink = (level, area, text) => { var at = DateTime.Now; var line = new LogLine { Time = at.ToString("HH:mm:ss"), Level = level, Source = area, Text = text }; Journal.Enqueue(at, line); if (_traceQueue.Count < 2000) _traceQueue.Enqueue(line); };
-            _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
+            Tracing.Sink = (level, area, text) => { var at = DateTime.Now; var line = new LogLine { Time = at.ToString("HH:mm:ss"), Level = level, Source = area, Text = text }; Journal.Enqueue(at, line); if (_traceQueue.Count < 2000) _traceQueue.Enqueue(line); NoteLiveLine(at, level, area, text); if (area == "ui" && level == "WARN") NoteStall(text); };
+            _logTimer ??= new System.Threading.Timer(_ => PostFlushIfWork(), null, 250, 250);
         }
         if (Cfg.OpenFolder.Length > 0) _trail.AddRange(Cfg.OpenFolder.Split('\n', StringSplitOptions.RemoveEmptyEntries));   // the folder that was open at the last exit
         Cfg.PropertyChanged += (_, e) =>
@@ -83,8 +83,8 @@ public sealed class MainVM : Obs
         _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
-        if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post);
-        _conn.ProcessStats += snaps => _post(() => History.SetLive(snaps));
+        if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post); Programs = new ProgramsVM(_historyStore, _post);
+        _conn.ProcessStats += snaps => { if (WindowVisible) _post(() => History.SetLive(snaps)); Programs.OnLive(snaps); };   // the history page's «Сейчас» rows are rebuilt only for a visible window
         // WARP entry: the account comes with the subscription headers; probes refuse to knock on a server directly while the hop is on.
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
         // Masking: a connect runs a masked COPY of the server (never the stored one); "Подбор" runs one candidate at a time as an in-memory trial.
@@ -133,8 +133,8 @@ public sealed class MainVM : Obs
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
         _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
-        _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } };
-        if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) AppErrors.NoteCrash(x); }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
+        _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } if (!a.Succeeded && !a.Cancelled) NoteAttemptFailed(); };
+        if (persist) { AppErrors.SetSink(e => _reporter.OnAppError(e)); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
@@ -145,6 +145,8 @@ public sealed class MainVM : Obs
         Masking = new MaskingVM(Cfg, () => Dialogs, t => ShowToast(t), RunTuneAsync);
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         var routingConfig = new RoutingConfig(_paths); Routing = new RoutingVM(routingConfig, _paths, () => Dialogs, t => ShowToast(t), Log, _post);
+        Programs.RouteProgram = (exe, title, vpn) => Routing.AddProgramRuleAsync(exe, title, vpn);
+        Programs.RevealFile = path => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowToast("Не удалось открыть папку: " + e.Message); } };
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
         Structure = new StructureVM(routingConfig, () => Dialogs, t => ShowToast(t), LoadSchema);
         Tour = new TourVM(() => Cfg.TourDone = true); StartTourCmd = new Cmd(() => Tour.Start());
@@ -243,7 +245,7 @@ public sealed class MainVM : Obs
         ResetCmd = Cmd.Async(async () => { if (await Dialogs!.Confirm("Сбросить настройки?", "Все параметры вернутся к значениям по умолчанию. Серверы и подписки останутся.", "Сбросить")) { var d = new Settings(); foreach (var p in typeof(Settings).GetProperties().Where(p => p.CanWrite)) p.SetValue(Cfg, p.GetValue(d)); ShowToast("Настройки сброшены"); } });
         using (Tracing.Begin("запуск", "список серверов в таблицу")) SyncFromLibrary(); RefreshLogs(); RefreshTop(); Tracing.Mark("таблица серверов построена");
         Log("INFO", "app", $"Zapret KVN {Version} запущен"); foreach (var note in _startupNotes) Log("INFO", "routing", note); Log("INFO", "app", $"Серверов: {All.Count}, подписок: {Subs.Count}; ядра: {(File.Exists(Path.Combine(_paths.CoreDirectory, "sing-box.exe")) ? "найдены" : "НЕ НАЙДЕНЫ в " + _paths.CoreDirectory)}");
-        _timer = new Timer(_ => _post(Tick), null, 1000, 1000);
+        _timer = new Timer(_ => { if (_state == ConnState.On && WindowVisible) _post(Tick); }, null, 1000, 1000);   // the uptime counter is only drawn for a visible window; it catches up when the window is shown
         if (persist)
         {
             using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
@@ -343,7 +345,10 @@ public sealed class MainVM : Obs
     void ApplySharing() { var service = _sharing; if (service is null) return; _ = Task.Run(async () => { try { await service.RefreshAsync(); } catch (Exception e) { _post(() => Log("WARN", "share", $"раздача обновлений не переключилась: {e.GetType().Name} {e.Message} {(e.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim()}")); } }); }
     public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
     public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
-    public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!;
+    public MaskingVM Masking { get; private set; } = null!; public UpdateVM Updates { get; private set; } = null!; public HistoryVM History { get; private set; } = null!; public ProgramsVM Programs { get; private set; } = null!;
+    /// Picture runs only (tools/win10_apps_shots.ps1): the running session is recorded into the history like in the real app, so the history periods of «Программы» show real data.
+    public void AttachHistoryForShot() => _conn.History = _historyStore;
+    public string HistoryCountsForShot() { var ss = _historyStore.Sessions(1); return $"sessions {ss.Count}, programs {ss.Sum(x => x.Processes.Count)}, totals {_historyStore.ProgramTotals(1).Count}"; }
     public MaskingTuneVM? Tune { get; private set; }
 
     /// Masking edits the runtime copy of the server, so a change rebuilds a running session. While it is switched off the settings do not matter and nothing restarts (an on/off flip does).
@@ -663,7 +668,7 @@ public sealed class MainVM : Obs
     readonly Kvn.Services.LiveFlowTracker _flowTracker = new(); readonly object _flowGate = new();
     public IReadOnlyList<Kvn.Services.LiveFlow> Flows { get; private set; } = Array.Empty<Kvn.Services.LiveFlow>();
     public event Action? FlowsChanged;
-    void LiveFlowsRead(System.Text.Json.JsonElement root, double seconds) { IReadOnlyList<Kvn.Services.LiveFlow> flows; lock (_flowGate) flows = _flowTracker.Observe(root, seconds); _post(() => { Flows = flows; FlowsChanged?.Invoke(); }); }
+    void LiveFlowsRead(System.Text.Json.JsonElement root, double seconds) { IReadOnlyList<Kvn.Services.LiveFlow> flows; lock (_flowGate) flows = _flowTracker.Observe(root, seconds); if (WindowVisible) _post(() => { Flows = flows; FlowsChanged?.Invoke(); }); }   // the tracker keeps counting; the scene is fed only while it can be seen
     /// Render runs only (tools/win10_scene_shots.ps1): the live connections of a REAL recorded answer of the Clash API (the file the tests use), run through the real tracker on two consecutive readings so they have speeds, shown as if the tunnel carried them.
     public void ShowRecordedFlowsForRender(string? recordingPath)
     {
@@ -684,11 +689,11 @@ public sealed class MainVM : Obs
     /// Whether the window can be seen (shown and not minimized): the pictures animate only then, whatever the keyboard focus is (`AnimationPolicy`). Set by the window.
     public bool WindowVisible { get; private set; } = true;
     public event Action? WindowVisibleChanged;
-    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); if (visible) _sched?.CheckOnOpen(); }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
+    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); Programs?.SetWindowShown(visible); if (visible) { _sched?.CheckOnOpen(); CatchUpWindow(); } }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
     Timer? _toastTimer;
     public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "ShowToast", detailMs: 15);
-        Notify?.Invoke(t); _toastTimer ??= new Timer(_ => _post(() => Toasts.Tick(ToastPolicy.TickMs, WindowActive)), null, ToastPolicy.TickMs, ToastPolicy.TickMs);
+        Notify?.Invoke(t); _toastTimer ??= new Timer(_ => { if (Toasts.Items.Count > 0) _post(() => Toasts.Tick(ToastPolicy.TickMs, WindowActive)); }, null, ToastPolicy.TickMs, ToastPolicy.TickMs);   // no toast, no tick (it ticked five times a second forever after the first one)
         Toasts.Show(level ?? ToastLevelOf(t), t, title: "", minMs: actionText is null ? 0 : 7000, actionText: actionText ?? "", action: action);
     }
     /// The level of a message by how the app words it: failures begin with «Не удалось», a done thing ends in a past participle.
@@ -1200,6 +1205,7 @@ public sealed class MainVM : Obs
             {
                 for (int waited = 0; _down + _up < 0.05 && waited < 600; waited += 5) await Task.Delay(5000, ct);   // wait for real traffic (at most ten minutes), then measure inside it
                 if (_conn.State != LinkState.On) return;
+                if (_down + _up < 0.05) continue;   // still idle after ten minutes: no measurement this round (it measured anyway, against the rule above; audit 2026-12-07)
                 var tcs = new TaskCompletionSource(); _post(async () => { try { await MeasurePing(); } finally { tcs.TrySetResult(); } }); await tcs.Task;
                 await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(Math.Max(60, Cfg.SelfPingMinMinutes * 60), Math.Max(Cfg.SelfPingMinMinutes * 60 + 1, Cfg.SelfPingMaxMinutes * 60 + 1))), ct);
             }
@@ -1220,7 +1226,14 @@ public sealed class MainVM : Obs
         if (_state != ConnState.On) return;
         _down = t.DownBps / 1e6; _up = t.UpBps / 1e6; _totDown += _down / 8; _totUp += _up / 8;
         Stats.Add(new Reading(t.At, _down, _up, _ping)); Array.Copy(DownSeries, 1, DownSeries, 0, 89); DownSeries[89] = _down; Array.Copy(UpSeries, 1, UpSeries, 0, 89); UpSeries[89] = _up;
+        if (!WindowVisible) { _trafficStale = true; return; }   // a hidden window gets no numbers (about 240 notifications a minute while minimised, owner 2026-12-07); they come in one go when it is shown
         SeriesChanged?.Invoke(); RaiseSpeeds(); RaiseChanged(nameof(DownValue), nameof(UpValue)); RaiseStats();
+    }
+    bool _trafficStale;
+    void CatchUpWindow()
+    {
+        if (_trafficStale) { _trafficStale = false; SeriesChanged?.Invoke(); RaiseSpeeds(); RaiseChanged(nameof(DownValue), nameof(UpValue)); RaiseStats(); }
+        if (_state == ConnState.On) Tick();
     }
     void RaiseSpeeds() => RaiseChanged(nameof(DownText), nameof(UpText), nameof(TotalDownText), nameof(TotalUpText));
 
@@ -1548,8 +1561,8 @@ public sealed class MainVM : Obs
     // ---------- logs ----------
     readonly List<LogLine> _logs = new(); string _logQ = ""; int _logLvl; bool _logPause;
     // The journal can speak hundreds of lines a second (a core that fails in a loop). One collection that grows by the new lines and loses its oldest, flushed four times a second, keeps the window alive: a new list per line made the list rebuild every row each time and froze the app.
-    readonly System.Collections.ObjectModel.ObservableCollection<LogLine> _visible = new(); readonly List<LogLine> _pendingVisible = new(); System.Threading.Timer? _logTimer;
-    const int LogWindow = 300;
+    readonly LogLines _visible = new(); readonly List<LogLine> _pendingVisible = new(); System.Threading.Timer? _logTimer;
+    const int LogWindow = 300, LogOneByOne = 40;
     public IReadOnlyList<LogLine> LogVisible => _visible;
     public string[] LevelNames { get; } = { "Все уровни", "INFO и выше", "WARN и выше", "Только ERROR" };
     public int LogLevel { get => _logLvl; set { if (Set(ref _logLvl, value)) RefreshLogs(); } } public string LogQuery { get => _logQ; set { if (Set(ref _logQ, value)) RefreshLogs(); } }
@@ -1559,9 +1572,13 @@ public sealed class MainVM : Obs
     {
         var line = new LogLine { Time = DateTime.Now.ToString("HH:mm:ss"), Level = level, Source = src, Text = text }; _logs.Add(line); AddRecent(line); if (_logs.Count > 600) _logs.RemoveRange(0, 100);
         if (!_logPause && Passes(line)) _pendingVisible.Add(line);
-        if (_persist) Journal.Enqueue(DateTime.Now, line);
-        _logTimer ??= new System.Threading.Timer(_ => _post(FlushLogs), null, 250, 250);
+        if (_persist) { Journal.Enqueue(DateTime.Now, line); NoteLiveLine(DateTime.Now, level, src, text); }
+        _logWork = 1; _logTimer ??= new System.Threading.Timer(_ => PostFlushIfWork(), null, 250, 250);
     }
+
+    /// The flush is posted to the window only when something waits (a line, a traced line, a dashboard event, the file queue): it used to post four times a second forever, also while the window was hidden.
+    int _logWork;
+    void PostFlushIfWork() { if (Volatile.Read(ref _logWork) == 0 && _traceQueue.IsEmpty && _recentIn.IsEmpty && !(_persist && Journal.Pending)) return; _post(FlushLogs); }
 
     bool Passes(LogLine l) { int min = _logLvl switch { 1 => 1, 2 => 2, 3 => 3, _ => 0 }; return Rank(l.Level) >= min && (_logQ.Length == 0 || l.Text.Contains(_logQ, StringComparison.OrdinalIgnoreCase) || l.Source.Contains(_logQ, StringComparison.OrdinalIgnoreCase)); }
 
@@ -1571,13 +1588,15 @@ public sealed class MainVM : Obs
     public void FlushLogsNow() => FlushLogs();
     void FlushLogs()
     {
+        Interlocked.Exchange(ref _logWork, 0);
         FlushFile();
         DrainRecent();
         while (_traceQueue.TryDequeue(out var traced)) { _logs.Add(traced); AddRecent(traced); if (!_logPause && Passes(traced)) _pendingVisible.Add(traced); }
         if (_logs.Count > 600) _logs.RemoveRange(0, 100);
         if (_pendingVisible.Count == 0) return;
         var batch = _pendingVisible.ToList(); _pendingVisible.Clear();
-        if (batch.Count >= LogWindow) { _visible.Clear(); foreach (var l in batch.TakeLast(LogWindow)) _visible.Add(l); return; }
+        // a big batch (a burst of core output) replaces the list in one change instead of one per added and per dropped line
+        if (batch.Count > LogOneByOne) { _visible.ReplaceAll(_visible.Concat(batch).TakeLast(LogWindow).ToList()); return; }
         foreach (var l in batch) _visible.Add(l);
         while (_visible.Count > LogWindow) _visible.RemoveAt(0);
     }
@@ -1619,7 +1638,9 @@ public sealed class MainVM : Obs
         ["first_seen"] = r.FirstSeen, ["last_seen"] = r.LastSeen, ["occurrences"] = r.Occurrences,
     }).ToArray());
     static int Rank(string l) => l switch { "ERROR" => 3, "WARN" => 2, "INFO" => 1, _ => 0 };
-    void RefreshLogs() { _pendingVisible.Clear(); _visible.Clear(); foreach (var l in _logs.Where(Passes).TakeLast(LogWindow)) _visible.Add(l); }
+    // The list is NOT starved while its page is closed (measured 2026-12-07 on win10: lines into a detached list cost 11 ms per 120, and a catch-up on opening is a Reset that rebuilds every row:
+    // opening went from 75 to 172 ms). A filter change replaces it in one change.
+    void RefreshLogs() { _pendingVisible.Clear(); _visible.ReplaceAll(_logs.Where(Passes).TakeLast(LogWindow).ToList()); }
     /// «Последние события» of the dashboard: the last few things a person cares about (connected, disconnected, errors, subscription and update news), newest first, kept live. The measuring lines of the journal (start timeline, stages with milliseconds,
     /// freezes, the per-minute summary, the core's own output) belong to the Журнал page, not here.
     public ObservableCollection<LogLine> Recent { get; } = new(); public bool NoRecent => Recent.Count == 0;

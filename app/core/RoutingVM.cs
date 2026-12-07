@@ -73,6 +73,15 @@ public sealed class RoutingVM : Obs
             catch (ArgumentException e) { vm.Errors = e.Message; }   // the dialog opens again with the reasons written under the fields
         }
     }
+    /// «Всегда через VPN» / «Всегда напрямую» of a program on the «Программы» page: one simple rule by the program's file name, after a confirmation (a new rule restarts the connection).
+    public async Task AddProgramRuleAsync(string exe, string title, bool viaVpn)
+    {
+        var dlg = _dialogs(); if (dlg is null || exe.Length == 0) return;
+        string where = viaVpn ? "всегда через VPN" : "всегда напрямую, мимо VPN";
+        if (!await dlg.Confirm($"«{title}» {where}?", $"Добавится правило для {exe}. Соединение переподключится, чтобы правило заработало.", "Добавить")) return;
+        try { var parsed = _cfg.AddSimple(viaVpn ? RouteDocument.ProxyTag : "direct", "", "", exe, false); _toast("Правило добавлено: " + parsed.Summary); _log("INFO", "routing", "Добавлено правило со страницы «Программы»: " + parsed.Summary); }
+        catch (ArgumentException e) { _toast("Правило не добавлено: " + e.Message); }
+    }
     async Task RemoveAsync()
     {
         var dlg = _dialogs(); if (dlg is null || _selected is null) return; var row = _selected;

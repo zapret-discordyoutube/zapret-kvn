@@ -8,6 +8,7 @@
     <Row Icon="E73F" Title="Запускать свёрнутым" Desc="Окно не показывается при старте"><Toggle Bind="Cfg.StartMinimized"/></Row>
     <Row Icon="E8BB" Title="Закрытие окна сворачивает в трей" Desc="Приложение продолжит работать в фоне"><Toggle Bind="Cfg.CloseToTray"/></Row>
     <Row Icon="EA8F" Title="Уведомления" Desc="Сообщения о подключении и ошибках, когда окно скрыто"><Toggle Bind="Cfg.Notifications"/></Row>
+    <Row Icon="E8EC" Title="Код установки" Desc="Назовите его поддержке или пришлите снимок: по нему находятся журналы и отчёты этой программы"><TextBlock Text="{Binding InstallCode}" Style="{StaticResource Mono}" VerticalAlignment="Center" IsTextSelectionEnabled="True" Margin="0,0,10,0"/><Button Command="{Binding CopyInstallCodeCmd}" Padding="10,5"><StackPanel Orientation="Horizontal" Spacing="6"><Icon Glyph="E8C8" Size="12"/><TextBlock Text="Скопировать"/></StackPanel></Button></Row>
     <Row Icon="E8AF" Title="Подключаться при запуске" Desc="К последнему выбранному серверу"><Toggle Bind="Cfg.AutoConnect"/></Row>
     <Row Icon="E7E8" Title="Запускать вместе с Windows" Desc="Приложение стартует при входе в систему, свёрнутым в трей, без запроса прав"><Toggle Bind="Cfg.LaunchOnStartup"/></Row>
     <TextBlock Text="Подключение" Style="{StaticResource Section}"/>

@@ -270,6 +270,7 @@ public sealed class ConnectionSupervisor : IDisposable
     void NoteKept(string why, bool fresh) { var now = DateTime.UtcNow; if (now - _lastKeptNote < TimeSpan.FromSeconds(10)) return; _lastKeptNote = now; Log?.Invoke($"[supervisor] проверка через туннель не прошла ({_probeWhy}), линия оставлена: {why}{(fresh ? " (новая линия)" : "")}"); }
     /// Which half of the probe failed (owner PC 2026-12-05: the probe failed while 6.3 MB/s flowed, and the journal could not say whether the request or the DNS query was the one): the session's own words, else the exception kind.
     string _probeWhy = "";
+    DateTime _lastProbe = DateTime.MinValue; public static readonly TimeSpan BusyProbeEvery = TimeSpan.FromSeconds(60);
     static string ProbeFailure(Exception e) => e is Kvn.Cores.SessionException se ? se.Message : e is TaskCanceledException or TimeoutException ? "запрос через туннель не получил ответа" : $"{e.GetType().Name}: {e.Message}";
 
     async Task ProbeLoopAsync(CancellationToken ct)
@@ -281,6 +282,10 @@ public sealed class ConnectionSupervisor : IDisposable
                 var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
+                // Traffic proves the line: a probe that fails while data flows keeps the line anyway (the rule below), so while it flows the probe only feeds the journal, once a minute instead of every
+                // ten seconds (owner 2026-12-07: less useless background work). An idle line and a fresh one keep their cadence: that is where a probe decides.
+                if (!fresh && _linkDownSince is null && _downBps >= IdleBps && now - _lastProbe < BusyProbeEvery) continue;
+                _lastProbe = now;
                 bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
                 if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps)
                 {
@@ -309,6 +314,8 @@ public sealed class ConnectionSupervisor : IDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(NetworkPoll, ct);
+                // disconnected with nothing to retry: no adapter walk every five seconds (audit 2026-12-07); the baseline is dropped, so the first reading after a connect is not taken for a change
+                if (_conn.State == LinkState.Off && !_retryOnNetwork) { _fingerprint = ""; continue; }
                 var current = NetworkFingerprint.Current(_conn.TunInterface); if (current.Length == 0) continue;   // a failed read is not "the network is gone"
                 var previous = _fingerprint; _fingerprint = current; var s = _settings(); if (previous.Length > 0 && previous != current) _conn.NetworkChanged();
                 if (_retryOnNetwork && _conn.State == LinkState.Off && _lastTarget is not null && s.ReconnectOnNetworkChange && s.AutoReconnect)
