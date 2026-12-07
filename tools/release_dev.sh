@@ -30,7 +30,7 @@ FILES="package-$ASM.pack update-manifest.json"; [ -n "$LIGHT" ] || FILES="$FILES
 for f in $FILES; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
 step "publish"
 python3 tools/publish_release.py --channel dev --tag "v$VER" --dir "$DIR" --notes "$NOTES" | tail -6
-INSTALLER="$DIR/ZapretKVN-Setup-$VER.exe"; if [ -f "$INSTALLER" ]; then python3 tools/announce_release.py dev "$VER" "$NOTES" --file "$INSTALLER"; else python3 tools/announce_release.py dev "$VER" "$NOTES"; fi || echo "(the announcement in the channel failed: send it by hand with tools/announce_release.py; the release itself is published)"
+INSTALLER="$DIR/ZapretKVN-Setup-$VER.exe"; if [ -n "$NO_ANNOUNCE" ]; then echo "(NO_ANNOUNCE: no post in the channel)"; elif [ -f "$INSTALLER" ]; then python3 tools/announce_release.py dev "$VER" "$NOTES" --file "$INSTALLER"; else python3 tools/announce_release.py dev "$VER" "$NOTES"; fi || echo "(the announcement in the channel failed: send it by hand with tools/announce_release.py; the release itself is published)"
 rm -rf "$DIR"
 step "published; the self-update proof $PREV -> $VER runs in the background (/tmp/release-$VER.proof.log)"
 sed -i "s/\$Old = '[^']*', \[string\]\$ExpectVersion = '[^']*'/\$Old = '$PREV', [string]\$ExpectVersion = '$ASM'/" tools/win10_auto_update_real.ps1

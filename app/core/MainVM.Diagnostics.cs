@@ -143,9 +143,11 @@ public sealed partial class MainVM
     // An app that runs for days never reached «the next start», so a user stayed on 0.9.18 with the memory leak fixed in 0.9.21. Now: an update downloaded and checked at least 30 minutes ago,
     // the window hidden: restart into it in the tray (and connect again when the VPN was on). A quiet moment (no traffic for two minutes) is preferred for up to another 30 minutes, then it
     // goes anyway. Never while the window is open: the person may be in the middle of something.
-    public static readonly TimeSpan SilentUpdateAfter = TimeSpan.FromMinutes(30), SilentUpdateQuietWait = TimeSpan.FromMinutes(30), QuietFor = TimeSpan.FromMinutes(2);
+    // KVN_SILENT_UPDATE_SECONDS shortens the three waits for the self-update proof on win10 (tools/win10_silent_update.ps1); the app in the field never sets it
+    static readonly double SilentScale = double.TryParse(Environment.GetEnvironmentVariable("KVN_SILENT_UPDATE_SECONDS"), out var sec) && sec > 0 ? sec / 1800.0 : 1.0;
+    public static readonly TimeSpan SilentUpdateAfter = TimeSpan.FromMinutes(30 * SilentScale), SilentUpdateQuietWait = TimeSpan.FromMinutes(30 * SilentScale), QuietFor = TimeSpan.FromMinutes(2 * SilentScale);
     Timer? _silentTimer; DateTime _lastBusy = DateTime.UtcNow;
-    void StartSilentUpdates() => _silentTimer ??= new Timer(_ => _post(CheckSilentUpdate), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    void StartSilentUpdates() { var every = TimeSpan.FromSeconds(Math.Clamp(60 * SilentScale, 5, 60)); _silentTimer ??= new Timer(_ => _post(CheckSilentUpdate), null, every, every); }
     void CheckSilentUpdate()
     {
         if (_down + _up >= 0.05) _lastBusy = DateTime.UtcNow;
