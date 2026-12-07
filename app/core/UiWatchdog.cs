@@ -30,11 +30,13 @@ public sealed class UiWatchdog : IDisposable
             if (answered.Wait(threshold)) { baseline = Snapshot(); double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }
             // stalled: watch what the window thread has open until it answers (at most a minute), keeping the longest-open operation seen
             string? path = null; double pathMs = 0; sampler?.Begin();
-            while (!_stop && !answered.Wait(50) && Stopwatch.GetElapsedTime(sent).TotalSeconds < 60)
+            // the first look comes at once, before any wait: a stall that ends within the first 50 ms still says where it was (0.9.28 sampled only after a wait, so the owner's 182 ms start stall had no place)
+            do
             {
                 if (Tracing.Doing(_uiThread) is { } d && d.Ms >= pathMs) { path = d.Path; pathMs = d.Ms; }
                 try { sampler?.Sample(); } catch (Exception) { }   // where the thread is, by module: says what «outside tracked operations» was (owner 2026-12-06)
             }
+            while (!_stop && !answered.Wait(50) && Stopwatch.GetElapsedTime(sent).TotalSeconds < 60);
             if (_stop) return; double total = Stopwatch.GetElapsedTime(sent).TotalMilliseconds;
             lock (_gate) { _pings++; _stalls++; if (total > _worstMs) _worstMs = total; if (total > _maxLatencyMs) _maxLatencyMs = total; }
             Tracing.Write("WARN", "ui", $"интерфейс не отвечал {total:0} мс; занят: {(path is null ? "чем-то вне отслеживаемых операций (сборка мусора, рисование или чужой код)" : $"{path} ({pathMs:0} мс на этом шаге)")}; {Evidence(baseline)}{(sampler?.Summary() is { } where ? "; " + where : "")}");

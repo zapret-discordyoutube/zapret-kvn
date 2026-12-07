@@ -149,6 +149,19 @@ public sealed class Library
         return s.LastSuccessAt is not { } last || last + TimeSpan.FromHours(s.EffectiveIntervalHours) <= nowUtc;
     }
 
+    /// How old our own service's list may get before opening the app refetches it. The service changes its list on the server (an outage published a one-row list for two hours on
+    /// 2026-12-07, and the row that stayed kept working, so no failed line ever triggered a refetch): with only the 6 h interval people stayed on that list until it aged out. A 304 costs the
+    /// server nothing (ETag), and the floor keeps many opens of the window from becoming many requests.
+    public static readonly TimeSpan ServiceFreshness = TimeSpan.FromHours(1);
+
+    /// Due when the app is started, its window opened or a connection made: everything `IsDue` says, plus our own service's list once it is older than `ServiceFreshness`.
+    public static bool IsDueOnOpen(StoredSubscription s, DateTime nowUtc)
+    {
+        if (IsDue(s, nowUtc)) return true;
+        if (!s.Service || !s.AutoUpdate || s.BackoffUntil is { } b && b > nowUtc) return false;
+        return s.LastSuccessAt is not { } last || last + ServiceFreshness <= nowUtc;
+    }
+
     /// A failed refresh pauses the next try: 15 minutes, then an hour, then six.
     static void MarkFailure(StoredSubscription s, string message, bool retryViaTunnel)
     {

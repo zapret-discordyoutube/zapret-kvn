@@ -26,19 +26,27 @@ public sealed class SubscriptionScheduler(Library library, Func<int> tunnelProxy
         {
             try
             {
-                if (schedule().AutoUpdate && schedule().CheckOnStartup) await CheckDueAsync(token);
+                if (schedule().AutoUpdate && schedule().CheckOnStartup) await CheckDueAsync(token, opening: true);
                 while (!token.IsCancellationRequested) { await Task.Delay(schedule().Interval, token); await CheckDueAsync(token); }
             }
             catch (OperationCanceledException) { }
         });
     }
 
-    public async Task CheckDueAsync(CancellationToken ct = default)
+    /// `opening`: the app was started, its window opened or a connection made, so our own service's list is refetched once it is older than an hour (`Library.IsDueOnOpen`).
+    public async Task CheckDueAsync(CancellationToken ct = default, bool opening = false)
     {
         if (!schedule().AutoUpdate) return;
-        List<string> due; lock (library.State) due = library.State.Subscriptions.Where(s => Library.IsDue(s, DateTime.UtcNow)).Select(s => s.Id).ToList();
-        foreach (var id in due) await RefreshAsync(id, ct);
+        Func<StoredSubscription, bool> due = opening ? s => Library.IsDueOnOpen(s, DateTime.UtcNow) : s => Library.IsDue(s, DateTime.UtcNow);
+        List<string> ids; lock (library.State) ids = library.State.Subscriptions.Where(due).Select(s => s.Id).ToList();
+        foreach (var id in ids) await RefreshAsync(id, ct, due);
     }
+
+    /// The first frames of an opened window come first: a changed list rebuilds the server table on the window thread.
+    public static TimeSpan OpenDelay { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// The window was opened or a connection made: refetch what is due, our own service's list included once it is an hour old. Never throws, never blocks the caller.
+    public void CheckOnOpen() { if (_loop is null) return; var token = _cts?.Token ?? default; _ = Task.Run(async () => { try { await Task.Delay(OpenDelay, token); await CheckDueAsync(token, opening: true); } catch (OperationCanceledException) { } catch (ObjectDisposedException) { } }); }   // only once Start ran: a picture-taking or test run fetches nothing
 
     /// Subscriptions that could not be loaded while the VPN was off load now, through it, without waiting for the pause.
     public async Task RetryViaTunnelAsync(CancellationToken ct = default)
@@ -48,12 +56,15 @@ public sealed class SubscriptionScheduler(Library library, Func<int> tunnelProxy
         foreach (var id in ids) await RefreshAsync(id, ct);
     }
 
-    public async Task RefreshAsync(string id, CancellationToken ct = default)
+    /// `stillDue`: checked again once this refresh has its turn, so two checks that listed the same subscription (start and window opened at once) fetch it once.
+    public async Task RefreshAsync(string id, CancellationToken ct = default, Func<StoredSubscription, bool>? stillDue = null)
     {
         await _one.WaitAsync(ct);
         try
         {
-            var name = library.State.Subscriptions.FirstOrDefault(s => s.Id == id)?.Name; if (name is null) return;
+            StoredSubscription? sub; lock (library.State) sub = library.State.Subscriptions.FirstOrDefault(s => s.Id == id);
+            var name = sub?.Name; if (sub is null || name is null) return;
+            if (stillDue is not null) { bool due; lock (library.State) due = stillDue(sub); if (!due) return; }
             try
             {
                 var outcome = await library.UpdateSubscriptionAsync(id, tunnelProxyPort(), ct: ct); Finished?.Invoke(name, outcome, null);

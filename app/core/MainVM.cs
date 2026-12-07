@@ -684,7 +684,7 @@ public sealed class MainVM : Obs
     /// Whether the window can be seen (shown and not minimized): the pictures animate only then, whatever the keyboard focus is (`AnimationPolicy`). Set by the window.
     public bool WindowVisible { get; private set; } = true;
     public event Action? WindowVisibleChanged;
-    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); }
+    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); if (visible) _sched?.CheckOnOpen(); }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
     Timer? _toastTimer;
     public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "ShowToast", detailMs: 15);
@@ -1171,6 +1171,7 @@ public sealed class MainVM : Obs
             _since = DateTime.Now; _totDown = _totUp = 0; Rebuild(); StartSession();
             Log("INFO", "core", $"Подключено: {CurrentServer?.Name}"); ShowToast("Подключено · " + CurrentServer?.Name); if (Cfg.SelfPing) StartPingSchedule(); _rttLogged = ""; if (Cfg.PassiveRtt) _rtt.Start();
             _ = _sched.RetryViaTunnelAsync();   // subscriptions that could not load while the VPN was off load now, through it
+            _sched.CheckOnOpen();   // our own service's list follows the server: refetched on connect once it is an hour old
         }
         else if (s == LinkState.Off)
         {
