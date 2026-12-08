@@ -79,7 +79,9 @@ public sealed partial class MainWindow : Window
         if (Environment.GetEnvironmentVariable("KVN_HIDE_SELFTEST") is { Length: > 0 } hideSpec)
         {   /* proof for «the window opens slowly after a long time in the background» (owner 2026-12-06, tools/win10_hide_restore.ps1): "tray:1,10,40" or "min:…" = hide (or minimise) for each number of
                minutes, bring it back the way the tray icon does, and log how long until the window thread answers and until the first frame is drawn */
-            var parts = hideSpec.Split(':'); bool minimise = parts[0] == "min"; var minutes = parts[^1].Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            /* "+trim" ("tray+trim:2,2") empties the working set before the restore, the way Windows had trimmed the owner's app (2026-12-08: 70-130 MB resident of 250-350 MB
+               private after hours in the tray, 4217 + 6483 page faults in the first two stalls); the log then says how many pages the restore faulted back */
+            var parts = hideSpec.Split(':'); bool minimise = parts[0].StartsWith("min"), trim = parts[0].Contains("+trim") || parts[0].Contains("+purge"), purge = parts[0].Contains("+purge"); var minutes = parts[^1].Split(',').Select(s => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             var log = Path.Combine(Environment.GetEnvironmentVariable("KVN_HIDE_SELFTEST_LOG") ?? Path.GetTempPath(), "hide-restore.log");
             _ = Task.Run(async () =>
             {
@@ -89,6 +91,14 @@ public sealed partial class MainWindow : Window
                     DispatcherQueue.TryEnqueue(() => { if (minimise && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(); else AppWindow.Hide(); });
                     File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} {(minimise ? "minimised" : "hidden")} for {m} min\n");
                     await Task.Delay(TimeSpan.FromMinutes(m));
+                    string trimmed = "";
+                    if (trim)
+                    {
+                        var me = System.Diagnostics.Process.GetCurrentProcess(); long before = me.WorkingSet64; K32EmptyWorkingSet(me.Handle);
+                        if (purge) trimmed = ", " + PurgeStandby();   /* "+purge": also write the trimmed pages out and drop the standby list, so the restore reads them from disk (page file, DLLs) */
+                        await Task.Delay(20000); me.Refresh(); trimmed += $", working set trimmed {before / 1048576} -> {me.WorkingSet64 / 1048576} MB (private {me.PrivateMemorySize64 / 1048576} MB)";
+                    }
+                    long faults0 = Kvn.Core.UiWatchdog.PageFaults();
                     var sw = System.Diagnostics.Stopwatch.StartNew(); var frame = new TaskCompletionSource<double>(); var answered = new TaskCompletionSource<double>(); double showMs = 0;
                     DispatcherQueue.TryEnqueue(() =>
                     {
@@ -97,7 +107,7 @@ public sealed partial class MainWindow : Window
                         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => answered.TrySetResult(sw.Elapsed.TotalMilliseconds));
                     });
                     var done = await Task.WhenAny(Task.WhenAll(frame.Task, answered.Task), Task.Delay(30000));
-                    File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} shown after {m} min: Show() returned at {showMs:0} ms, window thread free at {(answered.Task.IsCompleted ? answered.Task.Result.ToString("0") : ">30000")} ms, first frame at {(frame.Task.IsCompleted ? frame.Task.Result.ToString("0") : ">30000")} ms\n");
+                    File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} shown after {m} min: Show() returned at {showMs:0} ms, window thread free at {(answered.Task.IsCompleted ? answered.Task.Result.ToString("0") : ">30000")} ms, first frame at {(frame.Task.IsCompleted ? frame.Task.Result.ToString("0") : ">30000")} ms, page faults {Kvn.Core.UiWatchdog.PageFaults() - faults0}{trimmed}\n");
                     await Task.Delay(15000);
                 }
                 File.AppendAllText(log, "HIDEDONE\n"); DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
@@ -366,6 +376,21 @@ public sealed partial class MainWindow : Window
     // app costs on THEIR machine without any tool: the same numbers as Task Manager, taken over a minute (the first measurement of 2026-11-29 showed 27 % of a core on a machine without a GPU).
     Microsoft.UI.Dispatching.DispatcherQueueTimer? _perfTimer; TimeSpan _perfCpu; long _perfAt, _perfFrames; uint _uiThread; Dictionary<int, double> _perfThreads = new(); Kvn.Core.UiWatchdog? _watchdog; long _perfSceneFrames; (int, int, int, TimeSpan) _perfGc; long _perfRaised; Dictionary<int, TimeSpan> _perfKids = new();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool K32EmptyWorkingSet(IntPtr process);   // the hide/restore self-test's "+trim"
+    /// The self-test's "+purge" (needs an elevated run): flush the modified list to the page file, then empty the standby list, as RAMMap's "Empty standby list" does.
+    static string PurgeStandby()
+    {
+        if (!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle, 0x28, out var token)) return "purge: no token";
+        var tp = new TokenPrivileges { Count = 1, Attributes = 2 }; if (!LookupPrivilegeValueW(null, "SeProfileSingleProcessPrivilege", out tp.Luid)) return "purge: no privilege";
+        AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero); int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+        int flush = 3, standby = 4; uint a = NtSetSystemInformation(80, ref flush, 4), b = NtSetSystemInformation(80, ref standby, 4);
+        return $"purge: privilege {err}, flush modified 0x{a:x}, empty standby 0x{b:x}";
+    }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, Pack = 4)] struct TokenPrivileges { public uint Count; public long Luid; public uint Attributes; }
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern bool LookupPrivilegeValueW(string? system, string name, out long luid);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges state, uint len, IntPtr prev, IntPtr retLen);
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern uint NtSetSystemInformation(int infoClass, ref int info, int length);
     void StartPerfLog()
     {
         if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();

@@ -66,7 +66,7 @@ public sealed class UiWatchdog : IDisposable
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct ProcessMemoryCounters { public uint Cb, PageFaultCount; public nuint PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage; }
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [System.Runtime.InteropServices.DllImport("psapi.dll")] static extern bool GetProcessMemoryInfo(IntPtr process, out ProcessMemoryCounters counters, uint size);
-    static long PageFaults() { try { var c = new ProcessMemoryCounters { Cb = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ProcessMemoryCounters>() }; return GetProcessMemoryInfo(GetCurrentProcess(), out c, c.Cb) ? c.PageFaultCount : 0; } catch (Exception) { return 0; } }
+    public static long PageFaults() { try { var c = new ProcessMemoryCounters { Cb = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ProcessMemoryCounters>() }; return GetProcessMemoryInfo(GetCurrentProcess(), out c, c.Cb) ? c.PageFaultCount : 0; } catch (Exception) { return 0; } }
 
     public void Dispose() { _stop = true; }
 }
