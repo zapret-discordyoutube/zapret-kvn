@@ -634,6 +634,9 @@ public sealed partial class MainWindow : Window
             for (int i = 0; i < 120 && (_vm.Uploading || !_vm.HasUploadNote); i++) await Task.Delay(250);
             File.AppendAllText(diagLog, $"code={_vm.InstallCode} note={_vm.UploadNote}\n");
             await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-diag-sent.png"));
+            /* the live tail: an idle picture run writes no journal lines and an empty 30 s window sends nothing, so lines are written here while the shortened tail runs
+               (KVN_DIAG_LIVE_SECONDS); it must end with «live tail finished» (the closing part, final=true) and never «stopped» (a refused part) */
+            for (int i = 0; i < 60 && !_vm.LogVisible.Any(l => l.Source == "diag" && l.Text.Contains("live tail ")); i++) { _vm.LiveLineForShot($"строка живого хвоста {i}"); await Task.Delay(2500); }
             File.AppendAllText(diagLog, string.Join("\n", _vm.LogVisible.Where(l => l.Source == "diag").Select(l => $"{l.Time} {l.Level} {l.Text}")) + "\n");
             return;
         }

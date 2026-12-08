@@ -35,6 +35,8 @@ public sealed partial class MainVM
         if (Environment.TickCount64 > Interlocked.Read(ref _liveUntilMs) || _liveLines.Count > 20000) return;
         _liveLines.Enqueue($"{at:yyyy-MM-dd HH:mm:ss.fff} {level,-5} {source,-8} {LogRedactor.Shared.Registry.Redact(text)}");
     }
+    /// Picture runs (KVN_SHOT_DIAG) keep no journal, so their log lines never reach the live tail: the harness feeds it here to prove the live parts.
+    public void LiveLineForShot(string text) => NoteLiveLine(DateTime.Now, "INFO", "diagtest", text);
     IReadOnlyList<string> TakeLiveLines() { var list = new List<string>(); while (_liveLines.TryDequeue(out var l)) list.Add(l); return list; }
 
     public Cmd SendDiagnosticsUploadCmd => Cmd.Async(SendDiagnosticsUploadAsync, e => { Uploading = false; UploadNote = "Не отправилось: " + e.Message; });

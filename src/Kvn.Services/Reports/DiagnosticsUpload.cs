@@ -14,7 +14,9 @@ public sealed class DiagnosticsUpload
     /// The journal a press sends at once (m0ioo 2026-12-07 on the first real uploads: 3.7 MB a press left the live tail no room under the 4 MB cap, and the intake keeps 128 MB a day for everyone):
     /// about 1.25 MB of the newest lines; the live tail may use what is left of the 4 MB, never more.
     public const int ButtonTailBytes = 1_250_000;
-    public static readonly TimeSpan LiveFor = TimeSpan.FromMinutes(10), LiveEvery = TimeSpan.FromSeconds(30), AutomaticEvery = TimeSpan.FromHours(24);
+    /// KVN_DIAG_LIVE_SECONDS shortens the live tail for the whole-cycle proof on win10 (tools/win10_diag_shots.ps1, so the closing part is seen); the app in the field never sets it.
+    public static readonly TimeSpan LiveFor = double.TryParse(Environment.GetEnvironmentVariable("KVN_DIAG_LIVE_SECONDS"), out var liveSec) && liveSec > 0 ? TimeSpan.FromSeconds(liveSec) : TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(30), AutomaticEvery = TimeSpan.FromHours(24);
     public static readonly string[] Triggers = { "button", "live", "memory", "frozen", "failures", "crash" };
 
     /// On since the intake answers 202 on /v1/diagnostics (2026-12-07 19:12 MSK, release 01b9da4069f1); `KVN_DIAG_UPLOAD=0` turns it off (the button hides, automatic triggers only write the journal).
