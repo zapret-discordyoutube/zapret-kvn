@@ -59,7 +59,7 @@ public sealed class DiagnosticsUpload
     public JsonObject Part(string uploadId, int part, int parts, bool final, string trigger, JsonObject? summary, string log) => new()
     {
         ["schema"] = 1, ["install_id"] = _installId(), ["upload_id"] = uploadId, ["part"] = part, ["parts"] = parts, ["final"] = final, ["trigger"] = trigger, ["app"] = _app.DeepClone(),
-        ["created"] = _now().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ["summary"] = summary, ["log"] = log,
+        ["created"] = _now().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), ["summary"] = summary, ["log"] = log,   // `created`: RFC 3339 in any culture (th-TH would write 2569, fa-IR 1405); the intake refuses anything else
     };
 
     public static byte[] Gzip(JsonObject part)

@@ -71,6 +71,20 @@ public class DiagnosticsUploadTests
         finally { DiagnosticsUpload.Enabled = old; }
     }
 
+    [Theory]
+    [InlineData("th-TH")] [InlineData("fa-IR")] [InlineData("ar-SA")] [InlineData("ru-RU")]
+    public void The_created_time_is_rfc3339_in_the_gregorian_calendar_whatever_the_culture_of_the_person(string culture)
+    {   /* the Go intake (2026-12-08) refuses a `created` that is not RFC 3339; a culture with its own calendar would otherwise write the Buddhist or Persian year */
+        var before = System.Globalization.CultureInfo.CurrentCulture; var at = new DateTimeOffset(2026, 12, 8, 10, 15, 4, TimeSpan.Zero);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            var upload = new DiagnosticsUpload((_, _) => Task.FromResult<(int?, string, int?)>((202, "{}", null)), () => "3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "windows", "0.9.33", "stable", Path.GetTempFileName(), _ => { }, () => at);
+            Assert.Equal("2026-12-08T10:15:04Z", (string)upload.Part("9b1e0c6f2a7d48e3b5c4d1f0e9a8b7c6", 1, 1, true, "button", null, "")["created"]!);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public async Task An_automatic_trigger_sends_no_log_and_only_once_a_day()
     {

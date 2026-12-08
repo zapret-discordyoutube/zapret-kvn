@@ -77,14 +77,14 @@ public sealed partial class MainVM
             ["private_mb"] = self.PrivateMemorySize64 / 1048576, ["working_set_mb"] = self.WorkingSet64 / 1048576, ["managed_heap_mb"] = GC.GetTotalMemory(false) / 1048576,
             ["loh_mb"] = gc.GenerationInfo.Length > 3 ? gc.GenerationInfo[3].SizeAfterBytes / 1048576 : 0, ["gc"] = new JsonArray(GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)),
             ["threads"] = self.Threads.Count, ["handles"] = self.HandleCount,
-            ["history"] = new JsonArray(_memory.TakeLast(60).Select(m => (JsonNode?)new JsonObject { ["t"] = m.At.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ["private_mb"] = m.PrivateMb }).ToArray()),
+            ["history"] = new JsonArray(_memory.TakeLast(60).Select(m => (JsonNode?)new JsonObject { ["t"] = m.At.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), ["private_mb"] = m.PrivateMb }).ToArray()),
         };
         var state = new JsonObject
         {
             ["connection"] = State.ToString().ToLowerInvariant(), ["mode"] = Cfg.Tun ? "tun" : "proxy", ["core"] = CurrentCore, ["window"] = WindowVisible ? "shown" : "hidden",
             ["uptime_s"] = State == ConnState.On ? (int)(DateTime.Now - _since).TotalSeconds : 0, ["servers"] = _lib.State.Servers.Count, ["subscriptions"] = _lib.State.Subscriptions.Count,
         };
-        var stalls = new JsonArray(_stalls.TakeLast(10).Select(s => (JsonNode?)new JsonObject { ["t"] = s.At.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), ["ms"] = s.Ms, ["where"] = s.Where }).ToArray());
+        var stalls = new JsonArray(_stalls.TakeLast(10).Select(s => (JsonNode?)new JsonObject { ["t"] = s.At.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), ["ms"] = s.Ms, ["where"] = s.Where }).ToArray());
         var failures = new JsonArray(_conn.ErrorJournal.Snapshot().TakeLast(10).Select(r => (JsonNode?)new JsonObject { ["t"] = r.LastSeen, ["code"] = r.Failure.Code, ["stage"] = r.Failure.Stage, ["core"] = r.Failure.Component, ["count"] = r.Occurrences }).ToArray());
         var settings = new JsonObject { ["tun"] = Cfg.Tun, ["system_proxy"] = Cfg.SystemProxy, ["auto_connect"] = Cfg.AutoConnect, ["auto_switch"] = Cfg.AutoSwitch, ["self_ping"] = Cfg.SelfPing, ["passive_rtt"] = Cfg.PassiveRtt, ["server_family"] = Cfg.ServerFamilyMode, ["detailed_log"] = Cfg.DetailedLog };
         var summary = new JsonObject { ["state"] = state, ["memory"] = memory, ["stalls"] = stalls, ["failures"] = failures, ["settings"] = settings };
