@@ -322,9 +322,11 @@ public sealed partial class MainVM : Obs
     }
 
     /// The scheduled task that starts the app with Windows follows the setting; a moved portable folder is repaired at every start. Off the UI thread: schtasks is slow.
+    /// A package starts through its LAUNCHER (`Autostart.DefaultTarget`): until 2026-12-10 the task named `app\ZapretKVN.exe` itself, so a staged update was never applied at sign-in
+    /// (the owner's PC stayed on 0.9.30 through a reboot with 0.9.33 staged); the start-up repair re-points such a task.
     void ApplyAutostart(bool repairOnly = false)
     {
-        var exe = Environment.ProcessPath; if (exe is null) return; var target = new Autostart.Target(exe, "--tray", Path.GetDirectoryName(exe)!); bool on = Cfg.LaunchOnStartup;
+        var exe = Environment.ProcessPath; if (exe is null) return; var target = Autostart.DefaultTarget(Path.GetDirectoryName(exe)!); bool on = Cfg.LaunchOnStartup;
         _ = Task.Run(() =>
         {
             if (repairOnly) { Autostart.Repair(on, target, m => _post(() => Log("WARN", "app", m))); return; }
