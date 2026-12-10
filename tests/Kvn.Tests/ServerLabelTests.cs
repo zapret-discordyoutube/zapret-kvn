@@ -12,7 +12,8 @@ public class ServerLabelTests
         var lib = new Library(new StateStore(Path.Combine(Path.GetTempPath(), "kvn-lbl-" + Guid.NewGuid().ToString("N")[..8] + ".dat")), new SubscriptionService());
         foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
         var labels = lib.State.Servers.Select((s, i) => ServerMapper.From(s, "g", i + 1).Proto).Distinct().OrderBy(x => x).ToList();
-        Assert.Equal(new[] { "Hysteria2 Gecko", "Hysteria2 Salamander", "VLESS gRPC TLS", "VLESS TCP Reality Vision", "VLESS WS TLS" }, labels);
+        // the kinds the real test subscription serves: since the 2026-12-10 refresh of the VLESS answer (keys rotated by vpnbot) it has no VLESS TCP Reality Vision line any more
+        Assert.Equal(new[] { "Hysteria2 Gecko", "Hysteria2 Salamander", "VLESS gRPC TLS", "VLESS WS TLS" }, labels);
         Assert.DoesNotContain(labels, l => l == "VLESS" || l == "Hysteria2");   // no bare name is left where the line says more
     }
 }

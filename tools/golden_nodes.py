@@ -9,6 +9,9 @@ from pathlib import Path
 
 ROOT = os.environ.get("KVN_PY_ROOT", r"C:\Users\privacy\ZapretKVN-local-release")
 OUT = Path(os.environ.get("KVN_GOLDEN_DIR", r"C:\Users\privacy\kvn-golden"))
+# KVN_GOLDEN_KEEP=hysteria2: reuse the saved answer of these sources instead of fetching it again (2026-12-10: the test person's VLESS keys were rotated, so VLESS
+# had to be fetched anew, while the fresh Hysteria2 answer lost the Salamander and Xray-expressible keys that the saved, still working one has)
+KEEP = {x for x in os.environ.get("KVN_GOLDEN_KEEP", "").split(",") if x}
 sys.dont_write_bytecode = True
 sys.path.insert(0, ROOT)
 from tests import real_subscription as rs                                   # noqa: E402
@@ -30,12 +33,16 @@ def classify(body: bytes) -> str:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     doc = rs._document()
-    golden, info, outbounds = [], {}, []
+    golden, info, outbounds, info_kept = [], {}, [], []
     for label, key in (("vless", "vless_subscription_url"), ("hysteria2", "hysteria2_subscription_url")):
         url = doc[key]
-        req = urllib.request.Request(url, headers={"User-Agent": "ZapretKVN"})
-        with urllib.request.urlopen(req, timeout=30) as reply:                # noqa: S310 - the test person's own https URL
-            body, headers = reply.read(), dict(reply.headers)
+        if label in KEEP:   # the saved answer stays (its keys still work and it has kinds the fresh answer lost); only the shapes are recomputed
+            body, headers = (OUT / f"{label}.body").read_bytes(), json.loads((OUT / f"{label}.headers.json").read_text(encoding="utf-8")); url = (OUT / f"{label}.url.txt").read_text(encoding="utf-8")
+            info_kept.append(label)
+        else:
+            req = urllib.request.Request(url, headers={"User-Agent": "ZapretKVN"})
+            with urllib.request.urlopen(req, timeout=30) as reply:                # noqa: S310 - the test person's own https URL
+                body, headers = reply.read(), dict(reply.headers)
         (OUT / f"{label}.body").write_bytes(body)
         (OUT / f"{label}.headers.json").write_text(json.dumps(headers), encoding="utf-8")
         (OUT / f"{label}.url.txt").write_text(url, encoding="utf-8")
@@ -52,7 +59,7 @@ def main() -> None:
     for g in golden:
         by.setdefault((g["source"], g["scheme"], g["core"]), 0)
         by[(g["source"], g["scheme"], g["core"])] += 1
-    print("total nodes:", len(golden))
+    print("total nodes:", len(golden), "| kept saved answers:", ",".join(info_kept) or "none")
     for k, v in sorted(info.items()): print(f"source {k}: kind={v['kind']} bytes={v['bytes']} nodes={v['nodes']}")
     for (src, sch, core), c in sorted(by.items()): print(f"  {src:10s} scheme={sch:10s} core={core:9s} count={c}")
     print("unique node ids:", len({g['id'] for g in golden}), "| nodes without link:", sum(not g['has_link'] for g in golden))
