@@ -44,5 +44,18 @@ public class OwnFetchRouteTests
         Assert.All(direct, v => Assert.False(v));   // no VPN: direct only
     }
 
+    [Fact]
+    public async Task A_refresh_asked_for_one_route_starts_that_route_and_no_other()
+    {
+        // the menu's «только через VPN» / «только напрямую» (owner via vpnbot 2026-12-11); as above, only WHICH routes start is the fact under test
+        var http = new SubscriptionHttp("0.9.36"); int closed = FreePort();
+        var vpn = new List<bool>(); await Assert.ThrowsAnyAsync<Exception>(() => http.FetchAsync(new SubscriptionRequest("https://127.0.0.1:" + FreePort() + "/sub"), FetchMode.Proxy, closed, TimeSpan.FromSeconds(3), via => { lock (vpn) vpn.Add(via); }));
+        Assert.NotEmpty(vpn); Assert.All(vpn, v => Assert.True(v));
+        var direct = new List<bool>(); await Assert.ThrowsAnyAsync<Exception>(() => http.FetchAsync(new SubscriptionRequest("https://127.0.0.1:" + FreePort() + "/sub"), FetchMode.Direct, closed, TimeSpan.FromSeconds(3), via => { lock (direct) direct.Add(via); }));
+        Assert.NotEmpty(direct); Assert.All(direct, v => Assert.False(v));   // the tunnel is up, but the person asked for direct
+        var none = new List<bool>(); await Assert.ThrowsAsync<SubscriptionFetchException>(() => http.FetchAsync(new SubscriptionRequest("https://127.0.0.1:" + FreePort() + "/sub"), FetchMode.Proxy, 0, TimeSpan.FromSeconds(3), via => { lock (none) none.Add(via); }));
+        Assert.Empty(none);   // through the VPN with no VPN: refused, nothing fetched directly instead
+    }
+
     static int FreePort() { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 }

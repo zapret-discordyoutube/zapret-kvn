@@ -25,9 +25,9 @@
           <StackPanel Margin="36,0,36,22" Visibility="{Binding HasRecentLines, Converter={StaticResource Vis}}" Spacing="6">
             <TextBlock Text="Последние попытки" Style="{StaticResource Muted}"/>
             <ItemsControl ItemsSource="{Binding RecentLines}"><ItemsControl.ItemTemplate><DataTemplate>
-              <Grid ColumnSpacing="14" Padding="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+              <Grid ColumnSpacing="14" Padding="0,3"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding When}" Style="{StaticResource Mono}" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Border Width="22" Height="15" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Visibility="{Binding HasFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><Image Source="{Binding Country, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></StackPanel>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{Binding Side}"/></Border>
                 <TextBlock Grid.Column="3" Text="{Binding Text}" TextWrapping="Wrap" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
               </Grid>

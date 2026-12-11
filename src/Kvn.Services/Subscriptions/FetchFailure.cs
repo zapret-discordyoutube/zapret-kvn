@@ -84,7 +84,7 @@ public static class FetchFailure
         if (headers.ContainsKey("x-hwid-max-devices-reached") || headers.ContainsKey("x-hwid-limit")) return "Достигнут лимит устройств подписки. Отвяжите лишнее устройство в личном кабинете или у провайдера";
         if (status == 403)
         {
-            if (headers.ContainsKey("cf-ray") || headers.ContainsKey("cf-mitigated")) return "Защита сайта провайдера отклонила запрос (HTTP 403). Попробуйте обновить подписку через прокси";
+            if (headers.ContainsKey("cf-ray") || headers.ContainsKey("cf-mitigated")) return "Защита сайта провайдера отклонила запрос (HTTP 403). Подключите VPN и выберите «Обновить только через VPN» в меню подписки";
             return "Провайдер отклонил запрос клиента (HTTP 403). Смените профиль клиента или User-Agent в настройках подписки";
         }
         return $"HTTP {status}";

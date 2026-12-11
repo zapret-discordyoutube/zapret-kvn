@@ -906,8 +906,8 @@ public sealed partial class MainVM : Obs
     public void PreviewFailure()
     {
         var ok = DateTime.Now.AddMinutes(-9); var lost = DateTime.Now.AddMinutes(-3);
-        PutLineResult(new LineResult("NL Amsterdam · VLESS Reality", ok.ToString("HH:mm"), "работает", "подключено", ok));
-        PutLineResult(new LineResult("DE Frankfurt · Hysteria2", lost.ToString("HH:mm"), "у вас", "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.", lost));
+        PutLineResult(new LineResult("NL Amsterdam · VLESS Reality", ok.ToString("HH:mm"), "работает", "подключено", ok, "NL"));
+        PutLineResult(new LineResult("DE Frankfurt · Hysteria2", lost.ToString("HH:mm"), "у вас", "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.", lost, "DE"));
         const string line = "GB 4uka · VLESS gRPC · TLS · V5"; var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED");
         SetFailure(new FailureReport(1, false, null, null, SendStatus.Available, line, FailureNotice.Of(line, facts, new Dictionary<string, Check>(), null)));   // the neutral line first
         // then vpnbot's verdict replaces it (a sample sentence of the service's wording; the real one comes in the reply to the report)
@@ -936,7 +936,7 @@ public sealed partial class MainVM : Obs
     }
 
     // ---------- the last result of each line tried (owner order 2026-12-03: «your internet / this server / our side» at a glance) ----------
-    public sealed record LineResult(string Name, string When, string Side, string Text, DateTime At);
+    public sealed record LineResult(string Name, string When, string Side, string Text, DateTime At, string Country = "") { public bool HasFlag => Kvn.Core.Flags.File(Country) != null; }
     readonly List<LineResult> _lineResults = new(); const int LineResultsKept = 6;
     public IReadOnlyList<LineResult> RecentLines { get { lock (_lineResults) return _lineResults.OrderByDescending(r => r.At).ToList(); } }
     public bool HasRecentLines { get { lock (_lineResults) return _lineResults.Any(r => r.Side != "работает"); } }
@@ -944,7 +944,7 @@ public sealed partial class MainVM : Obs
     void NoteLineResult(FailureReport? f)
     {
         if (f?.Notice is not { } n || f.Line.Length == 0) return; var prefix = $"«{f.Line}»: "; var text = n.Text.StartsWith(prefix, StringComparison.Ordinal) ? n.Text[prefix.Length..] : n.Text;
-        PutLineResult(new LineResult(f.Line, DateTime.Now.ToString("HH:mm"), SideOf(n.Code), text, DateTime.Now));
+        PutLineResult(new LineResult(f.Line, DateTime.Now.ToString("HH:mm"), SideOf(n.Code), text, DateTime.Now, All.FirstOrDefault(x => x.Name == f.Line)?.Country ?? ServerMapper.Country(f.Line)));
     }
     void PutLineResult(LineResult r) { lock (_lineResults) { _lineResults.RemoveAll(x => x.Name == r.Name); _lineResults.Add(r); while (_lineResults.Count > LineResultsKept) _lineResults.Remove(_lineResults.MinBy(x => x.At)!); } Raise(nameof(RecentLines), nameof(HasRecentLines)); }
     public bool HasDiagnosis => DiagnosisText.Length > 0;
@@ -1535,12 +1535,23 @@ public sealed partial class MainVM : Obs
     bool _subBusy; public bool SubBusy { get => _subBusy; private set { Set(ref _subBusy, value); Raise(nameof(SubIdle)); } } public bool SubIdle => !_subBusy;
     /// The HTTP port of the connected tunnel (the second route of a subscription request), 0 when there is none.
     int TunnelProxyPort => _conn.State == LinkState.On ? _conn.HttpPort : 0;
-    async Task UpdateSub(SubscriptionItem s)
+    /// One route on the person's word (owner via vpnbot 2026-12-11: the old app's row menu had «Обновить напрямую / через прокси», the new one only the automatic order). Through the VPN needs a connected
+    /// tunnel: without one the person is told, nothing is fetched.
+    public Cmd UpdateSubViaVpnCmd => Cmd.Async(() => UpdateSelectedSubBy(FetchMode.Proxy));
+    public Cmd UpdateSubDirectCmd => Cmd.Async(() => UpdateSelectedSubBy(FetchMode.Direct));
+    async Task UpdateSelectedSubBy(FetchMode mode)
+    {
+        if (SelectedSub is not { } s) return;
+        if (mode == FetchMode.Proxy && TunnelProxyPort == 0) { ShowToast("VPN не подключён: подключитесь, чтобы обновить подписку через VPN"); return; }
+        SubBusy = true; try { await UpdateSub(s, mode); SyncFromLibrary(); } finally { SubBusy = false; }
+    }
+    async Task UpdateSub(SubscriptionItem s, FetchMode mode = FetchMode.Auto)
     {
         s.Status = "Обновляется…";
         try
         {
-            var r = await _lib.UpdateSubscriptionAsync(s.Id, TunnelProxyPort); s.Status = r.NotModified ? "Не изменилась" : "Обновлено";
+            if (mode != FetchMode.Auto) Log("INFO", "subs", $"Подписка «{s.Name}»: обновление {(mode == FetchMode.Proxy ? "только через VPN" : "только напрямую")} (выбрано в меню)");
+            var r = await _lib.UpdateSubscriptionAsync(s.Id, TunnelProxyPort, mode); s.Status = r.NotModified ? "Не изменилась" : "Обновлено";
             Log("INFO", "subs", r.NotModified ? $"Подписка «{s.Name}»: не изменилась" : $"Подписка «{s.Name}»: {r.Message}, добавлено {r.Added}, обновлено {r.Updated}, убрано {r.Removed}, пропущено {r.Skipped}");
             foreach (var w in (r.Warnings ?? Array.Empty<string>()).Take(5)) Log("WARN", "subs", w);
         }
@@ -1560,7 +1571,7 @@ public sealed partial class MainVM : Obs
     async Task UpdateAllSubs()
     {
         SubBusy = true; var clock = System.Diagnostics.Stopwatch.StartNew();
-        try { await Task.WhenAll(Subs.ToList().Select(UpdateSub)); SyncFromLibrary(); Log("INFO", "subs", $"Все подписки обновлены за {clock.ElapsedMilliseconds} мс"); ShowToast("Подписки обновлены"); } finally { SubBusy = false; }
+        try { await Task.WhenAll(Subs.ToList().Select(s => UpdateSub(s))); SyncFromLibrary(); Log("INFO", "subs", $"Все подписки обновлены за {clock.ElapsedMilliseconds} мс"); ShowToast("Подписки обновлены"); } finally { SubBusy = false; }
     }
     static string RouteWords(string route) => route switch { "tunnel" => "через туннель", "bypass" => "в обход блокировки", _ => "напрямую" };
 

@@ -723,7 +723,12 @@ public sealed partial class MainWindow : Window
             try { File.Delete(withServers); } catch (IOException) { }
         }
         Open("servers/list"); await Task.Delay(700); _ = _vm.PreviewFindWorking(); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-find-working.png")); CloseFullPage(); await Task.Delay(400);
-        Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage(); await Task.Delay(400); _vm.PreviewSubscriptionCards(); Open("servers/subs"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-subs-states.png"));
+        Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage();
+        {   // the row menu of a subscription with the two single-route refreshes (owner via vpnbot 2026-12-11), drawn over its page; then the notice when «через VPN» is asked with the VPN off
+            Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); var menu = new StackPanel(); foreach (var i in Kvn.Ui.Pages.SubscriptionsPage.RowMenu(_vm)) menu.Children.Add(i);
+            await ShotOverlay(new Border { Style = (Style)Application.Current.Resources["Card"], RequestedTheme = ((FrameworkElement)Content).ActualTheme, Width = 300, Padding = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(330, 150, 0, 0), Child = menu }, Path.Combine(dir, $"{theme}-subs-row-menu.png"));
+            if (_vm.IsOff) { _vm.UpdateSubViaVpnCmd.Execute(null); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-toast-sub-vpn-off.png")); _vm.ClearToastsForRender(); }
+        } await Task.Delay(400); _vm.PreviewSubscriptionCards(); Open("servers/subs"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-subs-states.png"));
         Open("zapret/presets"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-zapret-presets.png"));
         _vm.Zapret.Selected ??= _vm.Zapret.Presets.FirstOrDefault(); _vm.Zapret.EditCmd.Execute(null); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-zapret-preset-page.png")); if (Kvn.Ui.Controls.CodeView.Last is { } cv) { cv.Model.DocEnd(false); cv.Model.Type("\n--wf-t"); cv.Model.Type("c"); cv.ShowCompletionNow(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-zapret-editor-completion.png")); }
         CloseFullPage(); await Task.Delay(400);
@@ -771,6 +776,14 @@ public sealed partial class MainWindow : Window
         foreach (var (name, vm, title, ok) in new (string, object, string, string)[] { ("dlg-addserver", new AddServerVM(), "Добавить сервер", "Добавить"), ("dlg-sub", new SubVM { Url = "https://example.invalid/sub/abcdef" }, "Добавить подписку", "Добавить"), ("dlg-subsettings", new SubSettingsVM("0123456789abcdef0123456789abcdef") { Name = "Моя подписка", Url = "https://example.invalid/sub/abcdef", SendHwid = true, ProfileIndex = 1, Hwid = "short" }, "Параметры подписки", "Сохранить"), ("dlg-masking-custom", new MaskingCustomVM(Kvn.Masking.Custom.Text(Kvn.Masking.Presets.WireGuardDns().Masking)), "Свои настройки маскировки", "Применить") })
         {
             _ = ShowPage(title, DialogContent.For(vm), ok, "Отмена"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300);
+        }
+        {   // the services: flags before the pinned server, and the picker drawn like the main server table (owner 2026-12-11: «flags everywhere», «show the servers like on the main screen»)
+            var pinTo = _vm.All.Where(x => x.SlotCapable && x.Country.Length == 2).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping).FirstOrDefault(); var pinsBefore = _vm.Cfg.ServiceSlotPins;
+            if (pinTo != null) { _vm.Cfg.ServiceSlotPins = new Dictionary<string, string>(pinsBefore) { ["ai"] = pinTo.StoredId }; }
+            _vm.Services.Refresh(); foreach (var r in _vm.Services.Rows) r.Show(true);
+            Open("servers/services"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-services-pinned.png"));
+            if (_vm.Services.Rows.FirstOrDefault(r => r.Id == "ai") is { } ai) { _ = ShowPage($"Сервер для «{ai.Title}»", DialogContent.For(_vm.Services.BuildPick(ai)), "Закрепить", "Отмена"); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-services-pick.png")); CloseFullPage(); await Task.Delay(300); }
+            _vm.Cfg.ServiceSlotPins = pinsBefore; _vm.Services.Refresh();
         }
         File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
     }

@@ -44,6 +44,10 @@ The previous Python app was archived in a branch and then removed from the repos
   connection is up: 3, 5, 10, 20, then every 30 minutes, ±25 %, given up after 24 hours; the first answer switches back (toast «Ваш сервер … снова отвечает»), and a return that fails again within
   10 minutes goes on with the schedule instead of starting over. Switch: Settings → «Автоматика» → «Возвращаться на свой сервер» (on by default). Proof: `FailbackPlanTests` (the real 2026-12-08
   outage timeline: back two minutes after the server answered, eight checks in 2 h 38 min) and `SupervisorTests.The_persons_own_line_left_for_a_failure_is_returned_to_once_it_answers_again` (real cores and keys).
+- Subscription routes on the person's word (owner via vpnbot 2026-12-11; the old app's row menu had «Обновить напрямую / через прокси»): the subscription menu offers «Обновить» (the automatic
+  order: through the VPN first, then direct, then the DPI bypass), «Обновить только через VPN» (`FetchMode.Proxy`: the connected core's HTTP inbound, the host pinned to the VPN by `OwnFetchRoute`;
+  with no connection the person is told and nothing is fetched directly) and «Обновить только напрямую» (`FetchMode.Direct`, the bypass route included). Proof: `OwnFetchRouteTests.A_refresh_asked_for_one_route_starts_that_route_and_no_other`
+  and `SupervisorTests.A_subscription_refreshed_for_one_route_is_fetched_over_that_route_only` (real core, a live line and the live subscription of the test person, `KVN_SUB_URL_FILE`).
 
 ## Process and privilege model
 

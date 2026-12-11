@@ -397,6 +397,42 @@ public class SupervisorTests
         await sup.DisconnectAsync();
     }
 
+    /// The two single-route refreshes of the subscription menu (owner via vpnbot 2026-12-11: the old app had «Обновить напрямую / через прокси») on the REAL subscription address of the test person (KVN_SUB_URL_FILE, never
+    /// printed) with a REAL connected line: «только через VPN» is answered through the core's HTTP inbound, «только напрямую» goes around the tunnel although it is up. Without the address file: unproven here, not faked.
+    [RealCoreFact]
+    public async Task A_subscription_refreshed_for_one_route_is_fetched_over_that_route_only()
+    {
+        var file = Environment.GetEnvironmentVariable("KVN_SUB_URL_FILE"); if (string.IsNullOrEmpty(file) || !File.Exists(file)) return;
+        var url = File.ReadAllText(file).Trim(); var host = new Uri(url).Host;
+        var d = Path.Combine(Path.GetTempPath(), "kvn-subroute-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile);
+        var sub = await lib.AddSubscriptionAsync("маршрут", url, 0);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, SubscriptionHosts = () => new[] { host } };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(300));
+        // a real line of the live subscription that carries HTTPS right now (lines come and go): the first of them that answers
+        int tried = 0; bool carries = false; var why = new List<string>();
+        foreach (var line in lib.State.Servers.Where(s => s.SubscriptionId == sub.Id).Take(8))   // the lines the live subscription gives today (the frozen capture's keys may be revoked)
+        {
+            tried++; await svc.ConnectAsync(line, TunnelMode.Proxy, cts.Token); if (svc.State != LinkState.On) continue;
+            using var probe = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(10) };
+            try { carries = (await probe.GetAsync("https://www.gstatic.com/generate_204", cts.Token)).StatusCode == HttpStatusCode.NoContent; } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { why.Add(e.GetBaseException().Message); }
+            try { why.Add("http " + (int)(await probe.GetAsync("http://example.com/", cts.Token)).StatusCode); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { why.Add("http " + e.GetBaseException().Message); }
+            if (carries) break; await svc.DisconnectAsync();
+        }
+        Assert.True(carries, $"none of {tried} real lines of the live subscription carries HTTPS now (it gave {lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)}): {string.Join(" | ", why.Distinct())}");
+        var routes = new List<string>(); lib.Fetched += f => { lock (routes) routes.Add(f.Route); };
+        var viaVpn = await lib.UpdateSubscriptionAsync(sub.Id, svc.HttpPort, FetchMode.Proxy, force: true, cts.Token);
+        var direct = await lib.UpdateSubscriptionAsync(sub.Id, svc.HttpPort, FetchMode.Direct, force: true, cts.Token);
+        lock (routes) { Assert.Equal(2, routes.Count); Assert.Equal("tunnel", routes[0]); Assert.Contains(routes[1], new[] { "direct", "bypass" }); }
+        Assert.True(lib.State.Servers.Count(x => x.SubscriptionId == sub.Id) > 0);
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-subroute.log"), $"{DateTime.UtcNow:O} lines tried={tried} routes={string.Join(",", routes)} servers={lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)} vpn={viaVpn.Message} direct={direct.Message}\n");
+        // asked through the VPN with no VPN: refused at once with a reason, nothing fetched directly behind the person's back
+        await svc.DisconnectAsync(); var before = routes.Count;
+        var refused = await Assert.ThrowsAnyAsync<SubscriptionFetchException>(() => lib.UpdateSubscriptionAsync(sub.Id, 0, FetchMode.Proxy, force: true, cts.Token));
+        Assert.Equal(before, routes.Count); Assert.False(string.IsNullOrWhiteSpace(refused.Message));
+    }
+
     [RealCoreFact]
     public async Task A_connect_that_fails_goes_on_with_another_line_at_most_three_lines_per_click()
     {

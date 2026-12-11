@@ -4,7 +4,7 @@ $env:KVN_SHOT_VIA = "1"; $env:KVN_SHOT_NOTES = "C:\Users\privacy\kvn-next\docs\r
 $env:KVN_SHOT_PYSTATE = "C:\Users\privacy\kvn-next\tests\Kvn.Tests\corpus"; $env:KVN_SHOT_DATA = "C:\Users\privacy\kvn-run-data"; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core"; $env:KVN_ZAPRET_DIR = "C:\Users\privacy\kvn-zapret-src\zapret"
 foreach ($theme in "light","dark") {
   $p = Start-Process $exe.FullName -ArgumentList "--shot","$out\$theme","--theme",$theme -PassThru
-  if (-not $p.WaitForExit(120000)) { $p.Kill(); "timeout $theme" | Add-Content "$out\log.txt" }
+  if (-not $p.WaitForExit(240000)) { $p.Kill(); "timeout $theme" | Add-Content "$out\log.txt" }
   "$theme exit=$($p.ExitCode) files=$((Get-ChildItem "$out\$theme" -Filter *.png -ErrorAction SilentlyContinue).Count)" | Add-Content "$out\log.txt"
 }
 Get-Process | Where-Object { $_.ProcessName -match 'xray|sing-box|hysteria|zapret-amnezia' } | ForEach-Object { "LEFTOVER $($_.ProcessName)" | Add-Content "$out\log.txt" }
