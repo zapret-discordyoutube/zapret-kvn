@@ -382,7 +382,7 @@ public sealed class Settings : Obs
     /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced.
     public bool AutoSwitch { get => _autoSwitch; set { if (Set(ref _autoSwitch, value)) Raise(nameof(ShowDeadServerRules)); } }
     // The automatic ways the app acts by itself, each with its own switch and numbers (Settings → «Автоматика»; the defaults are what the app always did).
-    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true;
+    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true, _returnToPick = true;
     /// Seconds between two automatic switches of the settled line (the anti-flutter).
     public int CooldownSeconds { get => _cooldown; set => Set(ref _cooldown, Math.Clamp(value, 10, 600)); }
     /// A line connected a moment ago that answers nothing through the tunnel is left at once.
@@ -395,6 +395,8 @@ public sealed class Settings : Obs
     public bool StartFallback { get => _startFallback; set => Set(ref _startFallback, value); }
     public int NaiveStartSeconds { get => _naiveStart; set => Set(ref _naiveStart, Math.Clamp(value, 2, 30)); }
     public int AmneziaStartSeconds { get => _amneziaStart; set => Set(ref _amneziaStart, Math.Clamp(value, 3, 40)); }
+    /// After the app left the person's own server because it failed, it checks that server now and then and goes back to it once it answers (owner 2026-12-11).
+    public bool ReturnToPick { get => _returnToPick; set => Set(ref _returnToPick, value); }
     /// The smart check: a server that is slow under real demand, or whose YouTube cluster is dead, is left for a better one (needs «Менять мёртвый сервер»).
     public bool SmartSwitch { get => _smart; set => Set(ref _smart, value); }
     /// The connected server is measured now and then through its own connection (the ping of the connected server).

@@ -45,4 +45,87 @@ public sealed class LineBook
     }
 
     public bool InBackoff(string id, DateTime now) { lock (_gate) return _book.TryGetValue(id, out var e) && e.Until > now; }
+    /// Until when the line is out (null = it is not).
+    public DateTime? OutUntil(string id, DateTime now) { lock (_gate) return _book.TryGetValue(id, out var e) && e.Until > now ? e.Until : null; }
+}
+
+/// The way back to the person's own server after the app left it because it failed (owner 2026-12-11: «yes, switch back once it works again»). Before this an automatic switch simply became the new
+/// selection: after the 01:10–03:46 NaiveProxy outage of 2026-12-08, 6 of 15 reporting installs were still on the replacement days later (vpnbot), because nothing remembered what the person had chosen.
+/// Pure: the supervisor feeds it what happened and asks whether the pick is due for a check. Only a FAILURE leave arms the return (a speed switch or a new manual choice does not). The pick is checked
+/// rarely and at uneven times, as every check of a server must be (owner 2026-11-19: «check as rarely as possible, randomly»): 3, 5, 10, 20, then every 30 minutes, ±25 %, given up after 24 hours.
+/// A return that fails again within `RelapseWindow` goes on with the same schedule instead of starting over, so a half-dead server is not flapped to every three minutes.
+public sealed class FailbackPlan
+{
+    public static readonly TimeSpan[] Schedule = { TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(30) };
+    public const double Jitter = 0.25;
+    public static readonly TimeSpan GiveUpAfter = TimeSpan.FromHours(24), RelapseWindow = TimeSpan.FromMinutes(10);
+
+    readonly Random _rng;
+    public FailbackPlan(Random? rng = null) { _rng = rng ?? Random.Shared; }
+    /// Tests only: the schedule shrunk by this factor (1 = minutes as written).
+    public double Scale { get; set; } = 1.0;
+
+    /// The server the person chose themselves ("" = none known yet).
+    public string PickId { get; private set; } = "";
+    /// Since when the pick is waited for (the first leave of this episode); null = nothing to return to.
+    public DateTime? Since { get; private set; }
+    /// The server the app moved to by itself while the pick is waited for (a connect to it is not a new choice: the app start or the big button reconnects the line the app chose).
+    public string AwayOn { get; private set; } = "";
+    public int Checks { get; private set; }
+    public DateTime NextAt { get; private set; }
+    DateTime? _returnedAt;
+
+    public bool Pending => Since is not null;
+
+    /// The person connected to a server themselves. Returns whether it is a NEW choice (false: the pick itself, or the line the app moved to while the pick is waited for).
+    public bool PersonConnected(string id)
+    {
+        if (id.Length == 0) return false;
+        if (Pending && id == AwayOn) return false;
+        bool changed = id != PickId; PickId = id; Since = null; AwayOn = ""; Checks = 0; _returnedAt = null; return changed;
+    }
+
+    /// The app left `fromId` because it failed and moved to `toId`. Returns true when this armed (or re-armed) the way back to the pick.
+    public bool LeftFailed(string fromId, string toId, DateTime now)
+    {
+        if (PickId.Length == 0) return false;
+        if (toId == PickId) { Returned(now); return false; }
+        if (Pending) { AwayOn = toId; return false; }   // from one replacement to the next: still waiting for the same pick
+        if (fromId != PickId) return false;
+        bool relapse = _returnedAt is { } back && now - back < RelapseWindow;
+        if (!relapse) { Since = now; Checks = 0; } else { Since = _sinceBeforeReturn ?? now; Checks++; }   // a relapse steps further along the schedule, even when the pick answered its first check
+        AwayOn = toId; _returnedAt = null; NextAt = now + Delay(Checks); return true;
+    }
+    DateTime? _sinceBeforeReturn;
+
+    /// The app moved to `toId` by itself for another reason (a slow server): the pick is reached again if that is where it went.
+    public void MovedBy(string toId, DateTime now) { if (!Pending) return; if (toId == PickId) Returned(now); else AwayOn = toId; }
+
+    /// The connection is on the pick again.
+    public void Returned(DateTime now) { if (!Pending) return; _sinceBeforeReturn = Since; _returnedAt = now; Since = null; AwayOn = ""; }
+
+    /// Time to check the pick (and still worth it).
+    public bool Due(DateTime now) => Pending && now >= NextAt && !Expired(now);
+    public bool Expired(DateTime now) => Pending && now - Since!.Value >= GiveUpAfter;
+
+    /// The pick was checked and did not answer: the next check is further away.
+    public TimeSpan NoAnswer(DateTime now) { Checks++; var wait = Delay(Checks); NextAt = now + wait; return wait; }
+    /// Not checked now (the pick is in its failure back-off, a switch is running): try again at `at`.
+    public void Postpone(DateTime at) { if (at > NextAt) NextAt = at; }
+    /// Nothing to return to any more (the pick left the list, 24 h passed, the person turned it off).
+    public void Stop() { Since = null; AwayOn = ""; Checks = 0; _returnedAt = null; _sinceBeforeReturn = null; }
+
+    public TimeSpan Delay(int checksDone)
+    {
+        var baseWait = Schedule[Math.Min(checksDone, Schedule.Length - 1)];
+        return TimeSpan.FromSeconds(baseWait.TotalSeconds * Scale * (1 + Jitter * (2 * _rng.NextDouble() - 1)));
+    }
+
+    /// The state kept on disk (the app may restart while it waits): the pick, since when it is waited for, and where the app went.
+    public void Restore(string pickId, DateTime? since, string awayOn, DateTime now)
+    {
+        PickId = pickId ?? ""; AwayOn = awayOn ?? ""; Checks = 0; _returnedAt = null; _sinceBeforeReturn = null;
+        Since = PickId.Length > 0 && since is { } s && now - s < GiveUpAfter ? s : null; if (Since is null) AwayOn = "";
+        NextAt = now + Delay(0);
+    }
 }

@@ -4,7 +4,7 @@ namespace Kvn.Services;
 /// What the person switched on and how he tuned it (Settings → «Автоматика»): the main switches, and for each automatic way of leaving a server its own switch and numbers. The defaults are the values the app always had.
 /// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`).
 public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60,
-    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8);
+    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true);
 
 /// What is known about a server's health (filled by the ping service; null = not measured).
 public sealed record ServerHealth(double? PingMs, bool? Alive, double? SpeedMbps);
@@ -26,6 +26,17 @@ public sealed class ConnectionSupervisor : IDisposable
     /// What failed lately (out of the candidate list for 1, 5, then 10 minutes) and the fresh window of the line just connected (owner 2026-11-29, a port of the Python 0.8.143/0.8.144 fast failover).
     readonly LineBook _book = new(); DateTime _freshFrom = DateTime.MinValue, _freshUntil = DateTime.MinValue; int _freshLeaves;
     public LineBook Book => _book;
+    /// The way back to the person's own server after a failure leave (owner 2026-12-11); kept in the library across restarts.
+    readonly FailbackPlan _failback = new();
+    public FailbackPlan Failback => _failback;
+    /// Checks the person's own server from the person's own network (a real request through its native core, outside the tunnel): (answered, what the journal says). Null = no way back.
+    public Func<StoredServer, CancellationToken, Task<(bool Ok, string Detail)>>? ReturnProbe { get; set; }
+    /// How often the way back looks at the clock while a check is pending but not due yet (tests shorten it); while nothing is pending the loop sleeps until a failure leave wakes it.
+    public TimeSpan FailbackPoll { get; set; } = TimeSpan.FromMinutes(1);
+    readonly SemaphoreSlim _failbackWake = new(0, 1);
+    void WakeFailback() { try { if (_failbackWake.CurrentCount == 0) _failbackWake.Release(); } catch (SemaphoreFullException) { } }
+    /// The reason of the switch back, as the toast and the journal show it.
+    public const string ReturnReason = "ваш сервер снова отвечает";
     /// The probe period of a fresh line (the check is looked at often during its first minute); tests shorten it.
     public TimeSpan FreshProbeEvery { get; set; } = TimeSpan.FromSeconds(1.5);
     /// Timings of the loops; tests shorten them.
@@ -44,7 +55,8 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null);
         _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
-        _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token));
+        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
+        _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
     }
 
     public bool Desired => _desired;
@@ -81,7 +93,7 @@ public sealed class ConnectionSupervisor : IDisposable
                         var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
                         Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
-                        Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); server = next; manual = false;
+                        Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); NoteLeftFailed(server, next); server = next; manual = false;
                         break;
                     }
                 }
@@ -131,7 +143,7 @@ public sealed class ConnectionSupervisor : IDisposable
 
     async Task ConnectOnceAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct)
     {
-        if (manual) { ResetCycle(true); _manualHold = true; }
+        if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
         _desired = true; _mode = mode; _lastTarget = server;
         try { await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
         catch { if (NetworkFingerprint.Current().Length == 0) _retryOnNetwork = true; throw; }   // no network at all: try again when it returns
@@ -151,7 +163,7 @@ public sealed class ConnectionSupervisor : IDisposable
         {
             if (mine != Volatile.Read(ref _switchSeq) || mineCts.IsCancellationRequested) throw new OperationCanceledException("выбран другой сервер");   // a later pick took over before this one started
             using var _ = Kvn.Domain.Tracing.Timed("подключение", $"переключение на «{server.Name}»", detailMs: 0, slowMs: 20000);
-            if (manual) { ResetCycle(true); _manualHold = true; }
+            if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
             _desired = true; _mode = mode; _lastTarget = server;
             if (await _conn.TrySwitchAsync(server, mineCts.Token)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
             await _conn.DisconnectAsync(); await ConnectCoreAsync(server, mode, false, mineCts.Token);
@@ -166,7 +178,7 @@ public sealed class ConnectionSupervisor : IDisposable
     async Task ReconnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct)
     {
         await _busy.WaitAsync(ct);
-        try { _desired = true; _mode = mode; _lastTarget = server; await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+        try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
         finally { _busy.Release(); }
     }
 
@@ -239,7 +251,7 @@ public sealed class ConnectionSupervisor : IDisposable
         var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
-        _lib.Select(next.Id); _lastTarget = next;
+        _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
         try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
@@ -253,7 +265,7 @@ public sealed class ConnectionSupervisor : IDisposable
         try
         {
             if (!_desired || _conn.State != LinkState.On) return;
-            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); _lastTarget = target;
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); NoteMoved(target); _lastTarget = target;
             if (await _conn.TrySwitchAsync(target, _cts.Token)) { BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}"); return; }
             await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token); BeginWarmup(target);
         }
@@ -304,6 +316,104 @@ public sealed class ConnectionSupervisor : IDisposable
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    // ---- the way back to the person's own server (owner 2026-12-11) ----
+    void SavePick() { string pick, away; DateTime? since; lock (_failback) { pick = _failback.PickId; since = _failback.Since; away = _failback.AwayOn; } _lib.SetPick(pick, since, away); }
+
+    void NotePersonConnected(StoredServer server)
+    {
+        bool waiting, kept; string pickId; lock (_failback) { waiting = _failback.Pending; _failback.PersonConnected(server.Id); kept = _failback.Pending; pickId = _failback.PickId; }
+        if (kept) Log?.Invoke($"[failback] подключение к «{server.Name}», куда приложение ушло само: возврат на свой сервер ждёт его ответа");
+        else if (waiting && server.Id == pickId) Log?.Invoke($"[failback] «{server.Name}» выбран снова: ждать больше нечего");
+        SavePick();
+    }
+
+    void NoteLeftFailed(StoredServer from, StoredServer to)
+    {
+        bool armed; TimeSpan wait = TimeSpan.Zero; string pickId; lock (_failback) { armed = _failback.LeftFailed(from.Id, to.Id, DateTime.UtcNow); if (armed) wait = _failback.NextAt - DateTime.UtcNow; pickId = _failback.PickId; }
+        if (armed) WakeFailback();
+        if (armed) Log?.Invoke($"[failback] свой сервер «{from.Name}» оставлен из-за сбоя: проверю его примерно через {Math.Max(1, wait.TotalMinutes):0} мин и вернусь, когда ответит");
+        else if (to.Id == pickId) Log?.Invoke($"[failback] соединение снова на своём сервере «{to.Name}»");
+        SavePick();
+    }
+
+    void NoteMoved(StoredServer to) { lock (_failback) _failback.MovedBy(to.Id, DateTime.UtcNow); SavePick(); }
+
+    async Task FailbackLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                TimeSpan? wait; lock (_failback) wait = _failback.Pending ? _failback.NextAt - DateTime.UtcNow : null;
+                if (wait is null) { await _failbackWake.WaitAsync(ct); continue; }   // nothing to return to: no timer at all until a failure leave arms the way back
+                await Task.Delay(wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait > FailbackPoll ? FailbackPoll : wait.Value, ct);
+                try { await FailbackTickAsync(ct); }
+                catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[failback] " + e.GetType().Name + ": " + e.Message); }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// One look at the way back: is the pick due for a check, may it be checked now, and did it answer.
+    async Task FailbackTickAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow; string pickId;
+        lock (_failback)
+        {
+            if (!_failback.Pending) return; pickId = _failback.PickId;
+            if (_failback.Expired(now)) { _failback.Stop(); pickId = ""; }
+        }
+        if (pickId.Length == 0) { SavePick(); Log?.Invoke($"[failback] свой сервер не отвечал {FailbackPlan.GiveUpAfter.TotalHours:0} ч: больше не проверяю, остаюсь на текущем"); return; }
+        StoredServer? pick; lock (_lib.State) pick = _lib.State.Servers.FirstOrDefault(x => x.Id == pickId);
+        if (pick is null) { lock (_failback) _failback.Stop(); SavePick(); Log?.Invoke("[failback] своего сервера больше нет в списке: возвращаться некуда"); return; }
+        if (_lastTarget?.Id == pickId && _conn.State == LinkState.On) { lock (_failback) _failback.Returned(now); SavePick(); return; }
+        bool due; lock (_failback) due = _failback.Due(now); if (!due) return;
+        var s = _settings(); if (!s.ReturnToPick || !s.AutoSwitch || !s.AutoReconnect || ReturnProbe is null) return;   // switched off: the plan waits, nothing is checked
+        if (!_desired || _conn.State != LinkState.On || _busy.CurrentCount == 0) return;   // only while a connection is up and nothing else is switching: no knocking while disconnected
+        if (_book.OutUntil(pickId, now) is { } until) { lock (_failback) _failback.Postpone(until); return; }
+        (bool Ok, string Detail) answer;
+        try { answer = await ReturnProbe(pick, ct); } catch (Exception e) when (e is not OperationCanceledException) { answer = (false, e.GetType().Name); }
+        if (!answer.Ok)
+        {
+            TimeSpan next; int n; lock (_failback) { next = _failback.NoAnswer(DateTime.UtcNow); n = _failback.Checks; }
+            Log?.Invoke($"[failback] «{pick.Name}» пока не отвечает ({answer.Detail}), проверка {n}; следующая примерно через {Math.Max(1, next.TotalMinutes):0} мин"); return;
+        }
+        Log?.Invoke($"[failback] «{pick.Name}» снова отвечает ({answer.Detail}): возвращаюсь");
+        await ReturnToPickAsync(pick);
+    }
+
+    /// The app's check of the pick: one real request through a temporary copy of the pick's own core (outside the tunnel, so it says whether the pick works from the person's network), in the shared probe turn, journaled as a return check.
+    public static Func<StoredServer, CancellationToken, Task<(bool Ok, string Detail)>> DirectReturnProbe(Kvn.Cores.LatencyProbe probe, ProbeGate gate, Func<bool> ipv6First) => async (server, ct) =>
+    {
+        await gate.Turn.WaitAsync(ct);
+        try
+        {
+            gate.Record_(ProbeGate.Kind.Return, server.Server);
+            var r = await probe.ProbeNodeAsync(Kvn.Runtime.PlanNode.From(server.ToImported(), server.Id), ipv6First(), ct);
+            return (r.State == Kvn.Cores.ProbeResult.Ok, r.State == Kvn.Cores.ProbeResult.Ok ? $"{r.PingMs} мс" : r.Reason);
+        }
+        finally { gate.Turn.Release(); }
+    };
+
+    async Task ReturnToPickAsync(StoredServer pick)
+    {
+        try { await _busy.WaitAsync(_cts.Token); } catch (OperationCanceledException) { return; }
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id == pick.Id) return;
+            // the check took seconds: the person may have chosen another server meanwhile (a new pick ends the wait) or be switching right now; their choice wins
+            lock (_failback) if (!_failback.Pending || _failback.PickId != pick.Id) return;
+            if (_switchGate.CurrentCount == 0) { Log?.Invoke("[failback] идёт ручное переключение: возврат отложен до следующей проверки"); return; }
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {ReturnReason} → {pick.Name}"); Switched?.Invoke(pick, ReturnReason);
+            _lib.Select(pick.Id); _lastTarget = pick; lock (_failback) _failback.Returned(DateTime.UtcNow); SavePick();
+            ResetCycle(true); _manualHold = true;   // the person's own choice again: held exactly as when they chose it
+            if (await _conn.TrySwitchAsync(pick, _cts.Token)) { BeginWarmup(pick); Log?.Invoke($"[auto-switch] переключено без перезапуска: {pick.Name}"); return; }
+            await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token); BeginWarmup(pick);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[failback] вернуться не удалось: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); }
+        finally { _busy.Release(); }
     }
 
     // ---- the network changed under a running tunnel ----

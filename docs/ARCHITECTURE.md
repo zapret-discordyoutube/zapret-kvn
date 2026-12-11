@@ -37,6 +37,13 @@ The previous Python app was archived in a branch and then removed from the repos
 - Budgets (measured in CI on win10): window visible < 300 ms after launch; runtime plan for 2000 real nodes < 50 ms (Python: 30 ms);
   server switch UI never blocked > 16 ms; idle CPU ~0 (animations stop when nothing moves).
 - ReadyToRun builds; heavy work (geo data, rule sets) lazy and off the UI thread.
+- The way back to the person's own server (owner 2026-12-11, `FailbackPlan` in `Kvn.Services/LineFailover.cs`, driven by `ConnectionSupervisor`): the server the person connected to themselves is kept
+  apart from the current selection (`LibraryState.PickedServerId`). Only a FAILURE leave of it (start fallback, a silent fresh line, a dead line, a core drop) arms the return; a speed switch or another
+  manual choice does not, and reconnecting the line the app moved to (app start, the big button) keeps the wait. The pick is checked from the person's own network by one real request through a
+  temporary copy of its own core (`DirectReturnProbe`, outside the tunnel, in the shared probe turn, journaled as `ProbeGate.Kind.Return`), never while it is in its failure back-off and only while a
+  connection is up: 3, 5, 10, 20, then every 30 minutes, ±25 %, given up after 24 hours; the first answer switches back (toast «Ваш сервер … снова отвечает»), and a return that fails again within
+  10 minutes goes on with the schedule instead of starting over. Switch: Settings → «Автоматика» → «Возвращаться на свой сервер» (on by default). Proof: `FailbackPlanTests` (the real 2026-12-08
+  outage timeline: back two minutes after the server answered, eight checks in 2 h 38 min) and `SupervisorTests.The_persons_own_line_left_for_a_failure_is_returned_to_once_it_answers_again` (real cores and keys).
 
 ## Process and privilege model
 

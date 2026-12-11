@@ -10,7 +10,7 @@ namespace Kvn.Services;
 /// server is measured through its own connection; another server only on a button, one at a time, with a random pause between servers of a sweep; every probe is journaled.
 public sealed class ProbeGate
 {
-    public enum Kind { Sweep, User, Current, Candidate }
+    public enum Kind { Sweep, User, Current, Candidate, Return }
     public sealed record Record(Kind Kind, string Target, DateTime At);
     /// The pause between servers of one "ping all" pass: separate connections on the wire, not a fan.
     public static readonly (double Low, double High) SweepPauseSeconds = (10.0, 20.0);

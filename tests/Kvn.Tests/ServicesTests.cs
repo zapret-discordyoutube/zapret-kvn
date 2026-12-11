@@ -321,6 +321,82 @@ public class SupervisorTests
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"silent fresh line left after {clock.Elapsed.TotalSeconds:0.0} s\n"); await sup.DisconnectAsync();
     }
 
+    /// The person's own line that fails and later works again: a listener that first holds every connection without a byte (the line is silent) and, once `Forward` is set, pipes new
+    /// connections to the REAL server of the same real link (the line answers again). Only the line's address is this listener; the keys, the cores and the server are real.
+    sealed class RecoveringListener : IDisposable
+    {
+        readonly System.Net.Sockets.TcpListener _l = new(System.Net.IPAddress.Loopback, 0); readonly List<IDisposable> _held = new(); readonly CancellationTokenSource _cts = new(); readonly string _host; readonly int _port;
+        public volatile bool Forward; public int Forwarded;
+        public int Port => ((System.Net.IPEndPoint)_l.LocalEndpoint).Port;
+        public RecoveringListener(string host, int port)
+        {
+            _host = host; _port = port; _l.Start();
+            _ = Task.Run(async () => { try { while (!_cts.IsCancellationRequested) { var c = await _l.AcceptTcpClientAsync(_cts.Token); lock (_held) _held.Add(c); if (Forward) _ = PipeAsync(c); } } catch (Exception) { } });
+        }
+        async Task PipeAsync(System.Net.Sockets.TcpClient inbound)
+        {
+            try
+            {
+                var outbound = new System.Net.Sockets.TcpClient(); lock (_held) _held.Add(outbound); await outbound.ConnectAsync(_host, _port, _cts.Token); Interlocked.Increment(ref Forwarded);
+                var a = inbound.GetStream(); var b = outbound.GetStream();
+                await Task.WhenAny(a.CopyToAsync(b, _cts.Token), b.CopyToAsync(a, _cts.Token));
+            }
+            catch (Exception) { }
+            finally { inbound.Dispose(); }
+        }
+        public void Dispose() { _cts.Cancel(); _l.Stop(); lock (_held) foreach (var c in _held) c.Dispose(); }
+    }
+
+    /// Owner 2026-12-11: after the app left the person's own server because it failed, it goes back once that server answers. The whole path on real cores: the click on the pick, the silent pick
+    /// left within seconds, the checks of the pick from outside the tunnel (a temporary copy of its own core) while it stays silent, the pick answering again and the app returning to it by itself.
+    /// The schedule (3, 5, 10 … minutes) runs in seconds here (`Scale`); the 1-minute failure back-off of the pick is the real one.
+    [RealCoreFact]
+    public async Task The_persons_own_line_left_for_a_failure_is_returned_to_once_it_answers_again()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-fb-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = await RealLibraryAsync(paths.StateFile); var real = lib.State.Servers.First(s => s.Scheme == "vless");
+        using var line = new RecoveringListener(real.Server, real.Port); var pickLink = System.Text.RegularExpressions.Regex.Replace(real.Link, @"@[^:/?#]+:\d+", $"@127.0.0.1:{line.Port}"); Assert.NotEqual(real.Link, pickLink);
+        var pick = lib.AddLink(pickLink);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        var probe = new LatencyProbe(new CoreBundle(paths.CoreDirectory), Path.Combine(d, "speedtest"), svc.Dns); var gate = new ProbeGate();
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5), FailbackPoll = TimeSpan.FromSeconds(1), ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => false) };
+        sup.Failback.Scale = 1.0 / 60;   // the minutes of the schedule become seconds
+        var log = new List<string>(); sup.Log += l => { lock (log) log.Add(DateTime.UtcNow.ToString("HH:mm:ss") + " " + l); };
+        var switched = new List<string>(); sup.Switched += (s, why) => { lock (switched) switched.Add(s.Id + " | " + why); };
+        string Lines() { lock (log) return string.Join(" | ", log); }
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(300));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await sup.ConnectAsync(pick, TunnelMode.Proxy, ct: cts.Token);   // the person's own click on their server
+        Assert.Equal(pick.Id, lib.State.PickedServerId);
+        // 1. the pick is silent: left for another line, and the way back is armed and kept on disk
+        while (clock.Elapsed < TimeSpan.FromSeconds(60) && !(svc.State == LinkState.On && svc.Current?.Id != pick.Id)) await Task.Delay(300, cts.Token);
+        Assert.True(svc.State == LinkState.On && svc.Current?.Id != pick.Id, "the silent pick was not left: " + Lines());
+        var left = clock.Elapsed; var away = svc.Current!.Id;
+        Assert.True(sup.Failback.Pending, Lines()); Assert.Equal(pick.Id, sup.Failback.PickId); Assert.Equal(away, sup.Failback.AwayOn);
+        Assert.Equal(pick.Id, lib.State.PickedServerId); Assert.NotNull(lib.State.PickLeftAt); Assert.Equal(away, lib.State.PickAwayOn); Assert.Equal(away, lib.State.SelectedServerId);
+        // 2. while it stays silent the app checks it and stays where it is (the first check waits for the pick's real 1-minute failure back-off)
+        while (clock.Elapsed < TimeSpan.FromSeconds(150) && !Lines().Contains("пока не отвечает")) await Task.Delay(500, cts.Token);
+        Assert.Contains("пока не отвечает", Lines()); Assert.Equal(away, svc.Current?.Id); Assert.True(sup.Failback.Pending);
+        var noAnswerAt = clock.Elapsed;
+        // 3. the pick answers again: the app goes back to it by itself, says why, and the wait is over
+        line.Forward = true; var answering = clock.Elapsed;
+        while (clock.Elapsed < answering + TimeSpan.FromSeconds(60) && !(svc.State == LinkState.On && svc.Current?.Id == pick.Id)) await Task.Delay(300, cts.Token);
+        Assert.True(svc.State == LinkState.On && svc.Current?.Id == pick.Id, "the app did not return to the pick: " + Lines());
+        var back = clock.Elapsed;
+        lock (switched) Assert.Contains(switched, x => x == pick.Id + " | " + ConnectionSupervisor.ReturnReason);
+        Assert.False(sup.Failback.Pending); Assert.Null(lib.State.PickLeftAt); Assert.Equal(pick.Id, lib.State.SelectedServerId); Assert.Equal(pick.Id, lib.State.PickedServerId);
+        Assert.Contains(gate.Journal(), r => r.Kind == ProbeGate.Kind.Return);
+        Assert.True(line.Forwarded > 0);
+        // the returned line carries traffic (it stays after its fresh window too)
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
+        await Task.Delay(TimeSpan.FromSeconds(12), cts.Token); Assert.Equal(pick.Id, svc.Current?.Id);
+        int checks = gate.Journal().Count(r => r.Kind == ProbeGate.Kind.Return);
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"failback: pick left after {left.TotalSeconds:0.0} s, first no-answer check at {noAnswerAt.TotalSeconds:0.0} s, line answering from {answering.TotalSeconds:0.0} s, back on the pick at {back.TotalSeconds:0.0} s ({(back - answering).TotalSeconds:0.0} s later), {checks} return checks\n");
+        await sup.DisconnectAsync();
+    }
+
     [RealCoreFact]
     public async Task A_connect_that_fails_goes_on_with_another_line_at_most_three_lines_per_click()
     {

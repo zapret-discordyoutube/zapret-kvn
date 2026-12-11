@@ -85,6 +85,11 @@ public sealed class LibraryState
     public List<StoredSubscription> Subscriptions { get; set; } = new();
     public List<StoredServer> Servers { get; set; } = new();
     public string SelectedServerId { get; set; } = "";
+    /// The server the person chose themselves; an automatic switch changes only `SelectedServerId` (owner 2026-12-11: return to it once it works again, see `FailbackPlan`).
+    public string PickedServerId { get; set; } = "";
+    /// Since when the app waits to return to the pick (UTC; null = not waiting) and the server it moved to meanwhile.
+    public DateTime? PickLeftAt { get; set; }
+    public string PickAwayOn { get; set; } = "";
 }
 
 public sealed record UpdateOutcome(string SubscriptionId, bool Success, string Message, int Added = 0, int Updated = 0, int Removed = 0, int Skipped = 0, IReadOnlyList<string>? Warnings = null, bool NotModified = false, bool ReconnectRequired = false);
@@ -292,6 +297,8 @@ public sealed class Library
     public void SetFavorite(string id, bool on) { lock (_gate) { var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return; s.Favorite = on; } Save(); }
     public void Rename(string id, string name) { lock (_gate) { var s = State.Servers.FirstOrDefault(x => x.Id == id); if (s is null) return; s.Name = string.IsNullOrWhiteSpace(name) ? s.ProviderName : name.Trim(); } Save(); }
     public void Select(string id) { lock (_gate) State.SelectedServerId = id; Save(); }
+    /// The way back to the person's own server, kept across restarts.
+    public void SetPick(string pickId, DateTime? leftAt, string awayOn) { lock (_gate) { if (State.PickedServerId == pickId && State.PickLeftAt == leftAt && State.PickAwayOn == awayOn) return; State.PickedServerId = pickId; State.PickLeftAt = leftAt; State.PickAwayOn = awayOn; } Save(); }
     public StoredServer? Selected { get { lock (_gate) return State.Servers.FirstOrDefault(s => s.Id == State.SelectedServerId); } }
     /// Settings of a subscription the user may change (profile, interval, auto-update, HWID).
     public void Edit(string id, Action<StoredSubscription> change) { lock (_gate) { var s = State.Subscriptions.FirstOrDefault(x => x.Id == id); if (s is null) return; change(s); } Save(); }
