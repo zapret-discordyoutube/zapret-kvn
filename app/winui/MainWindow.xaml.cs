@@ -650,6 +650,18 @@ public sealed partial class MainWindow : Window
             Open("settings/general"); await Task.Delay(1500); { var sv = FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 0, null, true); await Task.Delay(700); } await Save(Path.Combine(dir, $"{theme}-settings-code.png"));   // the install code row (diagnostics, 2026-12-07)
             return;
         }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_CHARTS") == "1")
+        {   /* the traffic charts (2026-12-13) drawn from the traffic history of the shot data folder (a real history copied in by tools/win10_charts_shots.ps1),
+               plus the «Куда ходит» copy button and the flags of the History sessions. Pointer hover cannot be simulated here: the hover card is shown by the e2e note instead. */
+            _vm.History.PeriodIndex = 1; Open("history"); await Task.Delay(2500); await Save(Path.Combine(dir, $"{theme}-history-top.png"));
+            await ShowTextOnPage("Трафик по дням"); await Task.Delay(600); await Save(Path.Combine(dir, $"{theme}-history-charts.png"));
+            await ShowTextOnPage("Сессии"); await Task.Delay(600); await Save(Path.Combine(dir, $"{theme}-history-sessions.png"));
+            Open("programs"); await Task.Delay(800); _vm.Programs.PeriodIndex = 3; _vm.Programs.Refresh();
+            for (int i = 0; i < 48 && _vm.Programs.Items.Count == 0; i++) await Task.Delay(250);
+            File.AppendAllText(Path.Combine(dir, "charts.log"), $"programs items={_vm.Programs.Items.Count}\n");
+            if (_vm.Programs.Items.FirstOrDefault() is { } top) { top.Expanded = true; await Task.Delay(2500); await Save(Path.Combine(dir, $"{theme}-programs-details.png")); top.Expanded = false; }
+            Environment.Exit(0);
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_DIAG") == "1")
         {   /* the whole cycle of the diagnostics upload (docs/design/diagnostics-upload.md): a real built app presses «Отправить диагностику» against the live intake; the code it shows must
                be found by the admin lookup. Real journal lines are written first, so the upload carries a real tail. */

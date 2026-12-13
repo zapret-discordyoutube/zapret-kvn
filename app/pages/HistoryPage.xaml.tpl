@@ -1,4 +1,4 @@
-<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
     <PageHeader Title="История" Sub="Трафик по сессиям, дням и программам">
       <ComboBox ItemsSource="{Binding History.Periods}" SelectedIndex="{Binding History.PeriodIndex, Mode=TwoWay}" Width="150"/>
@@ -11,6 +11,22 @@
         <StackPanel><TextBlock Text="Сессий" Style="{StaticResource Muted}"/><TextBlock Text="{Binding History.SessionCount}" FontSize="24" FontWeight="SemiBold"/></StackPanel>
       </StackPanel>
     </Border>
+    <StackPanel Visibility="{Vis History.HasCharts}">
+      <Grid ColumnSpacing="12" Margin="0,0,0,12">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Самый загруженный день" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding History.PeakDayText}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Чаще всего" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding History.PeakHourText}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Больше всего трафика" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding History.TopProgramText}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="3" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Через VPN" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding History.VpnShareText}" FontSize="16" FontWeight="SemiBold"/></StackPanel></Border>
+      </Grid>
+      <TextBlock Text="Трафик по дням" Style="{StaticResource Section}" Margin="2,0,0,8"/>
+      <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,18"><ctl:DayBarsChart Bars="{Binding History.DayBars}"/></Border>
+      <Grid ColumnSpacing="18" Margin="0,0,0,18">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <StackPanel><TextBlock Text="Когда больше всего (по часам недели)" Style="{StaticResource Section}" Margin="2,0,0,8"/><Border Style="{StaticResource Card}" Padding="18,14"><ctl:WeekHeatChart Map="{Binding History.Heat}"/></Border></StackPanel>
+        <StackPanel Grid.Column="1"><TextBlock Text="Программы за период" Style="{StaticResource Section}" Margin="2,0,0,8"/><Border Style="{StaticResource Card}" Padding="18,14"><ctl:ProgramBarsChart Bars="{Binding History.ProgramBars}"/></Border></StackPanel>
+      </Grid>
+    </StackPanel>
     <TextBlock Text="Сейчас" Style="{StaticResource Section}" Margin="2,0,0,8"/>
     <Border Style="{StaticResource Card}" Padding="18,10" Margin="0,0,0,18">
       <StackPanel>
@@ -33,7 +49,7 @@
       <ItemsControl ItemsSource="{Binding History.Sessions}">
         <ItemsControl.ItemTemplate><DataTemplate>
           <Grid Height="36"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="*" MinWidth="120"/><ColumnDefinition Width="140"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*" MinWidth="120"/></Grid.ColumnDefinitions>
-            <TextBlock Text="{Binding Date}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Node}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Date}" VerticalAlignment="Center"/><Grid Grid.Column="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="0,0,12,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="22" Height="15" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Visibility="{Vis HasFlag}" VerticalAlignment="Center"><Image Source="{Brush FlagImage Country}" Stretch="UniformToFill"/></Border><TextBlock Grid.Column="1" Text="{Binding NodeText}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Grid>
             <TextBlock Grid.Column="2" Text="{Binding Mode}" Style="{StaticResource Muted}" VerticalAlignment="Center"/><TextBlock Grid.Column="3" Text="{Binding Duration}" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="4" Text="{Binding Down}" VerticalAlignment="Center" Foreground="#2EC27E"/><TextBlock Grid.Column="5" Text="{Binding Up}" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="6" Text="{Binding Programs}" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -41,7 +57,7 @@
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl></StackPanel>
     </Border>
-    <TextBlock Text="Трафик по дням" Style="{StaticResource Section}" Margin="2,0,0,8"/>
+    <TextBlock Text="Таблица по дням" Style="{StaticResource Section}" Margin="2,0,0,8"/>
     <Border Style="{StaticResource Card}" Padding="18,8" Margin="0,0,0,18">
       <StackPanel><TextBlock Text="Пока нет записей" Style="{StaticResource Muted}" Visibility="{Vis History.NoDays}" Margin="0,4"/>
       <ItemsControl ItemsSource="{Binding History.Days}">

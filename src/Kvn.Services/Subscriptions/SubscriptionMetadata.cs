@@ -5,7 +5,7 @@ using Kvn.Import;
 namespace Kvn.Services;
 
 /// What the answer says about the subscription itself (not about its servers): title, traffic, expiry, update interval, move, support pages.
-public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHours, long Upload, long Download, long Total, long Expire, string WebPageUrl, string SupportUrl, string MovedPermanentlyTo)
+public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHours, long Upload, long Download, long Total, long Expire, string WebPageUrl, string SupportUrl, string MovedPermanentlyTo, string Announce = "", string FallbackUrl = "")
 {
     public long Used => Math.Max(0, Upload) + Math.Max(0, Download);
     public DateTime? ExpiresAt => Expire > 0 ? DateTimeOffset.FromUnixTimeSeconds(Expire).LocalDateTime : null;
@@ -32,7 +32,42 @@ public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHou
         }
         int? interval = int.TryParse(H("profile-update-interval"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours) && hours > 0 ? hours : null;
         return new SubscriptionMetadata(ProfileTitle(headers, sourceUrl), interval, values.GetValueOrDefault("upload"), values.GetValueOrDefault("download"), values.TryGetValue("total", out var total) ? total : values.GetValueOrDefault("totl"), values.GetValueOrDefault("expire"),
-            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), SafeHttpUrl(H("moved-permanently-to")));
+            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), MovedTo(headers, sourceUrl), AnnounceText(H("announce")), OtherHttps(H("fallback-url"), sourceUrl));
+    }
+
+    /// Where the subscription moved (the Happ standard `new-url` / `new-domain`, and our older `moved-permanently-to`): an https link other than
+    /// the current one, or "" (owner 2026-12-13: the app switches by itself, the old link stays as a backup).
+    static string MovedTo(IReadOnlyDictionary<string, string> headers, string sourceUrl)
+    {
+        string H(string k) => headers.TryGetValue(k, out var v) ? v : "";
+        var full = OtherHttps(H("new-url"), sourceUrl); if (full.Length > 0) return full;
+        full = OtherHttps(H("moved-permanently-to"), sourceUrl); if (full.Length > 0) return full;
+        var domain = H("new-domain").Trim(); if (domain.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) domain = domain[8..]; domain = domain.TrimEnd('/');
+        if (domain.Length == 0 || !Uri.TryCreate(sourceUrl, UriKind.Absolute, out var cur)) return "";
+        var hostPart = domain.Split(':')[0]; int port = domain.Contains(':') && int.TryParse(domain[(domain.IndexOf(':') + 1)..], out var p) ? p : -1;
+        if (hostPart.Length == 0 || !hostPart.All(c => char.IsLetterOrDigit(c) || c is '.' or '-')) return "";
+        // Built as text so an already encoded path keeps its `%XX` as it is.
+        var rebuilt = "https://" + (cur.UserInfo.Length > 0 ? cur.UserInfo + "@" : "") + hostPart + (port > 0 ? ":" + port : "") + cur.AbsolutePath + cur.Query;
+        return OtherHttps(rebuilt, sourceUrl);
+    }
+
+    static string OtherHttps(string value, string sourceUrl)
+    {
+        var t = (value ?? "").Trim(); if (!Uri.TryCreate(t, UriKind.Absolute, out var u) || u.Scheme != "https" || u.Host.Length == 0) return "";
+        return string.Equals(t.TrimEnd('/'), (sourceUrl ?? "").Split('#')[0].TrimEnd('/'), StringComparison.Ordinal) ? "" : t;
+    }
+
+    /// The provider's notice: `base64:` or plain text, one line, at most 200 characters (the limit Happ shows).
+    static string AnnounceText(string raw)
+    {
+        var t = (raw ?? "").Trim(); if (t.Length == 0) return "";
+        if (t.StartsWith("base64:", StringComparison.OrdinalIgnoreCase))
+        {
+            try { var enc = t[7..].Trim().Replace('-', '+').Replace('_', '/'); enc += new string('=', (4 - enc.Length % 4) % 4); t = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(enc)); }
+            catch (Exception e) when (e is FormatException or DecoderFallbackException) { return ""; }
+        }
+        t = Regex.Replace(t, @"\s+", " ").Trim();
+        return t.Length > 200 ? t[..199].TrimEnd() + "…" : t;
     }
 
     static string SafeHttpUrl(string value) { var t = (value ?? "").Trim(); var u = UrlSplit.Parse(t); return u.Scheme is "http" or "https" && u.Hostname is not null ? t : ""; }

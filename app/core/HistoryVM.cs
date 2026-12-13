@@ -7,6 +7,11 @@ public sealed class SessionRow
 {
     public string Date { get; init; } = "";
     public string Node { get; init; } = "";
+    /// The country of the server from the flag emoji at the start of its name ("🇳🇱 Hipnil" → "nl"): Windows draws such a flag as the
+    /// letters «NL», so the row shows the bundled flag picture instead and the name without the emoji (user report 2026-12-13).
+    public string Country => ServerMapper.Country(Node) is { Length: 2 } cc ? cc : "";
+    public bool HasFlag => Country.Length == 2 && Flags.File(Country) != null;
+    public string NodeText => Country.Length == 2 ? Node.TrimStart()[4..].TrimStart() : Node;
     public string Mode { get; init; } = "";
     public string Duration { get; init; } = "";
     public string Down { get; init; } = "";
@@ -82,12 +87,40 @@ public sealed class HistoryVM : Obs
         Task.Run(() => Build(days)).ContinueWith(t => { if (t.IsCompletedSuccessfully) _post(() => { if (generation == _refreshGeneration) Apply(t.Result); }); }, TaskScheduler.Default);
     }
 
-    sealed record Built(string Down, string Up, string Count, List<SessionRow> Sessions, List<DayRow> Days, List<ProgramRow> Programs);
+    sealed record Built(string Down, string Up, string Count, List<SessionRow> Sessions, List<DayRow> Days, List<ProgramRow> Programs, Charts Charts);
+
+    /// The charts of the page and their one-line answers (user request 2026-12-13: «where the most is, where the peaks are»).
+    public sealed record Charts(List<DayBar> Days, HeatMap Heat, List<ProgramBar> Programs, string PeakDay, string PeakHour, string TopProgram, string VpnShare);
+    Charts _charts = new(new(), new HeatMap(new long[7, 24]), new(), "", "", "", "");
+    public object DayBars => _charts.Days; public object Heat => _charts.Heat; public object ProgramBars => _charts.Programs;
+    public string PeakDayText => _charts.PeakDay; public string PeakHourText => _charts.PeakHour; public string TopProgramText => _charts.TopProgram; public string VpnShareText => _charts.VpnShare;
+    public bool HasCharts => _charts.Days.Any(d => d.Total > 0);
+
+    static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
+    static readonly string[] WeekdayNames = { "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье" };
+
+    /// Builds the charts from the sessions of the period; the day range starts at the first session when the period reaches further back.
+    public static Charts BuildCharts(IReadOnlyList<TrafficSession> sessions, int days, DateTimeOffset now)
+    {
+        var today = now.ToLocalTime().Date; var from = today.AddDays(-(days - 1));
+        var firstSession = sessions.Select(s => DateTimeOffset.TryParse(s.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t.ToLocalTime().Date : today).DefaultIfEmpty(today).Min();
+        if (firstSession > from) from = firstSession;
+        if ((today - from).TotalDays < 6) from = today.AddDays(-6);   // at least a week of calendar, so a fresh install still shows a rhythm
+        var dayBars = TrafficCharts.Days(sessions, from, today, now); var heat = TrafficCharts.Heat(sessions, now); var programs = TrafficCharts.Programs(sessions);
+        string peakDay = "", peakHour = "", top = "", vpn = "";
+        var best = dayBars.OrderByDescending(d => d.Total).FirstOrDefault();
+        if (best is { Total: > 0 }) peakDay = $"{best.Day.ToString("d MMMM", Ru)} — {ProgramsVM.FormatBytes(best.Total)}";
+        long max = 0; int bd = -1, bh = -1; for (int d = 0; d < 7; d++) for (int h = 0; h < 24; h++) if (heat.Cells[d, h] > max) { max = heat.Cells[d, h]; bd = d; bh = h; }
+        if (bd >= 0) peakHour = $"{WeekdayNames[bd]}, {bh:00}–{(bh + 1) % 24:00} ч";
+        long all = programs.Sum(p => p.Total);
+        if (all > 0) { var p0 = programs[0]; top = $"{p0.Exe} — {Math.Round(100.0 * p0.Total / all)} %"; vpn = $"{Math.Round(100.0 * programs.Sum(p => p.Vpn) / all)} %"; }
+        return new Charts(dayBars, heat, programs, peakDay, peakHour, top, vpn);
+    }
 
     void Apply(Built b)
     {
-        TotalDown = b.Down; TotalUp = b.Up; SessionCount = b.Count; Sessions = new(b.Sessions); Days = new(b.Days); Programs = new(b.Programs);
-        Raise(nameof(NoSessions), nameof(NoDays), nameof(NoPrograms));
+        TotalDown = b.Down; TotalUp = b.Up; SessionCount = b.Count; Sessions = new(b.Sessions); Days = new(b.Days); Programs = new(b.Programs); _charts = b.Charts;
+        Raise(nameof(NoSessions), nameof(NoDays), nameof(NoPrograms), nameof(DayBars), nameof(Heat), nameof(ProgramBars), nameof(PeakDayText), nameof(PeakHourText), nameof(TopProgramText), nameof(VpnShareText), nameof(HasCharts));
     }
 
     Built Build(int days)
@@ -101,7 +134,7 @@ public sealed class HistoryVM : Obs
         }
         var dayRows = new List<DayRow>(); foreach (var (date, t) in _history.DailyTotals(days).OrderByDescending(kv => kv.Key, StringComparer.Ordinal)) dayRows.Add(new DayRow { Date = date, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload) });
         var programRows = new List<ProgramRow>(); foreach (var (exe, t) in _history.ProcessTotals(days).OrderByDescending(kv => kv.Value.Download)) programRows.Add(new ProgramRow { Name = exe, Down = FormatBytes(t.Download), Up = FormatBytes(t.Upload), Route = RouteText(t.Route), RouteKind = RouteKind(t.Route) });
-        return new Built(FormatBytes(sessions.Sum(s => s.TotalDownload)), FormatBytes(sessions.Sum(s => s.TotalUpload)), sessions.Count.ToString(), rows, dayRows, programRows);
+        return new Built(FormatBytes(sessions.Sum(s => s.TotalDownload)), FormatBytes(sessions.Sum(s => s.TotalUpload)), sessions.Count.ToString(), rows, dayRows, programRows, BuildCharts(sessions, days, DateTimeOffset.Now));
     }
 
     /// The programs of the running session, every two seconds; an empty list when the tunnel is off.

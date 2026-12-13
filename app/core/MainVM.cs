@@ -82,7 +82,7 @@ public sealed partial class MainVM : Obs
         _conn.LocalProxyAllowUdp = () => Cfg.ProxyAuthAllowUdp;
         _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
         // The history of traffic: sessions with the traffic of every program, and totals per day.
-        _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist || Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 }) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post); Programs = new ProgramsVM(_historyStore, _post);
         _conn.ProcessStats += snaps => { if (WindowVisible) _post(() => History.SetLive(snaps)); Programs.OnLive(snaps); };   // the history page's «Сейчас» rows are rebuilt only for a visible window
         // WARP entry: the account comes with the subscription headers; probes refuse to knock on a server directly while the hop is on.
@@ -146,6 +146,7 @@ public sealed partial class MainVM : Obs
         // The routing pages edit the user's own sing-box JSON; a running connection restarts to take a change.
         var routingConfig = new RoutingConfig(_paths); Routing = new RoutingVM(routingConfig, _paths, () => Dialogs, t => ShowToast(t), Log, _post);
         Programs.RouteProgram = (exe, title, vpn) => Routing.AddProgramRuleAsync(exe, title, vpn);
+        Programs.CopyHost = host => { CopyRequested?.Invoke(host); ShowToast("Скопировано: " + host); };
         Programs.RevealFile = path => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowToast("Не удалось открыть папку: " + e.Message); } };
         Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
         Structure = new StructureVM(routingConfig, () => Dialogs, t => ShowToast(t), LoadSchema);

@@ -11,6 +11,9 @@ public sealed class ProgramHost
     /// The share of the program's busiest site, 0..1 (the bar under the name).
     public double Share { get; init; }
     public double BarWidth => Math.Max(2, Share * 160);
+    /// Copies the site's name (a click on it, or the copy button at the end of its line; user request 2026-12-13).
+    public Action<string>? OnCopy { get; init; }
+    public Cmd CopyCmd => new(() => OnCopy?.Invoke(Host));
 }
 
 /// One program of the «Программы» page and of the dashboard block: who it is (file, real name, icon by its path), how its traffic went, how fast it moves now, its share and its busiest sites.
@@ -47,12 +50,19 @@ public sealed class ProgramItem : Obs
     public string Connections { get => _conns; set => Set(ref _conns, value); }
     /// Has open connections now.
     public bool Live { get => _live; set => Set(ref _live, value); }
-    public bool Expanded { get => _expanded; set { if (Set(ref _expanded, value)) Raise(nameof(Collapsed)); } }
+    public bool Expanded { get => _expanded; set { if (Set(ref _expanded, value)) { Raise(nameof(Collapsed)); if (value) OnExpand?.Invoke(this); } } }
+    object? _dayBars; string _peak = "";
+    /// The program's traffic by day, stacked by route (the chart in its details; user request 2026-12-13), filled when the row opens.
+    public object? DayBars { get => _dayBars; set { if (Set(ref _dayBars, value)) Raise(nameof(HasDayBars)); } }
+    public bool HasDayBars => _dayBars is IReadOnlyList<DayBar> d && d.Any(x => x.Total > 0);
+    /// «Пик: 12 декабря — 205,7 МБ · чаще всего вечером, 21–22 ч».
+    public string PeakText { get => _peak; set => Set(ref _peak, value); }
+    internal Action<ProgramItem>? OnExpand;
     public bool Collapsed => !_expanded;
     public ObservableCollection<ProgramHost> Hosts { get; } = new();
     public bool HasHosts => Hosts.Count > 0;
     public Cmd ToggleCmd => new(() => Expanded = !Expanded);
-    internal Func<ProgramItem, bool, Task>? OnRoute; internal Action<string>? OnReveal;
+    internal Func<ProgramItem, bool, Task>? OnRoute; internal Action<string>? OnReveal; internal Action<string>? OnCopyHost;
     public Cmd VpnCmd => Cmd.Async(() => OnRoute?.Invoke(this, true) ?? Task.CompletedTask);
     public Cmd DirectCmd => Cmd.Async(() => OnRoute?.Invoke(this, false) ?? Task.CompletedTask);
     public Cmd RevealCmd => new(() => { if (Path.Length > 0) OnReveal?.Invoke(Path); });
@@ -62,7 +72,7 @@ public sealed class ProgramItem : Obs
     {
         if (hosts.Count == Hosts.Count && hosts.Select(h => h.Host).SequenceEqual(Hosts.Select(h => h.Host)) && !_expanded) return;   // a closed row needs only the order of its sites
         long top = hosts.Count > 0 ? Math.Max(1, hosts[0].Bytes) : 1; Hosts.Clear();
-        foreach (var (h, b) in hosts) Hosts.Add(new ProgramHost { Host = h, Bytes = ProgramsVM.FormatBytes(b), Share = (double)b / top });
+        foreach (var (h, b) in hosts) Hosts.Add(new ProgramHost { Host = h, Bytes = ProgramsVM.FormatBytes(b), Share = (double)b / top, OnCopy = OnCopyHost });
         Raise(nameof(HasHosts));
     }
 }
@@ -94,8 +104,25 @@ public sealed class ProgramsVM : Obs
     public string SummaryText { get => _summary; private set => Set(ref _summary, value); }
 
     public ProgramsVM(TrafficHistory history, Action<Action> post) { _history = history; _post = post; }
+
+    /// The chart of one program: its days over the page's period (at least two weeks, so one day is not a lone bar) and its busiest hour, built off the window thread.
+    void LoadCharts(ProgramItem item)
+    {
+        int days = Math.Max(14, Math.Min(PeriodDays[_period], 90)); var exe = item.Exe;
+        Task.Run(() =>
+        {
+            var now = DateTimeOffset.Now; var sessions = _history.Sessions(days); var today = now.ToLocalTime().Date;
+            var bars = TrafficCharts.Days(sessions, today.AddDays(-(days - 1)), today, now, exe); var heat = TrafficCharts.Heat(sessions, now, exe);
+            var best = bars.OrderByDescending(b => b.Total).FirstOrDefault(); long max = 0; int bh = -1; long[] byHour = new long[24];
+            for (int d = 0; d < 7; d++) for (int h = 0; h < 24; h++) byHour[h] += heat.Cells[d, h];
+            for (int h = 0; h < 24; h++) if (byHour[h] > max) { max = byHour[h]; bh = h; }
+            var ru = CultureInfo.GetCultureInfo("ru-RU");
+            var peak = best is { Total: > 0 } ? $"Пик: {best.Day.ToString("d MMMM", ru)} — {FormatBytes(best.Total)}" + (bh >= 0 ? $" · чаще всего {bh:00}–{(bh + 1) % 24:00} ч" : "") : "";
+            return (bars, peak);
+        }).ContinueWith(t => { if (t.IsCompletedSuccessfully) _post(() => { item.DayBars = t.Result.bars; item.PeakText = t.Result.peak; }); }, TaskScheduler.Default);
+    }
     /// What a row's buttons do (set by the main view model: the routing rule, the file in Explorer).
-    public Func<string, string, bool, Task>? RouteProgram { get; set; } public Action<string>? RevealFile { get; set; }
+    public Func<string, string, bool, Task>? RouteProgram { get; set; } public Action<string>? RevealFile { get; set; } public Action<string>? CopyHost { get; set; }
 
     public int PeriodIndex { get => _period; set { if (Set(ref _period, Math.Clamp(value, 0, PeriodNames.Length - 1))) { Raise(nameof(IsLivePeriod), nameof(EmptyText), nameof(FourthColumn)); Items.Clear(); Refresh(); } } }
     public int SortIndex { get => _sort; set { if (Set(ref _sort, Math.Clamp(value, 0, SortNames.Length - 1))) Refresh(); } }
@@ -165,7 +192,7 @@ public sealed class ProgramsVM : Obs
         var wanted = new List<ProgramItem>(rows.Count);
         foreach (var r in rows)
         {
-            if (!byKey.TryGetValue(r.Exe, out var item)) item = new ProgramItem { Key = r.Exe, Exe = r.Exe, OnRoute = (it, vpn) => RouteProgram?.Invoke(it.Exe, it.Title, vpn) ?? Task.CompletedTask, OnReveal = p => RevealFile?.Invoke(p) };
+            if (!byKey.TryGetValue(r.Exe, out var item)) item = new ProgramItem { Key = r.Exe, Exe = r.Exe, OnRoute = (it, vpn) => RouteProgram?.Invoke(it.Exe, it.Title, vpn) ?? Task.CompletedTask, OnReveal = p => RevealFile?.Invoke(p), OnCopyHost = h => CopyHost?.Invoke(h), OnExpand = LoadCharts };
             item.Path = r.Path; item.Title = r.Title; item.Route = r.Route; item.TotalBytes = r.Up + r.Down;
             item.DownText = FormatBytes(r.Down); item.UpText = FormatBytes(r.Up); item.TotalText = FormatBytes(r.Up + r.Down);
             item.BytesPerSecond = r.Speed; item.SpeedText = r.Conns < 0 ? "" : FormatSpeed(r.DownSpeed);

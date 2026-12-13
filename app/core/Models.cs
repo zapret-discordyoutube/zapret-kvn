@@ -169,6 +169,11 @@ public sealed class SubscriptionItem : Obs
     public string Name { get; set; } = "";
     /// Only the host: the full address is a secret (it carries the user's key).
     public string Url { get; set; } = "";
+    /// The provider's notice (`announce`) and the line about a move it made by itself (owner 2026-12-13).
+    public string Announce { get; set; } = "";
+    public bool HasAnnounce => Announce.Length > 0;
+    public string MovedNote { get; set; } = "";
+    public bool HasMovedNote => MovedNote.Length > 0;
     public int Nodes { get; set; }
     public string Traffic { get; set; } = "";
     public string Expires { get; set; } = "";

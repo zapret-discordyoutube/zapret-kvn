@@ -73,8 +73,15 @@ public sealed class StoredSubscription
     public bool RetryViaTunnel { get; set; }
     public string WebPageUrl { get; set; } = "";
     public string SupportUrl { get; set; } = "";
-    /// The provider moved the subscription to another host: shown, never followed automatically.
+    /// Kept only so older state files still load; a move is now applied by itself (owner 2026-12-13), see `MovedTo`.
     public string PendingUrl { get; set; } = "";
+    /// The provider's notice (`announce`), shown on the subscription's card.
+    public string Announce { get; set; } = "";
+    /// Backup links tried in order when the link itself fails: the provider's `fallback-url` and the old link after a move. They carry the token like `Url`.
+    public List<string> FallbackUrls { get; set; } = new();
+    /// The host the subscription moved to by itself and when (shown for three days).
+    public string MovedTo { get; set; } = "";
+    public DateTime? MovedAt { get; set; }
     /// The answers carry the header of our own service.
     public bool Service { get; set; }
     public int EffectiveIntervalHours => Math.Max(1, UserIntervalHours > 0 ? UserIntervalHours : UpdateHours > 0 ? UpdateHours : 24);
@@ -198,7 +205,7 @@ public sealed class Library
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
         FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
-        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await FetchWithFallbacks(sub, request, mode, proxyPort, ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
@@ -207,6 +214,23 @@ public sealed class Library
         UpdateOutcome outcome;
         using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
         using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save(); return outcome;
+    }
+
+    /// The link itself first; when it fails, the provider's backup links in order (like Happ's `fallback-url`). A backup that answers serves this
+    /// refresh only: the stored link changes only by a move (`new-url`) or by the person.
+    async Task<FetchResult> FetchWithFallbacks(StoredSubscription sub, SubscriptionRequest request, FetchMode mode, int proxyPort, CancellationToken ct)
+    {
+        try { return await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); }
+        catch (SubscriptionFetchException) when (sub.FallbackUrls.Count > 0)
+        {
+            List<string> backups; lock (_gate) backups = sub.FallbackUrls.Where(u => u != request.Url).ToList();
+            foreach (var backup in backups)
+            {
+                try { var r = await _fetch.FetchAsync(request with { Url = backup, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: ct); Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: основная ссылка не ответила, ответила запасная ссылка провайдера"); return r; }
+                catch (SubscriptionFetchException) { }
+            }
+            throw;
+        }
     }
 
     UpdateOutcome NotModified(StoredSubscription sub, FetchResult r)
@@ -265,12 +289,16 @@ public sealed class Library
         if (sub.Name.Length == 0 || sub.Name == AwaitingName) sub.Name = UniqueName(fetch.Title.Length > 0 ? fetch.Title : "Подписка");
         if (fetch.Metadata is { } m)
         {
-            sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl;
+            sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl; sub.Announce = m.Announce;
             bool replaced = false;
+            if (m.FallbackUrl.Length > 0 && !sub.FallbackUrls.Contains(m.FallbackUrl)) sub.FallbackUrls = sub.FallbackUrls.Prepend(m.FallbackUrl).Take(4).ToList();
             if (m.MovedPermanentlyTo.Length > 0)
             {
-                var current = (new Uri(sub.Url).Host).ToLowerInvariant(); var moved = new Uri(m.MovedPermanentlyTo).Host.ToLowerInvariant();
-                if (current == moved) { sub.Url = m.MovedPermanentlyTo; sub.PendingUrl = ""; replaced = true; } else sub.PendingUrl = m.MovedPermanentlyTo;
+                // Owner 2026-12-13: switch by itself like Happ (the same provider could already send any servers, so following it adds no risk);
+                // the old link stays a backup. Until now a move to another host was kept in PendingUrl and never shown or applied.
+                var old = sub.Url; sub.Url = m.MovedPermanentlyTo; sub.PendingUrl = ""; replaced = true;
+                sub.FallbackUrls = sub.FallbackUrls.Prepend(old).Where(u => u != sub.Url).Distinct().Take(4).ToList();
+                sub.MovedTo = new Uri(sub.Url).Host; sub.MovedAt = DateTime.UtcNow;
             }
             if (replaced) { sub.Etag = ""; sub.LastModified = ""; } else ApplyCacheHeaders(sub, fetch);
         }

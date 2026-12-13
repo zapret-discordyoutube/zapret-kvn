@@ -68,12 +68,17 @@
               </Button>
               <Border Visibility="{Vis Expanded}" Margin="62,0,12,10" Padding="16,12" CornerRadius="10" Background="{{R:SubtleFillColorTertiaryBrush}}">
                 <StackPanel Spacing="6">
+                  <StackPanel Visibility="{Vis HasDayBars}" Spacing="6" Margin="0,0,0,10">
+                    <Grid><TextBlock Text="По дням" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding PeakText}" Style="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Right"/></Grid>
+                    <ctl:DayBarsChart Bars="{Binding DayBars}" ChartHeight="150"/>
+                  </StackPanel>
                   <TextBlock Text="Куда ходит" Style="{StaticResource Muted}" FontSize="12"/>
                   <TextBlock Text="Сайтов пока нет: появятся, когда программа откроет соединения" Style="{StaticResource Muted}" FontSize="12" Visibility="{NotVis HasHosts}"/>
                   <ItemsControl ItemsSource="{Binding Hosts}">
                     <ItemsControl.ItemTemplate><DataTemplate>
-                      <Grid ColumnSpacing="12" Height="24"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="170"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Host}" Style="{StaticResource Mono}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <Grid ColumnSpacing="12" Height="26"><Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="200"/><ColumnDefinition Width="170"/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Host}" Style="{StaticResource Mono}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True" ToolTipService.ToolTip="Выделите и нажмите Ctrl+C или кнопку справа"/>
+                        <Button Grid.Column="3" Command="{Binding CopyCmd}" Padding="6,3" MinWidth="0" MinHeight="0" CornerRadius="6" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" ToolTipService.ToolTip="Скопировать адрес" AutomationProperties.Name="Скопировать адрес"><Icon Glyph="E8C8" Size="12"/></Button>
                         <Grid Grid.Column="1" VerticalAlignment="Center"><Border Height="4" CornerRadius="2" Background="{{R:SubtleFillColorSecondaryBrush}}"/><Border Height="4" CornerRadius="2" Width="{Binding BarWidth}" HorizontalAlignment="Left" Background="{{R:AccentFillColorDefaultBrush}}" Opacity="0.75"/></Grid>
                         <TextBlock Grid.Column="2" Text="{Binding Bytes}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                       </Grid>
