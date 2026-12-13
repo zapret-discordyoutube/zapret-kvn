@@ -6,7 +6,15 @@ public partial class App : Application
 {
     public static Window? Main;
     static Mutex? _single; static EventWaitHandle? _show;
-    public App() { InitializeComponent(); UnhandledException += (_, e) => { try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.txt"), e.Exception?.ToString() ?? e.Message); } catch { } e.Handled = true; Environment.Exit(1); }; }
+    public App() { InitializeComponent(); UnhandledException += (_, e) => { try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.txt"), CrashHeader() + (e.Exception?.ToString() ?? e.Message)); } catch { } e.Handled = true; Environment.Exit(1); }; }
+
+    /// The first line of crash.txt: the version, the time and the Windows build. A user's crash file once carried only the stack, and the build had to be
+    /// guessed from it (2026-12-13: a 0.9.2-0.9.9 start crash fixed long before); owner: put the version in the file.
+    static string CrashHeader()
+    {
+        string version; try { version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); } catch { version = "?"; }
+        return $"Zapret KVN {version} · {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} · {Environment.OSVersion.VersionString}{Environment.NewLine}";
+    }
 
     /// ONE running copy per installation. Without it a second start (the login autostart in the tray plus a hand start, or a restart while the old copy was still closing) ran a second program with its own cores
     /// fighting the first for the same local ports, and the owner got a pair of copies and a connection that failed. The second start only tells the first one to show its window and ends; a start that comes
