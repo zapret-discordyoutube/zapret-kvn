@@ -1414,8 +1414,8 @@ public sealed partial class MainVM : Obs
     /// Whether Ctrl is held at the moment of a header click; the window fills it (the view model knows no keyboard).
     public Func<bool> CtrlDown { get; set; } = () => false;
     string Mark(string column) { var keys = SortKey.Parse(Cfg.SortBy); int i = keys.ToList().FindIndex(k => k.Column == column); if (i < 0) return ""; return (keys[i].Descending ? "▼" : "▲") + (i == 0 ? "" : "\u2002" + (i + 1)); }   // an en space before the sort level: the triangle glyph comes from a symbol font whose ink is wider than its advance, a digit right after it overlapped the arrow
-    public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping");
-    void RaiseMarks() => RaiseChanged(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing));
+    public string MarkName => Mark("name"); public string MarkGroup => Mark("source"); public string MarkProto => Mark("protocol"); public string MarkCore => Mark("core"); public string MarkCountry => Mark("country"); public string MarkPing => Mark("ping"); public string MarkSpeed => Mark("speed");
+    void RaiseMarks() => RaiseChanged(nameof(MarkName), nameof(MarkGroup), nameof(MarkProto), nameof(MarkCore), nameof(MarkCountry), nameof(MarkPing), nameof(MarkSpeed));
     // ---- the other filters of the list (every one optional; "" = any) ----
     public string SourceFilter { get => _srcFilter; set { if (Set(ref _srcFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }
     public string CountryFilter { get => _countryFilter; set { if (Set(ref _countryFilter, value ?? "")) { Rebuild(); Raise(nameof(HasFilter)); } } }

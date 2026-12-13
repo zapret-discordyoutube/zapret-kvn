@@ -64,6 +64,7 @@ public static class ServerSort
             foreach (var k in keys)
             {
                 if (k.Column == "country" && KnownCountry(x.Country) != KnownCountry(y.Country)) return KnownCountry(x.Country) ? -1 : 1;   // a server without a country stays at the end in both directions
+                if (k.Column == "speed" && (x.Speed > 0) != (y.Speed > 0)) return x.Speed > 0 ? -1 : 1;   // a server never measured (or that failed) stays at the end in both directions too
                 int c = Compare(x, y, k.Column); if (c != 0) return k.Descending ? -c : c;
             }
             return string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase);
