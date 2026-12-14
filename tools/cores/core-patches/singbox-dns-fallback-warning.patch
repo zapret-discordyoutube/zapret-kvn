@@ -1,6 +1,8 @@
+diff --git a/dns/transport/fallback/strategy.go b/dns/transport/fallback/strategy.go
+index 591e0f1cb61523eee63305203f8fbba6c515ce99..9380e480c6525e3c9e6198d344b07aa58430df17 100644
 --- a/dns/transport/fallback/strategy.go
 +++ b/dns/transport/fallback/strategy.go
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,7 @@ package fallback
  
  import (
  	"context"
@@ -8,7 +10,7 @@
  	"time"
  
  	mDNS "github.com/miekg/dns"
-@@ -52,6 +53,7 @@
+@@ -52,6 +53,7 @@ func parallelStrategy(servers []adapter.DNSTransport, logger logger.ContextLogge
  }
  
  func sequentialStrategy(servers []adapter.DNSTransport, logger logger.ContextLogger, timeout time.Duration) ExchangeStrategy {
@@ -16,14 +18,14 @@
  	return func(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
  		ctx, cancel := context.WithTimeout(ctx, timeout)
  		defer cancel()
-@@ -64,6 +66,10 @@
- 				logger.InfoContext(ctx, E.Cause(err, "resolve failed for server ", server.Tag()))
+@@ -65,6 +67,10 @@ func sequentialStrategy(servers []adapter.DNSTransport, logger logger.ContextLog
  				lastErr = err
  				continue
-+			}
+ 			}
 +			previous := selected.Swap(int32(index))
 +			if index > 0 && previous != int32(index) {
 +				logger.WarnContext(ctx, "DNS_FALLBACK server=", server.Tag())
- 			}
++			}
  			return response, nil
  		}
+ 		return nil, lastErr

@@ -1,5 +1,5 @@
 diff --git a/adapter/inbound.go b/adapter/inbound.go
-index 7c5c69ce4018f5bc12e5ea47c9f21fc254583fed..2743922cc1077098275bf430987c1c2ad2b19694 100644
+index 5945570a7fb0f2a3808f3eae5e8e0e762adad4ee..4996ff14545ac3433a54b8e4b2bf87b1a9379aec 100644
 --- a/adapter/inbound.go
 +++ b/adapter/inbound.go
 @@ -7,6 +7,7 @@ import (
@@ -16,8 +16,8 @@ index 7c5c69ce4018f5bc12e5ea47c9f21fc254583fed..2743922cc1077098275bf430987c1c2a
  	TLSSpoofMethod            tlsspoof.Method
 +	KVNDesync                 *kvndesync.Plan
  
- 	NetworkStrategy     *C.NetworkStrategy
- 	NetworkType         []C.InterfaceType
+ 	NetworkStrategy *C.NetworkStrategy
+ 	FallbackDelay   time.Duration
 diff --git a/common/kvndesync/conn.go b/common/kvndesync/conn.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..dadb7ca83988c2694c345d8f77d87712a958d0e4
@@ -1185,10 +1185,10 @@ index 0000000000000000000000000000000000000000..e5f6639fd68c23eb4bb343bff78eb488
 +	}
 +}
 diff --git a/option/rule_action.go b/option/rule_action.go
-index 50e799367a3222e46cd93725c7795a56cc08272f..24415fd4141a01eb6082d16e7fea60c92bfa68bd 100644
+index 30ffb8b47b6ac1fde219e0f5b6955574501f3fff..a3d13f25231dbe992ea7d9dc030e74364ece4ad9 100644
 --- a/option/rule_action.go
 +++ b/option/rule_action.go
-@@ -180,6 +180,8 @@ type RawRouteOptionsActionOptions struct {
+@@ -182,6 +182,8 @@ type RawRouteOptionsActionOptions struct {
  	TLSRecordFragment        bool               `json:"tls_record_fragment,omitempty"`
  	TLSSpoof                 string             `json:"tls_spoof,omitempty"`
  	TLSSpoofMethod           string             `json:"tls_spoof_method,omitempty" enum:"wrong-sequence,wrong-checksum,wrong-ack,wrong-md5,wrong-timestamp"`
@@ -1196,9 +1196,9 @@ index 50e799367a3222e46cd93725c7795a56cc08272f..24415fd4141a01eb6082d16e7fea60c9
 +	KVNDesync string `json:"kvn_desync,omitempty"`
  }
  
- type RouteOptionsActionOptions RawRouteOptionsActionOptions
+ type FallbackDelayCompat badoption.Duration
 diff --git a/route/conn.go b/route/conn.go
-index 899bf1b8ef3bc6c95147be0430c62ce9101e0aca..3ea30db21d18f95be0fc17a3e8333c5274aaa975 100644
+index 1f0b9773dc91808498f81f003d0f7a799672c449..2646f287cb2cd2c110ffec97a2ac9c625a6dbbba 100644
 --- a/route/conn.go
 +++ b/route/conn.go
 @@ -15,6 +15,7 @@ import (
@@ -1223,10 +1223,10 @@ index 899bf1b8ef3bc6c95147be0430c62ce9101e0aca..3ea30db21d18f95be0fc17a3e8333c52
  		spoofConn, spoofErr := tlsspoof.NewConn(remoteConn, metadata.TLSSpoofMethod, metadata.TLSSpoof)
  		if spoofErr != nil {
 diff --git a/route/route.go b/route/route.go
-index 3f5a65b795f74d0064b71f4e1a890cb0b8dc604a..b3aba7c817548969b98c892e926fda42f9da7e1b 100644
+index e9f447a1ba33d4d8707ad17fa37e496c339c7398..daa682680f7924164e82387778fe3468dbac051d 100644
 --- a/route/route.go
 +++ b/route/route.go
-@@ -689,6 +689,9 @@ match:
+@@ -691,6 +691,9 @@ match:
  				metadata.TLSSpoof = routeOptions.TLSSpoof
  				metadata.TLSSpoofMethod = routeOptions.TLSSpoofMethod
  			}
@@ -1237,7 +1237,7 @@ index 3f5a65b795f74d0064b71f4e1a890cb0b8dc604a..b3aba7c817548969b98c892e926fda42
  		switch action := currentRule.Action().(type) {
  		case *R.RuleActionSniff:
 diff --git a/route/rule/rule_action.go b/route/rule/rule_action.go
-index 8816efba0afeb1eaece93c420ed109f7408adfd9..2abe2400b3449ae0981131e7d2d9781bdad86fda 100644
+index fe5de200e5e65fcdce1077d6e30fc40d242d3f60..2cb7bb92e2aeb789df1b016d3da1b5f545cf6e2f 100644
 --- a/route/rule/rule_action.go
 +++ b/route/rule/rule_action.go
 @@ -9,6 +9,7 @@ import (
@@ -1267,7 +1267,7 @@ index 8816efba0afeb1eaece93c420ed109f7408adfd9..2abe2400b3449ae0981131e7d2d9781b
  	}, nil
  }
  
-@@ -220,6 +226,7 @@ type RuleActionRouteOptions struct {
+@@ -218,6 +224,7 @@ type RuleActionRouteOptions struct {
  	TLSRecordFragment         bool
  	TLSSpoof                  string
  	TLSSpoofMethod            tlsspoof.Method
@@ -1275,7 +1275,7 @@ index 8816efba0afeb1eaece93c420ed109f7408adfd9..2abe2400b3449ae0981131e7d2d9781b
  }
  
  func (r *RuleActionRouteOptions) Type() string {
-@@ -275,6 +282,9 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
+@@ -267,6 +274,9 @@ func (r *RuleActionRouteOptions) Descriptions() []string {
  		descriptions = append(descriptions, F.ToString("tls-spoof=", r.TLSSpoof))
  		descriptions = append(descriptions, F.ToString("tls-spoof-method=", r.TLSSpoofMethod.String()))
  	}

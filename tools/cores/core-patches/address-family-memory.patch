@@ -1,5 +1,5 @@
 diff --git a/common/dialer/resolve.go b/common/dialer/resolve.go
-index 5d8f849508170341c4c3938e8eb321b162bc0f53..1a86fb78d7ff4238804b7faab5d79187c7072595 100644
+index 0dd36af2838e49683852f65e3b6ff2d144c9f247..a713f3681803f2d23ae095feaacabd86eb61c483 100644
 --- a/common/dialer/resolve.go
 +++ b/common/dialer/resolve.go
 @@ -8,6 +8,7 @@ import (
@@ -556,7 +556,7 @@ index 0000000000000000000000000000000000000000..f6ad16a47bd274a13efd99ad4d1ee04c
 +	group.Wait()
 +}
 diff --git a/protocol/direct/outbound.go b/protocol/direct/outbound.go
-index 1c50dd68994b4f2306f85f88e8622fd915239b62..b3ab3d24cc8f72a64132132d39ce1cc1d6b45645 100644
+index cc44c130310830e3fbc2ab97cd2fec773cc87ea4..bacdd1c02ab2c937b8c88f465bfed68a62dfdcc7 100644
 --- a/protocol/direct/outbound.go
 +++ b/protocol/direct/outbound.go
 @@ -10,6 +10,7 @@ import (
@@ -571,37 +571,37 @@ index 1c50dd68994b4f2306f85f88e8622fd915239b62..b3ab3d24cc8f72a64132132d39ce1cc1
  	case N.NetworkUDP:
  		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
  	}
--	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, nil, nil, nil, 0)
-+	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, nil, nil, nil, 0)
+-	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, nil, 0)
++	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, nil, 0)
 +}
 +
 +// dialParallelRemembered races the families like upstream (IPv6 first when the resolver put it first) and, for a name
 +// resolved IPv6-first, starts on the family that last worked for it and remembers the winner (common/familymemory).
-+// Upstream 1.14.6 takes the primary family from the first address, so the memory only reorders the list.
-+func (h *Outbound) dialParallelRemembered(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
++// Upstream takes the primary family from the first address, so the memory only reorders the list.
++func (h *Outbound) dialParallelRemembered(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, fallbackDelay time.Duration) (net.Conn, error) {
 +	remembered := len(destinationAddresses) > 0 && destinationAddresses[0].Is6() && destination.IsDomain()
 +	if remembered {
 +		destinationAddresses = familymemory.Default.Order(destination.Fqdn, destinationAddresses, true)
 +	}
-+	conn, err := h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
++	conn, err := h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, fallbackDelay)
 +	if err == nil && remembered {
 +		dialer.RememberSucceeded(destination.Fqdn, conn)
 +	}
 +	return conn, err
  }
  
- func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.Conn, error) {
+ func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, fallbackDelay time.Duration) (net.Conn, error) {
 @@ -275,7 +291,7 @@ func (h *Outbound) DialParallelNetwork(ctx context.Context, network string, dest
  	case N.NetworkUDP:
  		h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
  	}
--	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
-+	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, networkStrategy, networkType, fallbackNetworkType, fallbackDelay)
+-	return h.dialer.DialParallelNetwork(ctx, network, destination, destinationAddresses, networkStrategy, fallbackDelay)
++	return h.dialParallelRemembered(ctx, network, destination, destinationAddresses, networkStrategy, fallbackDelay)
  }
  
- func (h *Outbound) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy, networkType []C.InterfaceType, fallbackNetworkType []C.InterfaceType, fallbackDelay time.Duration) (net.PacketConn, netip.Addr, error) {
+ func (h *Outbound) ListenSerialNetworkPacket(ctx context.Context, destination M.Socksaddr, destinationAddresses []netip.Addr, networkStrategy *C.NetworkStrategy) (net.PacketConn, netip.Addr, error) {
 diff --git a/route/network.go b/route/network.go
-index 7275edefabe2f1975b0d124764dbada1e569634f..be32a042045bcbd170dcb595d8b4f4c9b3d2e2ec 100644
+index 8704a9672e1627b278223e04364e32219516213d..ed9c0889cd89ba16e0dd4a8b82976abc75c9249a 100644
 --- a/route/network.go
 +++ b/route/network.go
 @@ -13,6 +13,7 @@ import (
@@ -612,7 +612,7 @@ index 7275edefabe2f1975b0d124764dbada1e569634f..be32a042045bcbd170dcb595d8b4f4c9
  	"github.com/sagernet/sing-box/common/settings"
  	"github.com/sagernet/sing-box/common/taskmonitor"
  	C "github.com/sagernet/sing-box/constant"
-@@ -453,6 +454,8 @@ func (r *NetworkManager) UpdateWIFIState(ctx context.Context) {
+@@ -471,6 +472,8 @@ func (r *NetworkManager) UpdateWIFIState(ctx context.Context) {
  }
  
  func (r *NetworkManager) ResetNetwork(ctx context.Context) {
