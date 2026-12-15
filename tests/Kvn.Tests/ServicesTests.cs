@@ -24,6 +24,8 @@ sealed class RealBodyServer : IDisposable
     public string ExtraHeaders { get; set; } = "";
     /// A provider that answers slowly: every answer waits this long first.
     public TimeSpan Delay { get; set; }
+    /// The `profile-title` it sends (URL-encoded as on the wire); null sends none, like a provider that names nothing.
+    public string? Title { get; set; } = "Test%20Sub";
     public RealBodyServer(byte[] body)
     {
         Body = body; _l.Start();
@@ -39,7 +41,7 @@ sealed class RealBodyServer : IDisposable
                     string head; byte[] body = Body;
                     if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"; }
                     else if (Etag != null && req.Contains($"If-None-Match: {Etag}", StringComparison.OrdinalIgnoreCase)) { body = Array.Empty<byte>(); head = $"HTTP/1.1 304 Not Modified\r\nETag: {Etag}\r\n{ExtraHeaders}Connection: close\r\n\r\n"; }
-                    else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}{ExtraHeaders}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\nprofile-title: Test%20Sub\r\nprofile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
+                    else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}{ExtraHeaders}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\n{(Title != null ? $"profile-title: {Title}\r\n" : "")}profile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
                     await s.WriteAsync(Encoding.ASCII.GetBytes(head)); await s.WriteAsync(body);
                 }
             }

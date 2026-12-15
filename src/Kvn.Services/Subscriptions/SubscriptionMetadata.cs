@@ -85,9 +85,8 @@ public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHou
         var m = Regex.Match(H("content-disposition"), @"filename\*?=(?:UTF-8''|"")?([^"";]+)", RegexOptions.IgnoreCase);
         if (m.Success) { var name = Regex.Replace(UrlSplit.Unquote(m.Groups[1].Value).Trim().Trim('"'), @"\.(?:txt|json|ya?ml)$", "", RegexOptions.IgnoreCase); if (name.Length > 0) return name; }
         var u = UrlSplit.Parse(sourceUrl);
-        if (u.Fragment.Length > 0) return UrlSplit.Unquote(u.Fragment).Trim();
-        var path = u.Path.TrimEnd('/'); var basename = UrlSplit.Unquote(path[(path.LastIndexOf('/') + 1)..]);
-        basename = Regex.Replace(basename, @"\.(?:txt|json|ya?ml)$", "", RegexOptions.IgnoreCase);
-        return basename.Length > 0 ? basename : (u.Hostname ?? "Подписка");
+        // No name from the provider or the link: "" and the library names the subscription after its protocols (owner 2026-12-16). The last
+        // part of the path was used before, which for a provider link is its token («3J3jrb4jfc»), not a name.
+        return u.Fragment.Length > 0 ? UrlSplit.Unquote(u.Fragment).Trim() : "";
     }
 }

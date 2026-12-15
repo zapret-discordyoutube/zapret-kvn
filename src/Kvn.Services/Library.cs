@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Kvn.Import;
+using Kvn.Services.Subscriptions;
 namespace Kvn.Services;
 
 public sealed class StoredServer
@@ -142,7 +143,7 @@ public sealed class Library
         }
         lock (_gate)
         {
-            if (sub.Name.Length == 0) sub.Name = UniqueName(result.Title.Length > 0 ? result.Title : new Uri(SubscriptionHttp.ResolveSource(url).Url).Host);
+            if (sub.Name.Length == 0) sub.Name = UniqueName(result.Title.Length > 0 ? result.Title : SubscriptionLabels.DefaultName(result.Nodes.Select(n => n.Scheme)));
             State.Subscriptions.Add(sub); Reconcile(sub, result);
         }
         Save(); return sub;
@@ -286,7 +287,12 @@ public sealed class Library
     {
         var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = "";
         sub.Service = fetch.OurService; sub.ParserRevision = ParserRevision; sub.SkippedCount = Math.Max(0, fetch.Skipped); sub.Warnings = fetch.Warnings.Take(20).ToList(); sub.UpdatedAt = DateTime.Now;
-        if (sub.Name.Length == 0 || sub.Name == AwaitingName) sub.Name = UniqueName(fetch.Title.Length > 0 ? fetch.Title : "Подписка");
+        // A subscription nobody named is called after its protocols; one stored under the old generic «Подписка» gets them on its next update.
+        if (sub.Name.Length == 0 || sub.Name == AwaitingName || sub.Name == SubscriptionLabels.Generic)
+        {
+            var wanted = fetch.Title.Length > 0 ? fetch.Title : SubscriptionLabels.DefaultName(fetch.Nodes.Select(n => n.Scheme));
+            if (wanted != sub.Name) sub.Name = UniqueName(wanted);
+        }
         if (fetch.Metadata is { } m)
         {
             sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl; sub.Announce = m.Announce;
