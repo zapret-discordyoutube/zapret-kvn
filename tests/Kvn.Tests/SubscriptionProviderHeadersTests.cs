@@ -16,6 +16,18 @@ public class SubscriptionProviderHeadersTests
         Assert.Equal("", m.MovedPermanentlyTo); Assert.Equal("", m.Announce); Assert.Equal("", m.FallbackUrl); Assert.Equal(6, m.ProviderIntervalHours);
     }
 
+    /// A live reply of the vpnbot test person on 2026-12-15 (Hysteria 2 link, headers verbatim): the bot now sends the paid-until date only,
+    /// it keeps no per-person traffic counter. The card must show the date and no traffic («—»), not a made-up «0 из 0».
+    [Fact]
+    public void Our_bot_reply_of_2026_12_15_has_the_date_and_no_traffic()
+    {
+        var m = P(("profile-update-interval", "6"), ("profile-title", "base64:WmFwcmV0IFZQTiDCtyBIeXN0ZXJpYSAyIMK3INGC0LXRgdGC"), ("subscription-userinfo", "expire=1798281005"));
+        Assert.Equal(1798281005, m.Expire); Assert.Equal(0, m.Used); Assert.Equal(0, m.Total);
+        var card = Kvn.Core.ServerMapper.From(new StoredSubscription { Id = "s", Name = "Zapret VPN", UsedBytes = m.Used, TotalBytes = m.Total, ExpiresAt = m.ExpiresAt }, 3);
+        Assert.False(card.HasTraffic); Assert.Equal("—", card.Traffic);
+        Assert.Equal("до " + m.ExpiresAt!.Value.ToString("dd.MM.yyyy"), card.Expires);
+    }
+
     [Fact]
     public void Documented_examples()
     {
