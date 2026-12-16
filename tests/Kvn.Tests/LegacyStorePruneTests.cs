@@ -1,0 +1,53 @@
+using Kvn.Services.Updates;
+using Xunit;
+
+public class LegacyStorePruneTests
+{
+    // The real release versions of the old (Python) app from 0.8.28 on, as the owner's folder held them (store-0.8.28, 0.8.30, ...; 0.8.29 was never released): the tags v0.8.x of the repository.
+    static readonly string[] RealVersions = { "0.8.28","0.8.30","0.8.31","0.8.32","0.8.33","0.8.34","0.8.35","0.8.36","0.8.37","0.8.38","0.8.39","0.8.40","0.8.41","0.8.42","0.8.43","0.8.44","0.8.45","0.8.46","0.8.47","0.8.48","0.8.49","0.8.50","0.8.51","0.8.52","0.8.53","0.8.54","0.8.55","0.8.56","0.8.58","0.8.59","0.8.60","0.8.61","0.8.62","0.8.63","0.8.64","0.8.65","0.8.66","0.8.67","0.8.68","0.8.69","0.8.70","0.8.71","0.8.72","0.8.73","0.8.74","0.8.75","0.8.76","0.8.77","0.8.78","0.8.79","0.8.80","0.8.81","0.8.82","0.8.83","0.8.84","0.8.85","0.8.86","0.8.87","0.8.88","0.8.89","0.8.90","0.8.91","0.8.92","0.8.93","0.8.94","0.8.95","0.8.97","0.8.98","0.8.99","0.8.100","0.8.101","0.8.102","0.8.103","0.8.104","0.8.105","0.8.106","0.8.107","0.8.108","0.8.109","0.8.110","0.8.111","0.8.112","0.8.113","0.8.114","0.8.115","0.8.116","0.8.117","0.8.118","0.8.120","0.8.121","0.8.122","0.8.123","0.8.124","0.8.126","0.8.127","0.8.130","0.8.135","0.8.136","0.8.137","0.8.138","0.8.139","0.8.140","0.8.141","0.8.142","0.8.143","0.8.144","0.8.145","0.8.146" };
+
+    static string MakeData(out string stores)
+    {
+        var data = Path.Combine(Path.GetTempPath(), "kvn-store-prune-" + Guid.NewGuid().ToString("N")[..8]);
+        stores = Path.Combine(data, "runtime", LegacyStorePrune.Folder);
+        foreach (var v in RealVersions)
+        {
+            var d = Directory.CreateDirectory(Path.Combine(stores, LegacyStorePrune.Prefix + v, "pieces"));
+            File.WriteAllBytes(Path.Combine(d.FullName, "chunk.bin"), new byte[1024]);
+        }
+        File.WriteAllText(Path.Combine(stores, "hashes.json"), "{}");
+        return data;
+    }
+
+    [Fact]
+    public void KeepsTheTenNewestOldStoresAndRemovesTheRest()
+    {
+        var data = MakeData(out var stores);
+        try
+        {
+            var result = LegacyStorePrune.Run(data);
+            var left = Directory.GetDirectories(stores).Select(Path.GetFileName).OrderBy(n => LegacyStorePrune.VersionOf(n!)).ToArray();
+            Assert.Equal(RealVersions[^10..].Select(v => "store-" + v), left);   // 0.8.137 ... 0.8.146, by version and not by text («0.8.99» > «0.8.146» as text)
+            Assert.Equal(RealVersions.Length - 10, result.Removed);
+            Assert.Equal((RealVersions.Length - 10) * 1024L, result.FreedBytes);
+            Assert.Equal(0, result.Failed);
+            Assert.True(File.Exists(Path.Combine(stores, "hashes.json")));   // nothing outside store-* is touched
+            var again = LegacyStorePrune.Run(data);
+            Assert.Equal(0, again.Removed);   // a second start has nothing to do
+        }
+        finally { Directory.Delete(data, true); }
+    }
+
+    [Fact]
+    public void NoOldFolderIsNothingToDo()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "kvn-store-prune-none-" + Guid.NewGuid().ToString("N")[..8]);
+        Assert.Equal(new LegacyStorePrune.Result(0, 0, 0, 0), LegacyStorePrune.Run(data));
+    }
+
+    [Theory]
+    [InlineData("store-0.8.146", "0.8.146")]
+    [InlineData("store-0.8.99", "0.8.99")]
+    [InlineData("store-0.9.0-dev3", "0.9.0")]
+    public void VersionComesFromTheName(string name, string expected) => Assert.Equal(Version.Parse(expected), LegacyStorePrune.VersionOf(name));
+}

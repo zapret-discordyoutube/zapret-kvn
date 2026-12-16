@@ -138,7 +138,7 @@ public sealed partial class MainVM : Obs
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
-        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); OfferPythonImport(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); OfferPythonImport(); PruneLegacyStores(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) { Updates.StartAuto(); StartSilentUpdates(); }
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
@@ -347,6 +347,17 @@ public sealed partial class MainVM : Obs
     public StructureVM Structure { get; private set; } = null!;
     public SharingVM Sharing { get; private set; } = null!; SharingService? _sharing; ClientReporter _reporter = null!;
     /// The switches changed (or the program started): bring both sharings in line. The trip to the network and the Windows commands run in the background so that the window does not wait.
+    /// The old (Python) app's per-release download folders in `data/runtime/app_update`: the newest 10 stay, the rest go (owner 2026-12-17, 91 folders and 6+ GB). Off the window thread.
+    void PruneLegacyStores()
+    {
+        var data = _paths.DataDirectory;
+        _ = Task.Run(() =>
+        {
+            var r = Kvn.Services.Updates.LegacyStorePrune.Run(data);
+            if (r.Removed > 0 || r.Failed > 0) _post(() => Log("INFO", "update", $"старые папки обновлений прежнего приложения: удалено {r.Removed} ({r.FreedBytes / (1024 * 1024)} МБ), оставлено {r.Kept}" + (r.Failed > 0 ? $", не удалось {r.Failed} (повтор при следующем запуске)" : "")));
+        });
+    }
+
     void ApplySharing() { var service = _sharing; if (service is null) return; _ = Task.Run(async () => { try { await service.RefreshAsync(); } catch (Exception e) { _post(() => Log("WARN", "share", $"раздача обновлений не переключилась: {e.GetType().Name} {e.Message} {(e.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim()}")); } }); }
     public TourVM Tour { get; private set; } = null!; public Cmd StartTourCmd { get; private set; } = null!;
     public ServicesVM Services { get; private set; } = null!; SlotController _slots = null!;
