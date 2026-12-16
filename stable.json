@@ -2,16 +2,16 @@
   "schema": 1,
   "product": "zapret-kvn",
   "channel": "stable",
-  "version": "0.9.40.0",
-  "issued": 1797375275,
+  "version": "0.9.41.0",
+  "issued": 1797460137,
   "manifest": "update-manifest.json",
   "mirrors": [
-    "https://github.com/zapret-discordyoutube/zapret-kvn/releases/download/v0.9.40/",
-    "https://git.zapret.moe/zapretkvn/zapret-kvn/releases/download/v0.9.40/"
+    "https://github.com/zapret-discordyoutube/zapret-kvn/releases/download/v0.9.41/",
+    "https://git.zapret.moe/zapretkvn/zapret-kvn/releases/download/v0.9.41/"
   ],
   "withdrawn": [],
   "rollout": 100,
   "key": "kvn-2026a",
   "notes": "release-notes.md",
-  "notes_sha256": "ef097cb3107012b257cfc4405fefde764a5a1d4efe9eee730247acdca6cd3cd6"
+  "notes_sha256": "f961b3b7b2355cc2b634db912034aa2d88914a450afa03e5f1bbecf32f7b6eba"
 }
