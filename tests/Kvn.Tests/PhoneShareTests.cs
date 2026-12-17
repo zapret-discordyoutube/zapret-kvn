@@ -181,7 +181,8 @@ public class PhoneShareTests
 }
 
 /// `zero_down` (owner 2026-12-17, contract with the intake the same night): a destination network the line cannot reach while it reaches others. A REAL session on a real key: three TCP flows through the
-/// tunnel to TEST-NET-1 (192.0.2.10:443, routed nowhere, so the exit's SYN goes unanswered like at tidiligent) while a real download goes through the same line; the tracker reads the real `/connections`
+/// tunnel to blackhole.webpagetest.org:443 (a public host that drops every SYN, so the exit's connect goes unanswered like at tidiligent; a special network like TEST-NET is never reported, the intake refuses it)
+/// while a real download goes through the same line; the tracker reads the real `/connections`
 /// every two seconds, the way the app does. `KVN_ZERODOWN_CAPTURE` keeps the last reading as a fixture.
 [Collection("RealCores")]
 public class ZeroDownTests
@@ -195,13 +196,14 @@ public class ZeroDownTests
         var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
         var silent = new List<System.Net.Sockets.TcpClient>();
+        var hole = (await System.Net.Dns.GetHostAddressesAsync("blackhole.webpagetest.org")).First(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).GetAddressBytes();
         try
         {
             for (int i = 0; i < 3; i++)
             {
                 var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync("127.0.0.1", session.SocksPort, cts.Token); var s = tcp.GetStream();
                 await s.WriteAsync(new byte[] { 5, 1, 0 }, cts.Token); var b = new byte[2]; await s.ReadExactlyAsync(b, cts.Token);
-                await s.WriteAsync(new byte[] { 5, 1, 0, 1, 192, 0, 2, 10, 1, 187 }, cts.Token); var r = new byte[10]; await s.ReadExactlyAsync(r, cts.Token);
+                await s.WriteAsync(new byte[] { 5, 1, 0, 1, hole[0], hole[1], hole[2], hole[3], 1, 187 }, cts.Token); var r = new byte[10]; await s.ReadExactlyAsync(r, cts.Token);
                 await s.WriteAsync(new byte[400], cts.Token);   // the start of a request: the flow has sent something, like a browser's TLS hello
                 silent.Add(tcp);
             }
@@ -220,14 +222,14 @@ public class ZeroDownTests
             if (Environment.GetEnvironmentVariable("KVN_ZERODOWN_CAPTURE") is { Length: > 0 } capture) File.WriteAllText(capture, last);
             Assert.True((await download).Length > 1_000_000, "the working download did not come through the line");
             var fact = Assert.Single(facts);
-            Assert.Equal("192.0.2.0/24", fact.Net); Assert.Equal(443, fact.Port); Assert.Equal(3, fact.Flows); Assert.InRange(fact.SilentSec, 10, 60);
+            Assert.Equal($"{hole[0]}.{hole[1]}.{hole[2]}.0/24", fact.Net); Assert.Equal(443, fact.Port); Assert.Equal(3, fact.Flows); Assert.InRange(fact.SilentSec, 10, 60);
             Assert.True(tracker.AliveDestinations(fact.Net) >= 1);
             // the record in the intake's shape (zero_down schema 1): exactly these keys, nothing that names a site or a whole address
             var record = new Kvn.Services.Reports.ZeroDownRecord(Kvn.Services.Reports.ReportContract.NewReportId(), new Kvn.Services.Reports.ServerRef("srv_0123456789ab", "vless"), "0123456789ab", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 60, tracker.AliveDestinations(fact.Net), facts, "0.9.46");
             Assert.True(record.IsValid);
             var item = record.Json("i_0123456789abcdef0123456789abcdef", "zapret-kvn", "windows", "direct");
             Assert.Equal(new[] { "alive_dests", "app", "dests", "install_id", "key_fp", "kind", "observed_at", "product", "report_id", "schema", "sent_via", "server_id", "window_s" }, item.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
-            Assert.Equal("{\"net\":\"192.0.2.0/24\",\"port\":443,\"flows\":3,\"silent_s\":" + fact.SilentSec + "}", item["dests"]![0]!.ToJsonString());
+            Assert.Equal("{\"net\":\"" + fact.Net + "\",\"port\":443,\"flows\":3,\"silent_s\":" + fact.SilentSec + "}", item["dests"]![0]!.ToJsonString());
         }
         finally { foreach (var t in silent) t.Dispose(); await session.StopAsync(); }
     }
@@ -235,8 +237,11 @@ public class ZeroDownTests
     [Fact]
     public void Only_the_network_leaves_the_device()
     {
-        Assert.Equal("203.0.113.0/24", Kvn.Services.Reports.ZeroDownTracker.NetOf("203.0.113.77"));
-        Assert.Equal("2001:db8:1::/48", Kvn.Services.Reports.ZeroDownTracker.NetOf("2001:db8:1:2::5"));
+        Assert.Equal("8.8.8.0/24", Kvn.Services.Reports.ZeroDownTracker.NetOf("8.8.8.8"));
+        Assert.Equal("2001:4860:4860::/48", Kvn.Services.Reports.ZeroDownTracker.NetOf("2001:4860:4860::8888"));
+        // the intake refuses the whole batch for these: never reported
+        foreach (var special in new[] { "203.0.113.77", "192.0.2.10", "10.1.2.3", "192.168.1.2", "172.20.0.1", "100.68.221.46", "127.0.0.1", "169.254.1.1", "198.18.0.1", "224.0.0.1", "2001:db8:1:2::5", "fd00::1", "fe80::1", "::1" })
+            Assert.Equal("", Kvn.Services.Reports.ZeroDownTracker.NetOf(special));
         Assert.Equal("57.130.3.0/24", Kvn.Services.Reports.ZeroDownTracker.NetOf("::ffff:57.130.3.52"));
         Assert.Equal("", Kvn.Services.Reports.ZeroDownTracker.NetOf("fra.download.datapacket.com"));
     }

@@ -18,7 +18,7 @@ public static class ReportChecks
     /// Client-reports schema 5 (`shared_devices`, the phones that use this PC; agreed with the intake 2026-12-17): the intake took it live 17.12 18:20 MSK (0cb263779953) and a real run turns this on with V4Live. A report with the field before
     /// that is refused whole, so the field is never built while this is false.
     public static bool SharedDevicesLive { get; set; }
-    /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): off until the intake says the receiving release is live (m0ioo, by 18.12 18:00 MSK). An unknown kind refuses the whole batch.
+    /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): the intake took them live 18.12 00:46 MSK (656c0d43); a real run turns this on with V4Live. An unknown kind refuses the whole batch.
     public static bool ZeroDownLive { get; set; }
     public const string TunnelC = "tunnel_c", TunnelDns = "tunnel_dns";
     static readonly string[] BaseProbes = new[] { "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443", "tls_real", "tls_neutral", "tls_front", "quic_neutral", "quic_target", "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" }

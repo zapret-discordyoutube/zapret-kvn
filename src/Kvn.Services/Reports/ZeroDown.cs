@@ -87,9 +87,23 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
         if (!System.Net.IPAddress.TryParse(address, out var ip)) return "";
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
         var bytes = ip.GetAddressBytes();
+        if (!IsGlobal(bytes)) return "";   // the intake refuses the WHOLE batch for a private or special network (m0ioo 18.12)
         if (bytes.Length == 4) { bytes[3] = 0; return new System.Net.IPAddress(bytes) + "/24"; }
         for (int i = 6; i < 16; i++) bytes[i] = 0;
         return new System.Net.IPAddress(bytes) + "/48";
+    }
+
+    /// A globally routed address: not private, loopback, link-local, CGNAT, documentation, benchmark, multicast or reserved (IPv4); inside 2000::/3 and not documentation (IPv6).
+    public static bool IsGlobal(byte[] b)
+    {
+        if (b.Length == 4)
+        {
+            int a = b[0], c = b[1];
+            return !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && c is >= 64 and <= 127) || (a == 169 && c == 254) || (a == 172 && c is >= 16 and <= 31) || (a == 192 && c == 168)
+                || (a == 192 && c == 0 && b[2] is 0 or 2) || (a == 198 && c is 18 or 19) || (a == 198 && c == 51 && b[2] == 100) || (a == 203 && c == 0 && b[2] == 113) || (a == 192 && c == 88 && b[2] == 99));
+        }
+        if (b.Length == 16) return (b[0] & 0xE0) == 0x20 && !(b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) && !(b[0] == 0x20 && b[1] == 0x02);
+        return false;
     }
 
     static string Str(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";

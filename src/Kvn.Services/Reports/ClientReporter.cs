@@ -357,7 +357,8 @@ public sealed class ClientReporter
 
     async Task FlushZeroDownAsync()
     {
-        List<ZeroDownRecord> due; lock (_zeroDownLock) due = _zeroDown.Take(AppErrorsPerBatch).ToList(); if (due.Count == 0) return;
+        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
+        List<ZeroDownRecord> due; lock (_zeroDownLock) { _zeroDown.RemoveAll(r => _now() - r.ObservedAtMs > 6L * 24 * 3600 * 1000); due = _zeroDown.Take(AppErrorsPerBatch).ToList(); } if (due.Count == 0) return;
         var stopped = await DeliverAsync<ZeroDownRecord>(due, part => SendCorrectedAsync(part, SendZeroDownOnceAsync), (part, action) => { lock (_zeroDownLock) foreach (var r in part) _zeroDown.Remove(r); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} zero_down record(s), removed"); });
         if (stopped is not null) _stoppedUntilNext = stopped == SendAction.KeepAndStop;
     }
