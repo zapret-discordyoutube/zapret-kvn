@@ -1,0 +1,310 @@
+diff --git a/export_test.go b/export_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b726ab672386d0b5b38ad081a2a1190691979f5
+--- /dev/null
++++ b/export_test.go
+@@ -0,0 +1,6 @@
++package box
++
++import "github.com/sagernet/sing-box/adapter"
++
++// DNSRouter lets the external tests ask the running core's DNS the way its own components do.
++func (s *Box) DNSRouter() adapter.DNSRouter { return s.dnsRouter }
+diff --git a/protocol/group/selector.go b/protocol/group/selector.go
+index 50842eba2f9c447a00aadaf64477fe848552dfe2..f9d4122bc61612d2064e5056ffe5b65c9ea3ec6b 100644
+--- a/protocol/group/selector.go
++++ b/protocol/group/selector.go
+@@ -184,7 +184,10 @@ func (s *Selector) SelectOutbound(tag string) bool {
+ }
+ 
+ func (s *Selector) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+-	conn, err := s.selected.Load().DialContext(ctx, network, destination)
++	selected := s.selected.Load()
++	conn, err := dialInterruptible(ctx, s.interruptGroup, func(dialCtx context.Context) (net.Conn, error) {
++		return selected.DialContext(dialCtx, network, destination)
++	})
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/protocol/group/switch_dial.go b/protocol/group/switch_dial.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..982dfb250f5428bd38470945091871f06070cfc2
+--- /dev/null
++++ b/protocol/group/switch_dial.go
+@@ -0,0 +1,43 @@
++package group
++
++import (
++	"context"
++	"errors"
++	"net"
++
++	"github.com/sagernet/sing-box/common/interrupt"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++// errSelectionChanged is the cause of a dial the selector gave up because its selection changed while it was in flight.
++var errSelectionChanged = errors.New("selector switched to another server while this dial was in flight")
++
++// dialCanceler lets an interrupt group stop a dial still in flight, exactly like it closes an open connection.
++type dialCanceler context.CancelCauseFunc
++
++func (c dialCanceler) Close() error {
++	c(errSelectionChanged)
++	return nil
++}
++
++// dialInterruptible runs dial under a context that the group's next Interrupt cancels, for the same kind of connection
++// (internal ones always, external ones only with interrupt_exist_connections). Before this a switch closed the open
++// connections of the old server but left its dials hanging: on a silent server each ran to its own deadline, and an
++// internal caller queued behind it (one DNS exchange per question) waited with it although the new server answered.
++// The context is left running after a successful dial: an outbound may keep it for the connection it returns, and
++// from then on the group tracks that connection itself.
++func dialInterruptible(ctx context.Context, group *interrupt.Group, dial func(context.Context) (net.Conn, error)) (net.Conn, error) {
++	dialCtx, cancel := context.WithCancelCause(ctx)
++	remove := group.Add(dialCanceler(cancel), interrupt.IsExternalConnectionFromContext(ctx))
++	conn, err := dial(dialCtx)
++	remove()
++	if err != nil {
++		cause := context.Cause(dialCtx)
++		cancel(nil)
++		if errors.Is(cause, errSelectionChanged) && ctx.Err() == nil {
++			return nil, E.Cause(err, errSelectionChanged.Error())
++		}
++		return nil, err
++	}
++	return conn, nil
++}
+diff --git a/selector_switch_test.go b/selector_switch_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f883dd0c714d7ffb5d2ef0600cce51c6c0aa7aee
+--- /dev/null
++++ b/selector_switch_test.go
+@@ -0,0 +1,227 @@
++package box_test
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"net"
++	"net/url"
++	"os"
++	"os/exec"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	sjson "github.com/sagernet/sing/common/json"
++
++	mDNS "github.com/miekg/dns"
++)
++
++// The field case (Android 0.6.105, 2026-12-17): the start check asked cp.cloudflare.com through a naive server that had
++// gone silent, the app switched the selector to a reserve server, and the same question asked again waited ~5 s for the
++// first one (the DNS client lets one exchange per question run) whose dial still hung on the silent server until its
++// 10 s deadline. The selector closed the connections of the old server but not the dials still in flight.
++
++// silentHost drops every packet (a real public blackhole, as in the naive core tests).
++const silentHost = "blackhole.webpagetest.org"
++
++// question is what the app's start check resolves first.
++const question = "cp.cloudflare.com."
++
++func skipBehindAProxy(t *testing.T) {
++	t.Helper()
++	conn, err := net.DialTimeout("tcp", net.JoinHostPort(silentHost, "443"), 3*time.Second)
++	if err == nil {
++		_ = conn.Close()
++		t.Skip("a transparent proxy on this path answers for a silent host: run where the network is direct")
++	}
++}
++
++// realKey is the naive share link of the test person (NAIVE_TEST_KEY_FILE, never printed) and the stock client
++// (NAIVE_EXECUTABLE).
++func realKey(t *testing.T) (exe string, key *url.URL) {
++	t.Helper()
++	exe = os.Getenv("NAIVE_EXECUTABLE")
++	keyFile := os.Getenv("NAIVE_TEST_KEY_FILE")
++	if exe == "" || keyFile == "" {
++		t.Skip("no stock naive executable or real test key here (NAIVE_EXECUTABLE, NAIVE_TEST_KEY_FILE)")
++	}
++	raw, err := os.ReadFile(keyFile)
++	if err != nil {
++		t.Skip("cannot read the real test key")
++	}
++	key, err = url.Parse(strings.Replace(strings.TrimSpace(string(raw)), "naive+https://", "https://", 1))
++	if err != nil {
++		t.Fatal("the test key is not a URL")
++	}
++	return exe, key
++}
++
++func silentAddress(t *testing.T) string {
++	t.Helper()
++	addresses, err := net.LookupHost(silentHost)
++	if err != nil || len(addresses) == 0 {
++		t.Skipf("cannot resolve %s: %v", silentHost, err)
++	}
++	for _, address := range addresses {
++		if net.ParseIP(address).To4() != nil {
++			return address
++		}
++	}
++	return addresses[0]
++}
++
++func freePort(t *testing.T) int {
++	t.Helper()
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	return listener.Addr().(*net.TCPAddr).Port
++}
++
++// startSelectorBox is the app's shape: node DNS over TCP through the selector "proxy" whose first server is dead.
++func startSelectorBox(t *testing.T, dead map[string]any) *box.Box {
++	t.Helper()
++	ctx := include.Context(context.Background())
++	dead["tag"] = "dead"
++	text, _ := json.Marshal(map[string]any{
++		"log": map[string]any{"disabled": true},
++		"dns": map[string]any{
++			"servers": []any{map[string]any{"type": "tcp", "tag": "node", "server": "8.8.8.8", "detour": "proxy"}},
++			"final":   "node",
++		},
++		"outbounds": []any{
++			dead,
++			map[string]any{"type": "direct", "tag": "alive"},
++			map[string]any{"type": "selector", "tag": "proxy", "outbounds": []string{"dead", "alive"}, "default": "dead"},
++		},
++		"route": map[string]any{"final": "proxy"},
++	})
++	var options option.Options
++	err := sjson.UnmarshalContext(ctx, text, &options)
++	var instance *box.Box
++	if err == nil {
++		instance, err = box.New(box.Options{Options: options, Context: ctx})
++	}
++	if err != nil && dead["type"] == "naive" {
++		// Windows builds have no embedded stock client (naive runs there as a helper process, the test below).
++		t.Skipf("this build has no embedded naive client: %v", err)
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = instance.Start(); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = instance.Close() })
++	return instance
++}
++
++type exchangeResult struct {
++	at  time.Time
++	err error
++}
++
++func exchange(instance *box.Box) <-chan exchangeResult {
++	done := make(chan exchangeResult, 1)
++	go func() {
++		// The DNS client's own default timeout (C.DNSTimeout), as in the field log.
++		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++		defer cancel()
++		message := new(mDNS.Msg)
++		message.SetQuestion(question, mDNS.TypeA)
++		response, err := instance.DNSRouter().Exchange(ctx, message, adapter.DNSQueryOptions{})
++		if err == nil && len(response.Answer) == 0 {
++			err = fmt.Errorf("empty answer, rcode %d", response.Rcode)
++		}
++		done <- exchangeResult{time.Now(), err}
++	}()
++	return done
++}
++
++// switchWhileDialing asks once through the dead server, switches the selector while that dial hangs, and asks again.
++func switchWhileDialing(t *testing.T, instance *box.Box) {
++	t.Helper()
++	first := exchange(instance)
++	time.Sleep(1500 * time.Millisecond)
++	selector, _ := instance.Outbound().Outbound("proxy")
++	if !selector.(interface{ SelectOutbound(string) bool }).SelectOutbound("alive") {
++		t.Fatal("the selector refused the reserve server")
++	}
++	switched := time.Now()
++	second := exchange(instance)
++	firstResult := <-first
++	secondResult := <-second
++	t.Logf("first (dead server): returned %v after the switch, err=%v", firstResult.at.Sub(switched).Round(10*time.Millisecond), firstResult.err)
++	t.Logf("second (reserve server): answered %v after the switch, err=%v", secondResult.at.Sub(switched).Round(10*time.Millisecond), secondResult.err)
++	if secondResult.err != nil {
++		t.Fatalf("the question asked after the switch failed: %v", secondResult.err)
++	}
++	if took := secondResult.at.Sub(switched); took > 3*time.Second {
++		t.Fatalf("the question asked after the switch waited %v for the dial stuck on the old server", took.Round(10*time.Millisecond))
++	}
++	if took := firstResult.at.Sub(switched); took > time.Second {
++		t.Fatalf("the dial through the old server outlived the switch by %v", took.Round(10*time.Millisecond))
++	}
++}
++
++// Any protocol: the TCP connect to a silent server hangs.
++func TestSwitchReleasesADialStuckOnASilentServer(t *testing.T) {
++	skipBehindAProxy(t)
++	// The address, not the name: the name would be resolved by the node DNS through the same selector.
++	switchWhileDialing(t, startSelectorBox(t, map[string]any{"type": "socks", "server": silentAddress(t), "server_port": 443}))
++}
++
++// Android: the naive outbound with the real key, its server replaced by the silent host (the stock client runs inside).
++func TestSwitchReleasesANaiveDialStuckOnASilentServer(t *testing.T) {
++	exe, key := realKey(t)
++	skipBehindAProxy(t)
++	password, _ := key.User.Password()
++	switchWhileDialing(t, startSelectorBox(t, map[string]any{
++		"type": "naive", "server": silentHost, "server_port": 443, "executable_path": exe,
++		"username": key.User.Username(), "password": password,
++	}))
++}
++
++// Windows: the stock client runs as its own process (a SOCKS listener) and sing-box reaches it with a socks outbound.
++func TestSwitchReleasesADialStuckInTheNaiveHelper(t *testing.T) {
++	exe, key := realKey(t)
++	skipBehindAProxy(t)
++	port := freePort(t)
++	server := key.Hostname()
++	serverPort := key.Port()
++	if serverPort == "" {
++		serverPort = "443"
++	}
++	if _, err := strconv.Atoi(serverPort); err != nil {
++		t.Fatal("the test key has a bad port")
++	}
++	helper := exec.Command(exe,
++		"--listen=socks://127.0.0.1:"+strconv.Itoa(port),
++		"--proxy="+(&url.URL{Scheme: "https", User: key.User, Host: net.JoinHostPort(server, serverPort)}).String(),
++		"--host-resolver-rules=MAP "+server+" "+silentAddress(t),
++	)
++	if err := helper.Start(); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = helper.Process.Kill(); _ = helper.Wait() })
++	for deadline := time.Now().Add(5 * time.Second); ; {
++		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 200*time.Millisecond)
++		if err == nil {
++			_ = conn.Close()
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("the naive helper did not start listening")
++		}
++		time.Sleep(100 * time.Millisecond)
++	}
++	switchWhileDialing(t, startSelectorBox(t, map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": port}))
++}

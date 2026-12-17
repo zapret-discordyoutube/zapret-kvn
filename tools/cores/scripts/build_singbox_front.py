@@ -63,6 +63,10 @@ WARP_EXTRA_EDGES_PATCH = "warp-entry-extra-edges.patch"
 # рукопожатиями WireGuard выборку адресов и портов Cloudflare (протокол/warp/scan.go) и берёт отвечающие края следующими
 # кандидатами; в сети, где всё работает, ничего не отправляется (тот же код, что Android 0035).
 WARP_SCAN_PATCH = "warp-entry-scan.patch"
+# 2026-12-17 (owner's phone: the reserve server's check failed after a switch): the selector also stops the dials still
+# in flight through the old server, so a DNS question asked again after the switch does not wait for the dead server's
+# deadline (the same code as Android 0043).
+SELECTOR_SWITCH_PATCH = "selector-switch-dials.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -206,6 +210,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     scan_patch = manifest.parent / WARP_SCAN_PATCH
     apply_exact_patch(source, scan_patch, what="поиск живых краёв WARP", port_hint=(
         f"перенесите патч {scan_patch.name} на новую версию sing-box"))
+    selector_patch = manifest.parent / SELECTOR_SWITCH_PATCH
+    apply_exact_patch(source, selector_patch, what="переключение selector", port_hint=(
+        f"перенесите патч {selector_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -230,6 +237,10 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     # protocol/warp links tfo-go on Windows, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './protocol/warp', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
+    # A real core on the real network: a dial hanging on a silent host must end at the switch (skips behind a proxy;
+    # the naive-helper case runs only with NAIVE_EXECUTABLE and a real key, by hand).
+    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', '.', '-run', '^TestSwitchReleases',
+                    '-count=1'], cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     for tags_variant in ("", "with_low_memory"):
         subprocess.run([go, "test", "-mod=readonly", "-tags", tags_variant,
                         "github.com/sagernet/sing/common/network", "-run", "^TestZapret", "-count=1"],
@@ -261,7 +272,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "warp_masque_sni_patch_sha256": sha256(masque_sni_patch),
                   "warp_masque_edges_patch_sha256": sha256(masque_edges_patch),
                   "warp_extra_edges_patch_sha256": sha256(extra_edges_patch),
-                  "warp_scan_patch_sha256": sha256(scan_patch)}
+                  "warp_scan_patch_sha256": sha256(scan_patch),
+                  "selector_switch_patch_sha256": sha256(selector_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 
