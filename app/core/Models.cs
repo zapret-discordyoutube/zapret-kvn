@@ -311,6 +311,12 @@ public sealed class Settings : Obs
     public int GroupMode { get => 0; set => GroupBy = Kvn.Services.Servers.GroupLevels.FromLegacy(value); }
     /// The local proxy is open to devices of the home network (a console, a TV): the firewall rule for the cores and the listen address.
     public bool LanProxy { get => _lan; set => Set(ref _lan, value); }
+    // Phones that use this PC's VPN (owner 2026-12-17; rules in Kvn.Services.Sharing.PhoneShare): every paired phone has its own login, the spare is the login the next phone gets.
+    List<Kvn.Services.Sharing.SharedPhone> _phones = new(); Kvn.Services.Sharing.SharedPhone? _phoneSpare; int _phonesPort = Kvn.Services.Sharing.PhoneShare.DefaultPort;
+    public List<Kvn.Services.Sharing.SharedPhone> SharedPhones { get => _phones; set => Set(ref _phones, value ?? new()); }
+    public Kvn.Services.Sharing.SharedPhone? PhoneSpare { get => _phoneSpare; set => Set(ref _phoneSpare, value); }
+    /// The port the phones were given in their QR codes (kept while it is free).
+    public int PhonesPort { get => _phonesPort; set => Set(ref _phonesPort, Math.Clamp(value, 1024, 65535)); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
     public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
     /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.

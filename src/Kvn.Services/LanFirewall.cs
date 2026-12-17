@@ -13,13 +13,40 @@ public static class LanFirewall
 {
     public const string RuleName = "ZapretKVN Next LAN proxy";
 
-    /// netsh commands: delete the earlier rules and, if enabled, add new ones (one per program).
-    public static IReadOnlyList<string[]> RuleCommands(bool enabled, IEnumerable<string> programs)
+    /// netsh commands: delete the earlier rules and, if enabled, add new ones (one per program). `udp`: phones use this PC (owner 2026-12-17), so UDP of the SOCKS5 associations (calls, games) comes in too, from the local subnet only.
+    public static IReadOnlyList<string[]> RuleCommands(bool enabled, IEnumerable<string> programs, bool udp = false)
     {
         var commands = new List<string[]> { new[] { "advfirewall", "firewall", "delete", "rule", $"name={RuleName}" } };
-        if (enabled) foreach (var program in programs) commands.Add(new[] { "advfirewall", "firewall", "add", "rule", $"name={RuleName}", "dir=in", "action=allow", "enable=yes", $"program={program}", "protocol=TCP", "remoteip=localsubnet", "profile=any" });
+        if (enabled)
+            foreach (var program in programs)
+                foreach (var protocol in udp ? new[] { "TCP", "UDP" } : new[] { "TCP" })
+                    commands.Add(new[] { "advfirewall", "firewall", "add", "rule", $"name={RuleName}", "dir=in", "action=allow", "enable=yes", $"program={program}", $"protocol={protocol}", "remoteip=localsubnet", "profile=any" });
         return commands;
     }
+
+    /// The PowerShell text that removes the inbound BLOCK rules Windows itself made for exactly these programs (found 2026-12-17 on win10: «sing-box.exe | Block» for the core, so the phones' port stayed closed under
+    /// our allow rule). Windows makes such a pair when its «allow access?» prompt for a program that listens on the network is cancelled; a block rule wins over any allow rule, so sharing on the network can never work
+    /// while it is there. Only Block + Inbound + the exact program path: the person's other rules and every allow rule stay. Prints the number removed.
+    public static string RemoveBlockingRulesScript(IEnumerable<string> programs)
+    {
+        string Quote(string s) => "'" + s.Replace("'", "''") + "'";
+        var list = string.Join(",", programs.Select(Quote));
+        return "$p = @(" + list + "); $n = 0; Get-NetFirewallApplicationFilter | Where-Object { $f = $_.Program; $p | Where-Object { $_ -ieq $f } } | ForEach-Object { $_ | Get-NetFirewallRule } | "
+            + "Where-Object { $_.Action -eq 'Block' -and $_.Direction -eq 'Inbound' } | ForEach-Object { $_ | Remove-NetFirewallRule; $n++ }; $n";
+    }
+
+    static (int Code, string Output) PowerShell(string script)
+    {
+        var psi = new ProcessStartInfo("powershell.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi) ?? throw new IOException("powershell не запустился");
+        var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(TimeSpan.FromSeconds(30))) { try { p.Kill(true); } catch (InvalidOperationException) { } throw new TimeoutException("powershell не ответил"); }
+        return (p.ExitCode, (o.Result + e.Result).Trim());
+    }
+
+    /// Block rules removed by the last `Apply` (0 = there were none).
+    public static int LastBlocksRemoved { get; private set; }
 
     static (int Code, string Output) Netsh(string[] args)
     {
@@ -32,12 +59,17 @@ public static class LanFirewall
     }
 
     /// Applies the rule; an empty result is success, otherwise netsh's own text. Never throws.
-    public static string Apply(bool enabled, IEnumerable<string> programs)
+    public static string Apply(bool enabled, IEnumerable<string> programs, bool udp = false)
     {
-        var errors = new List<string>(); int index = 0;
+        var errors = new List<string>(); int index = 0; var list = programs.ToList(); LastBlocksRemoved = 0;
         try
         {
-            foreach (var command in RuleCommands(enabled, programs))
+            if (enabled && list.Count > 0)
+            {
+                var (code, output) = PowerShell(RemoveBlockingRulesScript(list));
+                if (code == 0 && int.TryParse(output.Split('\n').LastOrDefault()?.Trim(), out var removed)) LastBlocksRemoved = removed; else errors.Add("запрещающие правила Windows не убраны: " + (output.Length > 0 ? output : $"код {code}"));
+            }
+            foreach (var command in RuleCommands(enabled, list, udp))
             {
                 var (code, output) = Netsh(command);
                 if (index++ > 0 && code != 0) errors.Add(output.Length > 0 ? output : $"код {code}");   // deleting a rule that is not there is not an error

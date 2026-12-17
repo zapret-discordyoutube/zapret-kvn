@@ -67,6 +67,7 @@ public sealed partial class MainVM : Obs
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy) or nameof(Settings.Tun)) Raise(nameof(ProxyAuthHint));
             if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
+            if (e.PropertyName == nameof(Settings.PhonesPort) && _conn is not null) _conn.RequestedPhonesPort = Cfg.PhonesPort;
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName is nameof(Settings.AppsFamily) or nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsFamily = Cfg.AppsFamily;
             // The «Системный прокси Windows» switch is only Windows' own proxy setting: while a proxy-mode tunnel is up it applies at once (owner 2026-12-06: «I'm turning off the system proxy, but the mode stays enabled»).
@@ -81,6 +82,7 @@ public sealed partial class MainVM : Obs
         _conn.RowHasIpv6 = server => _lib.RowHasIpv6(server);
         _conn.LocalProxyAllowUdp = () => Cfg.ProxyAuthAllowUdp;
         _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
+        WirePhones();
         // The history of traffic: sessions with the traffic of every program, and totals per day.
         _historyStore = new TrafficHistory(Path.Combine(_paths.DataDirectory, "traffic_history.json")); if (persist || Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 }) { try { _historyStore.Load(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
         if (persist) _conn.History = _historyStore; History = new HistoryVM(_historyStore, _post); Programs = new ProgramsVM(_historyStore, _post);
@@ -124,10 +126,11 @@ public sealed partial class MainVM : Obs
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         // reports v4 (key_fp, ip_family, prev_report_id, core_err, notice, notice_stage, tunnel_c, tunnel_dns) in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z); the library default stays off for the parity tests
-        if (reportsOn) ReportChecks.V4Live = true;   // only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
+        if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; }   // schema 5 live since 17.12 18:20 MSK (intake 0cb263779953); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off"), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
+        _reporter.SharedDevicesNow = () => Cfg.LanProxy && Cfg.SharedPhones.Count > 0 ? _conn.PhonesSeen.Count(DateTimeOffset.UtcNow, Cfg.SharedPhones.Count) : null;   // phones that used this PC (owner 2026-12-17); null = not sharing
         // an attempt the supervisor started after leaving a failed line keeps that failure on screen (its verdict still arrives); a person's own connect clears it
         _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
@@ -295,8 +298,8 @@ public sealed partial class MainVM : Obs
         bool on = Cfg.LanProxy; var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
         _ = Task.Run(() =>
         {
-            var error = LanFirewall.Apply(on, programs);
-            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (_conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
+            var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved;   // UDP for the phones that use this PC (their calls and games), local subnet only
+            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" + (removed > 0 ? $"; сняты запреты Windows для ядер: {removed} (их ставит отменённый вопрос «разрешить доступ»)" : "") : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (_conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
         });
     }
 
@@ -1184,6 +1187,7 @@ public sealed partial class MainVM : Obs
         if (s == LinkState.On && CurrentServer is { } working) PutLineResult(new LineResult(working.Name, DateTime.Now.ToString("HH:mm"), "работает", "подключено", DateTime.Now));
         Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
+        if (s == LinkState.On) OnPhonesConnected(); Raise(nameof(PhonesHint));
         if (s != LinkState.On) ClearFlows();
         Raise(nameof(TrayTitle), nameof(TraySub));
         if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);

@@ -85,11 +85,15 @@ public sealed class StoredSubscription
     public DateTime? MovedAt { get; set; }
     /// The answers carry the header of our own service.
     public bool Service { get; set; }
+    /// `zapret-devices` of the last reply: the devices the tariff allows, the PC included (null = the header did not come: no cap on the phones that use this PC).
+    public int? Devices { get; set; }
     public int EffectiveIntervalHours => Math.Max(1, UserIntervalHours > 0 ? UserIntervalHours : UpdateHours > 0 ? UpdateHours : 24);
 }
 
 public sealed class LibraryState
 {
+    /// The cap on the phones that use this PC: the smallest `zapret-devices` any subscription sent (one number for everyone today, owner 2026-12-17), or null when none did.
+    [System.Text.Json.Serialization.JsonIgnore] public int? PhoneShareDevices => Subscriptions.Where(s => s.Devices is > 0).Select(s => s.Devices).Min();
     public List<StoredSubscription> Subscriptions { get; set; } = new();
     public List<StoredServer> Servers { get; set; } = new();
     public string SelectedServerId { get; set; } = "";
@@ -295,7 +299,7 @@ public sealed class Library
         }
         if (fetch.Metadata is { } m)
         {
-            sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl; sub.Announce = m.Announce;
+            sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl; sub.Announce = m.Announce; sub.Devices = m.Devices;
             bool replaced = false;
             if (m.FallbackUrl.Length > 0 && !sub.FallbackUrls.Contains(m.FallbackUrl)) sub.FallbackUrls = sub.FallbackUrls.Prepend(m.FallbackUrl).Take(4).ToList();
             if (m.MovedPermanentlyTo.Length > 0)

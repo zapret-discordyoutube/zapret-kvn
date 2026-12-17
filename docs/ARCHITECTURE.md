@@ -37,6 +37,7 @@ The previous Python app was archived in a branch and then removed from the repos
 - Budgets (measured in CI on win10): window visible < 300 ms after launch; runtime plan for 2000 real nodes < 50 ms (Python: 30 ms);
   server switch UI never blocked > 16 ms; idle CPU ~0 (animations stop when nothing moves).
 - ReadyToRun builds; heavy work (geo data, rule sets) lazy and off the UI thread.
+- Phones use this PC's VPN (owner 2026-12-17, `docs/design/phone-share.md`): «Добавить телефон» gives a phone its own SOCKS5 login as a QR code (`Kvn.Services.Sharing.QrCode`, no library); the planner adds the inbound `lan-phones-in` only while phones are shared (one user per phone plus one spare, so pairing while connected works at once; UDP allowed; the person's own ports untouched); the cap is the subscription header `zapret-devices` (the PC counts as one); `PhonesSeen` counts the phones seen in 24 h from the `/connections` reading the app already takes.
 - The way back to the person's own server (owner 2026-12-11, `FailbackPlan` in `Kvn.Services/LineFailover.cs`, driven by `ConnectionSupervisor`): the server the person connected to themselves is kept
   apart from the current selection (`LibraryState.PickedServerId`). Only a FAILURE leave of it (start fallback, a silent fresh line, a dead line, a core drop) arms the return; a speed switch or another
   manual choice does not, and reconnecting the line the app moved to (app start, the big button) keeps the wait. The pick is checked from the person's own network by one real request through a

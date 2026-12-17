@@ -74,6 +74,15 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Func<(string User, string Password)?>? LocalProxyAuth { get; set; }
     /// True while the person allowed UDP through the SOCKS5 port that has a password.
     public Func<bool>? LocalProxyAllowUdp { get; set; }
+    /// The logins of the phones that use this PC's VPN (owner 2026-12-17, `Sharing.PhoneShare.CoreLogins`), read at every connect; empty = no phones inbound in the plan.
+    public Func<IReadOnlyList<(string User, string Password)>>? PhoneLogins { get; set; }
+    /// The port the phones were given in their QR codes.
+    public int RequestedPhonesPort { get; set; } = Sharing.PhoneShare.DefaultPort;
+    /// The phones' port of the running connection (0 = no phones inbound) and the logins the running core accepts: a phone paired with a login outside them works from the next connection.
+    public int PhonesPort => _plan?["phones_port"] is JsonValue v && v.TryGetValue<int>(out var port) ? port : 0;
+    public IReadOnlySet<string> ActivePhoneUsers { get; private set; } = new HashSet<string>();
+    /// The phones that really used this PC in the last 24 hours (by their source address on the phones' port).
+    public Sharing.PhonesSeen PhonesSeen { get; } = new();
     (string User, string Password)? ResolveProxyAuth(TunnelMode mode)
     {
         if (LocalProxyAuth?.Invoke() is not { } auth || auth.Password.Length == 0) return null;
@@ -235,6 +244,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// One reading of the Clash API connections: the tracker of dead YouTube clusters, then everyone who reads the connections.
     void ObserveClusters(JsonElement root, double seconds, CancellationToken ct)
     {
+        PhonesSeen.Observe(root, DateTimeOffset.UtcNow);
         var tracker = _clusters; if (tracker is null) return;
         // Only the connections of a YouTube video host become tree nodes (the tracker looks at no other, so the result is the same as with the whole list): a list of thousands of connections used to be built as a node tree every two seconds
         var connections = new List<JsonNode?>();
@@ -347,7 +357,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 Stage(0.18, "Обход и маскировка готовы");
                 var proxyAuth = ResolveProxyAuth(mode);
-                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot(), LocalProxyAuth = proxyAuth, LocalProxyBlocksUdp = proxyAuth is not null && !(LocalProxyAllowUdp?.Invoke() ?? false) };
+                var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot(), LocalProxyAuth = proxyAuth, LocalProxyBlocksUdp = proxyAuth is not null && !(LocalProxyAllowUdp?.Invoke() ?? false), PhoneLogins = PhoneLogins?.Invoke() ?? Array.Empty<(string, string)>(), RequestedPhonesPort = RequestedPhonesPort };
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
@@ -390,7 +400,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
-                _session = session; _plan = plan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
+                _session = session; _plan = plan; ActivePhoneUsers = env.PhoneLogins.Select(l => l.User).ToHashSet(); session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
                 if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); _proxy.Enable("127.0.0.1", session.HttpPort); }
                 ConnectedAt = DateTime.Now;

@@ -120,4 +120,14 @@ public sealed class FlagImageConverter : ConverterBase
     }
     public override object Conv(object? v, object? p) => For(v as string)!;
 }
+
+/// PNG bytes made in memory (the QR code of a phone that pairs with this PC) as a picture; null for no bytes. Nothing is written to disk: the code carries the phone's password.
+public sealed class PngImageConverter : ConverterBase
+{
+    public override object Conv(object? v, object? p)
+    {
+        if (v is not byte[] { Length: > 0 } png) return null!;
+        var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(); image.SetSource(System.IO.WindowsRuntimeStreamExtensions.AsRandomAccessStream(new System.IO.MemoryStream(png))); return image;
+    }
+}
 #endif

@@ -8,14 +8,16 @@ namespace Kvn.Services.Reports;
 /// Reports v4 (owner order 2026-12-03, fields agreed with the vpnbot reports chat): which key the line used, over which address family, the attempt this one followed, and the core's own error class. Raw facts only: vpnbot alone
 /// decides the failing stage and the side (owner 2026-11-19: the apps are open source, the judgement stays private). Every field is optional; an empty one is not sent.
 /// `Notice` / `NoticeStage` (second owner order 2026-12-03, agreed with vpnbot for the same release): what the person was shown for this attempt (`FailureNotice` codes) and the stage it names (the contract's step words).
-public sealed record LineFacts(string KeyFp = "", string IpFamily = "", string PrevReportId = "", string CoreErr = "", string Notice = "", string NoticeStage = "")
+/// `SharedDevices` (client-reports schema 5, agreed with the intake 2026-12-17): the phones that used this PC's VPN in the last 24 hours, the PC not counted; only with `KeyFp` (the intake finds the person by it) and only from Windows.
+public sealed record LineFacts(string KeyFp = "", string IpFamily = "", string PrevReportId = "", string CoreErr = "", string Notice = "", string NoticeStage = "", int? SharedDevices = null)
 {
-    public bool IsEmpty => KeyFp.Length == 0 && IpFamily.Length == 0 && PrevReportId.Length == 0 && CoreErr.Length == 0 && Notice.Length == 0 && NoticeStage.Length == 0;
+    public bool IsEmpty => KeyFp.Length == 0 && IpFamily.Length == 0 && PrevReportId.Length == 0 && CoreErr.Length == 0 && Notice.Length == 0 && NoticeStage.Length == 0 && SharedDevices is null;
     static readonly Regex Fp = new("^[0-9a-f]{12}$", RegexOptions.Compiled), Id = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
     static bool Full(Regex r, string s) { var m = r.Match(s); return m.Success && m.Length == s.Length; }
     public bool IsValid => (KeyFp.Length == 0 || Full(Fp, KeyFp)) && (IpFamily.Length == 0 || ReportChecks.IpFamilies.Contains(IpFamily)) && (PrevReportId.Length == 0 || Full(Id, PrevReportId))
         && (CoreErr.Length == 0 || ReportChecks.CoreErrs.Contains(CoreErr)) && (Notice.Length == 0 || FailureNotice.Codes.Contains(Notice))
-        && (NoticeStage.Length == 0 || (ReportContract.Steps.Contains(NoticeStage) && Notice.Length > 0 && Notice != FailureNotice.None));
+        && (NoticeStage.Length == 0 || (ReportContract.Steps.Contains(NoticeStage) && Notice.Length > 0 && Notice != FailureNotice.None))
+        && (SharedDevices is null || (ReportChecks.SharedDevicesLive && KeyFp.Length > 0 && SharedDevices is >= 0 and <= ReportContract.MaxSharedDevices));
 }
 
 public static class KeyFingerprint

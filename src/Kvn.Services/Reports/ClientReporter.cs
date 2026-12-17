@@ -135,12 +135,16 @@ public sealed class ClientReporter
         }
     }
 
+    /// The phones that used this PC's VPN in the last 24 hours while sharing is on, null while it is off (owner 2026-12-17; the field rides on every record that carries the key, so a connection and every attempt after it refresh it).
+    public Func<int?>? SharedDevicesNow { get; set; }
+
     /// The v4 facts of a record (empty while vpnbot does not admit them).
     LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null)
     {
         if (!ReportChecks.V4Live) return new LineFacts(); string? used = null;
         if (target is not null) { used = ReportProbes.LiteralAddress(target.Host); if (used is null) try { used = _serverAddress(target.Host); } catch (Exception) { used = null; } }
-        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "");
+        int? shared = ReportChecks.SharedDevicesLive && keyFp.Length > 0 ? SharedDevicesNow?.Invoke() : null;
+        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "", shared is { } n ? Math.Clamp(n, 0, ReportContract.MaxSharedDevices) : null);
     }
 
     /// A new connection attempt: the previous failure leaves the notice.

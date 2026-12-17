@@ -49,7 +49,7 @@ public class ProxyAuthTests
     }
 
     /// One SOCKS5 UDP ASSOCIATE with the right password and one real DNS query (1.1.1.1:53) through it: the answer comes only when UDP is allowed.
-    static async Task<bool> UdpDnsAnswersAsync(int socksPort, string user, string pass, CancellationToken ct)
+    internal static async Task<bool> UdpDnsAnswersAsync(int socksPort, string user, string pass, CancellationToken ct)
     {
         using var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync("127.0.0.1", socksPort, ct); var net = tcp.GetStream();
         async Task<byte[]> Read(int n) { var b = new byte[n]; int got = 0; while (got < n) { int r = await net.ReadAsync(b.AsMemory(got, n - got), ct); if (r == 0) throw new IOException("closed"); got += r; } return b; }

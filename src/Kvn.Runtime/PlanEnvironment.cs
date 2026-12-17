@@ -19,6 +19,10 @@ public interface IPlanEnvironment
     (string User, string Password)? LocalProxyAuth => null;
     /// With a password on the local ports: refuse UDP on the SOCKS5 port of the Settings unless the person allowed it (owner 2026-12-02). Ignored without a password.
     bool LocalProxyBlocksUdp => false;
+    /// Phones that use this PC's VPN (owner 2026-12-17): the logins of a SOCKS5 inbound of their own on all addresses (`lan-phones-in`). Empty (the default) leaves the plan exactly as before.
+    IReadOnlyList<(string User, string Password)> PhoneLogins => Array.Empty<(string, string)>();
+    /// The port the phones were given in their QR codes; the planner keeps it while it is free.
+    int RequestedPhonesPort => 1392;
     /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
     string Path(string constantName);
     /// Addresses remembered after a trusted DoH answer for a server name (`network/bootstrap_dns.cached_addresses`).
@@ -26,7 +30,7 @@ public interface IPlanEnvironment
 }
 
 public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
-public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort, int InternalSocksPort = 0, int InternalHttpPort = 0);
+public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort, int InternalSocksPort = 0, int InternalHttpPort = 0, int PhonesPort = 0);
 
 /// The call-order-based environment of the golden run (tools/golden_plans.py `Det`); also records the allocation calls so a test can
 /// prove that the C# planner asks for the same things in the same order.

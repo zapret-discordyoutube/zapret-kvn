@@ -13,6 +13,8 @@ public sealed class SystemPlanEnvironment(CoreBundle bundle, string dataDirector
     public ISet<int> AvoidPorts { get; set; } = new HashSet<int>();
     public (string User, string Password)? LocalProxyAuth { get; set; }
     public bool LocalProxyBlocksUdp { get; set; }
+    public IReadOnlyList<(string User, string Password)> PhoneLogins { get; set; } = Array.Empty<(string, string)>();
+    public int RequestedPhonesPort { get; set; } = 1392;
     public (int Socks, int Http) RequestedProxyPorts { get; set; } = (Kvn.Runtime.SingboxContracts.DefaultSocksPort, Kvn.Runtime.SingboxContracts.DefaultHttpPort);
     public SpeedTestPaths SpeedTest { get; } = new(System.IO.Path.Combine(dataDirectory, "speedtest", "xray-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "hysteria-speedtest.exe"), System.IO.Path.Combine(dataDirectory, "speedtest", "sing-box-speedtest.exe"));
 

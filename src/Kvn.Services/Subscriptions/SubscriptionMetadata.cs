@@ -5,7 +5,7 @@ using Kvn.Import;
 namespace Kvn.Services;
 
 /// What the answer says about the subscription itself (not about its servers): title, traffic, expiry, update interval, move, support pages.
-public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHours, long Upload, long Download, long Total, long Expire, string WebPageUrl, string SupportUrl, string MovedPermanentlyTo, string Announce = "", string FallbackUrl = "")
+public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHours, long Upload, long Download, long Total, long Expire, string WebPageUrl, string SupportUrl, string MovedPermanentlyTo, string Announce = "", string FallbackUrl = "", int? Devices = null)
 {
     public long Used => Math.Max(0, Upload) + Math.Max(0, Download);
     public DateTime? ExpiresAt => Expire > 0 ? DateTimeOffset.FromUnixTimeSeconds(Expire).LocalDateTime : null;
@@ -32,7 +32,7 @@ public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHou
         }
         int? interval = int.TryParse(H("profile-update-interval"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours) && hours > 0 ? hours : null;
         return new SubscriptionMetadata(ProfileTitle(headers, sourceUrl), interval, values.GetValueOrDefault("upload"), values.GetValueOrDefault("download"), values.TryGetValue("total", out var total) ? total : values.GetValueOrDefault("totl"), values.GetValueOrDefault("expire"),
-            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), MovedTo(headers, sourceUrl), AnnounceText(H("announce")), OtherHttps(H("fallback-url"), sourceUrl));
+            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), MovedTo(headers, sourceUrl), AnnounceText(H("announce")), OtherHttps(H("fallback-url"), sourceUrl), DevicesAllowed(H("zapret-devices")));
     }
 
     /// Where the subscription moved (the Happ standard `new-url` / `new-domain`, and our older `moved-permanently-to`): an https link other than
@@ -56,6 +56,9 @@ public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHou
         var t = (value ?? "").Trim(); if (!Uri.TryCreate(t, UriKind.Absolute, out var u) || u.Scheme != "https" || u.Host.Length == 0) return "";
         return string.Equals(t.TrimEnd('/'), (sourceUrl ?? "").Split('#')[0].TrimEnd('/'), StringComparison.Ordinal) ? "" : t;
     }
+
+    /// `zapret-devices: N` of our own service (vpnbot 2026-12-17): how many devices the tariff allows, the PC included; it caps the phones that use this PC (`PhoneShare`). Anything but an integer 1..64 is no header.
+    static int? DevicesAllowed(string raw) => int.TryParse((raw ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 64 ? n : null;
 
     /// The provider's notice: `base64:` or plain text, one line, at most 200 characters (the limit Happ shows).
     static string AnnounceText(string raw)

@@ -51,7 +51,8 @@ public static class RuntimePlanner
         ["selector_tags"] = null, ["provider_payload"] = null, ["selected_outbound_tag"] = "", ["hybrid_relay_selector_tags"] = new JsonArray(), ["hybrid_relay_selected_tag"] = "",
         ["slot_plans"] = new JsonArray(), ["warp_entry"] = null, ["warp_udp_relays"] = new JsonArray(), ["warp_entry_millis"] = 0,
     };
-        if (sel.InternalSocksPort > 0) { plan["internal_socks_port"] = sel.InternalSocksPort; plan["internal_http_port"] = sel.InternalHttpPort; }   // only with a password on the local ports: the plan is otherwise byte for byte what it was
+        if (sel.InternalSocksPort > 0) { plan["internal_socks_port"] = sel.InternalSocksPort; plan["internal_http_port"] = sel.InternalHttpPort; }
+        if (sel.PhonesPort > 0) plan["phones_port"] = sel.PhonesPort;   // only while phones use this PC (owner 2026-12-17)   // only with a password on the local ports: the plan is otherwise byte for byte what it was
         return plan;
     }
 

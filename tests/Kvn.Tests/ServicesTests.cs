@@ -778,6 +778,10 @@ public class LanFirewallTests
         Assert.Equal(new[] { "advfirewall", "firewall", "delete", "rule", $"name={LanFirewall.RuleName}" }, on[0]);
         foreach (var add in on.Skip(1)) { Assert.Contains("remoteip=localsubnet", add); Assert.Contains("dir=in", add); Assert.Contains("protocol=TCP", add); Assert.Contains("action=allow", add); }
         Assert.Single(LanFirewall.RuleCommands(false, new[] { @"C:\core\sing-box.exe" })); Assert.NotEqual("ZapretKVN LAN proxy", LanFirewall.RuleName);   // the Python app's rule is never touched
+        var phones = LanFirewall.RuleCommands(true, new[] { @"C:\core\sing-box.exe" }, udp: true); Assert.Equal(3, phones.Count);   // phones use the PC: UDP too, still only the local subnet
+        Assert.Contains("protocol=TCP", phones[1]); Assert.Contains("protocol=UDP", phones[2]); Assert.All(phones.Skip(1), add => Assert.Contains("remoteip=localsubnet", add));
+        var script = LanFirewall.RemoveBlockingRulesScript(new[] { @"C:\Users\o'neil\core\sing-box.exe" });   // only Block + Inbound + the exact program; a quote in the path is escaped
+        Assert.Contains("'C:\\Users\\o''neil\\core\\sing-box.exe'", script); Assert.Contains("$_.Action -eq 'Block'", script); Assert.Contains("$_.Direction -eq 'Inbound'", script); Assert.Contains("-ieq", script);
     }
 
     [Fact]
