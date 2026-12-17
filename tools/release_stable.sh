@@ -25,7 +25,11 @@ ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f 
 step "copy the files"
 DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
 for f in package-$ASM.pack update-manifest.json SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
+# `wait` does not report a failed copy: 0.9.45 (2026-12-17) was copied onto a full disk, every file cut at 200 KB, and only the publisher's size check stopped it
+( cd "$DIR" && sha256sum -c --quiet SHA256SUMS.txt ) || { echo "COPY FAILED: the files do not match SHA256SUMS.txt (full disk?)"; df -h "$DIR" | tail -1; exit 6; }
 grep -Eq '"product": *"zapret-kvn"' "$DIR/update-manifest.json" && grep -Eq '"channel": *"stable"' "$DIR/update-manifest.json" || { echo "the signed list is not a stable list: refusing"; exit 5; }
 step "publish"
-python3 tools/publish_release.py --channel stable --tag "v$VER" --dir "$DIR" --notes "$NOTES" ${MAKE_LATEST:+--make-latest} | tail -8
+# the publisher's own exit status decides: a pipe into tail used to hide a refusal and the script said «published» (0.9.45, 2026-12-17)
+if ! python3 tools/publish_release.py --channel stable --tag "v$VER" --dir "$DIR" --notes "$NOTES" ${MAKE_LATEST:+--make-latest} > "$LOG.publish" 2>&1; then tail -8 "$LOG.publish"; echo "PUBLISH REFUSED: nothing new is public"; exit 7; fi
+tail -8 "$LOG.publish"
 step "published (no Telegram post: it comes with the bridge); the files stay in $DIR for the bridge"
