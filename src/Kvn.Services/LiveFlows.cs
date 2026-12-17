@@ -24,7 +24,7 @@ public sealed class LiveFlowTracker
                 string exe = "", host = ""; JsonElement meta = default;
                 if (conn.TryGetProperty("metadata", out meta) && meta.ValueKind == JsonValueKind.Object)
                 {
-                    var path = Str(meta, "processPath"); exe = path.Length > 0 ? ProcessTrafficCollector.BaseName(path) : "";
+                    var path = Str(meta, "processPath"); exe = path.Length > 0 ? ProcessTrafficCollector.BaseName(path) : ProcessTrafficCollector.NetworkDevice(meta);
                     host = Str(meta, "host"); if (host.Length == 0) host = Str(meta, "destinationIP");
                 }
                 if (ProcessTrafficCollector.IsOwnCore(exe.ToLowerInvariant())) continue;

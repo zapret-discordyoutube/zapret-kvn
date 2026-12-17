@@ -1,0 +1,30 @@
+{
+ "connections": [
+  {
+   "chains": [
+    "__app_hybrid_relay_a",
+    "proxy"
+   ],
+   "download": 0,
+   "id": "5584260b-08b1-4ad1-a34c-7a69202a51a6",
+   "metadata": {
+    "destinationIP": "104.16.133.229",
+    "destinationPort": "443",
+    "dnsMode": "normal",
+    "host": "cp.cloudflare.com",
+    "network": "tcp",
+    "processPath": "",
+    "sourceIP": "10.10.10.11",
+    "sourcePort": "44060",
+    "type": "socks/lan-phones-in"
+   },
+   "rule": "final",
+   "rulePayload": "",
+   "start": "2026-12-17T15:57:59.690417-04:00",
+   "upload": 517
+  }
+ ],
+ "downloadTotal": 0,
+ "memory": 14680064,
+ "uploadTotal": 2456
+}

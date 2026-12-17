@@ -35,6 +35,17 @@ public sealed class ProcessTrafficCollector
     public static bool IsProxiedChain(JsonElement chains) => chains.ValueKind == JsonValueKind.Array && chains.EnumerateArray().Any(c => PyStr(c).ToLowerInvariant().Contains("proxy"));
     static string PyStr(JsonElement e) => e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : e.GetRawText();
     static long Num(JsonElement obj, string name) => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+    /// Who a connection without a program on this PC belongs to (owner 2026-12-17: the phone's traffic showed as «Неизвестная программа»): a connection that came in on the phones' port is a phone that uses this
+    /// PC's VPN, one that came in on the proxy ports from another address is a device of the home network. The source address tells two phones apart. "" = a program of this PC that the core could not name.
+    public static string NetworkDevice(JsonElement meta)
+    {
+        var type = Text(meta, "type"); var source = Text(meta, "sourceIP");
+        if (type.EndsWith("/" + Kvn.Runtime.SingboxContracts.PhonesInboundTag, StringComparison.Ordinal)) return source.Length > 0 ? $"Телефон · {source}" : "Телефон";
+        bool proxyPort = type.EndsWith("/socks-in", StringComparison.Ordinal) || type.EndsWith("/http-in", StringComparison.Ordinal);
+        if (proxyPort && source.Length > 0 && System.Net.IPAddress.TryParse(source, out var ip) && !System.Net.IPAddress.IsLoopback(ip)) return $"Устройство в сети · {source}";
+        return "";
+    }
+
     static string Text(JsonElement obj, string name) => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
     sealed class Entry { public long Up, Down; public int Conns; public HashSet<string> Routes = new(); public long ProxyBytes, DirectBytes; public Dictionary<string, long> Hosts = new(); public string Display = ""; }
@@ -47,7 +58,8 @@ public sealed class ProcessTrafficCollector
             foreach (var conn in list.EnumerateArray())
             {
                 conn.TryGetProperty("metadata", out var meta); var processPath = Text(meta, "processPath");
-                var exe = processPath.Length > 0 ? BaseName(processPath).ToLowerInvariant() : "unknown";
+                var device = processPath.Length > 0 ? "" : NetworkDevice(meta);
+                var exe = processPath.Length > 0 ? BaseName(processPath).ToLowerInvariant() : device.Length > 0 ? device : "unknown";
                 if (Hidden.Contains(exe)) continue;
                 if (!byProc.TryGetValue(exe, out var entry)) { entry = new Entry { Display = exe }; byProc[exe] = entry; order.Add(exe); }
                 long up = Num(conn, "upload"), down = Num(conn, "download"), total = up + down; var id = Text(conn, "id");

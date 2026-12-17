@@ -71,12 +71,33 @@ public class PhoneShareTests
             while (DateTime.UtcNow < until && phonesSeen == 0)
             {
                 await Task.Delay(2000, cts.Token);
-                if (session.ClashApiPort > 0) { var text = await ClashApi.ConnectionsTextAsync(session.ClashApiPort, cts.Token); if (text is not null) { using var json = System.Text.Json.JsonDocument.Parse(text); seen.Observe(json.RootElement, DateTimeOffset.UtcNow); phonesSeen = seen.Count(DateTimeOffset.UtcNow, 1); } }
+                if (session.ClashApiPort > 0)
+                {
+                    var text = await ClashApi.ConnectionsTextAsync(session.ClashApiPort, cts.Token);
+                    if (text is not null)
+                    {
+                        using var json = System.Text.Json.JsonDocument.Parse(text); seen.Observe(json.RootElement, DateTimeOffset.UtcNow); phonesSeen = seen.Count(DateTimeOffset.UtcNow, 1);
+                        if (phonesSeen > 0 && Environment.GetEnvironmentVariable("KVN_PHONES_CONNECTIONS_FILE") is { Length: > 0 } capture) File.WriteAllText(capture, text);   // a real reading with the phone in it, for the fixture
+                    }
+                }
             }
             Assert.True(phonesSeen > 0, "no device came to the phones' port");   // the other side's traffic really came through this PC, not around it
             await Task.Delay(TimeSpan.FromSeconds(Math.Min(120, seconds)), cts.Token);   // the phone finishes its checks through us
         }
         finally { await session.StopAsync(); LanFirewall.Apply(false, Array.Empty<string>()); try { File.Delete(linkFile); } catch (IOException) { } }
+    }
+
+    /// A real `/connections` reading of the win10 share while the emulator used it (2026-12-17; only the phone's connection kept, the other one named our server). Owner: the phone's traffic showed as
+    /// «Неизвестная программа» in «Программы сейчас»: it has no program on this PC, it came in on the phones' port.
+    [Fact]
+    public void A_phones_traffic_is_named_as_the_phone_in_the_programs_and_the_live_flows_and_counted_as_seen()
+    {
+        using var reading = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "connections-phone.real.json")));
+        var programs = new ProcessTrafficCollector().Collect(reading.RootElement, 10);
+        Assert.Equal("Телефон · 10.10.10.11", Assert.Single(programs).Exe);
+        Assert.Equal("Телефон · 10.10.10.11", Assert.Single(new LiveFlowTracker().Observe(reading.RootElement, 10)).Exe);
+        var seen = new PhonesSeen(); seen.Observe(reading.RootElement, DateTimeOffset.UtcNow); Assert.Equal(1, seen.Count(DateTimeOffset.UtcNow, 3));
+        Assert.Equal(0, seen.Count(DateTimeOffset.UtcNow.AddHours(25), 3));   // not seen for a day: not counted
     }
 
     [Fact]
