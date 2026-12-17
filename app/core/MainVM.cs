@@ -179,7 +179,8 @@ public sealed partial class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); };
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); };
+        _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
@@ -290,6 +291,17 @@ public sealed partial class MainVM : Obs
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
             return new SlotCandidate(s, ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null);
         }).ToList();
+    }
+
+    readonly Kvn.Services.Reports.ZeroDownTracker _zeroDown = new();
+
+    /// Destination networks the current line cannot reach while it reaches others (owner 2026-12-17): from the reading of the connections the app already takes; a line of our service only.
+    void ZeroDownRead(System.Text.Json.JsonElement root, double seconds)
+    {
+        if (!Kvn.Services.Reports.ReportChecks.ZeroDownLive || _conn.Current is not { } server) return;
+        var facts = _zeroDown.Observe(root, seconds); if (facts.Count == 0) return;
+        if (ReportBridge.ServerRefFor(server, _lib.State.Subscriptions.ToList()) is not { } line) return;
+        _reporter.OnZeroDown(line, ReportBridge.KeyFingerprintOf(server), facts, _zeroDown.AliveDestinations(facts[0].Net), 60);
     }
 
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.

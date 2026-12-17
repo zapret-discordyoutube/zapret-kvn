@@ -179,3 +179,65 @@ public class PhoneShareTests
     // From the run of 2026-12-17 whose three pictures zxing-cpp 2.x read back exactly (versions 8, 4 and 1: several blocks, one block, the smallest code).
     static readonly string[] QrGolden = { "v8m0:5C93A9300435AB9B", "v4m6:F22D678DEF1A20C0", "v1m3:3E46EDC4531321E7" };
 }
+
+/// `zero_down` (owner 2026-12-17, contract with the intake the same night): a destination network the line cannot reach while it reaches others. A REAL session on a real key: three TCP flows through the
+/// tunnel to TEST-NET-1 (192.0.2.10:443, routed nowhere, so the exit's SYN goes unanswered like at tidiligent) while a real download goes through the same line; the tracker reads the real `/connections`
+/// every two seconds, the way the app does. `KVN_ZERODOWN_CAPTURE` keeps the last reading as a fixture.
+[Collection("RealCores")]
+public class ZeroDownTests
+{
+    [RealCoreFact]
+    public async Task A_network_the_exit_cannot_reach_is_found_next_to_a_working_download_and_only_it()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-zd-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
+        var node = PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "zd-vless");
+        var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        var silent = new List<System.Net.Sockets.TcpClient>();
+        try
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync("127.0.0.1", session.SocksPort, cts.Token); var s = tcp.GetStream();
+                await s.WriteAsync(new byte[] { 5, 1, 0 }, cts.Token); var b = new byte[2]; await s.ReadExactlyAsync(b, cts.Token);
+                await s.WriteAsync(new byte[] { 5, 1, 0, 1, 192, 0, 2, 10, 1, 187 }, cts.Token); var r = new byte[10]; await s.ReadExactlyAsync(r, cts.Token);
+                await s.WriteAsync(new byte[400], cts.Token);   // the start of a request: the flow has sent something, like a browser's TLS hello
+                silent.Add(tcp);
+            }
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{session.HttpPort}"), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(30) };
+            // the app's own speed-check file (our exits cut the public speed-test services), first 2 MB only
+            async Task<byte[]> Download() { using var request = new HttpRequestMessage(HttpMethod.Get, "https://ams.download.datapacket.com/100mb.bin"); request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 1_999_999); using var reply = await http.SendAsync(request, cts.Token); return await reply.Content.ReadAsByteArrayAsync(cts.Token); }
+            var download = Download();
+            var tracker = new Kvn.Services.Reports.ZeroDownTracker(); var facts = new List<Kvn.Services.Reports.ZeroDownFact>(); string last = "";
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed < TimeSpan.FromSeconds(30) && facts.Count == 0)
+            {
+                await Task.Delay(2000, cts.Token);
+                var text = await ClashApi.ConnectionsTextAsync(session.ClashApiPort, cts.Token); if (text is null) continue; last = text;
+                using var json = System.Text.Json.JsonDocument.Parse(text); facts.AddRange(tracker.Observe(json.RootElement, clock.Elapsed.TotalSeconds));
+            }
+            if (Environment.GetEnvironmentVariable("KVN_ZERODOWN_CAPTURE") is { Length: > 0 } capture) File.WriteAllText(capture, last);
+            Assert.True((await download).Length > 1_000_000, "the working download did not come through the line");
+            var fact = Assert.Single(facts);
+            Assert.Equal("192.0.2.0/24", fact.Net); Assert.Equal(443, fact.Port); Assert.Equal(3, fact.Flows); Assert.InRange(fact.SilentSec, 10, 60);
+            Assert.True(tracker.AliveDestinations(fact.Net) >= 1);
+            // the record in the intake's shape (zero_down schema 1): exactly these keys, nothing that names a site or a whole address
+            var record = new Kvn.Services.Reports.ZeroDownRecord(Kvn.Services.Reports.ReportContract.NewReportId(), new Kvn.Services.Reports.ServerRef("srv_0123456789ab", "vless"), "0123456789ab", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 60, tracker.AliveDestinations(fact.Net), facts, "0.9.46");
+            Assert.True(record.IsValid);
+            var item = record.Json("i_0123456789abcdef0123456789abcdef", "zapret-kvn", "windows", "direct");
+            Assert.Equal(new[] { "alive_dests", "app", "dests", "install_id", "key_fp", "kind", "observed_at", "product", "report_id", "schema", "sent_via", "server_id", "window_s" }, item.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
+            Assert.Equal("{\"net\":\"192.0.2.0/24\",\"port\":443,\"flows\":3,\"silent_s\":" + fact.SilentSec + "}", item["dests"]![0]!.ToJsonString());
+        }
+        finally { foreach (var t in silent) t.Dispose(); await session.StopAsync(); }
+    }
+
+    [Fact]
+    public void Only_the_network_leaves_the_device()
+    {
+        Assert.Equal("203.0.113.0/24", Kvn.Services.Reports.ZeroDownTracker.NetOf("203.0.113.77"));
+        Assert.Equal("2001:db8:1::/48", Kvn.Services.Reports.ZeroDownTracker.NetOf("2001:db8:1:2::5"));
+        Assert.Equal("57.130.3.0/24", Kvn.Services.Reports.ZeroDownTracker.NetOf("::ffff:57.130.3.52"));
+        Assert.Equal("", Kvn.Services.Reports.ZeroDownTracker.NetOf("fra.download.datapacket.com"));
+    }
+}

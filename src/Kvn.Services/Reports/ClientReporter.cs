@@ -316,7 +316,7 @@ public sealed class ClientReporter
         while (true)
         {
             var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
-            if (batch.Count == 0) { await FlushAppErrorsAsync(); return; }
+            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushZeroDownAsync(); return; }
             // a refused batch is split until the refused reports stand alone: the good ones are never lost
             var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
@@ -341,6 +341,41 @@ public sealed class ClientReporter
         if (!_enabled) return; AttemptDetails details; try { details = _context(); } catch (Exception) { details = new AttemptDetails(); }
         var record = _appErrors.Add(error, _app.Version, _tokens.Current(_now()), details, atMs); if (record is null) return;
         _log($"[client-report] app error {error.Code} ({error.Step}), times: {record.Count}"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    readonly List<ZeroDownRecord> _zeroDown = new(); readonly object _zeroDownLock = new();
+
+    /// Destination networks the current line cannot reach while it reaches others (`ZeroDownTracker`). Only a line of our service; kept in memory (an hour-old observation is not worth a file) and sent with the reports.
+    public void OnZeroDown(ServerRef line, string keyFp, IReadOnlyList<ZeroDownFact> facts, int aliveDests, int windowSec)
+    {
+        if (!_enabled || !ReportChecks.ZeroDownLive || facts.Count == 0) return;
+        var record = new ZeroDownRecord(ReportContract.NewReportId(), line, keyFp, "", _now(), windowSec, Math.Clamp(aliveDests, 1, 1000), facts.Take(ZeroDownTracker.MaxFacts).ToList(), _app.Version, _tokens.Current(_now()));
+        if (!record.IsValid) return;
+        lock (_zeroDownLock) { _zeroDown.Add(record); if (_zeroDown.Count > 32) _zeroDown.RemoveAt(0); }
+        _log($"[client-report] zero_down: {facts.Count} network(s) silent on the line, {aliveDests} other destination(s) answer"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    async Task FlushZeroDownAsync()
+    {
+        List<ZeroDownRecord> due; lock (_zeroDownLock) due = _zeroDown.Take(AppErrorsPerBatch).ToList(); if (due.Count == 0) return;
+        var stopped = await DeliverAsync<ZeroDownRecord>(due, part => SendCorrectedAsync(part, SendZeroDownOnceAsync), (part, action) => { lock (_zeroDownLock) foreach (var r in part) _zeroDown.Remove(r); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} zero_down record(s), removed"); });
+        if (stopped is not null) _stoppedUntilNext = stopped == SendAction.KeepAndStop;
+    }
+
+    async Task<SendAction?> SendZeroDownOnceAsync(IReadOnlyList<ZeroDownRecord> batch)
+    {
+        var installId = InstallId();
+        foreach (var (via, proxyPort) in Routes())
+        {
+            long offset = _clock.Applied(); var items = new JsonArray(batch.Select(r => (JsonNode)r.Json(installId, AppName, Platform, via, offset)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
+            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+            {
+                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
+                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
+                _log($"[client-report] zero_down {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+            }
+        }
+        return null;
     }
 
     /// App errors after the reports, through the same names, clock and split; a stop leaves them for later.
