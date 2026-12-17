@@ -771,6 +771,23 @@ public class PingTests
 
 public class LanFirewallTests
 {
+    /// The owner's PC on 2026-12-17 (read from it through the panel; three interface names replaced, the addresses and adapter kinds as they were): the phone's QR code carried 192.168.56.1, the VirtualBox
+    /// host-only network, and the phone timed out on it. Only the adapter to the home router has a default gateway.
+    [Fact]
+    public void The_address_for_the_phones_is_the_adapter_to_the_home_router_not_a_virtual_network_of_the_PC()
+    {
+        var ownerPc = new[]
+        {
+            new LanFirewall.LanCandidate("Tailscale", "100.68.221.46", 32, false), new LanFirewall.LanCandidate("WireGuard A", "10.7.0.2", 32, false), new LanFirewall.LanCandidate("WireGuard B", "10.77.0.2", 32, false),
+            new LanFirewall.LanCandidate("vEthernet (Lab)", "192.168.100.1", 24, false), new LanFirewall.LanCandidate("vEthernet (External)", "192.168.1.2", 24, true), new LanFirewall.LanCandidate("Ethernet 2", "192.168.56.1", 24, false),
+            new LanFirewall.LanCandidate("VMware Network Adapter VMnet1", "192.168.197.1", 24, false), new LanFirewall.LanCandidate("VMware Network Adapter VMnet8", "192.168.184.1", 24, false),
+            new LanFirewall.LanCandidate("vEthernet (Default Switch)", "172.29.80.1", 20, false), new LanFirewall.LanCandidate("vEthernet (WSL)", "172.18.192.1", 20, false),
+        };
+        Assert.Equal(new[] { "192.168.1.2" }, LanFirewall.RankLanAddresses(ownerPc));
+        // No adapter with a gateway (a PC on a cable without a router): every private address that is not a point-to-point tunnel, in the order of the adapters.
+        Assert.Equal(new[] { "192.168.100.1", "192.168.1.2", "192.168.56.1", "192.168.197.1", "192.168.184.1", "172.29.80.1", "172.18.192.1" }, LanFirewall.RankLanAddresses(ownerPc.Select(c => c with { HasGateway = false })));
+    }
+
     [Fact]
     public void The_rule_is_by_program_for_the_local_subnet_only_and_has_its_own_name()
     {

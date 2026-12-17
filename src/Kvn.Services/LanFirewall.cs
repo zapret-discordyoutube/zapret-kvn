@@ -85,18 +85,30 @@ public static class LanFirewall
     /// The PC's private IPv4 addresses on working interfaces (no network or DNS needed); the tunnel's own adapter does not count: its address is unreachable for others.
     public static IReadOnlyList<string> LanAddresses(string? ownTunInterface = null)
     {
-        var found = new List<string>();
+        var found = new List<LanCandidate>();
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
             if ((ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase)) || n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase) || n.Name.StartsWith("xftun", StringComparison.OrdinalIgnoreCase)) continue;
-            foreach (var a in n.GetIPProperties().UnicastAddresses)
-            {
-                if (a.Address.AddressFamily != AddressFamily.InterNetwork) continue; var b = a.Address.GetAddressBytes();
-                bool isPrivate = b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168);
-                if (isPrivate && !found.Contains(a.Address.ToString())) found.Add(a.Address.ToString());
-            }
+            var props = n.GetIPProperties();
+            bool gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+            foreach (var a in props.UnicastAddresses)
+                if (a.Address.AddressFamily == AddressFamily.InterNetwork) found.Add(new LanCandidate(n.Name, a.Address.ToString(), a.PrefixLength, gateway));
         }
-        return found;
+        return RankLanAddresses(found);
+    }
+
+    /// One IPv4 address of a working adapter, as `LanAddresses` sees it.
+    public sealed record LanCandidate(string Interface, string Address, int PrefixLength, bool HasGateway);
+
+    /// The addresses another device of the home can reach, the right one first (owner 2026-12-17: the phone's QR code carried 192.168.56.1, the VirtualBox host-only network, on a PC with eleven adapters:
+    /// VirtualBox, VMware, Hyper-V switches, WSL, WireGuard and Tailscale; only the adapter to the home router has a default gateway). Private IPv4 only; a /32 is a point-to-point tunnel nobody at home can reach;
+    /// the adapters with a gateway come first, and when there are any, the ones without are left out (they are virtual networks inside this PC).
+    public static IReadOnlyList<string> RankLanAddresses(IEnumerable<LanCandidate> candidates)
+    {
+        static bool Private(string address) { var b = IPAddress.Parse(address).GetAddressBytes(); return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168); }
+        var usable = candidates.Where(c => IPAddress.TryParse(c.Address, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && Private(c.Address) && c.PrefixLength < 32).ToList();
+        var withGateway = usable.Where(c => c.HasGateway).ToList();
+        return (withGateway.Count > 0 ? withGateway : usable).Select(c => c.Address).Distinct().ToList();
     }
 }
