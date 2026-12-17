@@ -25,6 +25,15 @@ public class AutoSwitchOffTests
             Thread.Sleep(1500); Assert.False(_p.HasExited, "the real Hysteria server did not start");
             Link = $"hysteria2://{password}@127.0.0.1:{port}/?insecure=1&pinSHA256={Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.RawData))}&sni={name}#{label}";
         }
+        /// A freshly written program can be held for a moment by the antivirus of win10 («Access to the path 'xray.exe' is denied», 0.9.46 gate 2026-12-18): the copy is retried, the test itself is unchanged.
+        static void CopyWithRetry(string from, string to)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { File.Copy(from, to, overwrite: true); return; }
+                catch (Exception e) when ((e is UnauthorizedAccessException or IOException) && i < 9) { Thread.Sleep(500); }
+            }
+        }
         public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
         public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
     }
@@ -106,10 +115,19 @@ public class AutoSwitchOffTests
             _work = Path.Combine(Path.GetTempPath(), "kvn-asx-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(Path.Combine(_work, "srv"));
             int port; { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop(); } var id = Guid.NewGuid().ToString();
             var cfg = new System.Text.Json.Nodes.JsonObject { ["log"] = new System.Text.Json.Nodes.JsonObject { ["loglevel"] = "warning" }, ["inbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["listen"] = "127.0.0.1", ["port"] = port, ["protocol"] = "vless", ["settings"] = new System.Text.Json.Nodes.JsonObject { ["decryption"] = "none", ["clients"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = id }) }, ["streamSettings"] = new System.Text.Json.Nodes.JsonObject { ["network"] = "tcp", ["security"] = "none" } }), ["outbounds"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["protocol"] = "freedom" }) };
-            File.WriteAllText(Path.Combine(_work, "server.json"), cfg.ToJsonString()); var exe = Path.Combine(_work, "srv", "xray.exe"); File.Copy(bundle.Xray, exe);
+            File.WriteAllText(Path.Combine(_work, "server.json"), cfg.ToJsonString()); var exe = Path.Combine(_work, "srv", "xray.exe"); CopyWithRetry(bundle.Xray, exe);
             _p = Process.Start(new ProcessStartInfo(exe, $"run -c \"{Path.Combine(_work, "server.json")}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true })!;
             for (int i = 0; i < 50; i++) { try { using var t = new System.Net.Sockets.TcpClient(); t.Connect(System.Net.IPAddress.Loopback, port); break; } catch (System.Net.Sockets.SocketException) { Thread.Sleep(100); } }
             Assert.False(_p.HasExited, "the real Xray server did not start"); Link = $"vless://{id}@127.0.0.1:{port}?type=tcp&security=none&encryption=none#{label}";
+        }
+        /// A freshly written program can be held for a moment by the antivirus of win10 («Access to the path 'xray.exe' is denied», 0.9.46 gate 2026-12-18): the copy is retried, the test itself is unchanged.
+        static void CopyWithRetry(string from, string to)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { File.Copy(from, to, overwrite: true); return; }
+                catch (Exception e) when ((e is UnauthorizedAccessException or IOException) && i < 9) { Thread.Sleep(500); }
+            }
         }
         public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
         public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
