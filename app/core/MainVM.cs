@@ -1589,7 +1589,7 @@ public sealed partial class MainVM : Obs
     public void PreviewSubscriptionCards()
     {
         Subs.Clear();
-        Subs.Add(new SubscriptionItem { Id = "p1", Name = "vpnbot-naive", Url = "url.lines.example/…", Nodes = 12, Updated = "30.11 22:56", Traffic = "—", Expires = "бессрочно" });
+        Subs.Add(new SubscriptionItem { Id = "p1", Name = "vpnbot-naive", Url = "url.lines.example/…", Nodes = 12, Updated = "30.11 22:56", Traffic = "—", Expires = "бессрочно", SupportUrl = "https://telegram.me/zapretvpns_bot?start=subscription_app", WebPageUrl = "https://lk.zapret.moe" });   // the links of vpnbot's live reply of 2026-12-18
         Subs.Add(new SubscriptionItem { Id = "p2", Name = "Смугли", Url = "m-eecfe96398.netlify.app/…", Nodes = 7, Updated = "29.11 22:20", Traffic = "0 МБ из 3.0 ГБ", HasTraffic = true, TrafficPercent = 0, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true });
         Subs.Add(new SubscriptionItem { Id = "p3", Name = "ALL VPN", Url = "allvsub.cc/…", Nodes = 198, Updated = "обновляется", Traffic = "6.4 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 64, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true, Status = "Обновляется…" });
         Subs.Add(new SubscriptionItem { Id = "p4", Name = "Старая подписка", Url = "example.invalid/…", Nodes = 0, Updated = "27.11 19:32", Traffic = "9.8 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 98, Expires = "до 30.11.2026", ExpiresNote = "заканчивается сегодня", ExpiresSoon = true, Status = "Ошибка" });

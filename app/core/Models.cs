@@ -174,6 +174,15 @@ public sealed class SubscriptionItem : Obs
     public bool HasAnnounce => Announce.Length > 0;
     public string MovedNote { get; set; } = "";
     public bool HasMovedNote => MovedNote.Length > 0;
+    /// The provider's support chat and personal page (`support-url`, `profile-web-page-url`; vpnbot sends both since 2026-12-15, owner
+    /// 2026-12-18 «Да добавь кнопки»): a button each, none when the subscription does not give the link. Only http(s) reaches here.
+    public string SupportUrl { get; set; } = "";
+    public string WebPageUrl { get; set; } = "";
+    public bool HasSupport => SupportUrl.Length > 0;
+    public bool HasWebPage => WebPageUrl.Length > 0;
+    public bool HasLinks => HasSupport || HasWebPage;
+    public Cmd OpenSupportCmd => new(() => ExternalLink.Open(SupportUrl));
+    public Cmd OpenWebPageCmd => new(() => ExternalLink.Open(WebPageUrl));
     public int Nodes { get; set; }
     public string Traffic { get; set; } = "";
     public string Expires { get; set; } = "";
@@ -435,4 +444,16 @@ public sealed class DiagStep : Obs
     public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(Glyph)); } }
     public string Detail { get => _detail; set => Set(ref _detail, value); }
     public string Glyph => _status switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", "skip" => "\uE738", _ => "\uE739" };
+}
+
+/// Opens a provider's web link in the default browser; anything but an absolute http(s) address is ignored.
+public static class ExternalLink
+{
+    public static bool IsWeb(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttps || u.Scheme == Uri.UriSchemeHttp);
+    public static void Open(string url)
+    {
+        if (!IsWeb(url)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
 }

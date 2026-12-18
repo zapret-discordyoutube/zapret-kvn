@@ -28,6 +28,21 @@ public class SubscriptionProviderHeadersTests
         Assert.Equal("до " + m.ExpiresAt!.Value.ToString("dd.MM.yyyy"), card.Expires);
     }
 
+    /// The vpnbot test person's live reply of 2026-12-18 (both links verbatim; vpnbot sends them since 2026-12-15, owner 2026-12-18 «Да добавь кнопки»):
+    /// the card gets the «Поддержка» and «Личный кабинет» buttons. A subscription without the headers, or with a non-web link, gets none.
+    [Fact]
+    public void Our_bot_reply_of_2026_12_18_gives_the_support_and_cabinet_buttons()
+    {
+        var m = P(("profile-update-interval", "6"), ("subscription-userinfo", "expire=1798281005"), ("support-url", "https://telegram.me/zapretvpns_bot?start=subscription_app"), ("profile-web-page-url", "https://lk.zapret.moe"));
+        var card = Kvn.Core.ServerMapper.From(new StoredSubscription { Id = "s", Name = "Zapret VPN", SupportUrl = m.SupportUrl, WebPageUrl = m.WebPageUrl, ExpiresAt = m.ExpiresAt }, 3);
+        Assert.True(card.HasSupport); Assert.Equal("https://telegram.me/zapretvpns_bot?start=subscription_app", card.SupportUrl);
+        Assert.True(card.HasWebPage); Assert.Equal("https://lk.zapret.moe", card.WebPageUrl);
+        var none = Kvn.Core.ServerMapper.From(new StoredSubscription { Id = "s", Name = "Zapret VPN" }, 3);
+        Assert.False(none.HasSupport); Assert.False(none.HasWebPage);
+        var odd = Kvn.Core.ServerMapper.From(new StoredSubscription { Id = "s", Name = "x", SupportUrl = "tg://resolve?domain=x", WebPageUrl = "file:///C:/Windows" }, 1);
+        Assert.False(odd.HasSupport); Assert.False(odd.HasWebPage);
+    }
+
     [Fact]
     public void Documented_examples()
     {

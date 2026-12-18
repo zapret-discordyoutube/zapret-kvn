@@ -34,7 +34,7 @@ public static class ServerMapper
             Traffic = s.TotalBytes > 0 ? $"{Gb(s.UsedBytes)} из {Gb(s.TotalBytes)}" : "—", Expires = s.ExpiresAt is { } ex ? "до " + ex.ToString("dd.MM.yyyy") : "бессрочно",
             HasTraffic = s.TotalBytes > 0, TrafficPercent = s.TotalBytes > 0 ? Math.Clamp(s.UsedBytes * 100.0 / s.TotalBytes, 0, 100) : 0,
             ExpiresNote = days < 0 ? "срок истёк" : days <= 14 ? (days == 0 ? "заканчивается сегодня" : $"осталось {days} дн.") : "", ExpiresSoon = days <= 3, Auto = s.AutoUpdate,
-            Announce = s.Announce, MovedNote = s.MovedTo.Length > 0 && s.MovedAt is { } at && DateTime.UtcNow - at < TimeSpan.FromDays(3) ? $"Подписка переехала на {s.MovedTo}: ссылка обновлена сама" : "",
+            Announce = s.Announce, SupportUrl = ExternalLink.IsWeb(s.SupportUrl) ? s.SupportUrl : "", WebPageUrl = ExternalLink.IsWeb(s.WebPageUrl) ? s.WebPageUrl : "", MovedNote = s.MovedTo.Length > 0 && s.MovedAt is { } at && DateTime.UtcNow - at < TimeSpan.FromDays(3) ? $"Подписка переехала на {s.MovedTo}: ссылка обновлена сама" : "",
         };
     }
 
