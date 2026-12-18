@@ -19,10 +19,10 @@ public class SlotsTests
     [Fact]
     public void The_catalog_equals_Python()
     {
-        var want = Items("catalog").ToList(); Assert.Equal(want.Count, SlotCatalog.BuiltIn.Count);
+        var want = Items("catalog").ToList(); Assert.Equal(want.Count, SlotCatalog.Legacy.Count);   // the frozen corpus knows the catalog of 0.9.0-0.9.49
         for (int i = 0; i < want.Count; i++)
         {
-            var s = SlotCatalog.BuiltIn[i]; Assert.Equal(want[i]["id"]!.ToString(), s.Id); Assert.Equal(want[i]["title"]!.ToString(), s.Title);
+            var s = SlotCatalog.Legacy[i]; Assert.Equal(want[i]["id"]!.ToString(), s.Id); Assert.Equal(want[i]["title"]!.ToString(), s.Title);
             Assert.Equal(Strings(want[i]["domains"]), s.DomainSuffixes); Assert.Equal(Strings(want[i]["processes"]), s.ProcessNames); Assert.Equal(Strings(want[i]["cidrs"]), s.IpCidrs);
         }
     }
@@ -37,10 +37,10 @@ public class SlotsTests
             foreach (var step in ((JsonArray)chain["steps"]!).Cast<JsonObject>())
             {
                 var input = fromBlob ? (JsonObject)variants[name]!.DeepClone() : current; var before = input.ToJsonString(); var enabled = Strings(step["enabled"]);
-                var got = SlotConfig.Apply(input, enabled);
+                var got = SlotConfig.Apply(input, enabled, SlotCatalog.Legacy);
                 Assert.True(before == input.ToJsonString(), $"{name}: the input was changed");
                 Assert.True(JsonNode.DeepEquals(blobs[step["result"]!.ToString()], got), $"{name} {string.Join("+", enabled)}: the config differs from Python");
-                Assert.Equal(Strings(step["enabled_after"]).Order(), SlotConfig.EnabledSlots(got).Order());
+                Assert.Equal(Strings(step["enabled_after"]).Order(), SlotConfig.EnabledSlots(got, SlotCatalog.Legacy).Order());
                 current = got; steps++; if (before != got.ToJsonString()) changed++;
             }
         }

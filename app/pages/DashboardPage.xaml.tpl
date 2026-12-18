@@ -54,6 +54,10 @@
               <StackPanel><TextBlock Text="Системный прокси Windows"/><TextBlock Text="{Binding SystemProxyHint}" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/></StackPanel>
               <Toggle Grid.Column="1" Bind="Cfg.SystemProxy" VerticalAlignment="Center"/>
             </Grid>
+            <Grid Visibility="{Vis Cfg.ProxyEnvActive}" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel><TextBlock Text="Переменные прокси для программ"/><TextBlock Text="HTTPS_PROXY и другие: через туннель идут и программы, которые не смотрят на прокси Windows (Codex, Claude Code, Gemini CLI). Запущенные раньше программы нужно перезапустить" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/></StackPanel>
+              <Toggle Grid.Column="1" Bind="Cfg.ProxyEnv" VerticalAlignment="Center"/>
+            </Grid>
             <TextBlock Text="TUN или прокси — со следующего подключения, системный прокси Windows включается и выключается сразу." Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap"/>
             <TextBlock Text="Локальный прокси" Style="{StaticResource Section}" Margin="0,6,0,0"/>
             <Grid ColumnSpacing="10" RowSpacing="6"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

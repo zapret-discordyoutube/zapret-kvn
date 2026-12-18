@@ -3,19 +3,32 @@ using Kvn.Services;
 using Kvn.Slots;
 namespace Kvn.Core;
 
-/// One service of the page «Сервисы»: a switch, which server it uses and a way to pin one.
+/// One service of the page «Сервисы»: a switch, how it goes (main server, a server of its own, past the tunnel), which server it uses and a way to pin one.
 public sealed class ServiceRow : Obs
 {
-    readonly ServicesVM _owner; bool _on; string _server = "Сервер: Авто", _now = "";
-    public ServiceRow(ServicesVM owner, SlotSpec spec) { _owner = owner; Spec = spec; PickCmd = new Cmd(() => _owner.Pick(this)); AutoCmd = new Cmd(() => _owner.Unpin(this)); }
+    readonly ServicesVM _owner; ServiceMode _mode; string _server = "Сервер: Авто", _now = "";
+    public ServiceRow(ServicesVM owner, SlotSpec spec)
+    {
+        _owner = owner; Spec = spec; PickCmd = new Cmd(() => _owner.Pick(this)); AutoCmd = new Cmd(() => _owner.Unpin(this)); LaunchCmd = new Cmd(() => _owner.Launch(this));
+    }
     public SlotSpec Spec { get; }
     public string Id => Spec.Id;
     public string Title => Spec.Title;
-    public string Covers => Spec.Id switch { "youtube" => "YouTube в браузере и приложениях", "ai" => "ChatGPT, Claude, Gemini, Perplexity и другие", _ => "Telegram Desktop и его сборки" };
-    public bool Enabled { get => _on; set { if (_on == value) return; _on = value; Raise(); Raise(nameof(PickVisible)); _owner.Toggled(this, value); } }
-    /// Sets the switch without writing anything (the page is refreshing from the config).
-    public void Show(bool on) { if (_on == on) return; _on = on; Raise(nameof(Enabled)); Raise(nameof(PickVisible)); }
-    public bool PickVisible => _on;
+    public string Covers => Spec.Covers;
+    public string Note => Spec.Note;
+    public bool HasNote => Spec.Note.Length > 0;
+    public ServiceMode Mode => _mode;
+    /// The switch: on = the service's own way (`Spec.DefaultMode`), off = the service is not touched.
+    public bool Enabled { get => _mode != ServiceMode.Off; set { if (Enabled == value) return; SetMode(value ? Spec.DefaultMode : ServiceMode.Off); } }
+    public bool IsMain { get => _mode == ServiceMode.Main; set { if (value) SetMode(ServiceMode.Main); } }
+    public bool IsOwn { get => _mode == ServiceMode.Own; set { if (value) SetMode(ServiceMode.Own); } }
+    public bool IsDirect { get => _mode == ServiceMode.Direct; set { if (value) SetMode(ServiceMode.Direct); } }
+    void SetMode(ServiceMode mode) { if (_mode == mode) return; _mode = mode; RaiseMode(); _owner.Toggled(this, mode); }
+    void RaiseMode() => Raise(nameof(Enabled), nameof(IsMain), nameof(IsOwn), nameof(IsDirect), nameof(PickVisible), nameof(Mode), nameof(ModeText));
+    /// Sets the mode without writing anything (the page is refreshing from the config).
+    public void Show(ServiceMode mode) { if (_mode == mode) return; _mode = mode; RaiseMode(); }
+    public bool PickVisible => _mode == ServiceMode.Own;
+    public string ModeText => _mode switch { ServiceMode.Main => "через основной сервер", ServiceMode.Own => "через свой сервер", ServiceMode.Direct => "напрямую, мимо VPN", _ => "" };
     public string ServerText { get => _server; set => Set(ref _server, value); }
     /// Country codes of the pinned server and of the one carrying the service now (their flags stand before the names; owner 2026-12-11 «flags must be everywhere»).
     string _serverCc = "", _nowCc = "";
@@ -25,8 +38,18 @@ public sealed class ServiceRow : Obs
     public string NowText { get => _now; set { if (Set(ref _now, value)) Raise(nameof(HasNow), nameof(HasNowFlag)); } }
     public bool HasNow => _now.Length > 0;
     bool _pinned; public bool Pinned { get => _pinned; set => Set(ref _pinned, value); }
+    /// The service has a desktop program that may ignore the Windows proxy (the agents of ChatGPT and Codex, Claude Code, Cursor): the button starts it through the tunnel.
+    public bool CanLaunch => ServicesVM.Launchable.Contains(Spec.Id);
     public Cmd PickCmd { get; }
     public Cmd AutoCmd { get; }
+    public Cmd LaunchCmd { get; }
+}
+
+/// A heading of the page «Сервисы» with its services.
+public sealed class ServiceGroup
+{
+    public string Title { get; init; } = "";
+    public ObservableCollection<ServiceRow> Rows { get; } = new();
 }
 
 /// A server in the picker of a service.
@@ -51,17 +74,40 @@ public sealed class ServicePickVM : Obs
     public PickItem? Selected { get => _sel; set => Set(ref _sel, value); }
 }
 
-/// The page «Сервисы» (port of `ui/services_page.py`; docs/SERVICE_SLOTS.md): a service gets its own server next to the main one. Ticking WRITES the slot blocks into the active sing-box JSON (visible and editable on the
-/// routing pages, owner 2026-11-16); «Авто» picks the best free server itself, a pinned server wins while it is good.
+/// The page «Сервисы» (port of `ui/services_page.py`; docs/SERVICE_SLOTS.md): ready-made settings for services and programs (owner 2026-12-18: «готовые шаблоны приложений», «разные сервера для разных ИИ»).
+/// A service goes through the main server, a server of its own («Авто» picks the best free one, a pinned server wins while it is good) or past the tunnel. Every choice is WRITTEN into the active sing-box JSON
+/// (visible and editable on the routing pages, owner 2026-11-16).
 public sealed class ServicesVM : Obs
 {
+    /// The services whose desktop programs may ignore the Windows proxy and can be started through the tunnel from the page.
+    public static readonly HashSet<string> Launchable = new() { SlotCatalog.OpenAi, SlotCatalog.Anthropic, SlotCatalog.OtherAi };
+    /// Where these programs usually live when they are not running (the person can choose another file once).
+    static readonly Dictionary<string, string[]> KnownPaths = new()
+    {
+        [SlotCatalog.Anthropic] = new[] { @"%LOCALAPPDATA%\AnthropicClaude\claude.exe" },
+        [SlotCatalog.OtherAi] = new[] { @"%LOCALAPPDATA%\Programs\cursor\Cursor.exe" },
+    };
+
     readonly SlotController _controller; readonly ConnectionService _conn; readonly Func<IDialogs?> _dialogs; readonly Func<IReadOnlyList<ServerItem>> _servers; readonly Func<Dictionary<string, string>> _getPins; readonly Action<Dictionary<string, string>> _setPins;
     readonly Action<string> _toast; readonly Action<string, string, string> _log; readonly Action<Action> _post; readonly Func<Task> _reconnect; bool _refreshing;
     public ObservableCollection<ServiceRow> Rows { get; } = new();
+    public ObservableCollection<ServiceGroup> Groups { get; } = new();
+    /// The launch paths the person chose (settings) and the system file picker for an .exe (null when the window has none).
+    public Func<Dictionary<string, string>> GetLaunchPaths { get; set; } = () => new();
+    public Action<Dictionary<string, string>> SetLaunchPaths { get; set; } = _ => { };
+    public Func<Task<string?>>? PickExe { get; set; }
+    public Cmd TerminalCmd { get; }
+
     public ServicesVM(SlotController controller, ConnectionService conn, Func<IDialogs?> dialogs, Func<IReadOnlyList<ServerItem>> servers, Func<Dictionary<string, string>> getPins, Action<Dictionary<string, string>> setPins, Action<string> toast, Action<string, string, string> log, Action<Action> post, Func<Task> reconnect)
     {
         _controller = controller; _conn = conn; _dialogs = dialogs; _servers = servers; _getPins = getPins; _setPins = setPins; _toast = toast; _log = log; _post = post; _reconnect = reconnect;
-        foreach (var spec in SlotCatalog.BuiltIn) Rows.Add(new ServiceRow(this, spec));
+        TerminalCmd = new Cmd(OpenTerminal);
+        try { _controller.MigrateLegacyAi(_getPins, _setPins); } catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { _log("WARN", "slots", "[slots] the AI service was not split: " + e.Message); }
+        foreach (var spec in SlotCatalog.BuiltIn)
+        {
+            var row = new ServiceRow(this, spec); Rows.Add(row);
+            var group = Groups.FirstOrDefault(g => g.Title == spec.Group); if (group is null) Groups.Add(group = new ServiceGroup { Title = spec.Group }); group.Rows.Add(row);
+        }
         _conn.SlotsChanged += () => _post(Refresh); _conn.StateChanged += _ => _post(Refresh);
         Refresh();
     }
@@ -70,33 +116,36 @@ public sealed class ServicesVM : Obs
     IReadOnlyList<ServerItem> Servers => _servers() ?? Array.Empty<ServerItem>();
     string NameOf(string id) => Servers.FirstOrDefault(s => s.StoredId == id)?.Name is { Length: > 0 } n ? n : id;
     string CountryOf(string? id) => id is null ? Servers.FirstOrDefault(s => s.IsCurrent)?.Country ?? "" : Servers.FirstOrDefault(s => s.StoredId == id)?.Country ?? "";
+    /// A proxy-mode tunnel is up: the programs started from the page get its port.
+    public bool ProxyUp => _conn.State == LinkState.On && _conn.Mode == TunnelMode.Proxy && _conn.UserHttpPort > 0;
 
-    /// Reads the ticks from the active config and the servers from the pins and the running slots.
+    /// Reads the modes from the active config and the servers from the pins and the running slots.
     public void Refresh()
     {
         _refreshing = true;
         try
         {
-            var on = _controller.Enabled(); var pins = _getPins();
+            var modes = _controller.Modes(); var pins = _getPins();
             foreach (var row in Rows)
             {
-                row.Show(on.Contains(row.Id));
+                row.Show(modes.GetValueOrDefault(row.Id, ServiceMode.Off));
                 row.Pinned = pins.ContainsKey(row.Id) && pins[row.Id].Length > 0;
                 row.ServerText = row.Pinned ? "Закреплён: " + NameOf(pins[row.Id]) : "Сервер: Авто"; row.ServerCountry = row.Pinned ? CountryOf(pins[row.Id]) : "";
                 var now = _conn.Slots?.ServerOf(row.Id);
                 row.NowText = _conn.Slots is null || !_conn.Slots.ActiveSlots.Contains(row.Id) ? "" : now is null ? "сейчас: основной сервер" : "сейчас: " + NameOf(now); row.NowCountry = row.NowText.Length == 0 ? "" : CountryOf(now);
             }
+            Raise(nameof(ProxyUp));
         }
         finally { _refreshing = false; }
     }
 
-    internal async void Toggled(ServiceRow row, bool on)
+    internal void Toggled(ServiceRow row, ServiceMode mode)
     {
         if (_refreshing) return;
-        var ticked = Rows.Where(r => r.Enabled).Select(r => r.Id).ToList();
-        var error = _controller.SetEnabled(ticked);
+        var modes = Rows.Where(r => r.Mode != ServiceMode.Off).ToDictionary(r => r.Id, r => r.Mode);
+        var error = _controller.SetModes(modes);
         if (error.Length > 0) { _toast("Не удалось изменить сервисы: " + error); _post(Refresh); return; }
-        _toast(on ? $"«{row.Title}» идёт через отдельный сервер" : $"«{row.Title}» снова идёт через основной");
+        _toast(mode == ServiceMode.Off ? $"«{row.Title}» идёт как обычно" : $"«{row.Title}» идёт {row.ModeText}");
         Refresh();
     }
 
@@ -131,5 +180,57 @@ public sealed class ServicesVM : Obs
         _toast(nodeId.Length > 0 ? $"«{row.Title}»: закреплён {NameOf(nodeId)}" : $"«{row.Title}»: сервер выбирается сам");
         if (outcome == SlotPinOutcome.NeedsReconnect && _conn.State == LinkState.On) { _toast("Этому серверу нужен перезапуск соединения"); await _reconnect(); }
         Refresh();
+    }
+
+    /// «Запустить через VPN»: the program of the service starts as the person with the proxy variables of this tunnel, so its agents that ignore the Windows proxy (codex.exe of ChatGPT and Codex) go through
+    /// the tunnel too. A running copy is closed first (it would only bring its old window forward). A Store app cannot be started from its file: it is closed and the person opens it again from the Start menu,
+    /// where it gets the proxy variables of the connection.
+    internal async void Launch(ServiceRow row)
+    {
+        if (_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun) { _toast($"В режиме TUN «{row.Title}» и так идёт через туннель: запустите программу как обычно"); return; }
+        if (!ProxyUp) { _toast("Сначала подключитесь: программа получит адрес туннеля"); return; }
+        var running = UnelevatedLauncher.Running(row.Spec.ProcessNames);
+        var paths = GetLaunchPaths(); var path = running.Select(r => r.Path).FirstOrDefault(p => !p.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase))
+            ?? running.Select(r => r.Path).FirstOrDefault()
+            ?? (paths.TryGetValue(row.Id, out var saved) && File.Exists(saved) ? saved : null)
+            ?? KnownPaths.GetValueOrDefault(row.Id)?.Select(Environment.ExpandEnvironmentVariables).FirstOrDefault(File.Exists);
+        if (path is null)
+        {
+            if (PickExe is null) { _toast("Программа не найдена: запустите её один раз, и кнопка её запомнит"); return; }
+            _toast($"Укажите файл программы «{row.Title}» (.exe)"); path = await PickExe(); if (string.IsNullOrEmpty(path)) return;
+        }
+        bool store = path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+        if (running.Count > 0)
+        {
+            if (_dialogs() is not { } dialogs || !await dialogs.Confirm($"Перезапустить «{row.Title}»?", "Программа уже запущена без туннеля. Она закроется" + (store ? ", а потом откройте её снова из меню «Пуск»: программа из Microsoft Store запускается только оттуда" : " и сразу откроется снова через VPN") + ". Несохранённое в ней может пропасть.", "Перезапустить")) return;
+            foreach (var (pid, _) in running) try { using var p = System.Diagnostics.Process.GetProcessById(pid); p.Kill(entireProcessTree: true); p.WaitForExit(5000); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+        if (store)
+        {
+            _toast(_conn.ProxyEnvEnabled ? $"Откройте «{row.Title}» из меню «Пуск»: переменные прокси уже включены, программа пойдёт через VPN" : "Включите «Переменные прокси для программ» на главной и откройте программу из меню «Пуск»");
+            return;
+        }
+        try
+        {
+            var env = EnvProxyPlan.ForChild("127.0.0.1", _conn.UserHttpPort);
+            await Task.Run(() => UnelevatedLauncher.Start(path, "", env));
+            if (!paths.TryGetValue(row.Id, out var known) || known != path) { var updated = new Dictionary<string, string>(paths) { [row.Id] = path }; SetLaunchPaths(updated); }
+            _log("INFO", "slots", $"[slots] {row.Id}: {Path.GetFileName(path)} запущен через туннель (HTTPS_PROXY=http://127.0.0.1:{_conn.UserHttpPort})");
+            _toast($"«{row.Title}» запущен через VPN");
+        }
+        catch (System.ComponentModel.Win32Exception e) { _log("WARN", "slots", $"[slots] {row.Id}: не запустился: {e.Message}"); _toast($"«{row.Title}» не запустился: {e.Message}"); }
+    }
+
+    /// «Терминал через VPN»: PowerShell as the person with the proxy variables of this tunnel, for Codex CLI, Claude Code, Gemini CLI and anything else started from it.
+    void OpenTerminal()
+    {
+        if (!ProxyUp) { _toast(_conn.State == LinkState.On ? "В режиме TUN любой терминал и так идёт через туннель" : "Сначала подключитесь: терминал получит адрес туннеля"); return; }
+        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"); int port = _conn.UserHttpPort;
+        try
+        {
+            UnelevatedLauncher.Start(shell, $"-NoExit -NoLogo -Command \"Write-Host 'Zapret KVN: программы из этого окна идут через VPN (HTTPS_PROXY=http://127.0.0.1:{port}). Например: codex, claude, gemini' -ForegroundColor Green\"", EnvProxyPlan.ForChild("127.0.0.1", port), newConsole: true);
+            _log("INFO", "slots", $"[slots] terminal through the tunnel opened (HTTPS_PROXY=http://127.0.0.1:{port})");
+        }
+        catch (System.ComponentModel.Win32Exception e) { _toast("Терминал не открылся: " + e.Message); }
     }
 }

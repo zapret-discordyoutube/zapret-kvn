@@ -61,6 +61,15 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { _vm.ShowToast("Окно выбора файла не открылось: вставьте путь к файлу в поле"); return null; }
         };
+        _vm.Services.PickExe = async () =>
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this)); picker.FileTypeFilter.Add(".exe");
+                return (await picker.PickSingleFileAsync())?.Path;
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { _vm.ShowToast("Окно выбора файла не открылось: запустите программу один раз сами, и кнопка её запомнит"); return null; }
+        };
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
         _tray.Open += () => DispatcherQueue.TryEnqueue(ToggleFromTray);   // a left click on the icon: hide a window that is shown, bring back one that is hidden or minimized (owner 2026-12-02)
@@ -797,13 +806,30 @@ public sealed partial class MainWindow : Window
         }
         {   // the services: flags before the pinned server, and the picker drawn like the main server table (owner 2026-12-11: «flags everywhere», «show the servers like on the main screen»)
             var pinTo = _vm.All.Where(x => x.SlotCapable && x.Country.Length == 2).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping).FirstOrDefault(); var pinsBefore = _vm.Cfg.ServiceSlotPins;
-            if (pinTo != null) { _vm.Cfg.ServiceSlotPins = new Dictionary<string, string>(pinsBefore) { ["ai"] = pinTo.StoredId }; }
-            _vm.Services.Refresh(); foreach (var r in _vm.Services.Rows) r.Show(true);
+            if (pinTo != null) { _vm.Cfg.ServiceSlotPins = new Dictionary<string, string>(pinsBefore) { ["openai"] = pinTo.StoredId }; }
+            _vm.Services.Refresh();
+            var shown = new Dictionary<string, Kvn.Slots.ServiceMode> { ["openai"] = Kvn.Slots.ServiceMode.Own, ["anthropic"] = Kvn.Slots.ServiceMode.Own, ["gemini"] = Kvn.Slots.ServiceMode.Main, ["youtube"] = Kvn.Slots.ServiceMode.Own, ["discord"] = Kvn.Slots.ServiceMode.Main, ["battlenet"] = Kvn.Slots.ServiceMode.Main, ["steam"] = Kvn.Slots.ServiceMode.Direct };
+            foreach (var r in _vm.Services.Rows) r.Show(shown.GetValueOrDefault(r.Id, Kvn.Slots.ServiceMode.Off));
             Open("servers/services"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-services-pinned.png"));
-            if (_vm.Services.Rows.FirstOrDefault(r => r.Id == "ai") is { } ai) { _ = ShowPage($"Сервер для «{ai.Title}»", DialogContent.For(_vm.Services.BuildPick(ai)), "Закрепить", "Отмена"); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-services-pick.png")); CloseFullPage(); await Task.Delay(300); }
+            if (FindPage<Kvn.Ui.Pages.ServicesPage>(Root)?.PageScroll is { } servicesScroll) { servicesScroll.ChangeView(null, servicesScroll.ScrollableHeight, null, true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-services-bottom.png")); servicesScroll.ChangeView(null, 0, null, true); }
+            if (_vm.Services.Rows.FirstOrDefault(r => r.Id == "openai") is { } ai) { _ = ShowPage($"Сервер для «{ai.Title}»", DialogContent.For(_vm.Services.BuildPick(ai)), "Закрепить", "Отмена"); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-services-pick.png")); CloseFullPage(); await Task.Delay(300); }
             _vm.Cfg.ServiceSlotPins = pinsBefore; _vm.Services.Refresh();
         }
+        // «Запустить через VPN» / «Терминал через VPN» start programs as the person, not as the administrator this app runs as, with the tunnel's proxy variables: proven on the real session here
+        try
+        {
+            var cmd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+            Kvn.Core.UnelevatedLauncher.Start(cmd, $"/c set HTTPS_PROXY>\"{Path.Combine(dir, "launch-env.txt")}\" & whoami /groups > \"{Path.Combine(dir, "launch-groups.txt")}\"", Kvn.Services.EnvProxyPlan.ForChild("127.0.0.1", 2080));
+            await Task.Delay(2500);
+        }
+        catch (System.ComponentModel.Win32Exception e) { File.WriteAllText(Path.Combine(dir, "launch-error.txt"), e.Message); }
         File.WriteAllText(Path.Combine(dir, "done"), "ok"); _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess();
+    }
+    static T? FindPage<T>(DependencyObject? o) where T : class
+    {
+        if (o is null) return null; if (o is T t) return t;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) if (FindPage<T>(VisualTreeHelper.GetChild(o, i)) is { } r) return r;
+        return null;
     }
     static ScrollViewer? FindScroll(DependencyObject? o)
     {

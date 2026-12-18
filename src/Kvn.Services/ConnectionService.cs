@@ -19,7 +19,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 {
     /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
     public BootstrapDns Dns { get; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
-    readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json"));
+    readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json")); readonly EnvProxy _env = new(Path.Combine(paths.DataDirectory, "env-proxy-backup.json"));
     ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
     public LinkState State { get; private set; } = LinkState.Off;
     /// The server the running link (or the attempt) belongs to: THE source of truth for which row is highlighted. Every change is announced.
@@ -96,6 +96,30 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ApplySystemProxy { get; set; } = true;
     /// The person's switch «Системный прокси Windows»: off = the proxy ports still listen for programs that are set up by hand, but Windows' own proxy setting is not touched.
     public bool SystemProxyEnabled { get; set; } = true;
+    /// The person's switch «Переменные прокси для программ» (owner 2026-12-18, on by default): together with the Windows proxy, the user's HTTPS_PROXY / HTTP_PROXY / ALL_PROXY point at the same port, for the
+    /// programs that never read the Windows proxy (Codex, Claude Code, Gemini CLI). Given back with the Windows proxy.
+    public bool ProxyEnvEnabled { get; set; } = true;
+
+    void TakeProxy(int port)
+    {
+        _proxy.Enable("127.0.0.1", port);
+        if (!ProxyEnvEnabled) return;
+        try { _env.Enable("127.0.0.1", port); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Переменные прокси для программ: HTTPS_PROXY=http://127.0.0.1:{port} (localhost и локальные сети мимо)")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Переменные прокси не записаны: " + e.Message)); }
+    }
+
+    /// The switch «Переменные прокси для программ» while a proxy-mode tunnel is up: applied at once.
+    public Task ApplyProxyEnvLiveAsync(bool on) => Task.Run(async () =>
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (!on) { ReleaseEnv("переменные прокси выключены в настройках"); return; }
+            if (!ApplySystemProxy || !SystemProxyEnabled || _session is null || State != LinkState.On || Mode != TunnelMode.Proxy) return;
+            TakeProxy(_session.HttpPort);
+        }
+        finally { _gate.Release(); }
+    });
     public event Action<LinkState>? StateChanged;
     /// The REAL stages of a connection attempt, from the start to the end: a share 0..1 that never goes back within an attempt, and the words for the stage (the row of the server, the dashboard and the tray show them).
     public event Action<double, string>? Progress; double _stageShare;
@@ -320,9 +344,19 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Gives the Windows system proxy back and says in the journal what happened (field report 2026-12-03: a dead proxy stayed after the VPN was off).
     void ReleaseProxy(string when)
     {
+        ReleaseEnv(when);
         var outcome = _proxy.Restore();
         if (outcome == ProxyReleaseOutcome.NothingToDo) return;
         Log?.Invoke(new SessionEvent(DateTime.Now, "log", outcome == ProxyReleaseOutcome.Restored ? $"Системный прокси Windows возвращён к прежнему ({when})" : $"Системный прокси Windows не тронут ({when}): его изменили, пока VPN был включён"));
+    }
+
+    void ReleaseEnv(string when)
+    {
+        ProxyReleaseOutcome outcome;
+        try { outcome = _env.Restore(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Переменные прокси не возвращены ({when}): {e.Message}")); return; }
+        if (outcome == ProxyReleaseOutcome.NothingToDo) return;
+        Log?.Invoke(new SessionEvent(DateTime.Now, "log", outcome == ProxyReleaseOutcome.Restored ? $"Переменные прокси возвращены к прежним ({when})" : $"Переменные прокси не тронуты ({when}): их изменили, пока VPN был включён"));
     }
 
     /// Every entry of the service runs on the thread pool, never on the caller's thread (2026-12-04 field journal: the synchronous first part of a start, the template, the plan, the files of the cores, ran on the
@@ -402,7 +436,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan; ActivePhoneUsers = env.PhoneLogins.Select(l => l.User).ToHashSet(); session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
-                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); _proxy.Enable("127.0.0.1", session.HttpPort); }
+                if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); TakeProxy(session.HttpPort); }
                 ConnectedAt = DateTime.Now;
                 if (plan["clash_api_port"] is JsonValue p && p.TryGetValue<int>(out var clash) && clash > 0)
                 {
@@ -471,7 +505,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         try
         {
             if (!ApplySystemProxy || _session is null || State != LinkState.On || Mode != TunnelMode.Proxy) return;
-            if (on) { _proxy.Enable("127.0.0.1", _session.HttpPort); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Системный прокси Windows включён сразу, без переподключения: 127.0.0.1:{_session.HttpPort}")); }
+            if (on) { TakeProxy(_session.HttpPort); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Системный прокси Windows включён сразу, без переподключения: 127.0.0.1:{_session.HttpPort}")); }
             else ReleaseProxy("системный прокси выключен в настройках");
         }
         finally { _gate.Release(); }

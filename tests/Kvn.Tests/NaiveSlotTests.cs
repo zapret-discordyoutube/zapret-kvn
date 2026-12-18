@@ -68,8 +68,8 @@ public class NaiveSlotTests
         Assert.Equal(0, SlotRuntime.ForceIpv4Dns(config, "youtube"));   // already there: nothing changes
         Assert.False(SlotRuntime.SlotsAnswerIpv4Only(config, new[] { "no-such-slot" }));   // no rule is not a proof
         // the other slot's rules are not touched
-        var two = TemplateWithSlot("youtube", "ai"); foreach (var rule in two["dns"]!["rules"]!.AsArray().OfType<JsonObject>().Where(r => r["server"] is not null)) rule.Remove("strategy");
-        SlotRuntime.ForceIpv4Dns(two, "youtube"); Assert.True(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "youtube" })); Assert.False(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "ai" }));
+        var two = TemplateWithSlot("youtube", "openai"); foreach (var rule in two["dns"]!["rules"]!.AsArray().OfType<JsonObject>().Where(r => r["server"] is not null)) rule.Remove("strategy");
+        SlotRuntime.ForceIpv4Dns(two, "youtube"); Assert.True(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "youtube" })); Assert.False(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "openai" }));
     }
 
     [RealNaiveSlotFact]
@@ -147,14 +147,14 @@ public class SlotHelperRouteTests
     [RealTemplateFact]
     public void Every_helper_copy_of_every_ticked_slot_is_routed_direct_even_when_no_helper_runs_at_launch()
     {
-        var config = SlotConfig.Apply((JsonObject)JsonNode.Parse(RealData.Text("template.json"))!, new[] { "youtube", "ai" });
+        var config = SlotConfig.Apply((JsonObject)JsonNode.Parse(RealData.Text("template.json"))!, new[] { "youtube", "openai" });
         var plans = SlotRuntime.Plan(config, new Dictionary<string, SlotServer?>(), "main", new Dictionary<string, string>(), "__app_nodes", () => 11840, p => ("u", "p"));
         Assert.All(plans, p => Assert.Null(p.Helper));   // every slot follows the main server at launch
         SlotRuntime.EnsureSlotHelperCopiesDirect(config, plans, Exe);
         var rules = ((JsonArray)config["route"]!["rules"]!).OfType<JsonObject>().Where(r => r["process_path"] is JsonArray pp && pp.Any(x => x!.ToString().Contains("-slot-"))).ToList();
         var rule = Assert.Single(rules); Assert.Equal("direct", rule["outbound"]!.ToString());
         var paths = ((JsonArray)rule["process_path"]!).Select(x => x!.ToString()).ToHashSet();
-        foreach (var slot in new[] { "youtube", "ai" }) foreach (var core in SlotRuntime.HelperCores) Assert.Contains(Exe(core, slot), paths);
+        foreach (var slot in new[] { "youtube", "openai" }) foreach (var core in SlotRuntime.HelperCores) Assert.Contains(Exe(core, slot), paths);
         Assert.Equal(6, paths.Count);
         Assert.Equal(0, ((JsonArray)config["route"]!["rules"]!).IndexOf(rule));   // ahead of the user's routing
         // running it again changes nothing

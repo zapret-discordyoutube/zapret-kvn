@@ -71,6 +71,7 @@ public sealed partial class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName is nameof(Settings.AppsFamily) or nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsFamily = Cfg.AppsFamily;
             // The «Системный прокси Windows» switch is only Windows' own proxy setting: while a proxy-mode tunnel is up it applies at once (owner 2026-12-06: «I'm turning off the system proxy, but the mode stays enabled»).
+            if (e.PropertyName == nameof(Settings.ProxyEnv) && _conn is not null) { _conn.ProxyEnvEnabled = Cfg.ProxyEnv; _ = _conn.ApplyProxyEnvLiveAsync(Cfg.ProxyEnv); }
             if (e.PropertyName == nameof(Settings.SystemProxy)) { if (_conn is not null) { _conn.SystemProxyEnabled = Cfg.SystemProxy; _ = _conn.ApplySystemProxyLiveAsync(Cfg.SystemProxy); } Raise(nameof(ModeText), nameof(ModeHint), nameof(SystemProxyHint)); }
             if (e.PropertyName is nameof(Settings.ProxySocksPort) or nameof(Settings.ProxyHttpPort) && _conn is not null) { _conn.ProxySocksPort = Cfg.ProxySocksPort; _conn.ProxyHttpPort = Cfg.ProxyHttpPort; Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote)); }
             if (e.PropertyName == nameof(Settings.MaskingDocument)) OnMaskingChanged();
@@ -78,7 +79,7 @@ public sealed partial class MainVM : Obs
             if (e.PropertyName is nameof(Settings.ShareUpdatesLan) or nameof(Settings.ShareUpdatesInternet)) ApplySharing();
         };
         if (persist) { try { var sync = _paths.SyncTemplates(); if (sync.Changed || sync.ConfigsPreserved.Count > 0) _startupNotes.Add($"Шаблон маршрутизации: обновлено {sync.ConfigsUpdated.Count}, ваши изменения сохранены {sync.ConfigsPreserved.Count}" + (sync.StaleSections.Count > 0 ? $"; разделы, которые шаблон обновил, а вы правили: {string.Join(", ", sync.StaleSections.SelectMany(x => x.Sections).Distinct())}" : "")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _startupNotes.Add("Шаблон маршрутизации не обновлён: " + e.Message); } }
-        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsFamily = Cfg.AppsFamily, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy };
+        _conn = new ConnectionService(_paths) { ApplySystemProxy = persist, ShareLan = Cfg.LanProxy, ServerIpv6First = Cfg.ServerFamilyMode == "auto", AppsFamily = Cfg.AppsFamily, StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : "", ProxySocksPort = Cfg.ProxySocksPort, ProxyHttpPort = Cfg.ProxyHttpPort, SystemProxyEnabled = Cfg.SystemProxy, ProxyEnvEnabled = Cfg.ProxyEnv };
         _conn.RowHasIpv6 = server => _lib.RowHasIpv6(server);
         _conn.LocalProxyAllowUdp = () => Cfg.ProxyAuthAllowUdp;
         _conn.LocalProxyAuth = () => Cfg.ProxyAuthEnabled && Cfg.ProxyAuthPassword.Length > 0 ? (Cfg.ProxyAuthUser, Cfg.ProxyAuthPassword) : null;
@@ -157,7 +158,7 @@ public sealed partial class MainVM : Obs
         // Services (YouTube, AI, Telegram) on a server of their own next to the main one; ticking writes the blocks into the same JSON the routing pages edit.
         _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins;
         _slots = new SlotController(_conn, routingConfig, SlotCandidates, t => _post(() => Log("INFO", "slots", t)));
-        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected());
+        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected()); Services.GetLaunchPaths = () => Cfg.ServiceLaunchPaths; Services.SetLaunchPaths = p => Cfg.ServiceLaunchPaths = p;
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = _probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();

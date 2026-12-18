@@ -12,19 +12,50 @@ public sealed class SlotController(ConnectionService conn, RoutingConfig routing
 {
     DateTime? _lastRescue; readonly DateTime _clockStart = DateTime.UtcNow;
 
-    /// The services ticked in the active JSON (what the page shows as on).
-    public HashSet<string> Enabled() { var (doc, _, _) = routing.Load(); return doc is null ? new HashSet<string>() : SlotConfig.EnabledSlots(doc); }
+    /// The services on a server of their own in the active JSON.
+    public HashSet<string> Enabled() => Modes().Where(kv => kv.Value == ServiceMode.Own).Select(kv => kv.Key).ToHashSet();
 
-    /// Tick/untick services: the config is rewritten by the app itself (owner 2026-11-16: «the program put everything into the config itself»); "" when it went through, else the reason.
+    /// What every service does in the active JSON (what the page shows).
+    public Dictionary<string, ServiceMode> Modes() { var (doc, _, _) = routing.Load(); return doc is null ? new() : SlotConfig.Modes(doc); }
+
+    /// Tick/untick services on servers of their own (the other services keep what they do).
     public string SetEnabled(IEnumerable<string> ids)
     {
+        var modes = Modes().Where(kv => kv.Value != ServiceMode.Own).ToDictionary(kv => kv.Key, kv => kv.Value); foreach (var id in ids) modes[id] = ServiceMode.Own;
+        return SetModes(modes);
+    }
+
+    /// Writes the services: the config is rewritten by the app itself (owner 2026-11-16: «the program put everything into the config itself»); "" when it went through, else the reason.
+    public string SetModes(IReadOnlyDictionary<string, ServiceMode> modes)
+    {
         var (doc, _, notice) = routing.Load(); if (doc is null) return "Конфиг sing-box не читается: " + notice;
-        var wanted = ids.ToHashSet(); var updated = SlotConfig.Apply(doc, wanted);
+        var wanted = modes.Where(kv => kv.Value != ServiceMode.Off).ToDictionary(kv => kv.Key, kv => kv.Value); var updated = SlotConfig.Apply(doc, wanted);
         if (JsonNode.DeepEquals(updated, doc)) return "";
-        log($"[slots] services ticked: {(wanted.Count == 0 ? "none" : string.Join(", ", wanted.Order()))}");
+        log($"[slots] services: {(wanted.Count == 0 ? "none" : string.Join(", ", wanted.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value.ToString().ToLowerInvariant()}")))}");
+        return Write(updated);
+    }
+
+    string Write(JsonObject updated)
+    {
         try { routing.Edit(d => { foreach (var key in d.Select(kv => kv.Key).ToList()) d.Remove(key); foreach (var kv in updated) d[kv.Key] = kv.Value?.DeepClone(); }); }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { return e.Message; }
         return "";
+    }
+
+    /// The single AI service of 0.9.0-0.9.49 becomes the four AI services (`SlotConfig.MigrateLegacy`); its pin goes to all four. True when the config was moved.
+    public bool MigrateLegacyAi(Func<Dictionary<string, string>> getPins, Action<Dictionary<string, string>> setPins)
+    {
+        var pins = getPins();
+        if (pins.TryGetValue(SlotCatalog.LegacyAi, out var pin))
+        {
+            var moved = new Dictionary<string, string>(pins); moved.Remove(SlotCatalog.LegacyAi);
+            if (pin.Length > 0) foreach (var id in SlotCatalog.AiSplit) moved.TryAdd(id, pin);
+            setPins(moved);
+        }
+        var (doc, _, _) = routing.Load(); if (doc is null || !SlotConfig.HasLegacyAi(doc)) return false;
+        var error = Write(SlotConfig.MigrateLegacy(doc));
+        log(error.Length == 0 ? "[slots] the AI service is now four services (ChatGPT и Codex, Claude, Gemini, другие ИИ), each with the old setting" : "[slots] the AI service was not split: " + error);
+        return error.Length == 0;
     }
 
     static IReadOnlySet<string> Keys(SlotNode n, ConnectionService conn) => SlotAssigner.DefaultHostKeys(n);

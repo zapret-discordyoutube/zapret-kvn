@@ -292,11 +292,15 @@ public sealed class Settings : Obs
     public bool AutoConnect { get => _autoConn; set => Set(ref _autoConn, value); }
     /// true: TUN (the whole system goes through the tunnel); false: system proxy.
     /// TUN or the system proxy (new installs start with the system proxy, owner 2026-11-28).
-    public bool Tun { get => _tun; set { if (Set(ref _tun, value)) Raise(nameof(ProxyTileState), nameof(TunTileState), nameof(SystemProxyActive), nameof(IsProxyMode)); } }
+    public bool Tun { get => _tun; set { if (Set(ref _tun, value)) Raise(nameof(ProxyTileState), nameof(TunTileState), nameof(SystemProxyActive), nameof(IsProxyMode), nameof(ProxyEnvActive)); } }
     bool _sysProxy = true;
     /// Windows' own proxy setting is switched on by the app while connected in proxy mode (the proxy ports work either way).
-    public bool SystemProxy { get => _sysProxy; set { if (Set(ref _sysProxy, value)) Raise(nameof(SystemProxyActive)); } }
+    public bool SystemProxy { get => _sysProxy; set { if (Set(ref _sysProxy, value)) Raise(nameof(SystemProxyActive), nameof(ProxyEnvActive)); } }
     [System.Text.Json.Serialization.JsonIgnore] public bool SystemProxyActive => !_tun && _sysProxy;
+    bool _proxyEnv = true;
+    /// With the Windows proxy, the user's HTTPS_PROXY / HTTP_PROXY / ALL_PROXY point at the tunnel too, for programs that never read the Windows proxy (owner 2026-12-18, on by default).
+    public bool ProxyEnv { get => _proxyEnv; set { if (Set(ref _proxyEnv, value)) Raise(nameof(ProxyEnvActive)); } }
+    [System.Text.Json.Serialization.JsonIgnore] public bool ProxyEnvActive => !_tun && _sysProxy;
     [System.Text.Json.Serialization.JsonIgnore] public bool IsProxyMode => !_tun;
     /// "on" for the tile of the chosen mode: the colour of the two mode tiles.
     [System.Text.Json.Serialization.JsonIgnore] public string ProxyTileState => _tun ? "" : "on"; [System.Text.Json.Serialization.JsonIgnore] public string TunTileState => _tun ? "on" : "";
@@ -384,6 +388,9 @@ public sealed class Settings : Obs
     Dictionary<string, string> _slotPins = new();
     /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
     public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
+    Dictionary<string, string> _launchPaths = new();
+    /// Where the person's program of a service lives (found running, or chosen once): the button «Запустить через VPN» of the page «Сервисы» starts it from there.
+    public Dictionary<string, string> ServiceLaunchPaths { get => _launchPaths; set => Set(ref _launchPaths, value ?? new()); }
     // ---- Masking ("Маскировка"): the document in the format shared with Android (schema, enabled, global, overrides); decisions live in Kvn.Masking ----
     string _mask = "";
     public string MaskingDocument { get => _mask; set => Set(ref _mask, value ?? ""); }

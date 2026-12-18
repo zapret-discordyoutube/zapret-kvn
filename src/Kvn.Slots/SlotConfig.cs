@@ -6,8 +6,12 @@ namespace Kvn.Slots;
 /// `zapret-slot-` tag. At rest a slot selector has only the member `proxy` (it follows the main server), so the file is valid on its own; the runtime adds the server pool at launch.
 public static class SlotConfig
 {
-    public const string SelectorPrefix = "zapret-slot-", DnsPrefix = "zapret-slot-dns-", ProxyTag = "proxy";
+    public const string SelectorPrefix = "zapret-slot-", DnsPrefix = "zapret-slot-dns-", ProxyTag = "proxy", DirectTag = "direct";
+    /// A service on the main server or straight past the tunnel (2026-12-18): a selector `zapret-app-<id>` whose only member is `proxy` or `direct`, and the service's route rules pointing at it. The runtime leaves
+    /// it as it is (it is not a slot), and the member says the mode, so the config alone shows what the page shows.
+    public const string AppPrefix = "zapret-app-";
     public static string SelectorTag(string slotId) => SelectorPrefix + slotId;
+    public static string AppTag(string id) => AppPrefix + id;
     public static string DnsTag(string slotId) => DnsPrefix + slotId;
 
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
@@ -22,10 +26,10 @@ public static class SlotConfig
         JsonValue v when v.TryGetValue<long>(out var l) => l != 0, JsonValue v when v.TryGetValue<double>(out var d) => d != 0, _ => true,
     };
 
-    /// Slots whose selector is in the config: what the page shows as ticked.
-    public static HashSet<string> EnabledSlots(JsonObject config)
+    /// Slots whose selector is in the config: the services on a server of their own.
+    public static HashSet<string> EnabledSlots(JsonObject config, IReadOnlyList<SlotSpec>? catalog = null)
     {
-        var known = SlotCatalog.BuiltIn.Select(s => s.Id).ToHashSet(); var found = new HashSet<string>();
+        var known = (catalog ?? SlotCatalog.BuiltIn).Select(s => s.Id).ToHashSet(); var found = new HashSet<string>();
         if (config["outbounds"] is JsonArray outbounds)
             foreach (var o in outbounds)
             {
@@ -35,19 +39,78 @@ public static class SlotConfig
         return found;
     }
 
-    /// The config with exactly the `enabled` built-in slots written; the input is not changed. Idempotent: a slot that is already written keeps its blocks and their place (the user may have moved or edited them in
-    /// the editor); only missing blocks are added.
-    public static JsonObject Apply(JsonObject config, IEnumerable<string> enabled)
+    /// What every built-in service does in this config: a slot selector = its own server, an app selector with `proxy` = the main server, with `direct` = past the tunnel; a service with neither is not listed (off).
+    public static Dictionary<string, ServiceMode> Modes(JsonObject config)
     {
-        var want = enabled.ToHashSet(); var wanted = SlotCatalog.BuiltIn.Where(s => want.Contains(s.Id)).ToList();
+        var modes = EnabledSlots(config).ToDictionary(id => id, _ => ServiceMode.Own); var known = SlotCatalog.BuiltIn.Select(s => s.Id).ToHashSet();
+        if (config["outbounds"] is JsonArray outbounds)
+            foreach (var o in outbounds.OfType<JsonObject>())
+            {
+                var tag = Str(o["tag"]); if (tag is null || !tag.StartsWith(AppPrefix, StringComparison.Ordinal)) continue;
+                var id = tag[AppPrefix.Length..]; if (!known.Contains(id) || modes.ContainsKey(id)) continue;
+                var members = (o["outbounds"] as JsonArray)?.Select(Str).ToList() ?? new();
+                modes[id] = members.Count == 1 && members[0] == DirectTag ? ServiceMode.Direct : ServiceMode.Main;
+            }
+        return modes;
+    }
+
+    /// True when the config still has the single AI service of 0.9.0-0.9.49.
+    public static bool HasLegacyAi(JsonObject config) => config["outbounds"] is JsonArray outbounds && outbounds.OfType<JsonObject>().Any(o => Str(o["tag"]) == SelectorTag(SlotCatalog.LegacyAi));
+
+    /// The single AI service of older versions becomes the four AI services, each on a server of its own (owner 2026-12-18: «разные сервера для разных ИИ»; the old setting goes to all four). The old blocks are
+    /// removed by the writer itself (any `zapret-slot-` block of a service that is not wanted goes). A config without it comes back unchanged.
+    public static JsonObject MigrateLegacy(JsonObject config)
+    {
+        if (!HasLegacyAi(config)) return config;
+        var modes = Modes(config); foreach (var id in SlotCatalog.AiSplit) modes.TryAdd(id, ServiceMode.Own);
+        return Apply(config, modes);
+    }
+
+    /// The config with exactly the `enabled` slots of `catalog` (the built-in one by default) written, each on a server of its own; the input is not changed.
+    public static JsonObject Apply(JsonObject config, IEnumerable<string> enabled, IReadOnlyList<SlotSpec>? catalog = null) => ApplySlots(config, enabled, catalog ?? SlotCatalog.BuiltIn, keepApps: false);
+
+    /// The config with every built-in service in `modes` written as it says (a service not listed, or `Off`, is removed); the input is not changed. Idempotent: a block that is already written keeps its place (the user
+    /// may have moved or edited it in the editor); a service that changed between the main server and past the tunnel only changes its selector's member.
+    public static JsonObject Apply(JsonObject config, IReadOnlyDictionary<string, ServiceMode> modes)
+    {
+        var result = ApplySlots(config, modes.Where(kv => kv.Value == ServiceMode.Own).Select(kv => kv.Key), SlotCatalog.BuiltIn, keepApps: true);
+        var apps = SlotCatalog.BuiltIn.Where(s => modes.TryGetValue(s.Id, out var m) && m is ServiceMode.Main or ServiceMode.Direct).ToList();
+        RemoveUnwantedApps(result, apps.Select(s => s.Id).ToHashSet());
+        if (apps.Count == 0) return result;
+        var outbounds = Array(result, "outbounds");
+        if (apps.Any(s => modes[s.Id] == ServiceMode.Direct) && !outbounds.OfType<JsonObject>().Any(o => Str(o["tag"]) == DirectTag)) outbounds.Add(new JsonObject { ["type"] = "direct", ["tag"] = DirectTag });
+        foreach (var spec in apps)
+        {
+            var member = modes[spec.Id] == ServiceMode.Direct ? DirectTag : ProxyTag; var tag = AppTag(spec.Id);
+            if (outbounds.OfType<JsonObject>().FirstOrDefault(o => Str(o["tag"]) == tag) is { } existing) { existing["outbounds"] = Strings(new[] { member }); existing["default"] = member; }
+            else outbounds.Add(new JsonObject { ["type"] = "selector", ["tag"] = tag, ["outbounds"] = Strings(new[] { member }), ["default"] = member, ["interrupt_exist_connections"] = true });
+        }
+        var rules = Array(Obj(result, "route"), "rules");
+        var missing = apps.Where(s => !rules.Any(r => RoutesTo(r, AppTag(s.Id)))).ToList();
+        if (missing.Count > 0) { int at = RouteInsertIndex(rules); foreach (var (rule, i) in RouteRules(missing, AppTag).Select((r, i) => (r, i))) rules.Insert(at + i, rule); }
+        return result;
+    }
+
+    static void RemoveUnwantedApps(JsonObject config, HashSet<string> wantedIds)
+    {
+        var keep = wantedIds.Select(AppTag).ToHashSet();
+        bool Unwanted(string? tag) => tag is not null && tag.StartsWith(AppPrefix, StringComparison.Ordinal) && !keep.Contains(tag);
+        if (config["outbounds"] is JsonArray outbounds) for (int i = outbounds.Count - 1; i >= 0; i--) if (outbounds[i] is JsonObject o && Unwanted(Str(o["tag"]))) outbounds.RemoveAt(i);
+        if (config["route"] is JsonObject route && route["rules"] is JsonArray rules) for (int i = rules.Count - 1; i >= 0; i--) if (rules[i] is JsonObject r && Unwanted(Str(r["outbound"]))) rules.RemoveAt(i);
+    }
+
+    static JsonObject ApplySlots(JsonObject config, IEnumerable<string> enabled, IReadOnlyList<SlotSpec> catalog, bool keepApps)
+    {
+        var want = enabled.ToHashSet(); var wanted = catalog.Where(s => want.Contains(s.Id)).ToList();
         var result = (JsonObject)config.DeepClone();
         RemoveUnwanted(result, wanted.Select(s => s.Id).ToHashSet());
+        if (!keepApps) RemoveUnwantedApps(result, new HashSet<string>());
         if (wanted.Count == 0) return result;
         var outbounds = Array(result, "outbounds"); var present = outbounds.OfType<JsonObject>().Select(o => Str(o["tag"])).ToHashSet();
         foreach (var spec in wanted) if (!present.Contains(SelectorTag(spec.Id))) outbounds.Add(Selector(spec));
         var route = Obj(result, "route"); var rules = Array(route, "rules");
         var missing = wanted.Where(s => !rules.Any(r => RoutesTo(r, SelectorTag(s.Id)))).ToList();
-        if (missing.Count > 0) { int at = RouteInsertIndex(rules); foreach (var (rule, i) in RouteRules(missing).Select((r, i) => (r, i))) rules.Insert(at + i, rule); }
+        if (missing.Count > 0) { int at = RouteInsertIndex(rules); foreach (var (rule, i) in RouteRules(missing, SelectorTag).Select((r, i) => (r, i))) rules.Insert(at + i, rule); }
         WriteDns(result, wanted);
         return result;
     }
@@ -73,11 +136,11 @@ public static class SlotConfig
     };
 
     /// sing-box ANDs different match fields inside one rule, so apps, names and ranges are separate rules, in the router's order (apps, then names, then ranges), as on Android.
-    static List<JsonObject> RouteRules(List<SlotSpec> specs)
+    static List<JsonObject> RouteRules(List<SlotSpec> specs, Func<string, string> target)
     {
         var rules = new List<JsonObject>();
         foreach (var (field, pick) in new (string, Func<SlotSpec, IReadOnlyList<string>>)[] { ("process_name", s => s.ProcessNames), ("domain_suffix", s => s.DomainSuffixes), ("ip_cidr", s => s.IpCidrs) })
-            foreach (var spec in specs) { var items = pick(spec); if (items.Count > 0) rules.Add(new JsonObject { [field] = Strings(items), ["action"] = "route", ["outbound"] = SelectorTag(spec.Id) }); }
+            foreach (var spec in specs) { var items = pick(spec); if (items.Count > 0) rules.Add(new JsonObject { [field] = Strings(items), ["action"] = "route", ["outbound"] = target(spec.Id) }); }
         return rules;
     }
 
