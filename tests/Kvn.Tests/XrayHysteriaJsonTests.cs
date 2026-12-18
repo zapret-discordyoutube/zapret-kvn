@@ -30,7 +30,17 @@ public class XrayHysteriaJsonTests
     static List<ImportedNode> RealKeys() => RealData.ImportAll().Where(x => x.source == "hysteria2").Select(x => x.node).ToList();
     static string Obfs(ImportedNode n) => (n.Outbound["obfs"] as JsonObject)?["type"]?.ToString() ?? "";
     /// The real keys Xray can express (no obfuscation or salamander).
-    static List<ImportedNode> XrayExpressible() => RealKeys().Where(k => Obfs(k) is "" or "salamander").ToList();
+    /// When the live subscription has none (2026-12-18: the owner deleted Hiphopgen, the only salamander server), the last real capture that had one, `hysteria2-salamander.body`
+    /// in the real-data folder (the 2026-12-17 answer of the test person's Hysteria2 subscription), still feeds the import and Xray-accept tests; the page tests then skip through
+    /// `unproven-xray-hysteria.txt`, because no server answers such a key any more.
+    static List<ImportedNode> XrayExpressible()
+    {
+        var live = RealKeys().Where(k => Obfs(k) is "" or "salamander").ToList();
+        var saved = Path.Combine(RealData.Dir, "hysteria2-salamander.body");
+        if (live.Count > 0 || !File.Exists(saved)) return live;
+        var (nodes, _, _) = SubscriptionPayload.Parse(File.ReadAllBytes(saved));
+        return nodes.Where(k => k.Outbound["type"]?.ToString() == "hysteria2" && Obfs(k) is "" or "salamander").ToList();
+    }
     static JsonObject XrayOnly(ImportedNode key)
     {
         var form = XrayForm(key, "xray-only");   // verifyPeerCertByName: Xray-only, harmless (the name the certificate is checked against anyway)
