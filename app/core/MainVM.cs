@@ -106,6 +106,8 @@ public sealed partial class MainVM : Obs
             ShowToast(SwitchToastText(why, to.Name));
         });
         _sup.GaveUp += why => _post(() => { _endReason = "lost"; Log("ERROR", "auto", why); ShowToast(why); });
+        // Waiting for the network after a failed connect (owner 2026-12-19): the window shows it as a connect in progress («Жду сеть…»), so a click on the sphere cancels it the way it cancels a connect.
+        _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
         {
@@ -442,7 +444,7 @@ public sealed partial class MainVM : Obs
         // A refresh that moved the selection to ANOTHER server is a new line, not a restart of the same one: it goes the way a click does (the short start waits, the next line when it does not come up). On the owner's PC a dead Hysteria2 line selected this way held the connection for 12 s (2026-12-01).
         bool otherLine = _conn.Current is { } now && now.Id != stored.Id;
         try { if (otherLine) await _sup.SwitchAsync(stored, mode, manual: false); else await _sup.ReconnectAsync(stored, mode); }
-        catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось переподключиться: " + e.Message); }
+        catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось переподключиться: " + e.Message); }
     }
 
     /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
@@ -963,7 +965,7 @@ public sealed partial class MainVM : Obs
         {
             if (!FailureShown) return "";
             var text = _failure!.Notice?.Text ?? (_failure.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "");
-            return _state == ConnState.Connecting && CurrentServer is { } next && next.Name != _failure.Line ? text + $"\nПодключаюсь к «{next.Name}»." : text;
+            return _state == ConnState.Connecting && !WaitingShown && CurrentServer is { } next && next.Name != _failure.Line ? text + $"\nПодключаюсь к «{next.Name}»." : text;
         }
     }
 
@@ -989,14 +991,15 @@ public sealed partial class MainVM : Obs
 
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
     public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); } }
-    public string StateKey => _state.ToString().ToLowerInvariant();
+    public string StateKey => WaitingShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
+    bool WaitingShown => _waitingNet && _state == ConnState.Connecting && _conn.State == LinkState.Off;
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
-    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
+    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
     /// «по IPv6» / «по IPv4»: the family of the connection to the server as the OS shows it; empty while unknown.
     public string FamilyText => ConnectionFamily.Label(_conn.Family) is { Length: > 0 } f ? "по " + f : "";
-    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
+    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
-    public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", _ => "Подождите…" };
+    public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", ConnState.Connecting when WaitingShown => "Отменить", _ => "Подождите…" };
     public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }
     public string CurrentCountry => _cur?.Country ?? "";
     public string CurrentName => _cur?.Name ?? "Сервер не выбран"; public string CurrentProto => _cur?.Proto ?? "—"; public string CurrentCore => _cur?.Core ?? "—";
@@ -1141,6 +1144,11 @@ public sealed partial class MainVM : Obs
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
+    bool _waitingNet;
+    /// Render only: the dashboard as it looks while the app waits for the network after a failed connect (and the toast it shows).
+    public void PreviewWaitingForNetwork(bool on) { _waitingNet = on; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (on) ShowToast(WaitingToast); }
+    const string WaitingToast = "Нет интернета: подключусь сам, когда он вернётся";
+    ConnState UiState(LinkState s) => s switch { LinkState.Off => _waitingNet ? ConnState.Connecting : ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
     async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _sup.DisconnectAsync(); }
     /// Connects to THIS server (the one a button names), whatever the table shows: a server in a collapsed group or behind a filter has no row, so it can never be reached through the selection (found on the owner's journal 2026-12-01: «Подключиться» on a found server did nothing).
     public Task ConnectToAsync(ServerItem server) => ConnectToAsyncImpl!(server);
@@ -1153,8 +1161,8 @@ public sealed partial class MainVM : Obs
         CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
         try { await _sup.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
         catch (OperationCanceledException) { Log("INFO", "core", "Подключение отменено"); }
-        catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message); }
-        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException or ZapretException) { Log("ERROR", "core", e.Message); ShowToast("Не удалось подключиться: " + e.Message); }
+        catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message); }
+        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException or ZapretException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message); }
     }
     async Task Disconnect() { await _sup.DisconnectAsync(); }
 
@@ -1200,7 +1208,7 @@ public sealed partial class MainVM : Obs
 
     void OnLinkState(LinkState s)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "OnLinkState (смена состояния соединения)", detailMs: 15);
-        State = s switch { LinkState.Off => ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
+        State = UiState(s);
         if (s == LinkState.On && CurrentServer is { } working) PutLineResult(new LineResult(working.Name, DateTime.Now.ToString("HH:mm"), "работает", "подключено", DateTime.Now));
         Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
@@ -1220,7 +1228,7 @@ public sealed partial class MainVM : Obs
         else if (s == LinkState.Off)
         {
             EndSession(); Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
-            StopPingSchedule(); _rtt.Stop(); _ping = 0; Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null) ShowToast("Отключено");
+            StopPingSchedule(); _rtt.Stop(); _ping = 0; Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null && !_sup.WaitingForNetwork) ShowToast("Отключено");
         }
     }
 
@@ -1529,7 +1537,7 @@ public sealed partial class MainVM : Obs
     /// Switch to this server (the tray menu): select its row and connect.
     public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
     /// The two lines at the top of the tray menu.
-    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
     public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });

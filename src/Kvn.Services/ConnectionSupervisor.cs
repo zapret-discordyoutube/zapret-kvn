@@ -23,6 +23,17 @@ public sealed class ConnectionSupervisor : IDisposable
     readonly SemaphoreSlim _busy = new(1, 1); readonly CancellationTokenSource _cts = new();
     bool _desired, _manualHold, _exhausted, _retryOnNetwork; int _attempts; DateTime _lastSwitch = DateTime.MinValue, _warmupUntil = DateTime.MinValue; DateTime? _linkDownSince; double _downBps;
     string _fingerprint = ""; TunnelMode _mode; StoredServer? _lastTarget;
+    /// Waiting for the network (owner 2026-12-19 «да»: a connect that failed while the PC had no working network is made again by itself once the network is back): the server to connect to (the person's own pick, not a
+    /// spare line the failed click went on to), when the safety retry is due and its pause (1, 2, 4, 8, 10 minutes: Windows' verdict can be wrong, so the app also tries now and then by itself).
+    StoredServer? _retryTarget; DateTime _retryDue = DateTime.MaxValue; TimeSpan _retryPause; bool _noNetLogged;
+    /// Whether the network can carry a tunnel now (tests replace it): false = no adapter with a gateway, or Windows sees no internet.
+    public Func<bool> NetworkUp { get; set; } = () => !NetworkConnectivity.Down();
+    /// The first pause of the safety retry while waiting for the network; tests shorten it.
+    public TimeSpan RetryFirstPause { get; set; } = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan RetryMaxPause = TimeSpan.FromMinutes(10);
+    /// The app is waiting for the network to connect by itself (the window shows «Жду сеть…», a click cancels it).
+    public bool WaitingForNetwork => _retryOnNetwork;
+    public event Action<bool>? WaitingChanged;
     /// What failed lately (out of the candidate list for 1, 5, then 10 minutes) and the fresh window of the line just connected (owner 2026-11-29, a port of the Python 0.8.143/0.8.144 fast failover).
     readonly LineBook _book = new(); DateTime _freshFrom = DateTime.MinValue, _freshUntil = DateTime.MinValue; int _freshLeaves;
     public LineBook Book => _book;
@@ -69,8 +80,9 @@ public sealed class ConnectionSupervisor : IDisposable
     // Every entrance runs on the thread pool (owner 2026-12-05, «move everything out of the GUI into a separate thread»): the window thread only starts the work. Before, the continuation after the connect ran on
     // the window thread and read the network adapters there (`NetworkFingerprint.Current`): 270-430 ms on the owner's PC with 14 adapters, a 0.4-0.7 s freeze right after every «Подключено».
     public Task ConnectAsync(StoredServer server, TunnelMode mode, bool manual = true, CancellationToken ct = default) => Task.Run(() => ConnectCoreAsync(server, mode, manual, ct));
-    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct)
+    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, bool manual, CancellationToken ct, bool fromRetry = false)
     {
+        var pick = server; if (!fromRetry) StopWaiting();
         try
         {
             for (int lines = 1; ; lines++)
@@ -99,7 +111,26 @@ public sealed class ConnectionSupervisor : IDisposable
                 }
             }
         }
+        catch (Exception e) when (e is not OperationCanceledException && WaitIfNoNetwork(pick, mode, "подключение не удалось: " + e.Message)) { throw; }   // the person still sees why it failed, and the window then shows «Жду сеть…»
         finally { _startLine = LineFailover.StartFallbackLines; }   // any other connect (a restart of the same line, a network change) keeps the full wait
+    }
+
+    /// After a failure: when the network is down (and the person lets the app reconnect by itself), the wish to be connected is kept and the app waits for the network. False = the network is up, the failure is the server's.
+    bool WaitIfNoNetwork(StoredServer target, TunnelMode mode, string why)
+    {
+        var s = _settings(); if (!s.AutoReconnect || !s.ReconnectOnNetworkChange || NetworkUp()) return false;
+        bool first = !_retryOnNetwork; _desired = true; _mode = mode; _lastTarget ??= target; _retryTarget = target;
+        if (first) { _retryPause = RetryFirstPause; _retryOnNetwork = true; } else _retryPause = TimeSpan.FromTicks(Math.Min(RetryMaxPause.Ticks, _retryPause.Ticks * 2));
+        _retryDue = DateTime.UtcNow + _retryPause;
+        Log?.Invoke($"[network] сети нет ({why}): подключусь к «{target.Name}» сам, когда она вернётся (или попробую через {_retryPause.TotalMinutes:0} мин)");
+        if (first) WaitingChanged?.Invoke(true);
+        return true;
+    }
+
+    void StopWaiting()
+    {
+        if (!_retryOnNetwork) return;
+        _retryOnNetwork = false; _retryTarget = null; _retryDue = DateTime.MaxValue; WaitingChanged?.Invoke(false);
     }
 
     /// A failed line's subscription is fetched again before the next line is picked (vpnbot coordinator 2026-12-03: apps kept dialling lines the service had deleted since their last fetch, 11 fails and 0 successes): lines the fresh
@@ -145,8 +176,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
         _desired = true; _mode = mode; _lastTarget = server;
-        try { await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
-        catch { if (NetworkFingerprint.Current().Length == 0) _retryOnNetwork = true; throw; }   // no network at all: try again when it returns
+        await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface);
     }
 
     /// Move a running tunnel to another server: through the running front when both are servers of its pool (no restart, nothing else is touched), otherwise a full reconnect.
@@ -163,6 +193,7 @@ public sealed class ConnectionSupervisor : IDisposable
         {
             if (mine != Volatile.Read(ref _switchSeq) || mineCts.IsCancellationRequested) throw new OperationCanceledException("выбран другой сервер");   // a later pick took over before this one started
             using var _ = Kvn.Domain.Tracing.Timed("подключение", $"переключение на «{server.Name}»", detailMs: 0, slowMs: 20000);
+            StopWaiting();
             if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
             _desired = true; _mode = mode; _lastTarget = server;
             if (await _conn.TrySwitchAsync(server, mineCts.Token)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
@@ -171,14 +202,16 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { _switchGate.Release(); lock (_switchLock) { if (ReferenceEquals(_switchCts, mineCts)) _switchCts = null; } mineCts.Dispose(); }
     }
 
-    public Task DisconnectAsync() { _desired = false; _retryOnNetwork = false; return _conn.DisconnectAsync(); }
+    public Task DisconnectAsync() { _desired = false; StopWaiting(); return _conn.DisconnectAsync(); }
 
     /// Restart the connection on `server` by the app's own decision (the selected server changed in a refreshed subscription): not a manual choice, nothing is pinned.
     public Task ReconnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default) => Task.Run(() => ReconnectCoreAsync(server, mode, ct));
     async Task ReconnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct)
     {
         await _busy.WaitAsync(ct);
+        StopWaiting();
         try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+        catch (Exception e) when (e is not OperationCanceledException && WaitIfNoNetwork(server, mode, "переподключение не удалось: " + e.Message)) { throw; }
         finally { _busy.Release(); }
     }
 
@@ -242,6 +275,14 @@ public sealed class ConnectionSupervisor : IDisposable
     async Task SwitchNextLocked(string reason, bool ignoreHold = false)
     {
         var s = _settings();
+        // No network: every other server would fail the same way and be counted as dead (the cycle ends «все серверы уже проверены» and the wish to be connected is dropped). The server is kept and the app waits for the network.
+        if (s.AutoReconnect && s.ReconnectOnNetworkChange && _lastTarget is { } kept && !NetworkUp())
+        {
+            if (_conn.State == LinkState.Off) { WaitIfNoNetwork(kept, _mode, reason); return; }
+            if (!_noNetLogged) { _noNetLogged = true; Log?.Invoke($"[network] {reason}, но сети нет: сервер «{kept.Name}» не меняю, жду сеть"); }
+            return;
+        }
+        _noNetLogged = false;
         if (s.AutoSwitch && s.AutoReconnect && !(_manualHold && !ignoreHold) && _lastTarget is { } failed) await RefreshAfterFailureAsync(failed, _cts.Token);
         if (!s.AutoSwitch || !s.AutoReconnect || (_manualHold && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
@@ -428,17 +469,25 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (_conn.State == LinkState.Off && !_retryOnNetwork) { _fingerprint = ""; continue; }
                 var current = NetworkFingerprint.Current(_conn.TunInterface); if (current.Length == 0) continue;   // a failed read is not "the network is gone"
                 var previous = _fingerprint; _fingerprint = current; var s = _settings(); if (previous.Length > 0 && previous != current) _conn.NetworkChanged();
-                if (_retryOnNetwork && _conn.State == LinkState.Off && _lastTarget is not null && s.ReconnectOnNetworkChange && s.AutoReconnect)
+                if (_retryOnNetwork)
                 {
-                    _retryOnNetwork = false; Log?.Invoke("[network] сеть появилась после неудачного подключения — повторная попытка");
-                    await _busy.WaitAsync(ct); try { _desired = true; await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[network] " + e.Message); } finally { _busy.Release(); }
+                    if (!_desired || _conn.State != LinkState.Off || _retryTarget is not { } target || !s.ReconnectOnNetworkChange || !s.AutoReconnect) { StopWaiting(); continue; }
+                    bool back = NetworkUp(), due = DateTime.UtcNow >= _retryDue; if (!back && !due) continue;
+                    Log?.Invoke(back ? $"[network] сеть вернулась: подключаюсь к «{target.Name}»" : $"[network] Windows всё ещё не видит сеть, пробую подключиться к «{target.Name}» сам");
+                    await _busy.WaitAsync(ct);
+                    try { await ConnectCoreAsync(target, _mode, manual: false, ct, fromRetry: true); StopWaiting(); Log?.Invoke($"[network] подключено к «{_conn.Current?.Name ?? target.Name}» после возвращения сети"); }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {   // still no network: ConnectCoreAsync has set the next, longer pause; the network is back and the server still fails: that is the server's failure, the wait ends and the person is told
+                        if (NetworkUp()) { StopWaiting(); _desired = false; Log?.Invoke("[network] сеть есть, но подключиться не удалось: " + e.Message); GaveUp?.Invoke("Сеть вернулась, но подключиться не удалось: " + e.Message); }
+                    }
+                    finally { _busy.Release(); }
                     continue;
                 }
                 if (previous.Length == 0 || previous == current || !_desired || _conn.State != LinkState.On || _lastTarget is null || !s.ReconnectOnNetworkChange || !s.AutoReconnect) continue;
                 Log?.Invoke($"[network] изменилась: перезапускаю соединение");
                 await _busy.WaitAsync(ct);
                 try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
-                catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[network] не удалось переподключиться: " + e.Message); }
+                catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[network] не удалось переподключиться: " + e.Message); WaitIfNoNetwork(_lastTarget, _mode, "переподключение после смены сети не удалось"); }
                 finally { _busy.Release(); }
             }
         }

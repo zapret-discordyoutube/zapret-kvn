@@ -258,12 +258,12 @@ public sealed class ConnectionScene : UserControl
         }
         double bp = (now - _burstAt) / BurstS;
         // texts
-        string st = on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
+        string st = on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? "ЖДУ СЕТЬ…" : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
         if (Math.Abs(down - _lastNum) > 0.04 || (!on && _lastNum != -2)) { _lastNum = on ? down : -2; SetText(_num, on ? $"{down:0.0}" : "—"); double w = on ? 24 + _num.Text.Length * 31 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
         if (Math.Abs(upv - _lastUp) > 0.04 || (!on && _lastUp != -2)) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{upv:0.0} ↑" : ""); }
         SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, on || conn ? _blue : _muted);
         var iconBrush = _ink; if (_iconArc.Stroke != iconBrush) { _iconArc.Stroke = iconBrush; _iconLine.Stroke = iconBrush; }
-        if (!force && _state == "off" && bp > 1 && !_hover && !_pressed && !_inBand && _hoverAmp < 0.05 && _ripples.Count == 0 && _level < 0.002) Stop();
+        if (!force && _state is "off" or "waiting" && bp > 1 && !_hover && !_pressed && !_inBand && _hoverAmp < 0.05 && _ripples.Count == 0 && _level < 0.002) Stop();
     }
 }
 #endif
