@@ -23,7 +23,7 @@ public static class Discovery
     }
 
     public static async Task<IReadOnlyList<DiscoveryResult>> FindAsync(IReadOnlyList<StoredServer> servers, Func<StoredServer, CancellationToken, Task<ProbeResult>> probe, MeasurementBook book, DiscoveryOptions? options = null,
-        IProgress<DiscoveryProgress>? progress = null, CancellationToken ct = default, Func<TimeSpan, CancellationToken, Task>? delay = null, Random? rng = null)
+        IProgress<DiscoveryProgress>? progress = null, CancellationToken ct = default, Func<TimeSpan, CancellationToken, Task>? delay = null, Random? rng = null, Action<DiscoveryResult>? onFound = null)
     {
         var opt = options ?? new(); rng ??= Random.Shared; delay ??= (t, c) => Task.Delay(t, c);
         // one check per address: servers that are the same endpoint share the answer of the first of them
@@ -34,7 +34,7 @@ public static class Discovery
         var toProbe = new List<StoredServer>();
         foreach (var s in leaders)
         {
-            if (!book.DueAfter(s.Id, MeasureKind.Ping, opt.FailureRecheck) && book.Last(s.Id, MeasureKind.Ping) is { } last) { reused++; done++; if (last.Ok) { good++; found.Add(new DiscoveryResult(s, (int)last.Value, true, book.Stability(s.Id))); } }
+            if (!book.DueAfter(s.Id, MeasureKind.Ping, opt.FailureRecheck) && book.Last(s.Id, MeasureKind.Ping) is { } last) { reused++; done++; if (last.Ok) { good++; var hit = new DiscoveryResult(s, (int)last.Value, true, book.Stability(s.Id)); found.Add(hit); onFound?.Invoke(hit); } }
             else toProbe.Add(s);
         }
         int total = leaders.Count; progress?.Report(new DiscoveryProgress(done, total, good, reused));
@@ -49,7 +49,8 @@ public static class Discovery
             if (r.State == ProbeResult.Unmeasured) { lock (gate) done++; progress?.Report(new DiscoveryProgress(done, total, good, reused)); return; }   // not measurable (no core for it): not a verdict
             bool ok = r.State == ProbeResult.Ok && r.PingMs is > 0;
             foreach (var w in waiters[keyOf[s.Id]]) if (w.Id == s.Id || book.DueAfter(w.Id, MeasureKind.Ping, opt.FailureRecheck)) book.Add(w.Id, MeasureKind.Ping, ok ? r.PingMs!.Value : 0, ok, "direct", ok ? "" : r.Reason);
-            lock (gate) { done++; if (ok) { good++; found.Add(new DiscoveryResult(s, r.PingMs!.Value, false, book.Stability(s.Id))); } }
+            DiscoveryResult? hit = null; lock (gate) { done++; if (ok) { good++; hit = new DiscoveryResult(s, r.PingMs!.Value, false, book.Stability(s.Id)); found.Add(hit); } }
+            if (hit is not null) onFound?.Invoke(hit);   // shown at once: a search stopped half-way still shows what it found (field report 2026-12-18: «останавливаешь поиск — никакого списка»)
             progress?.Report(new DiscoveryProgress(done, total, good, reused));
         }
         try

@@ -806,14 +806,15 @@ public sealed partial class MainWindow : Window
         }
         {   // the services: flags before the pinned server, and the picker drawn like the main server table (owner 2026-12-11: «flags everywhere», «show the servers like on the main screen»)
             var pinTo = _vm.All.Where(x => x.SlotCapable && x.Country.Length == 2).OrderBy(x => x.Ping <= 0 ? int.MaxValue : x.Ping).FirstOrDefault(); var pinsBefore = _vm.Cfg.ServiceSlotPins;
-            if (pinTo != null) { _vm.Cfg.ServiceSlotPins = new Dictionary<string, string>(pinsBefore) { ["openai"] = pinTo.StoredId }; }
+            var countriesBefore = _vm.Cfg.ServiceSlotCountries;
+            if (pinTo != null) { _vm.Cfg.ServiceSlotPins = new Dictionary<string, string>(pinsBefore) { ["openai"] = pinTo.StoredId }; _vm.Cfg.ServiceSlotCountries = new Dictionary<string, string>(countriesBefore) { ["anthropic"] = pinTo.Country }; }
             _vm.Services.Refresh();
             var shown = new Dictionary<string, Kvn.Slots.ServiceMode> { ["openai"] = Kvn.Slots.ServiceMode.Own, ["anthropic"] = Kvn.Slots.ServiceMode.Own, ["gemini"] = Kvn.Slots.ServiceMode.Main, ["youtube"] = Kvn.Slots.ServiceMode.Own, ["discord"] = Kvn.Slots.ServiceMode.Main, ["battlenet"] = Kvn.Slots.ServiceMode.Main, ["steam"] = Kvn.Slots.ServiceMode.Direct };
             foreach (var r in _vm.Services.Rows) r.Show(shown.GetValueOrDefault(r.Id, Kvn.Slots.ServiceMode.Off));
             Open("servers/services"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-services-pinned.png"));
             if (FindPage<Kvn.Ui.Pages.ServicesPage>(Root)?.PageScroll is { } servicesScroll) { servicesScroll.ChangeView(null, servicesScroll.ScrollableHeight, null, true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-services-bottom.png")); servicesScroll.ChangeView(null, 0, null, true); }
             if (_vm.Services.Rows.FirstOrDefault(r => r.Id == "openai") is { } ai) { _ = ShowPage($"Сервер для «{ai.Title}»", DialogContent.For(_vm.Services.BuildPick(ai)), "Закрепить", "Отмена"); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-services-pick.png")); CloseFullPage(); await Task.Delay(300); }
-            _vm.Cfg.ServiceSlotPins = pinsBefore; _vm.Services.Refresh();
+            _vm.Cfg.ServiceSlotPins = pinsBefore; _vm.Cfg.ServiceSlotCountries = countriesBefore; _vm.Services.Refresh();
         }
         // «Запустить через VPN» / «Терминал через VPN» start programs as the person, not as the administrator this app runs as, with the tunnel's proxy variables: proven on the real session here
         try

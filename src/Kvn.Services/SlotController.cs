@@ -72,7 +72,7 @@ public sealed class SlotController(ConnectionService conn, RoutingConfig routing
         var apart = SlotAssigner.OffMachines(reachable, nodes, others.Cast<string?>().Append(main), n => Keys(n, conn)).Select(n => n.Id).ToHashSet();
         var pool = reachable.Where(n => n.Id == nodeId || apart.Contains(n.Id)).ToList();
         var failed = new Dictionary<string, HashSet<string>>(); lock (conn.SlotFailed) foreach (var kv in conn.SlotFailed) failed[kv.Key] = new HashSet<string>(kv.Value);
-        var assignment = SlotAssigner.Assign(new[] { slotId }, pool, main, pins, failed, n => Keys(n, conn))[0]; var target = assignment.Node;
+        var assignment = SlotAssigner.Assign(new[] { slotId }, pool, main, pins, failed, n => Keys(n, conn), conn.SlotAllowed(all))[0]; var target = assignment.Node;
         var pinned = nodeId.Length > 0 && byId.TryGetValue(nodeId, out var p) ? p : null;
         if (pinned is { IsAlive: false }) log($"[slots] {slotId}: закреплённый сервер не отвечает, выбран лучший");   // the pin stays saved and wins again once a check says the server is good (owner 2026-11-17)
         else if (nodeId.Length > 0 && (target is null || target.Id != nodeId) && nodeId != main) { log($"[slots] {slotId}: pinned server needs a restart of sing-box"); return SlotPinOutcome.NeedsReconnect; }   // not reachable without a restart, or another slot holds it

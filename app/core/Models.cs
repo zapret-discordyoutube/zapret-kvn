@@ -347,12 +347,16 @@ public sealed class Settings : Obs
     [System.Text.Json.Serialization.JsonIgnore] public int AppsFamilyIndex { get => AppsFamily switch { "v4" => 1, "dual" => 2, _ => 0 }; set => AppsFamily = value switch { 1 => "v4", 2 => "dual", _ => "auto" }; }
     [System.Text.Json.Serialization.JsonIgnore] public int ServerFamilyIndex { get => ServerFamilyMode switch { "v4" => 1, "v6" => 2, _ => 0 }; set => ServerFamilyMode = value switch { 1 => "v4", 2 => "v6", _ => "auto" }; }
     // ---- Zapret (winws2): the preset for sites and the bypass of the VPN server itself, per kind of server ----
-    string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn = true, _zQuicOn, _zWgOn;
+    string _zPreset = "", _zTcp = "alt9", _zQuic = "general_bf_32", _zWg = "general_bf_32", _zTcpCustom = "", _zQuicCustom = "", _zWgCustom = ""; bool _zAuto, _zTcpOn, _zQuicOn, _zWgOn, _zBypassOff;
     /// The preset winws2 runs for sites when Zapret is switched on.
     public string ZapretPreset { get => _zPreset; set => Set(ref _zPreset, value ?? ""); }
     /// Start Zapret for sites together with the app.
     public bool ZapretAutostart { get => _zAuto; set => Set(ref _zAuto, value); }
+    /// The bypass of TCP VPN servers is OFF by default (owner 2026-12-18: «обход запрет надо по умолчанию везде выключать и включать только если реально не работает»); off, it is still put on a server
+    /// whose tunnel does not answer without it and does with it (`ZapretService.TryBypassForSessionAsync`).
     public bool ZapretTcpEnabled { get => _zTcpOn; set => Set(ref _zTcpOn, value); }
+    /// The one-time switch-off of 0.9.52 ran (installs of 0.9.0-0.9.51 had the bypass on by default).
+    public bool ZapretBypassDefaultOff { get => _zBypassOff; set => Set(ref _zBypassOff, value); }
     public bool ZapretQuicEnabled { get => _zQuicOn; set => Set(ref _zQuicOn, value); }
     public bool ZapretWireguardEnabled { get => _zWgOn; set => Set(ref _zWgOn, value); }
     public string ZapretTcpStrategy { get => _zTcp; set => Set(ref _zTcp, value ?? ""); }
@@ -388,6 +392,9 @@ public sealed class Settings : Obs
     Dictionary<string, string> _slotPins = new();
     /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
     public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
+    Dictionary<string, string> _slotCountries = new();
+    /// A country per service (slot id -> country code): «Авто» picks the service's own server only from that country (owner 2026-12-18).
+    public Dictionary<string, string> ServiceSlotCountries { get => _slotCountries; set => Set(ref _slotCountries, value ?? new()); }
     Dictionary<string, string> _launchPaths = new();
     /// Where the person's program of a service lives (found running, or chosen once): the button «Запустить через VPN» of the page «Сервисы» starts it from there.
     public Dictionary<string, string> ServiceLaunchPaths { get => _launchPaths; set => Set(ref _launchPaths, value ?? new()); }

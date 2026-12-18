@@ -13,7 +13,8 @@ public sealed record AppIdentity(string Name, string Version, string Platform);
 /// `Via`: «... через Россию» lines (vpnbot «via live» 2026-11-19): a neutral 10-hex key of the relay node the line dials; the report carries it so vpnbot keeps such attempts out of the target's own verdict.
 public sealed record ServerRef(string ServerId, string Product, string Via = "");
 public sealed record ForeignServer(string Host, string Protocol, string Name = "");
-public sealed record ReportSettings(string? Mode = null, string? Dns = null, string? Masking = null, bool? QuicBlocked = null, bool? Ipv6 = null, bool? WarpEntry = null);
+/// `ServerBypass` (Windows, intake since 2026-12-18 22:46 MSK): the Zapret rule on the VPN server — a strategy id, "off", or "dropped" (the app took it away because the tunnel answered only without it).
+public sealed record ReportSettings(string? Mode = null, string? Dns = null, string? Masking = null, bool? QuicBlocked = null, bool? Ipv6 = null, bool? WarpEntry = null, string? ServerBypass = null);
 public sealed record AttemptDetails(string? ServerIp = null, int? Port = null, string? Transport = null, string? Security = null, string? NetworkType = null, ReportSettings? Settings = null, IReadOnlyList<(string, string)>? Versions = null, int? WarpRetries = null);
 
 /// One attempt in the device queue; install id and `sent_via` are added when sent. `Complete` (vpnbot «completion live» 2026-11-19): false = the first copy, sent at once while the path check runs; true = the same report_id whole,
@@ -76,9 +77,11 @@ public static class ReportContract
         return hostOk && Full(ShortRe, f.Protocol) && f.Name.EnumerateRunes().Count() <= MaxForeignName && !f.Name.EnumerateRunes().Any(IsControlOrFormat);
     }
 
+    static readonly System.Text.RegularExpressions.Regex BypassRe = new("^[a-z0-9_-]{1,16}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     public static ReportSettings? CleanedSettings(ReportSettings s)
     {
-        var r = new ReportSettings(s.Mode is not null && Modes.Contains(s.Mode) ? s.Mode : null, !string.IsNullOrEmpty(s.Dns) && Full(SettingRe, s.Dns) ? s.Dns : null, !string.IsNullOrEmpty(s.Masking) && Full(SettingRe, s.Masking) ? s.Masking : null, s.QuicBlocked, s.Ipv6, ReportChecks.WarpLive ? s.WarpEntry : null);
+        var r = new ReportSettings(s.Mode is not null && Modes.Contains(s.Mode) ? s.Mode : null, !string.IsNullOrEmpty(s.Dns) && Full(SettingRe, s.Dns) ? s.Dns : null, !string.IsNullOrEmpty(s.Masking) && Full(SettingRe, s.Masking) ? s.Masking : null, s.QuicBlocked, s.Ipv6, ReportChecks.WarpLive ? s.WarpEntry : null,
+            s.ServerBypass is { } b && (b is "off" or "dropped" || Full(BypassRe, b)) ? b : null);
         return r == new ReportSettings() ? null : r;
     }
 
@@ -185,7 +188,7 @@ public static class ReportContract
         if (d.Settings is not null)
         {
             var s = new JsonObject(); void Put(string k, object? v) { if (v is not null) s[k] = JsonValue.Create(v); }
-            Put("mode", d.Settings.Mode); Put("dns", d.Settings.Dns); Put("masking", d.Settings.Masking); Put("quic_blocked", d.Settings.QuicBlocked); Put("ipv6", d.Settings.Ipv6); Put("warp_entry", d.Settings.WarpEntry); o["settings"] = s;
+            Put("mode", d.Settings.Mode); Put("dns", d.Settings.Dns); Put("masking", d.Settings.Masking); Put("quic_blocked", d.Settings.QuicBlocked); Put("ipv6", d.Settings.Ipv6); Put("warp_entry", d.Settings.WarpEntry); Put("server_bypass", d.Settings.ServerBypass); o["settings"] = s;
         }
         if (d.Versions is { Count: > 0 }) { var v = new JsonObject(); foreach (var (k, val) in d.Versions) v[k] = val; o["versions"] = v; }
         return o;
@@ -204,7 +207,7 @@ public static class ReportContract
         if (data["settings"] is JsonObject so && so.Count > 0)
         {
             bool? B(string key) => Plain(so[key]) is bool b ? b : null;
-            settings = new ReportSettings(Str(so["mode"]), Str(so["dns"]), Str(so["masking"]), B("quic_blocked"), B("ipv6"), B("warp_entry"));
+            settings = new ReportSettings(Str(so["mode"]), Str(so["dns"]), Str(so["masking"]), B("quic_blocked"), B("ipv6"), B("warp_entry"), Str(so["server_bypass"]));
         }
         var versions = new List<(string, string)>();
         if (data["versions"] is JsonObject vo) foreach (var kv in vo) if (Plain(kv.Value) is string s) versions.Add((kv.Key, s));

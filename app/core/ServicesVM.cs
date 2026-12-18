@@ -38,11 +38,24 @@ public sealed class ServiceRow : Obs
     public string NowText { get => _now; set { if (Set(ref _now, value)) Raise(nameof(HasNow), nameof(HasNowFlag)); } }
     public bool HasNow => _now.Length > 0;
     bool _pinned; public bool Pinned { get => _pinned; set => Set(ref _pinned, value); }
+    /// «Авто» of this service picks only from this country (owner 2026-12-18); "" = any country. The choices are the countries of the servers that can carry a service.
+    public ObservableCollection<CountryOption> Countries { get; } = new();
+    CountryOption? _country;
+    public CountryOption? Country { get => _country; set { if (value is null || ReferenceEquals(_country, value)) return; var changed = _country is not null && _country.Code != value.Code; _country = value; Raise(); if (changed && !_owner.Refreshing) _owner.CountryChosen(this, value.Code); } }
+    public void ShowCountry(CountryOption option) { if (ReferenceEquals(_country, option)) return; _country = option; Raise(nameof(Country)); }
     /// The service has a desktop program that may ignore the Windows proxy (the agents of ChatGPT and Codex, Claude Code, Cursor): the button starts it through the tunnel.
     public bool CanLaunch => ServicesVM.Launchable.Contains(Spec.Id);
     public Cmd PickCmd { get; }
     public Cmd AutoCmd { get; }
     public Cmd LaunchCmd { get; }
+}
+
+/// A country in the country picker of a service.
+public sealed class CountryOption
+{
+    public string Code { get; init; } = ""; public string Title { get; init; } = "";
+    public bool HasFlag => Code.Length == 2;
+    public override string ToString() => Title;
 }
 
 /// A heading of the page «Сервисы» with its services.
@@ -96,6 +109,9 @@ public sealed class ServicesVM : Obs
     public Func<Dictionary<string, string>> GetLaunchPaths { get; set; } = () => new();
     public Action<Dictionary<string, string>> SetLaunchPaths { get; set; } = _ => { };
     public Func<Task<string?>>? PickExe { get; set; }
+    public Func<Dictionary<string, string>> GetCountries { get; set; } = () => new();
+    public Action<Dictionary<string, string>> SetCountries { get; set; } = _ => { };
+    internal bool Refreshing => _refreshing;
     public Cmd TerminalCmd { get; }
 
     public ServicesVM(SlotController controller, ConnectionService conn, Func<IDialogs?> dialogs, Func<IReadOnlyList<ServerItem>> servers, Func<Dictionary<string, string>> getPins, Action<Dictionary<string, string>> setPins, Action<string> toast, Action<string, string, string> log, Action<Action> post, Func<Task> reconnect)
@@ -125,11 +141,16 @@ public sealed class ServicesVM : Obs
         _refreshing = true;
         try
         {
-            var modes = _controller.Modes(); var pins = _getPins();
+            var modes = _controller.Modes(); var pins = _getPins(); var countries = GetCountries();
+            var codes = Servers.Where(x => x.SlotCapable && x.Country.Length == 2).Select(x => x.Country.ToUpperInvariant()).Distinct().OrderBy(c => Kvn.Services.Servers.CountryNames.Title(c), StringComparer.CurrentCulture).ToList();
             foreach (var row in Rows)
             {
                 row.Show(modes.GetValueOrDefault(row.Id, ServiceMode.Off));
                 row.Pinned = pins.ContainsKey(row.Id) && pins[row.Id].Length > 0;
+                var want = countries.GetValueOrDefault(row.Id, "").ToUpperInvariant(); var list = want.Length > 0 && !codes.Contains(want) ? codes.Append(want).ToList() : codes;
+                if (row.Countries.Count != list.Count + 1 || !row.Countries.Skip(1).Select(c => c.Code).SequenceEqual(list))
+                { row.Countries.Clear(); row.Countries.Add(new CountryOption { Code = "", Title = "Любая страна" }); foreach (var c in list) row.Countries.Add(new CountryOption { Code = c, Title = Kvn.Services.Servers.CountryNames.Title(c) }); }
+                row.ShowCountry(row.Countries.FirstOrDefault(c => c.Code == want) ?? row.Countries[0]);
                 row.ServerText = row.Pinned ? "Закреплён: " + NameOf(pins[row.Id]) : "Сервер: Авто"; row.ServerCountry = row.Pinned ? CountryOf(pins[row.Id]) : "";
                 var now = _conn.Slots?.ServerOf(row.Id);
                 row.NowText = _conn.Slots is null || !_conn.Slots.ActiveSlots.Contains(row.Id) ? "" : now is null ? "сейчас: основной сервер" : "сейчас: " + NameOf(now); row.NowCountry = row.NowText.Length == 0 ? "" : CountryOf(now);
@@ -146,6 +167,17 @@ public sealed class ServicesVM : Obs
         var error = _controller.SetModes(modes);
         if (error.Length > 0) { _toast("Не удалось изменить сервисы: " + error); _post(Refresh); return; }
         _toast(mode == ServiceMode.Off ? $"«{row.Title}» идёт как обычно" : $"«{row.Title}» идёт {row.ModeText}");
+        Refresh();
+    }
+
+    /// A country was chosen for a service: saved, and a running slot on «Авто» moves to the best server of that country when it can without a restart.
+    internal async void CountryChosen(ServiceRow row, string code)
+    {
+        var all = new Dictionary<string, string>(GetCountries()); if (code.Length > 0) all[row.Id] = code; else all.Remove(row.Id); SetCountries(all);
+        _toast(code.Length > 0 ? $"«{row.Title}»: «Авто» выбирает сервер только из страны «{Kvn.Services.Servers.CountryNames.Title(code)}»" : $"«{row.Title}»: «Авто» выбирает из всех стран");
+        var pins = _getPins(); if (pins.TryGetValue(row.Id, out var pin) && pin.Length > 0) return;   // a pinned server stays
+        try { var outcome = await _controller.ApplyPinAsync(row.Id, "", pins); if (outcome == SlotPinOutcome.NeedsReconnect && _conn.State == LinkState.On) await _reconnect(); }
+        catch (Exception e) when (e is Kvn.Cores.SessionException or InvalidOperationException or IOException) { _log("WARN", "slots", $"[slots] {row.Id}: не удалось переместить: {e.Message}"); }
         Refresh();
     }
 

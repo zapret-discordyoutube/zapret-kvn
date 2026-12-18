@@ -25,7 +25,9 @@ public class DiscoveryTests
         }
         var opts = new DiscoveryOptions(Wanted: 3, Parallel: 3, JitterLowSeconds: 0.05, JitterHighSeconds: 0.15); var progress = new List<DiscoveryProgress>();
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
-        var found = await Discovery.FindAsync(servers, Real, book, opts, new Progress<DiscoveryProgress>(p => { lock (progress) progress.Add(p); }), cts.Token);
+        var shown = new List<string>();   // every server is handed out the moment it answers: a search stopped half-way still shows them (field report 2026-12-18)
+        var found = await Discovery.FindAsync(servers, Real, book, opts, new Progress<DiscoveryProgress>(p => { lock (progress) progress.Add(p); }), cts.Token, onFound: f => { lock (shown) shown.Add(f.Server.Id); });
+        Assert.Equal(found.Select(f => f.Server.Id).Order(), shown.Order());
         Assert.True(found.Count >= 3, $"only {found.Count} real servers answered"); Assert.All(found, f => { Assert.True(f.PingMs > 0); Assert.False(f.Reused); Assert.NotNull(book.Last(f.Server.Id, MeasureKind.Ping)); });
         Assert.InRange(maxInFlight, 1, 3); Assert.Equal(probed.Count, probed.Distinct().Count());                       // never more than three at once, nothing checked twice
         Assert.True(probes < servers.Count, $"it checked all {probes} of {servers.Count}: it must stop after enough good ones");   // stopped early

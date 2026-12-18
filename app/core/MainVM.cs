@@ -49,7 +49,7 @@ public sealed partial class MainVM : Obs
         // (KVN_SHOT_DATA: a prepared copy of real data to photograph; it is only read.)
         if (!persist) _paths = new AppPaths(_paths.AppDirectory, Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 } sd ? sd : Path.Combine(Path.GetTempPath(), "kvn-shot-" + Environment.ProcessId));
         Stats = new TrafficStats(_paths.DataDirectory, persist);
-        Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); FreshSecondsForToast = Cfg.FreshAnswerSeconds; Tracing.Mark("настройки прочитаны");
+        Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); if (!Cfg.ZapretBypassDefaultOff) { Cfg.ZapretTcpEnabled = false; Cfg.ZapretBypassDefaultOff = true; } FreshSecondsForToast = Cfg.FreshAnswerSeconds; Tracing.Mark("настройки прочитаны");
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
         foreach (var collapsed in Cfg.CollapsedGroups) _collapsed.Add(collapsed); Columns.Load(Cfg.ServerColumns); Columns.Changed += () => _colsSaveTimer.Change(400, Timeout.Infinite);   // the layout is written once the person stops dragging
         if (persist)
@@ -130,7 +130,7 @@ public sealed partial class MainVM : Obs
         if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; ReportChecks.ZeroDownLive = true; }   // schema 5 live since 17.12 18:20 MSK (intake 0cb263779953), zero_down since 18.12 00:46 (656c0d43); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
-            () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off"), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
+            () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off", ServerBypass: _zapret?.ReportState), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
         _reporter.SharedDevicesNow = () => Cfg.LanProxy && Cfg.SharedPhones.Count > 0 ? _conn.PhonesSeen.Count(DateTimeOffset.UtcNow, Cfg.SharedPhones.Count) : null;   // phones that used this PC (owner 2026-12-17); null = not sharing
         // an attempt the supervisor started after leaving a failed line keeps that failure on screen (its verdict still arrives); a person's own connect clears it
         _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
@@ -156,9 +156,9 @@ public sealed partial class MainVM : Obs
         Structure = new StructureVM(routingConfig, () => Dialogs, t => ShowToast(t), LoadSchema);
         Tour = new TourVM(() => Cfg.TourDone = true); StartTourCmd = new Cmd(() => Tour.Start());
         // Services (YouTube, AI, Telegram) on a server of their own next to the main one; ticking writes the blocks into the same JSON the routing pages edit.
-        _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins;
+        _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins; _conn.SlotCountries = () => Cfg.ServiceSlotCountries;
         _slots = new SlotController(_conn, routingConfig, SlotCandidates, t => _post(() => Log("INFO", "slots", t)));
-        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected()); Services.GetLaunchPaths = () => Cfg.ServiceLaunchPaths; Services.SetLaunchPaths = p => Cfg.ServiceLaunchPaths = p;
+        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected()); Services.GetLaunchPaths = () => Cfg.ServiceLaunchPaths; Services.SetLaunchPaths = p => Cfg.ServiceLaunchPaths = p; Services.GetCountries = () => Cfg.ServiceSlotCountries; Services.SetCountries = c => Cfg.ServiceSlotCountries = c;
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = _probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
@@ -274,7 +274,7 @@ public sealed partial class MainVM : Obs
     /// The servers as the smart check sees them: what the last pings and speed tests said, who is under maintenance and who the ordinary speed test cannot measure.
     IReadOnlyList<SmartNode> SmartNodes()
     {
-        var rows = All.Where(x => x.StoredId.Length > 0).ToDictionary(x => x.StoredId, x => x); int order = 0;
+        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First()); int order = 0;
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0; var plan = PlanNode.From(s.ToImported(), s.Id);
@@ -286,11 +286,11 @@ public sealed partial class MainVM : Obs
     /// Every server with what the last checks said about it (the choice of a server for a service reads it).
     IReadOnlyList<SlotCandidate> SlotCandidates()
     {
-        var rows = All.Where(x => x.StoredId.Length > 0).ToDictionary(x => x.StoredId, x => x);
+        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First());
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
-            return new SlotCandidate(s, ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null);
+            return new SlotCandidate(s, ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "");
         }).ToList();
     }
 
@@ -555,17 +555,21 @@ public sealed partial class MainVM : Obs
             try
             {
                 var options = new Kvn.Services.Measurements.DiscoveryOptions();
-                var found = await Kvn.Services.Measurements.Discovery.FindAsync(servers, (s, c) => _probe.ProbeNodeAsync(PlanNode.From(s.ToImported(), s.Id), Cfg.ServerFamilyMode != "v4", c), Book, options,
-                    new Direct<Kvn.Services.Measurements.DiscoveryProgress>(p => _post(() => vm.Status = $"Проверено {p.Done} из {p.Total}, рабочих найдено: {p.Good}" + (p.Reused > 0 ? $" (измеренных меньше часа назад: {p.Reused})" : ""))), ct);
                 var items = new List<(FoundItem Item, string Id)>();
+                void Show(Kvn.Services.Measurements.DiscoveryResult f) => _post(() =>
+                {
+                    if (items.Any(x => x.Id == f.Server.Id)) return;
+                    var row = All.FirstOrDefault(x => x.StoredId == f.Server.Id); if (row is null) return; ApplyStability(row); var captured = row;
+                    var item = new FoundItem { Name = row.Name, Country = row.Country, Proto = row.Proto, PingText = f.PingMs + " мс", Reused = f.Reused, StabilityText = row.StabilityText, StabilityKind = row.StabilityKind, SpeedText = row.Speed > 0 ? $"{row.Speed:0.0} МБ/с" : "…", ConnectCmd = Cmd.Async(() => { vm.RequestClose?.Invoke(); if (Rows.FirstOrDefault(r => r.Server == captured) is { } shown) SelectedRow = shown; return ConnectToAsync(captured); }, e => ShowToast("Ошибка: " + e.Message)) };
+                    vm.Items.Add(item); items.Add((item, f.Server.Id)); OnPingFromSearch(row, f.PingMs); vm.Changed();
+                });
+                var found = await Kvn.Services.Measurements.Discovery.FindAsync(servers, (s, c) => _probe.ProbeNodeAsync(PlanNode.From(s.ToImported(), s.Id), Cfg.ServerFamilyMode != "v4", c), Book, options,
+                    new Direct<Kvn.Services.Measurements.DiscoveryProgress>(p => _post(() => vm.Status = $"Проверено {p.Done} из {p.Total}, рабочих найдено: {p.Good}" + (p.Reused > 0 ? $" (измеренных меньше часа назад: {p.Reused})" : ""))), ct, onFound: Show);
                 _post(() =>
                 {
-                    foreach (var f in found)
-                    {
-                        var row = All.FirstOrDefault(x => x.StoredId == f.Server.Id); if (row is null) continue; ApplyStability(row); var captured = row;
-                        var item = new FoundItem { Name = row.Name, Country = row.Country, Proto = row.Proto, PingText = f.PingMs + " мс", Reused = f.Reused, StabilityText = row.StabilityText, StabilityKind = row.StabilityKind, SpeedText = row.Speed > 0 ? $"{row.Speed:0.0} МБ/с" : "…", ConnectCmd = Cmd.Async(() => { vm.RequestClose?.Invoke(); if (Rows.FirstOrDefault(r => r.Server == captured) is { } shown) SelectedRow = shown; return ConnectToAsync(captured); }, e => ShowToast("Ошибка: " + e.Message)) };
-                        vm.Items.Add(item); items.Add((item, f.Server.Id)); OnPingFromSearch(row, f.PingMs);
-                    }
+                    // the full list, best first (the rows came in as they were found)
+                    var order = found.Select((f, i) => (f.Server.Id, i)).ToDictionary(x => x.Id, x => x.i);
+                    var sorted = items.OrderBy(x => order.GetValueOrDefault(x.Id, int.MaxValue)).ToList(); items.Clear(); items.AddRange(sorted); vm.Items.Clear(); foreach (var (it, _) in sorted) vm.Items.Add(it);
                     vm.Changed(); vm.Status = found.Count == 0 ? "Рабочих серверов не нашлось" : $"Нашлось рабочих: {found.Count}. Измеряю скорость…";
                     if (found.Count == 0) vm.Note = "Ни один из проверенных серверов не ответил. Проверьте интернет, включите Zapret (вкладка «Zapret») или попробуйте позже: хороший ответ сервера действует час, неудачный десять минут, потом он проверяется заново.";
                 });

@@ -13,6 +13,7 @@
       </Grid>
     </Border>
     <TextBlock Text="Обход для самого VPN-сервера" Style="{StaticResource Section}" Margin="2,0,0,8"/>
+    <TextBlock Text="По умолчанию выключен: обход сам включается для TCP-сервера, который без него не отвечает, а с ним работает (и запоминается для этого сервера). Включённый здесь обход действует на все серверы этого вида; если он мешает серверу, для этого сервера он сам выключается." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,10"/>
     <Row Icon="E968" Title="TCP-серверы" Desc="{Binding Zapret.TcpHint}"><Button Content="{Binding Zapret.TcpStrategyName}" Command="{Binding Zapret.PickTcpCmd}" Padding="14,6" Margin="0,0,14,0" MinWidth="170"/><Toggle Bind="Zapret.TcpEnabled"/></Row>
     <Row Icon="E968" Title="QUIC-серверы" Desc="{Binding Zapret.QuicHint}"><Button Content="{Binding Zapret.QuicStrategyName}" Command="{Binding Zapret.PickQuicCmd}" Padding="14,6" Margin="0,0,14,0" MinWidth="170"/><Toggle Bind="Zapret.QuicEnabled"/></Row>
     <Row Icon="E968" Title="WireGuard" Desc="{Binding Zapret.WireguardHint}"><Button Content="{Binding Zapret.WireguardStrategyName}" Command="{Binding Zapret.PickWireguardCmd}" Padding="14,6" Margin="0,0,14,0" MinWidth="170"/><Toggle Bind="Zapret.WireguardEnabled"/></Row>

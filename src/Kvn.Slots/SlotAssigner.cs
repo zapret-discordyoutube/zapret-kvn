@@ -42,7 +42,8 @@ public static class SlotAssigner
         return string.CompareOrdinal(a5, b5);
     }
 
-    public static List<SlotAssignment> Assign(IEnumerable<string> slotIds, IEnumerable<SlotNode> pool, string? mainNodeId, IReadOnlyDictionary<string, string> pins, IReadOnlyDictionary<string, HashSet<string>>? failed = null, Func<SlotNode, IReadOnlySet<string>>? hostKeys = null)
+    /// `allowed`: which servers «Авто» may give a slot (owner 2026-12-18: a country for a service, «к серверам которой он будет выбирать рабочий сервер»); a pin is honoured as it is.
+    public static List<SlotAssignment> Assign(IEnumerable<string> slotIds, IEnumerable<SlotNode> pool, string? mainNodeId, IReadOnlyDictionary<string, string> pins, IReadOnlyDictionary<string, HashSet<string>>? failed = null, Func<SlotNode, IReadOnlySet<string>>? hostKeys = null, Func<string, SlotNode, bool>? allowed = null)
     {
         hostKeys ??= DefaultHostKeys; var all = pool.ToList(); var keys = new Dictionary<string, IReadOnlySet<string>>(); foreach (var n in all) keys[n.Id] = hostKeys(n);
         var takenHosts = new HashSet<string>(); var used = new HashSet<string>();
@@ -64,13 +65,13 @@ public static class SlotAssigner
             if (!string.IsNullOrEmpty(pin) && awg.Contains(pin)) reason = "серверы AmneziaWG для сервисов пока не поддерживаются";
             else if (!string.IsNullOrEmpty(pin) && !byId.ContainsKey(pin)) reason = "закреплённого сервера нет в списке";
             else if (!string.IsNullOrEmpty(pin)) reason = "закреплённый сервер не отвечал";
-            var free = nodes.Where(n => !used.Contains(n.Id) && !bad.Contains(n.Id) && n.IsAlive != false && !keys[n.Id].Overlaps(takenHosts)).ToList();
+            var free = nodes.Where(n => !used.Contains(n.Id) && !bad.Contains(n.Id) && n.IsAlive != false && !keys[n.Id].Overlaps(takenHosts) && (allowed?.Invoke(slot, n) ?? true)).ToList();
             if (free.Count > 0)
             {
                 var choice = free[0]; foreach (var n in free.Skip(1)) if (CompareRank(n, choice) < 0) choice = n;
                 Take(choice.Id); result.Add(new SlotAssignment(slot, choice, Reason: reason));
             }
-            else result.Add(new SlotAssignment(slot, null, Reason: reason.Length > 0 ? reason : "свободного сервера нет, как у основного"));
+            else result.Add(new SlotAssignment(slot, null, Reason: reason.Length > 0 ? reason : allowed is not null && nodes.Any(n => !allowed(slot, n)) ? "свободного сервера выбранной страны нет, как у основного" : "свободного сервера нет, как у основного"));
         }
         return result;
     }

@@ -87,4 +87,14 @@ public class ServiceModesTests
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void The_report_names_the_server_bypass_only_in_the_form_the_intake_takes()
+    {
+        string? Clean(string v) => Kvn.Services.Reports.ReportContract.CleanedSettings(new Kvn.Services.Reports.ReportSettings(ServerBypass: v))?.ServerBypass;
+        Assert.Equal("alt9", Clean("alt9")); Assert.Equal("dropped", Clean("dropped")); Assert.Equal("off", Clean("off")); Assert.Equal("general_bf_32", Clean("general_bf_32"));
+        Assert.Null(Clean("Alt 9")); Assert.Null(Clean("a-very-long-strategy-id")); Assert.Null(Clean(""));
+        var json = Kvn.Services.Reports.ReportContract.DetailsJson(new Kvn.Services.Reports.AttemptDetails(Settings: new Kvn.Services.Reports.ReportSettings("proxy", ServerBypass: "dropped")));
+        Assert.Equal("\"dropped\"", json["settings"]!["server_bypass"]!.ToJsonString());
+    }
 }

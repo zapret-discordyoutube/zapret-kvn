@@ -8,7 +8,7 @@ using Kvn.Zapret;
 namespace Kvn.Services;
 
 /// A server of the library with what the checks said about it (the slot choice reads it).
-public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null);
+public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, string Country = "");
 
 public enum TunnelMode { Tun, Proxy }
 public enum LinkState { Off, Connecting, On, Stopping }
@@ -247,6 +247,15 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Func<IReadOnlyList<SlotCandidate>>? SlotCandidates { get; set; }
     /// The user's pins: slot id -> server id.
     public Func<IReadOnlyDictionary<string, string>>? SlotPins { get; set; }
+    /// A country per service (slot id -> country code): «Авто» gives the slot only servers of that country.
+    public Func<IReadOnlyDictionary<string, string>>? SlotCountries { get; set; }
+    /// The filter of `SlotAssigner.Assign` for these candidates (null when no service has a country).
+    public Func<string, SlotNode, bool>? SlotAllowed(IReadOnlyList<SlotCandidate> all)
+    {
+        var countries = SlotCountries?.Invoke(); if (countries is null || countries.Count == 0) return null;
+        var byId = all.GroupBy(c => c.Server.Id).ToDictionary(g => g.Key, g => g.First().Country);
+        return (slot, n) => !countries.TryGetValue(slot, out var cc) || cc.Length == 0 || string.Equals(byId.GetValueOrDefault(n.Id, ""), cc, StringComparison.OrdinalIgnoreCase);
+    }
     /// Servers that failed for a slot (a helper that did not start, a dead YouTube cluster): the next choice skips them until the app restarts or the user pins one again.
     public Dictionary<string, HashSet<string>> SlotFailed { get; } = new();
     /// The slots of the running connection; null while nothing runs.
@@ -402,10 +411,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
                 {
-                    var all = candidates(); var nodes = all.Select(ToSlotNode).ToList(); var byId = all.ToDictionary(c => c.Server.Id);
+                    var all = candidates(); var nodes = all.Select(ToSlotNode).ToList(); var byId = all.GroupBy(c => c.Server.Id).ToDictionary(g => g.Key, g => g.First());
                     var slotIds = SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!);
                     IReadOnlySet<string> Keys(SlotNode n) { var keys = new HashSet<string>(SlotAssigner.DefaultHostKeys(n)); if (!string.IsNullOrEmpty(n.Server)) foreach (var a in env.CachedAddresses(n.Server)) keys.Add(a); return keys; }
-                    var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys);
+                    var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys, SlotAllowed(all));
                     var assigned = new Dictionary<string, SlotAssigned?>();
                     foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
                     bool helpersAllowed = mode == TunnelMode.Tun || _warpActive is not { Length: > 0 };
@@ -447,6 +456,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
                 if (Zapret is { BypassRuleActive: true } bypassed) { var verifyToken = _connectCts!.Token; var verified = session; _ = Task.Run(() => VerifyBypassAsync(bypassed, verified, server, verifyToken)); }
+                else if (Zapret is { } tryZapret && tryZapret.CanTryBypass(node)) { var verifyToken = _connectCts!.Token; var verified = session; var tried = node; _ = Task.Run(() => VerifyWithoutBypassAsync(tryZapret, verified, server, tried, verifyToken)); }
                 { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
                     Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
@@ -493,6 +503,33 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e) { zapret.ForgetHurt(zapret.LastDropped); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» не отвечает и без обхода Zapret ({e.Message}): дело не в обходе, обход для него остаётся")); }
+    }
+
+    /// The bypass is off (the default since 0.9.52, owner 2026-12-18 «включать только если реально не работает»): one request through the tunnel right after the connect; when it fails, the server's rule goes
+    /// on live and the request is retried for about 20 s. With an answer the server keeps the rule (`ZapretService.NeededDays`), and the person is told; without one the rule goes again.
+    async Task VerifyWithoutBypassAsync(ZapretService zapret, ConnectionSession session, StoredServer server, PlanNode node, CancellationToken ct)
+    {
+        string first;
+        try { await session.ProbeAsync(timeout: TimeSpan.FromSeconds(8), ct: ct); return; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception e) { first = e.Message; }
+        if (ct.IsCancellationRequested || !ReferenceEquals(_session, session) || State != LinkState.On) return;
+        IReadOnlyList<string>? ips; try { ips = await zapret.TryBypassForSessionAsync(node, ct); } catch (OperationCanceledException) { return; }
+        if (ips is null) return;
+        string? lastError = null; TimeSpan took = default;
+        foreach (var pause in new[] { 2, 4, 6 })
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(pause), ct); took = await session.ProbeAsync(timeout: TimeSpan.FromSeconds(8), ct: ct); lastError = null; break; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { lastError = e.Message; }
+        }
+        if (lastError is null)
+        {
+            zapret.ConfirmNeeded(ips);
+            Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» без обхода Zapret не отвечал ({first}), с обходом ответ за {(int)took.TotalMilliseconds} мс: для этого сервера обход включён на {ZapretService.NeededDays} дней"));
+            Notice?.Invoke($"Сервер «{server.Name}» без обхода Zapret не работал, с обходом работает: для этого сервера обход включён");
+        }
+        else { try { await zapret.UndoTryAsync(ct); } catch (OperationCanceledException) { } Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» не отвечает ни без обхода Zapret ({first}), ни с ним ({lastError})")); }
     }
 
     /// After a failed attempt: does the server have an IPv6 address (asked over DoH, never plain DNS), and is the family setting or the network what stands in the way? Only then the person is told; the answer is a sentence, never a change of a setting.

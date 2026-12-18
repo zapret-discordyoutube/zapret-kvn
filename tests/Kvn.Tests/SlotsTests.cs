@@ -67,6 +67,23 @@ public class SlotsTests
     }
 
     [Fact]
+    public void A_country_limits_only_the_automatic_choice_never_a_pin()
+    {
+        int limited = 0;
+        foreach (var s in Items("assign"))
+        {
+            var pool = ((JsonArray)s["pool"]!).Cast<JsonObject>().Select(NodeOf).ToList(); var slots = Strings(s["slots"]); var pins = ((JsonObject)s["pins"]!).ToDictionary(kv => kv.Key, kv => kv.Value!.ToString());
+            var free = SlotAssigner.Assign(slots, pool, s["main"]?.ToString(), pins, Failed((JsonObject)s["failed"]!), Keys((JsonObject)s["host_keys"]!));
+            // «the country» of the first slot = every server but the one it got on «Авто»
+            var first = free.FirstOrDefault(a => a.Node is not null && !a.Pinned); if (first is null) continue;
+            var got = SlotAssigner.Assign(slots, pool, s["main"]?.ToString(), pins, Failed((JsonObject)s["failed"]!), Keys((JsonObject)s["host_keys"]!), (slot, n) => slot != first.SlotId || n.Id != first.Node!.Id);
+            var mine = got.Single(a => a.SlotId == first.SlotId); Assert.NotEqual(first.Node!.Id, mine.Node?.Id); limited++;
+            foreach (var a in got.Where(a => a.Pinned)) Assert.Equal(pins[a.SlotId], a.Node!.Id);   // pins stay as they are
+        }
+        Assert.True(limited > 20, $"{limited} scenarios limited");
+    }
+
+    [Fact]
     public void The_YouTube_rescue_equals_Python_including_the_cooldown_and_the_way_back_to_the_main_server()
     {
         int moves = 0, backs = 0;

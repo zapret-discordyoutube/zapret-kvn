@@ -34,7 +34,10 @@
                         <TextBlock Text="{Binding ServerText}" VerticalAlignment="Center"/>
                         <Border Width="24" Height="16" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Margin="6,0,0,0" Visibility="{Binding HasNowFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><Image Source="{Binding NowCountry, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>
                         <TextBlock Text="{Binding NowText}" Foreground="#2EC27E" Visibility="{Binding HasNow, Converter={StaticResource Vis}}" VerticalAlignment="Center"/>
-                        <Button Content="Выбрать сервер" Command="{Binding PickCmd}" Padding="12,4" Margin="6,0,0,0"/>
+                        <ComboBox ItemsSource="{Binding Countries}" SelectedItem="{Binding Country, Mode=TwoWay}" MinWidth="170" Margin="6,0,0,0" VerticalAlignment="Center" ToolTipService.ToolTip="«Авто» выбирает лучший рабочий сервер только из этой страны">
+                          <ComboBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="8"><Border Width="22" Height="15" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Visibility="{Binding HasFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><Image Source="{Binding Code, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border><TextBlock Text="{Binding Title}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Content="Выбрать сервер" Command="{Binding PickCmd}" Padding="12,4"/>
                         <Button Content="Авто" Command="{Binding AutoCmd}" Padding="12,4" Visibility="{Binding Pinned, Converter={StaticResource Vis}}"/>
                       </StackPanel>
                       <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Visibility="{Binding HasNote, Converter={StaticResource Vis}}"/>
