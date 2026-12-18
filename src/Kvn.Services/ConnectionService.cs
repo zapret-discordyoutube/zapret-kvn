@@ -446,6 +446,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (root, seconds) => ObserveClusters(root, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
                 Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                if (Zapret is { BypassRuleActive: true } bypassed) { var verifyToken = _connectCts!.Token; var verified = session; _ = Task.Run(() => VerifyBypassAsync(bypassed, verified, server, verifyToken)); }
                 { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
                     Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
@@ -463,6 +464,35 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             }
         }
         finally { _gate.Release(); }
+    }
+
+    /// The Zapret bypass of the server can itself break the tunnel (2026-12-18: on the entry tihonest alt9 let 2 of 16 connects through, 16 of 16 without it; the path loses the split ClientHello and the
+    /// cores still report «connected»). One request through the tunnel right after the connect; when it fails, the rule goes for this server and a second request says whether that was it.
+    async Task VerifyBypassAsync(ZapretService zapret, ConnectionSession session, StoredServer server, CancellationToken ct)
+    {
+        string first;
+        try { await session.ProbeAsync(timeout: TimeSpan.FromSeconds(8), ct: ct); return; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception e) { first = e.Message; }
+        if (ct.IsCancellationRequested || !ReferenceEquals(_session, session) || State != LinkState.On) return;
+        var name = zapret.BypassStrategyName;
+        try { if (!await zapret.DropBypassForSessionAsync(ct)) return; } catch (OperationCanceledException) { return; }
+        // The core may still hold the connection the rule broke (a gRPC transport keeps one HTTP/2 connection and answers 502 through it until it dies): a few tries, the last one about 20 s after the drop.
+        string? lastError = null; TimeSpan took = default;
+        foreach (var pause in new[] { 2, 4, 6 })
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(pause), ct); took = await session.ProbeAsync(timeout: TimeSpan.FromSeconds(8), ct: ct); lastError = null; break; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { lastError = e.Message; }
+        }
+        try
+        {
+            if (lastError is not null) throw new IOException(lastError);
+            Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Обход Zapret «{name}» мешал серверу «{server.Name}» (запрос через туннель: {first}); без него ответ за {(int)took.TotalMilliseconds} мс. Для этого сервера обход выключен на {ZapretService.HurtDays} дней"));
+            Notice?.Invoke($"Обход Zapret для сервера «{server.Name}» мешал подключению: без него сервер работает. Для этого сервера обход выключен на {ZapretService.HurtDays} дней");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception e) { zapret.ForgetHurt(zapret.LastDropped); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» не отвечает и без обхода Zapret ({e.Message}): дело не в обходе, обход для него остаётся")); }
     }
 
     /// After a failed attempt: does the server have an IPv6 address (asked over DoH, never plain DNS), and is the family setting or the network what stands in the way? Only then the person is told; the answer is a sentence, never a change of a setting.

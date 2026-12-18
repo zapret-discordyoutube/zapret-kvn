@@ -18,8 +18,14 @@ public sealed class ZapretService : IAsyncDisposable
     public const string ForeignNotice = "Рядом запущен Zapret из другой папки ({0}), возможно Zapret 2 GUI. В режиме VPN (TUN) две программы перехватывают одни и те же пакеты, и трафик через туннель может не идти. Если на «Панели» трафик нулевой или сайты открываются с перебоями, закройте тот Zapret или переключитесь на режим «Прокси». ZapretKVN чужие процессы сам не останавливает.";
     public const string ConflictNotice = "Встроенный Zapret мешал туннелю: через VPN ничего не открывалось, а без Zapret открывается. Zapret остановлен, его автозапуск выключен, и сам он не включится. Включить снова можно на странице Zapret.";
 
-    public ZapretService(string zapretDirectory, BootstrapDns dns, Func<ZapretTargetSettings> targets, Func<string> preset, Action<string> setPreset, Func<PlanNode, bool>? ownDesync = null)
+    /// Server addresses whose connection the bypass rule broke (field data 2026-12-18: the entry tihonest connected in 16-23 % of Windows tries against 89-98 % on Android; on win10 16 of 16 without the
+    /// rule, 2 of 16 with alt9: the path to that hoster loses the split ClientHello). Such an address goes without the rule until the date; kept on disk so a restart does not break it again.
+    public const int HurtDays = 7;
+    readonly string? _hurtFile; readonly Dictionary<string, DateTime> _hurt = new();
+
+    public ZapretService(string zapretDirectory, BootstrapDns dns, Func<ZapretTargetSettings> targets, Func<string> preset, Action<string> setPreset, Func<PlanNode, bool>? ownDesync = null, string? hurtFile = null)
     {
+        _hurtFile = hurtFile; LoadHurt();
         _ownDesync = ownDesync ?? (_ => false); _dir = zapretDirectory; _dns = dns; _targets = targets; _preset = preset; _setPreset = setPreset; Manager = new ZapretManager(zapretDirectory);
         Manager.Stopped += () => { if (_sessionDepends) RuleLost?.Invoke("winws2 остановился, а правило Zapret нужно этому серверу: VPN остановлен"); };
         Manager.Error += e => Log?.Invoke("[zapret] " + e); Manager.LogLine += l => Log?.Invoke(l);
@@ -81,9 +87,57 @@ public sealed class ZapretService : IAsyncDisposable
             if (!Bypass(node, endpoint) && !Manager.Running && Manager.Plan is null) { _sessionRule = null; return; }   // `pass` with no winws2 at all: nothing touches the server
             // Fresh name resolution on every connect: a previous answer is never proof of readiness (the trusted path teaches the log masking the server's IPs too).
             ResolvedEndpoint resolved; try { resolved = await Endpoints.ResolveAsync(endpoint, _dns, ct); } catch (IOException e) { throw new ZapretException("Zapret: " + e.Message); }
+            if (!strategy.IsPass && resolved.Ips.FirstOrDefault(Hurts) is { } hurt)
+            {
+                Log?.Invoke($"[zapret] обход для этого сервера выключен до {_hurt[hurt]:dd.MM}: с ним сервер не отвечал");
+                strategy = Strategies.Pass(endpoint.Transport);
+                if (!Manager.Running && Manager.Plan is null) { _sessionRule = null; return; }   // nothing runs: nothing touches the server
+            }
             var rule = new ServerRule(resolved, strategy); var plan = new ZapretPlan(SitePreset, rule);
             if (!Manager.IsApplied(plan) && !await Manager.ApplyAsync(plan, ct)) throw new ZapretException("winws2 не запустился: правило Zapret для выбранного сервера не применено");
             _sessionRule = rule; _sessionDepends = true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// The running session has a real bypass rule on its server (not `pass`): what `DropBypassForSessionAsync` can take away.
+    public bool BypassRuleActive => _sessionRule is { Strategy.IsPass: false } && _sessionDepends;
+    public string BypassStrategyName => _sessionRule?.Strategy.Name ?? "";
+
+    bool Hurts(string ip) { lock (_hurt) return _hurt.TryGetValue(ip, out var until) && until > DateTime.UtcNow; }
+
+    void LoadHurt()
+    {
+        if (_hurtFile is null || !File.Exists(_hurtFile)) return;
+        try { var saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTime>>(File.ReadAllText(_hurtFile)) ?? new(); lock (_hurt) foreach (var (ip, until) in saved) if (until > DateTime.UtcNow) _hurt[ip] = until; }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+    }
+
+    void SaveHurt()
+    {
+        if (_hurtFile is null) return;
+        try { Dictionary<string, DateTime> copy; lock (_hurt) copy = _hurt.Where(kv => kv.Value > DateTime.UtcNow).ToDictionary(kv => kv.Key, kv => kv.Value); Directory.CreateDirectory(Path.GetDirectoryName(_hurtFile)!); File.WriteAllText(_hurtFile, System.Text.Json.JsonSerializer.Serialize(copy)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// The server did not answer without the rule either: the rule was not the cause, the mark goes.
+    public void ForgetHurt(IEnumerable<string> ips) { lock (_hurt) foreach (var ip in ips) _hurt.Remove(ip); SaveHurt(); }
+    public IReadOnlyList<string> LastDropped { get; private set; } = Array.Empty<string>();
+
+    /// The tunnel through the session's server did not answer with the bypass rule on: the rule goes (the server's packets are left alone at once, the running cores keep going) and the server's addresses
+    /// go without it for `HurtDays`. Returns false when there was no real rule to take away.
+    public async Task<bool> DropBypassForSessionAsync(CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_sessionRule is not { Strategy.IsPass: false } rule || !_sessionDepends) return false;
+            var until = DateTime.UtcNow.AddDays(HurtDays); lock (_hurt) foreach (var ip in rule.Target.Ips) _hurt[ip] = until; SaveHurt(); LastDropped = rule.Target.Ips.ToList();
+            var pass = new ServerRule(rule.Target, Strategies.Pass(rule.Strategy.Transport));
+            _sessionDepends = false;
+            if (SitePreset.Length > 0) { _sessionRule = pass; await Manager.ApplyAsync(new ZapretPlan(SitePreset, pass), ct); } else { _sessionRule = null; await Manager.StopAsync(); }
+            Log?.Invoke($"[zapret] обход «{rule.Strategy.Name}» мешал серверу ({string.Join(", ", rule.Target.Ips)}): для него выключен на {HurtDays} дней");
+            return true;
         }
         finally { _gate.Release(); }
     }

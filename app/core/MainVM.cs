@@ -115,7 +115,7 @@ public sealed partial class MainVM : Obs
         });
         _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         // Zapret: winws2 and the rule for the selected server, brought up BEFORE the cores and stopped with the session.
-        _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p, node => _masking.DesyncOf(node) is not null);
+        _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p, node => _masking.DesyncOf(node) is not null, Path.Combine(_paths.DataDirectory, "zapret-bypass-hurts.json"));
         _conn.AttachZapret(_zapret);
         _conn.Notice += text => _post(() => { Log("WARN", "zapret", text); ShowToast(text); });
         _conn.WarpHopGaveUp += () => _post(() => _ = ReconnectToSelected());   // the tunnel of the hop carries nothing: restart without it
