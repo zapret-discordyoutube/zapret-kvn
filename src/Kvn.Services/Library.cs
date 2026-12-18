@@ -120,7 +120,21 @@ public sealed class Library
     public LibraryState State { get; private set; }
     public event Action? Changed;
 
-    public Library(StateStore store, SubscriptionService fetch) { _store = store; _fetch = fetch; State = store.Load<LibraryState>(); }
+    public Library(StateStore store, SubscriptionService fetch) { _store = store; _fetch = fetch; State = store.Load<LibraryState>(); if (RepairDuplicateIds(State) > 0) Save(); }
+
+    /// Gives every stored server after the first one with an already used id a fresh id (state written by 0.9.47 and older, see `Reconcile`): the first keeps the id, so the selected server, its pins and its
+    /// measurements stay where they were. Returns the number of servers that got a new id.
+    public static int RepairDuplicateIds(LibraryState state)
+    {
+        var seen = new HashSet<string>(); int fixedCount = 0;
+        foreach (var s in state.Servers)
+        {
+            if (seen.Add(s.Id)) continue;
+            var baseId = s.Id; int i = 2; while (state.Servers.Any(x => x.Id == baseId + i) || seen.Contains(baseId + i)) i++;
+            s.Id = baseId + i; seen.Add(s.Id); fixedCount++;
+        }
+        return fixedCount;
+    }
 
     public static string IdOf(ImportedNode n) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{n.Scheme}|{n.Server}|{n.Port}|{n.Link}"))).ToLowerInvariant()[..12];
     static string NewId(string seed) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed + Guid.NewGuid()))).ToLowerInvariant()[..10];
@@ -258,7 +272,9 @@ public sealed class Library
         var old = State.Servers.Where(s => s.SubscriptionId == sub.Id).ToList(); var others = State.Servers.Where(s => s.SubscriptionId != sub.Id).ToList();
         var bySource = old.GroupBy(s => SubscriptionPayload.SourceKeyOf(s.Outbound)).ToDictionary(g => g.Key, g => g.ToList());
         var byFallback = old.GroupBy(Fallback).ToDictionary(g => g.Key, g => g.ToList());
-        var used = new HashSet<string>(); var taken = new HashSet<string>(others.Select(s => s.Id)); var reconciled = new List<StoredServer>();
+        // A new server never takes the id of ANY server stored before, this subscription's own included (0.9.47 field log 2026-12-18: a provider that rotates servers sent back a link
+        // whose id an older server of the same subscription still carried while that server was matched to another line; two servers with one id stopped every connect until the subscription was re-added).
+        var used = new HashSet<string>(); var taken = new HashSet<string>(others.Concat(old).Select(s => s.Id)); var reconciled = new List<StoredServer>();
         var selectedBefore = old.FirstOrDefault(s => s.Id == State.SelectedServerId); bool selectedChanged = false; int added = 0, updated = 0;
         foreach (var incoming in fetch.Nodes)
         {
@@ -324,6 +340,7 @@ public sealed class Library
         lock (_gate)
         {
             var id = IdOf(n); State.Servers.RemoveAll(x => x.Id == id && x.SubscriptionId.Length == 0);
+            var taken = State.Servers.Select(x => x.Id).ToHashSet(); var baseId = id; for (int i = 2; taken.Contains(id); i++) id = baseId + i;   // the same link inside a subscription keeps its own id
             s = new StoredServer { Id = id, Name = n.Name, ProviderName = n.Name, Scheme = n.Scheme, Server = n.Server, Port = n.Port, Link = n.Link, OutboundJson = n.Outbound.ToJsonString(), Group = n.Group };
             State.Servers.Add(s);
         }
