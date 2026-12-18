@@ -5,7 +5,9 @@ namespace Kvn.Services.Reports;
 /// One destination NETWORK the line cannot reach while it reaches others (owner 2026-12-17 «да давай», after the exit tidiligent could not reach whole networks: TCP to them never connected, the browser saw
 /// 0 bytes for 10-13 s per flow while other sites worked). Raw facts for vpnbot, which judges the exit (owner 2026-11-19: the apps judge nothing). Contract `zero_down` schema 1 (intake m0ioo, 2026-12-17):
 /// only the network leaves the device, IPv4 cut to /24 and IPv6 to /48: a name or a whole address next to the key would be the person's browsing history. `SilentSec` is the longest silent flow.
-public sealed record ZeroDownFact(string Net, int Port, int Flows, int SilentSec);
+/// `SeenFlows` (optional `seen_flows`, m0ioo 2026-12-18): every flow to the network seen in the same window, answered or not, so the judge weighs the SHARE of silent flows: Telegram's
+/// 149.154.167.0/24 showed 3+ silent flows on 28 installs while ~0.1% of its flows go unanswered (the exits got res_pq 24/24), background noise rather than an unreachable network.
+public sealed record ZeroDownFact(string Net, int Port, int Flows, int SilentSec, int SeenFlows = 0);
 
 /// Finds the destinations of `ZeroDownFact` in the connection list the app already reads every two seconds (no request of its own). A flow is SILENT when it goes through the tunnel over TCP, has sent
 /// something, has received nothing and has been watched for at least `MinSilentSec`; a destination is UNREACHABLE when `MinFlows` different silent flows to it came within `WindowSec` while at least one
@@ -19,10 +21,11 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
     readonly Dictionary<string, List<(double At, string Id, double Silent)>> _silent = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, List<(double At, long Bytes)>> _alive = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, double> _reported = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Dictionary<string, double>> _seen = new(StringComparer.OrdinalIgnoreCase);   // destination -> flow id -> when it was last in a reading
 
     readonly object _gate = new();   // the readings come from the traffic loop, a line change from the connection's thread
 
-    public void ResetLine() { lock (_gate) { _flows.Clear(); _silent.Clear(); _alive.Clear(); _reported.Clear(); } }
+    public void ResetLine() { lock (_gate) { _flows.Clear(); _silent.Clear(); _alive.Clear(); _reported.Clear(); _seen.Clear(); } }
 
     /// One reading of `/connections` at `now` (seconds, monotonic). Returns the destinations to report now.
     public IReadOnlyList<ZeroDownFact> Observe(JsonElement root, double now) { lock (_gate) return ObserveLocked(root, now); }
@@ -40,6 +43,7 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
                 var net = NetOf(Str(m, "destinationIP")); var host = Str(m, "host"); var dest = net.Length > 0 ? net : host; if (dest.Length == 0) continue;
                 present.Add(id);
                 if (!_flows.TryGetValue(id, out var f)) _flows[id] = f = new Flow { Dest = dest, Port = int.TryParse(Str(m, "destinationPort"), out var p) ? p : 0, FirstSeen = now };
+                if (!_seen.TryGetValue(f.Dest, out var seen)) _seen[f.Dest] = seen = new(); seen[id] = now;
                 long up = Num(c, "upload"), down = Num(c, "download");
                 if (down > f.Down) Add(_alive, f.Dest, now, down - f.Down);
                 f.Up = up; f.Down = down;
@@ -57,7 +61,9 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
             bool othersAnswer = _alive.Any(kv => !string.Equals(kv.Key, dest, StringComparison.OrdinalIgnoreCase) && kv.Value.Sum(x => x.Bytes) >= aliveBytes);
             if (!othersAnswer) continue;
             var sample = _flows.Values.FirstOrDefault(f => string.Equals(f.Dest, dest, StringComparison.OrdinalIgnoreCase));
-            facts.Add(new ZeroDownFact(dest, sample?.Port ?? 0, silent.Select(s => s.Id).Distinct().Count(), Math.Max(1, (int)Math.Round(silent.Max(s => s.Silent)))));
+            int flows = silent.Select(s => s.Id).Distinct().Count();
+            int seenFlows = Math.Max(flows, _seen.TryGetValue(dest, out var seenNow) ? seenNow.Count : 0);
+            facts.Add(new ZeroDownFact(dest, sample?.Port ?? 0, flows, Math.Max(1, (int)Math.Round(silent.Max(s => s.Silent))), seenFlows));
             _reported[dest] = now;
             if (facts.Count == MaxFacts) break;
         }
@@ -71,6 +77,7 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
     {
         foreach (var key in _silent.Keys.ToList()) { _silent[key].RemoveAll(s => now - s.At > windowSec); if (_silent[key].Count == 0) _silent.Remove(key); }
         foreach (var key in _alive.Keys.ToList()) { _alive[key].RemoveAll(s => now - s.At > windowSec); if (_alive[key].Count == 0) _alive.Remove(key); }
+        foreach (var key in _seen.Keys.ToList()) { var map = _seen[key]; foreach (var id in map.Where(kv => now - kv.Value > windowSec).Select(kv => kv.Key).ToList()) map.Remove(id); if (map.Count == 0) _seen.Remove(key); }
     }
 
     static void Add(Dictionary<string, List<(double, long)>> map, string key, double at, long bytes) { if (!map.TryGetValue(key, out var l)) map[key] = l = new(); l.Add((at, bytes)); }
@@ -116,7 +123,7 @@ public sealed record ZeroDownRecord(string ReportId, ServerRef Line, string KeyF
     public const string Kind = "zero_down"; public const int Schema = 1;
 
     public bool IsValid => Dests.Count is >= 1 and <= ZeroDownTracker.MaxFacts && AliveDests is >= 1 and <= 1000 && WindowSec is >= 10 and <= 600 && ReportId.Length == 32
-        && Dests.All(d => d.Net.Length > 0 && d.Port is >= 1 and <= 65535 && d.Flows is >= 1 and <= 1000 && d.SilentSec is >= 1 and <= 86400);
+        && Dests.All(d => d.Net.Length > 0 && d.Port is >= 1 and <= 65535 && d.Flows is >= 1 and <= 1000 && d.SilentSec is >= 1 and <= 86400 && (d.SeenFlows == 0 || d.SeenFlows >= d.Flows && d.SeenFlows <= 100_000));
 
     public JsonObject Json(string installId, string appName, string platform, string sentVia, long clockOffsetMs = 0)
     {
@@ -124,7 +131,7 @@ public sealed record ZeroDownRecord(string ReportId, ServerRef Line, string KeyF
         {
             ["kind"] = Kind, ["schema"] = Schema, ["install_id"] = installId, ["report_id"] = ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = AppVersion, ["platform"] = platform },
             ["sent_via"] = sentVia, ["server_id"] = Line.ServerId, ["product"] = Line.Product, ["observed_at"] = ReportContract.IsoUtc(ObservedAtMs + clockOffsetMs), ["window_s"] = WindowSec, ["alive_dests"] = AliveDests,
-            ["dests"] = new JsonArray(Dests.Select(d => (JsonNode)new JsonObject { ["net"] = d.Net, ["port"] = d.Port, ["flows"] = d.Flows, ["silent_s"] = d.SilentSec }).ToArray()),
+            ["dests"] = new JsonArray(Dests.Select(d => { var o = new JsonObject { ["net"] = d.Net, ["port"] = d.Port, ["flows"] = d.Flows, ["silent_s"] = d.SilentSec }; if (d.SeenFlows > 0) o["seen_flows"] = d.SeenFlows; return (JsonNode)o; }).ToArray()),
         };
         if (Line.Via.Length > 0) item["via"] = Line.Via;
         if (NetworkToken.Length > 0) item["network_token"] = NetworkToken;

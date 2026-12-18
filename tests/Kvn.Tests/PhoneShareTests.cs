@@ -223,13 +223,14 @@ public class ZeroDownTests
             Assert.True((await download).Length > 1_000_000, "the working download did not come through the line");
             var fact = Assert.Single(facts);
             Assert.Equal($"{hole[0]}.{hole[1]}.{hole[2]}.0/24", fact.Net); Assert.Equal(443, fact.Port); Assert.Equal(3, fact.Flows); Assert.InRange(fact.SilentSec, 10, 60);
+            Assert.Equal(3, fact.SeenFlows);   // seen_flows: every flow to the network in the window, here only the three silent ones (the download goes to another network)
             Assert.True(tracker.AliveDestinations(fact.Net) >= 1);
             // the record in the intake's shape (zero_down schema 1): exactly these keys, nothing that names a site or a whole address
             var record = new Kvn.Services.Reports.ZeroDownRecord(Kvn.Services.Reports.ReportContract.NewReportId(), new Kvn.Services.Reports.ServerRef("srv_0123456789ab", "vless"), "0123456789ab", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 60, tracker.AliveDestinations(fact.Net), facts, "0.9.46");
             Assert.True(record.IsValid);
             var item = record.Json("i_0123456789abcdef0123456789abcdef", "zapret-kvn", "windows", "direct");
             Assert.Equal(new[] { "alive_dests", "app", "dests", "install_id", "key_fp", "kind", "observed_at", "product", "report_id", "schema", "sent_via", "server_id", "window_s" }, item.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
-            Assert.Equal("{\"net\":\"" + fact.Net + "\",\"port\":443,\"flows\":3,\"silent_s\":" + fact.SilentSec + "}", item["dests"]![0]!.ToJsonString());
+            Assert.Equal("{\"net\":\"" + fact.Net + "\",\"port\":443,\"flows\":3,\"silent_s\":" + fact.SilentSec + ",\"seen_flows\":3}", item["dests"]![0]!.ToJsonString());
         }
         finally { foreach (var t in silent) t.Dispose(); await session.StopAsync(); }
     }
