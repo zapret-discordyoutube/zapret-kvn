@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Kvn.Cores;
+using Kvn.Domain;
 using Kvn.Runtime;
 namespace Kvn.Services;
 
@@ -41,6 +42,10 @@ public sealed class ProbeGate
     /// How many latency checks run at the same time (inside a tunnel and, since 0.9.55, outside it too): a temporary core is a process, and eight make a pass
     /// of a hundred servers a matter of a minute. Android runs the same number (ParallelProbePlan: measured on the Pixel, 4 gave about one server a second, 8 roughly doubles it).
     public const int Parallel = 8;
+    /// Of those, how many may be NaiveProxy temporary cores: each is a whole Chromium process (naive.exe) plus a sing-box, and through a live tunnel all of them start
+    /// at once (no stagger inside the tunnel). Owner's PC 2026-12-20 (0.9.56, 8 at once through a NaiveProxy tunnel): the first wave of 8 read 357-3070 ms (median 1572)
+    /// and took 7.5-8.3 s each, the next two checks of the same pass read 175-180 ms in 2.8 s, the tunnel itself 164-176 ms all along: the client's own volley, not the servers.
+    public const int HeavyParallel = 3;
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
@@ -159,9 +164,14 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
 
     static string HostOf(Target target) => target.Endpoint.Split('|')[0];
 
+    readonly SemaphoreSlim _heavy = new(ProbeGate.HeavyParallel, ProbeGate.HeavyParallel);
+
     async Task ProbeAndReportAsync(Target target, CancellationToken ct)
     {
         ProbeResult result;
+        var heavy = target.SessionPort <= 0 && target.Node.Core == ProtocolCore.Naive;   // a temporary naive.exe: at most `HeavyParallel` of them at a time
+        if (heavy) await _heavy.WaitAsync(ct);
+        try {
         await _gate.EnterSharedAsync(ct);   // latency checks share the turn; a speed test or a candidate check waits for the whole pass
         try
         {
@@ -172,6 +182,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
         }
         catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
         finally { _gate.LeaveShared(); }
+        } finally { if (heavy) _heavy.Release(); }
         List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
         foreach (var id in ids)
         {
