@@ -5,7 +5,7 @@ Owner idea, 2026-12-17: «the Android app connects to the PC, and the PC shares 
 ## Conditions (vpnbot, owner, 2026-12-17)
 
 - **Cap.** The PC plus its phones never exceed the devices the tariff allows. The number comes with every reply of our subscriptions as the header `zapret-devices: N` (N includes the PC; 5 for everyone today, but it is data and may differ by tariff later). A subscription without the header (a foreign one) puts no cap. With several subscriptions the smallest number counts.
-- **Count.** The app reports how many phones used the PC in the last 24 hours: `shared_devices` (0..64, PC not counted) in `POST /v1/reports`, client-reports schema 5, in a report line that carries `key_fp`; sent on change and once a day while sharing is on. The intake is vpnbot's (m0ioo); the app turns sending on once the intake is live.
+- **Count.** The app reports how many phones used the PC in the last 24 hours: `shared_devices` (0..64, PC not counted) in `POST /v1/reports`, client-reports schema 5, in a report line that carries `key_fp`; sent on change and once a day while sharing is on. The intake is vpnbot's (m0ioo); the app turns sending on once the intake is live. The field rides through the disk queue as `l.sd` (`ReportContract.QueueLine`/`LineFrom`); until 0.9.54 the queue dropped it and every report went as schema 4 (intake: 0 schema-5 rows in 39 h, found 2026-12-19 by the win10 e2e `tools/win10_share_report.ps1`).
 
 ## How it works
 

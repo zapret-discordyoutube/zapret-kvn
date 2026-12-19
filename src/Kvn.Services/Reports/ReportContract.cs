@@ -341,7 +341,8 @@ public static class ReportContract
             line["c"] = r.Carrier; if (r.CoreCode.Length > 0) line["k"] = r.CoreCode;
             if (r.ChecksOrEmpty.Count > 0) { var q = new JsonObject(); foreach (var (probe, check) in r.ChecksOrEmpty) q[probe] = CheckJson(check); line["q"] = q; }
             if (r.Complete is not null) line["z"] = r.Complete;
-            var l = r.LineOrEmpty; if (!l.IsEmpty) line["l"] = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr, ["no"] = l.Notice, ["ns"] = l.NoticeStage };
+            var l = r.LineOrEmpty;
+            if (!l.IsEmpty) { var lo = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr, ["no"] = l.Notice, ["ns"] = l.NoticeStage }; if (l.SharedDevices is { } sd) lo["sd"] = sd; line["l"] = lo; }   // «sd»: schema 5 lost the field in the queue until 0.9.54 (m0ioo 2026-12-19: every report came as schema 4)
         }
         return PyJson.Dumps(line, ensureAscii: true);
     }
@@ -370,7 +371,8 @@ public static class ReportContract
     static LineFacts? LineFrom(JsonNode? node)
     {
         if (node is not JsonObject o) return null; string S(string k) => Plain(o[k]) as string ?? "";
-        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce"), S("no"), S("ns")); return l.IsEmpty ? null : l;
+        int? sd = Plain(o["sd"]) is long n && o["sd"]!.GetValueKind() == JsonValueKind.Number && n is >= 0 and <= ReportContract.MaxSharedDevices ? (int)n : null;
+        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce"), S("no"), S("ns"), sd); return l.IsEmpty ? null : l;
     }
 
     static string PyStr(JsonObject data, string key)
