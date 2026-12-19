@@ -724,6 +724,35 @@ public class PingTests
         finally { await session.StopAsync(); }
     }
 
+    /// Owner 2026-12-19: «сделай пинг серверов параллельным», «быстрее» (a pass of 158 servers took 42 minutes with one at a time and a 10-20 s pause). A pass of real VLESS
+    /// servers with NO tunnel up: several temporary cores run at once, the starts are still spread by the stagger (never two in one instant), every server is answered and the
+    /// turn is given back.
+    [RealCoreFact]
+    public async Task A_pass_without_a_tunnel_runs_several_checks_at_once_with_staggered_starts()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _);
+        var targets = lib.State.Servers.Where(s => s.Scheme == "vless").Take(8).ToList(); Assert.True(targets.Count >= 4, "the real subscription holds several VLESS servers");
+        var outcomes = new List<PingOutcome>(); var done = new TaskCompletionSource(); int peak = 0; var gate = new ProbeGate();
+        using var svc = new PingService(probe, () => null, gate);
+        svc.Measured += o => { lock (outcomes) outcomes.Add(o); }; svc.Progress += (_, _, finished) => { if (finished) done.TrySetResult(); };
+        var watch = System.Diagnostics.Stopwatch.StartNew(); svc.Request(targets);
+        using var sampler = new CancellationTokenSource(); var sampling = Task.Run(async () => { while (!sampler.IsCancellationRequested) { int n = System.Diagnostics.Process.GetProcessesByName("xray-speedtest").Length; lock (outcomes) peak = Math.Max(peak, n); await Task.Delay(100); } });
+        await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(90))); sampler.Cancel(); await sampling;
+        Assert.True(done.Task.IsCompleted, $"a pass of {targets.Count} servers did not end in 90 s");
+        Assert.Equal(targets.Count, outcomes.Count); Assert.Contains(outcomes, o => o.Result.State == ProbeResult.Ok);
+        Assert.True(peak >= 2, $"the checks ran one at a time (at most {peak} temporary cores at once)");
+        var starts = gate.Journal().Select(r => r.At).OrderBy(t => t).ToList();
+        for (int i = 1; i < starts.Count; i++) Assert.True(starts[i] - starts[i - 1] >= TimeSpan.FromSeconds(ProbeGate.StaggerSeconds.Low - 0.02), $"two starts {(starts[i] - starts[i - 1]).TotalMilliseconds:0} ms apart: the stagger was skipped");
+        Assert.Equal(1, gate.Turn.CurrentCount);
+        Console.WriteLine($"[parallel-pass] {targets.Count} servers in {watch.Elapsed.TotalSeconds:0.0} s, peak {peak} cores at once");
+    }
+
+    [Fact]
+    public void The_stagger_between_starts_stays_within_its_bounds()
+    {
+        var rng = new Random(7); for (int i = 0; i < 1000; i++) { var s = ProbeGate.Stagger(rng).TotalSeconds; Assert.InRange(s, ProbeGate.StaggerSeconds.Low, ProbeGate.StaggerSeconds.High); }
+    }
+
     [Fact]
     public async Task Checks_inside_a_tunnel_share_the_turn_and_a_speed_test_waits_for_all_of_them()
     {

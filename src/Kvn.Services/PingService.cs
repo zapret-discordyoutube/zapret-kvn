@@ -7,18 +7,23 @@ namespace Kvn.Services;
 
 /// The gate of the app's own probes: WHEN and WHERE it may knock. The requirement is not to give the VPN servers away to the provider's equipment: a user works with one
 /// server; a batch of simultaneous handshakes to different addresses, or an even rhythm of background requests, gives away the whole subscription. So: the connected
-/// server is measured through its own connection; another server only on a button, one at a time, with a random pause between servers of a sweep; every probe is journaled.
+/// server is measured through its own connection; another server only on a button: a latency pass runs a few at once (random order, staggered starts, never two at once
+/// to one host), a speed pass one at a time with a random pause between servers; every probe is journaled.
 public sealed class ProbeGate
 {
     public enum Kind { Sweep, User, Current, Candidate, Return }
     public sealed record Record(Kind Kind, string Target, DateTime At);
-    /// The pause between servers of one "ping all" pass: separate connections on the wire, not a fan.
+    /// The pause between servers of a speed pass or a path test: separate connections on the wire, not a fan.
     public static readonly (double Low, double High) SweepPauseSeconds = (10.0, 20.0);
+    /// The pause between STARTS of a latency pass (owner 2026-12-19: «сделай пинг серверов параллельным», «быстрее»): up to `Parallel` checks run at once, but they
+    /// never start in one instant; together with the random order and «never two at once to one host» the provider sees a few connections, not a volley.
+    public static readonly (double Low, double High) StaggerSeconds = (0.25, 0.75);
+    public static TimeSpan Stagger(Random? rng = null) { var (lo, hi) = StaggerSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     readonly object _gate = new(); readonly Queue<Record> _journal = new(); const int JournalLimit = 512;
     /// One probe core at a time across the whole app (latency and speed): two measurements side by side are a volley on the wire and spoil each other's numbers.
     public SemaphoreSlim Turn { get; } = new(1, 1);
 
-    /// Checks made from INSIDE a live tunnel are not a volley on the provider's wire (it sees the one tunnel connection only), so several of them may run side by side. They share the turn: the first takes it, the last gives it back, and a
+    /// Latency checks of one pass run side by side (`Parallel`). They share the turn: the first takes it, the last gives it back, and a
     /// speed test or a candidate check (which need the line to themselves) wait for all of them, exactly as they wait for a single probe.
     readonly SemaphoreSlim _sharedEntry = new(1, 1); readonly object _sharedLock = new(); int _shared;
     public async Task EnterSharedAsync(CancellationToken ct)
@@ -33,8 +38,9 @@ public sealed class ProbeGate
         finally { _sharedEntry.Release(); }
     }
     public void LeaveShared() { lock (_sharedLock) { if (_shared > 0 && --_shared == 0) Turn.Release(); } }
-    /// How many checks from inside a tunnel run at the same time: a temporary core is a process, and a few are enough to make a pass of a hundred servers a matter of seconds.
-    public const int TunnelParallel = 4;
+    /// How many latency checks run at the same time (inside a tunnel and, since 0.9.55, outside it too): a temporary core is a process, and a few are enough to make a pass
+    /// of a hundred servers a matter of a minute. Android runs the same number (ParallelProbePlan).
+    public const int Parallel = 4;
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }
@@ -57,12 +63,12 @@ public sealed class ProbeGate
 public sealed record PingOutcome(string ServerId, ProbeResult Result);
 
 /// Port of `network/ping_service.py`: a queue of measurements with deduplication. Identical servers (same address, port and connection settings) are measured by ONE
-/// connection and all get the result (a subscription often repeats a server under different names); the order is random, not the list's; one connection at a time and a
-/// pause of the gate between servers of a pass; a pass can be cancelled, the servers still in the queue are not touched.
+/// connection and all get the result (a subscription often repeats a server under different names); the order is random, not the list's; up to `ProbeGate.Parallel` at a
+/// time, starts spread by a random stagger, never two at once to one host; a pass can be cancelled, the servers still in the queue are not touched.
 public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?> currentRoute, ProbeGate? gate = null, Func<TimeSpan>? pause = null, Func<int>? viaTunnelPort = null, Func<int>? viaSocksPort = null) : IDisposable
 {
     sealed record Target(string Id, string Endpoint, PlanNode Node, int SessionPort);
-    readonly ProbeGate _gate = gate ?? new(); readonly Func<TimeSpan> _pause = pause ?? (() => ProbeGate.SweepPause());
+    readonly ProbeGate _gate = gate ?? new(); readonly Func<TimeSpan> _pause = pause ?? (() => ProbeGate.Stagger());
     readonly Channel<Target> _queue = Channel.CreateUnbounded<Target>(); readonly object _lock = new(); readonly CancellationTokenSource _cts = new();
     readonly HashSet<string> _pending = new(); readonly Dictionary<string, List<string>> _waiters = new(); int _done, _total; Task? _worker;
     public ProbeGate Gate => _gate;
@@ -115,46 +121,48 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
 
     async Task RunAsync(CancellationToken ct)
     {
-        var slots = new SemaphoreSlim(ProbeGate.TunnelParallel); var running = new List<Task>();
+        var slots = new SemaphoreSlim(ProbeGate.Parallel); var running = new List<Task>(); var busyHosts = new Dictionary<string, Task>();
         try
         {
-            bool first = true; var lastNetwork = DateTime.MinValue;   // when the last probe that really touched the provider's wire ended
+            bool first = true; var lastStart = DateTime.MinValue;   // when the last probe that really touches the provider's wire started
             while (await _queue.Reader.WaitToReadAsync(ct))
             {
-                // Inside a live tunnel (the person's setting «проверять через туннель», or the connected server's own connection) the provider sees nothing of the probes, so there is no pause, no random start, and several run at once.
-                // Outside it the pause exists so the operator never sees a volley of connections to servers: it is counted from the last REAL connection, and a server that will be turned down by a rule without any connection does not wait for it at all.
-                // The queue is read only after the pause: a cancel in between takes it back.
-                if (_queue.Reader.TryPeek(out var upcoming) && !InsideTunnel(upcoming))
+                await slots.WaitAsync(ct);
+                try
                 {
-                    if (running.Count > 0) { await Task.WhenAll(running); running.Clear(); }   // a probe that leaves the tunnel never runs beside the ones inside it
-                    if (!first && TouchesNetwork(upcoming)) { var wait = _pause() - (DateTime.UtcNow - lastNetwork); if (wait > TimeSpan.Zero) await Task.Delay(wait, ct); }
+                    // Outside a live tunnel the starts are spread by the stagger, counted from the last REAL start, so the operator never sees a volley; a server that a rule
+                    // turns down without any connection, or a probe inside the tunnel (the provider sees only the tunnel), does not wait for it.
+                    if (_queue.Reader.TryPeek(out var upcoming))
+                    {
+                        if (!first && !InsideTunnel(upcoming) && TouchesNetwork(upcoming)) { var wait = _pause() - (DateTime.UtcNow - lastStart); if (wait > TimeSpan.Zero) await Task.Delay(wait, ct); }
+                        // Never two probes to one host at a time: a subscription repeats an entry under many names, and an entry limits connections per source address.
+                        Task? sameHost; lock (busyHosts) busyHosts.TryGetValue(HostOf(upcoming), out sameHost);
+                        if (sameHost is { IsCompleted: false }) await sameHost.WaitAsync(ct);
+                    }
                 }
-                if (!_queue.Reader.TryRead(out var target)) { first = true; continue; }
+                catch { slots.Release(); throw; }
+                // The queue is read only after the waits: a cancel in between takes it back.
+                if (!_queue.Reader.TryRead(out var target)) { slots.Release(); first = true; continue; }
                 bool sweeping = !first || _queue.Reader.Count > 0; var inTunnel = InsideTunnel(target);
                 _gate.Record_(target.SessionPort > 0 ? ProbeGate.Kind.Current : sweeping ? ProbeGate.Kind.Sweep : ProbeGate.Kind.User, target.Node.Server);
-                if (inTunnel)
-                {
-                    await slots.WaitAsync(ct);
-                    running.RemoveAll(t => t.IsCompleted);
-                    running.Add(Task.Run(async () => { try { await ProbeAndReportAsync(target, true, ct); } catch (OperationCanceledException) { } finally { slots.Release(); } }, CancellationToken.None));
-                }
-                else
-                {
-                    await Task.Delay(Random.Shared.Next(0, 120), ct);   // a random start blurs an even volley
-                    await ProbeAndReportAsync(target, false, ct);
-                    if (TouchesNetwork(target)) lastNetwork = DateTime.UtcNow;
-                }
-                first = _queue.Reader.Count == 0;   // a pass ended: the next request starts fresh, with no pause
+                if (!inTunnel && TouchesNetwork(target)) lastStart = DateTime.UtcNow;
+                var host = HostOf(target);
+                var task = Task.Run(async () => { try { await ProbeAndReportAsync(target, ct); } catch (OperationCanceledException) { } finally { slots.Release(); } }, CancellationToken.None);
+                lock (busyHosts) busyHosts[host] = task;
+                running.RemoveAll(t => t.IsCompleted); running.Add(task);
+                first = _queue.Reader.Count == 0;   // a pass ended: the next request starts fresh, with no stagger
             }
         }
         catch (OperationCanceledException) { }
         finally { try { await Task.WhenAll(running); } catch { } }
     }
 
-    async Task ProbeAndReportAsync(Target target, bool inTunnel, CancellationToken ct)
+    static string HostOf(Target target) => target.Endpoint.Split('|')[0];
+
+    async Task ProbeAndReportAsync(Target target, CancellationToken ct)
     {
         ProbeResult result;
-        if (inTunnel) await _gate.EnterSharedAsync(ct); else await _gate.Turn.WaitAsync(ct);
+        await _gate.EnterSharedAsync(ct);   // latency checks share the turn; a speed test or a candidate check waits for the whole pass
         try
         {
             using var span = Kvn.Domain.Tracing.Timed("пинг", $"замер «{target.Node.Name}» ({(target.SessionPort > 0 ? "через соединение" : (viaTunnelPort?.Invoke() ?? 0) > 0 ? "временное ядро через туннель" : "своё временное ядро")})", detailMs: 100, slowMs: 8000);
@@ -163,7 +171,7 @@ public sealed class PingService(LatencyProbe probe, Func<(string Id, int Port)?>
                 : await probe.ProbeNodeAsync(target.Node, ct: ct, viaPort: viaTunnelPort?.Invoke() ?? 0, viaSocksPort: viaSocksPort?.Invoke() ?? 0);   // another server while a tunnel is up: THROUGH the tunnel, when the person has that on
         }
         catch (Exception e) when (e is not OperationCanceledException) { result = new ProbeResult(ProbeResult.Unmeasured, Reason: "сбой замера: " + e.Message); }
-        finally { if (inTunnel) _gate.LeaveShared(); else _gate.Turn.Release(); }
+        finally { _gate.LeaveShared(); }
         List<string> ids; lock (_lock) { _waiters.Remove(target.Endpoint, out var list); ids = list ?? new(); }
         foreach (var id in ids)
         {
