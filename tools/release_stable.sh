@@ -1,12 +1,15 @@
 #!/bin/sh
 # One command for a STABLE release of the new app, from the committed tree to a published release (the pointer `zapret-kvn/stable.json` on both hosts; the release object is a pre-release on purpose, see publish_release.py):
 #   sync -> fast tests -> pack on win10 (the FULL pack: installer and portable zip, the bridge embeds the installer) -> copy the files to CT 201 -> publish both hosts -> remove the copy
-# Usage: [SKIP_TESTS=1] [MAKE_LATEST=1] tools/release_stable.sh 0.9.2    (MAKE_LATEST=1: the release is the repository's LATEST release, not a pre-release: the bridge is over, owner 2026-12-02)      (needs docs/release/stable-0.9.1-notes.md and a clean commit)
+# Usage: [SKIP_TESTS=1] tools/release_stable.sh 0.9.2      (needs docs/release/stable-0.9.1-notes.md and a clean commit)
+# NEVER set MAKE_LATEST by habit: it makes the release the repository's `releases/latest`, which the old Python apps read; while the bridge v0.8.146 is latest that strands them
+# (incidents 2026-12-04 with 0.9.17 and 2026-12-19 with 0.9.55). The switch is refused unless the owner has ended the bridge and KVN_BRIDGE_ENDED_BY_OWNER=1 says so.
 # It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes>`.
 set -e
 cd "$(dirname "$0")/.."
 VER="$1"; [ -n "$VER" ] || { echo "usage: release_stable.sh 0.9.1"; exit 2; }
 case "$VER" in *-*) echo "a stable version has no suffix"; exit 2;; esac
+[ -z "$MAKE_LATEST" ] || [ -n "$KVN_BRIDGE_ENDED_BY_OWNER" ] || { echo "MAKE_LATEST refused: old Python apps read releases/latest (the bridge v0.8.146). Only the owner ends the bridge: KVN_BRIDGE_ENDED_BY_OWNER=1"; exit 2; }
 ASM="$VER.0"; [ "$(echo "$VER" | tr -cd . | wc -c)" -ge 3 ] && ASM="$VER"; NOTES="docs/release/stable-$VER-notes.md"; LOG="/tmp/release-stable-$VER.log"
 [ -f "$NOTES" ] || { echo "missing $NOTES"; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "the tree is not committed: release what is committed"; git status --short | head; exit 2; }
