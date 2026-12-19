@@ -17,7 +17,7 @@ public sealed class ProbeGate
     public static readonly (double Low, double High) SweepPauseSeconds = (10.0, 20.0);
     /// The pause between STARTS of a latency pass (owner 2026-12-19: «сделай пинг серверов параллельным», «быстрее»): up to `Parallel` checks run at once, but they
     /// never start in one instant; together with the random order and «never two at once to one host» the provider sees a few connections, not a volley.
-    public static readonly (double Low, double High) StaggerSeconds = (0.25, 0.75);
+    public static readonly (double Low, double High) StaggerSeconds = (0.15, 0.45);
     public static TimeSpan Stagger(Random? rng = null) { var (lo, hi) = StaggerSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     readonly object _gate = new(); readonly Queue<Record> _journal = new(); const int JournalLimit = 512;
     /// One probe core at a time across the whole app (latency and speed): two measurements side by side are a volley on the wire and spoil each other's numbers.
@@ -38,9 +38,9 @@ public sealed class ProbeGate
         finally { _sharedEntry.Release(); }
     }
     public void LeaveShared() { lock (_sharedLock) { if (_shared > 0 && --_shared == 0) Turn.Release(); } }
-    /// How many latency checks run at the same time (inside a tunnel and, since 0.9.55, outside it too): a temporary core is a process, and a few are enough to make a pass
-    /// of a hundred servers a matter of a minute. Android runs the same number (ParallelProbePlan).
-    public const int Parallel = 4;
+    /// How many latency checks run at the same time (inside a tunnel and, since 0.9.55, outside it too): a temporary core is a process, and eight make a pass
+    /// of a hundred servers a matter of a minute. Android runs the same number (ParallelProbePlan: measured on the Pixel, 4 gave about one server a second, 8 roughly doubles it).
+    public const int Parallel = 8;
     public static TimeSpan SweepPause(Random? rng = null) { var (lo, hi) = SweepPauseSeconds; return TimeSpan.FromSeconds(lo + (rng ?? Random.Shared).NextDouble() * (hi - lo)); }
     public void Record_(Kind kind, string target) { lock (_gate) { _journal.Enqueue(new Record(kind, target, DateTime.UtcNow)); while (_journal.Count > JournalLimit) _journal.Dequeue(); } }
     public IReadOnlyList<Record> Journal() { lock (_gate) return _journal.ToList(); }

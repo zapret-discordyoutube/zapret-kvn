@@ -211,7 +211,7 @@ public sealed partial class MainVM : Obs
             if (_pinger.Busy) { _pinger.Cancel(); ShowToast("Проверка остановлена"); return; }
             if (_multi.Count > 1) { PingManyCmd.Execute(null); return; }   // several servers selected: the button checks THOSE
             var targets = _lib.State.Servers.ToList(); if (targets.Count == 0) return;
-            if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по 4 сервера сразу, в случайном порядке и с небольшими паузами между стартами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
+            if (!await Dialogs!.Confirm("Проверить все серверы?", $"Серверов: {targets.Count}. Проверка идёт по 8 серверов сразу, в случайном порядке и с небольшими паузами между стартами, чтобы оператор связи не увидел список серверов разом. Её можно остановить.", "Проверить")) return;
             var due = targets.Where(t => MayMeasure(t.Id, Kvn.Services.Measurements.MeasureKind.Ping)).ToList();
             if (due.Count < targets.Count) ShowToast($"Серверов, измеренных меньше часа назад: {targets.Count - due.Count}. Их числа оставлены как есть: сервер проверяется не чаще раза в час");
             if (due.Count == 0) return; RequestPings(due, announceEach: false);
