@@ -20,11 +20,13 @@ public class RowCapsTests
     }
 
     [Theory]
-    [InlineData("auto", true, false)] [InlineData("auto", false, true)]
-    [InlineData("v4", true, true)] [InlineData("v4", false, true)]
-    [InlineData("dual", true, false)] [InlineData("dual", false, false)]
-    public void Auto_follows_the_row_and_an_explicit_choice_always_wins(string family, bool rowHasIpv6, bool ipv4Only) =>
-        Assert.Equal(ipv4Only, ConnectionService.AppsIpv4For(family, rowHasIpv6));
+    [InlineData("auto", true, true, false)] [InlineData("auto", false, true, true)]
+    [InlineData("v4", true, true, true)] [InlineData("v4", false, true, true)]
+    [InlineData("dual", true, true, false)] [InlineData("dual", false, true, false)]
+    // a row with IPv6 on a network without it: IPv4 only in "auto" (a direct IPv6 dial dies after the TUN accepted it: ERR_CONNECTION_RESET); an explicit "dual" still wins
+    [InlineData("auto", true, false, true)] [InlineData("auto", false, false, true)] [InlineData("dual", true, false, false)]
+    public void Auto_follows_the_row_and_the_network_and_an_explicit_choice_always_wins(string family, bool rowHasIpv6, bool uplinkIpv6, bool ipv4Only) =>
+        Assert.Equal(ipv4Only, ConnectionService.AppsIpv4For(family, rowHasIpv6, uplinkIpv6));
 
     static string ServerIds(IEnumerable<string> names, string product)
     {

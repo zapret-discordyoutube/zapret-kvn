@@ -57,8 +57,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The hosts of the person's subscriptions: on the local proxy inbounds they are pinned to the VPN (`OwnFetchRoute`, owner 2026-12-03: subscriptions load through the VPN first).
     public Func<IReadOnlyCollection<string>>? SubscriptionHosts { get; set; }
     /// What programs are told for this server: true = IPv4 only (no AAAA, public IPv6 refused at once in the core).
-    public static bool AppsIpv4For(string family, bool rowHasIpv6) => family switch { "v4" => true, "dual" => false, _ => !rowHasIpv6 };
-    bool AppsIpv4Only(StoredServer server) => AppsIpv4For(AppsFamily, RowHasIpv6?.Invoke(server) ?? false);
+    /// "auto" also needs IPv6 on the PC's own network (2026-12-20, diagnostics KVN-93DA-7F5C-6A5F): a row with IPv6 on a network without it handed programs AAAA answers and an IPv6 route into the TUN,
+    /// so a site the rules send DIRECT (Yandex) was dialled over IPv6 by the direct outbound, failed with «unreachable network» after the TUN had accepted it, and the browser showed ERR_CONNECTION_RESET
+    /// instead of falling back to IPv4 (38 such errors in the archive). Same rule as Android `AppsFamilyPolicy`.
+    public static bool AppsIpv4For(string family, bool rowHasIpv6, bool uplinkIpv6) => family switch { "v4" => true, "dual" => false, _ => !(rowHasIpv6 && uplinkIpv6) };
+    /// Whether the PC's own network has native IPv6 (read when the family is decided; a test can pin it).
+    public Func<bool> UplinkHasIpv6 { get; set; } = () => UplinkIpv6.Has();
+    bool AppsIpv4Only(StoredServer server) => AppsIpv4For(AppsFamily, RowHasIpv6?.Invoke(server) ?? false, UplinkHasIpv6());
     bool _launchAppsIpv4 = true;
     /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
     public event Action<StoredServer, FamilyAdviceKind>? FamilyAdviceReady;
@@ -406,7 +411,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4;
                 if (mode == TunnelMode.Tun) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "TUN: выход наружу через адаптеры со шлюзом: " + NetworkFingerprint.Describe()));   // more than one = the core picks one of them for every direct connection
-                Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")})"));
+                Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")}, IPv6 у сети: {(UplinkHasIpv6() ? "есть" : "нет")})"));
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, ShareLan, v6, strict, appsIpv4) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, appsIpv4);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)
