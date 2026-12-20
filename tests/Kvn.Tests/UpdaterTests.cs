@@ -441,7 +441,9 @@ public class LauncherRefreshTests
     public void The_launcher_at_the_root_follows_the_launcher_inside_the_pack_by_renames_and_a_second_call_does_nothing()
     {
         var fresh = Path.Combine(RealPackagesFactAttribute.New, "launcher", "ZapretKVN.exe"); Assert.True(File.Exists(fresh), "the pack does not carry the launcher");
-        var zip = Environment.GetEnvironmentVariable("KVN_OLD_ZIP") ?? @"C:\Users\privacy\kvn-releases\0.9.0-dev5\ZapretKVN-0.9.0-dev5-portable-win-x64.zip"; Assert.True(File.Exists(zip), "the old package is not there: " + zip);
+        // an old REAL package whose root launcher predates the current one: Dev 5, else Dev 1 (2026-12-20: the release folders below 0.9.40 were pruned on win10 for disk space, Dev 1 was put back from CT 201's archive)
+        var zip = Environment.GetEnvironmentVariable("KVN_OLD_ZIP") ?? new[] { "0.9.0-dev5", "0.9.0-dev1" }.Select(v => $@"C:\Users\privacy\kvn-releases\{v}\ZapretKVN-{v}-portable-win-x64.zip").FirstOrDefault(File.Exists) ?? "";
+        Assert.True(File.Exists(zip), "the old package is not there: Dev 5 or Dev 1 portable zip in C:\\Users\\privacy\\kvn-releases");
         var root = Path.Combine(Path.GetTempPath(), "kvn-launch-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(Path.Combine(root, "app", "launcher"));
         try
         {
