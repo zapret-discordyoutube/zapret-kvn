@@ -67,6 +67,11 @@ WARP_SCAN_PATCH = "warp-entry-scan.patch"
 # in flight through the old server, so a DNS question asked again after the switch does not wait for the dead server's
 # deadline (the same code as Android 0043).
 SELECTOR_SWITCH_PATCH = "selector-switch-dials.patch"
+# 2026-12-20 (vpnbot measurements between two Russian ISPs: ~half of new handshakes die at the joint, tied to the
+# 4-tuple, so the kernel's SYN retransmits of one socket never recover): a TCP connect that stays silent gets a fresh
+# socket at +1 s and +2.5 s inside the same 5 s connect timeout, the first to connect wins (the same code as Android 0044).
+# It covers every server dial of sing-box, Xray's too (Xray dials through the protect relay of sing-box).
+DIAL_RACE_PATCH = "dial-race.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -213,6 +218,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     selector_patch = manifest.parent / SELECTOR_SWITCH_PATCH
     apply_exact_patch(source, selector_patch, what="переключение selector", port_hint=(
         f"перенесите патч {selector_patch.name} на новую версию sing-box"))
+    dial_race_patch = manifest.parent / DIAL_RACE_PATCH
+    apply_exact_patch(source, dial_race_patch, what="гонка TCP-подключения", port_hint=(
+        f"перенесите патч {dial_race_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -273,7 +281,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "warp_masque_edges_patch_sha256": sha256(masque_edges_patch),
                   "warp_extra_edges_patch_sha256": sha256(extra_edges_patch),
                   "warp_scan_patch_sha256": sha256(scan_patch),
-                  "selector_switch_patch_sha256": sha256(selector_patch)}
+                  "selector_switch_patch_sha256": sha256(selector_patch),
+                  "dial_race_patch_sha256": sha256(dial_race_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

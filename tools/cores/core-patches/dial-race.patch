@@ -1,0 +1,382 @@
+diff --git a/common/dialer/default.go b/common/dialer/default.go
+index 002b432000686b24f1e870cb64bd2b913970fcce..88e0225e42acaeefc0e23516085a12481f1afffb 100644
+--- a/common/dialer/default.go
++++ b/common/dialer/default.go
+@@ -322,11 +322,14 @@ func (d *DefaultDialer) DialContext(ctx context.Context, network string, address
+ 					return d.udpDialer6.DialContext(ctx, network, address.String())
+ 				}
+ 			}
+-			if !address.IsIPv6() {
+-				return DialSlowContext(&d.dialer4, ctx, d.netns, network, address)
+-			} else {
+-				return DialSlowContext(&d.dialer6, ctx, d.netns, network, address)
++			tcpDialer := &d.dialer4
++			if address.IsIPv6() {
++				tcpDialer = &d.dialer6
++			}
++			if raceable(!tcpDialer.DisableTFO, d.netns, network, address) {
++				return dialRace(ctx, &tcpDialer.Dialer, network, address)
+ 			}
++			return DialSlowContext(tcpDialer, ctx, d.netns, network, address)
+ 		})
+ 		return d.trackConn(ctx, address, conn, err)
+ 	} else {
+diff --git a/common/dialer/default_parallel_interface.go b/common/dialer/default_parallel_interface.go
+index db3b267b6ce6c12269f527f42c293727d6f6a9c3..e76db2b8581fa564aa48560552fb33cc537b59ed 100644
+--- a/common/dialer/default_parallel_interface.go
++++ b/common/dialer/default_parallel_interface.go
+@@ -213,6 +213,10 @@ func (d *interfaceDialer) DialContext(ctx context.Context, network string, desti
+ 	if destination.Addr.Zone() == "" && isLinkScoped(destination.Addr) {
+ 		destination.Addr = destination.Addr.WithZone(strconv.Itoa(d.interfaceIndex))
+ 	}
++	if raceable(d.parent.tcpFastOpen, d.parent.netns, network, destination) {
++		conn, err := dialRace(ctx, &d.dialer, network, destination)
++		return d.parent.trackConn(ctx, destination, conn, err)
++	}
+ 	conn, err := d.dialer.DialContext(ctx, network, destination.String())
+ 	return d.parent.trackConn(ctx, destination, conn, err)
+ }
+diff --git a/common/dialer/race.go b/common/dialer/race.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f94888349519bf2144efa973a9bff3d08dc30b3f
+--- /dev/null
++++ b/common/dialer/race.go
+@@ -0,0 +1,114 @@
++package dialer
++
++import (
++	"context"
++	"net"
++	"time"
++
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// RaceDelays are the offsets, from the first socket, at which a TCP connect that is still silent gets a fresh socket to the
++// same address (a new source port). Every socket lives inside the one connect timeout of the first; the first to connect
++// wins and the others are closed. Empty turns the race off (one socket, as upstream).
++//
++// Why (measured 2026-12-20 by the vpnbot sessions, 168 new connections between nodes of two Russian ISPs, ports 443 and 22,
++// both directions): ~46% of new handshakes die at the joint between the operators, tied to the 4-tuple. The SYN arrives,
++// the server's SYN-ACK leaves and never comes back, and the kernel's SYN retransmits of the same socket (+1 s, +3 s) never
++// recover it, while a new connection right after a failed one succeeds 50% of the time, as often as after a good one.
++// Inside one ISP 12 of 12 connected. One socket for 5 s is one toss of that coin; three sockets in the same 5 s fail only
++// when all three do (~12%). The field case it explains: the first start of a server after a profile switch, silent for
++// 8 s, then fine 30 s later (Android 0.6.120 diagnostics of 2026-12-20).
++//
++// A refusal or an unreachable network is an answer, not silence: it ends the dial at once, as before, without new sockets.
++var RaceDelays = []time.Duration{time.Second, 2500 * time.Millisecond}
++
++// raceTCP runs dial for the first socket and, while nothing has connected or answered, again at every offset of delays. It
++// returns the first connection and the index of the socket that made it, or the first socket's error once every started
++// socket has failed. ctx bounds the whole race.
++func raceTCP(ctx context.Context, delays []time.Duration, dial func(ctx context.Context) (net.Conn, error)) (net.Conn, int, error) {
++	if len(delays) == 0 {
++		conn, err := dial(ctx)
++		return conn, 0, err
++	}
++	raceCtx, cancel := context.WithCancel(ctx)
++	defer cancel()
++	type result struct {
++		conn  net.Conn
++		index int
++		err   error
++	}
++	results := make(chan result, len(delays)+1)
++	start := func(index int) {
++		go func() {
++			conn, err := dial(raceCtx)
++			results <- result{conn, index, err}
++		}()
++	}
++	started, finished := 1, 0
++	errs := make([]error, len(delays)+1)
++	start(0)
++	timer := time.NewTimer(delays[0])
++	defer timer.Stop()
++	for {
++		select {
++		case <-timer.C:
++			start(started)
++			started++
++			if started <= len(delays) {
++				timer.Reset(delays[started-1] - delays[started-2])
++			}
++		case r := <-results:
++			finished++
++			if r.err == nil {
++				// The sockets still connecting are cancelled; one that connects anyway is closed when it reports.
++				go func(pending int) {
++					for ; pending > 0; pending-- {
++						if late := <-results; late.conn != nil {
++							late.conn.Close()
++						}
++					}
++				}(started - finished)
++				return r.conn, r.index, nil
++			}
++			errs[r.index] = r.err
++			if finished == started {
++				// Every socket started so far answered with a failure (or the timeout ended them all): no new socket.
++				for _, err := range errs {
++					if err != nil {
++						return nil, -1, err
++					}
++				}
++			}
++		}
++	}
++}
++
++// dialRace is the TCP connect of DefaultDialer (and of its per-interface dialer, the path of the Android app, whose
++// platform network strategy binds every server socket to the default interface): one socket, and fresh ones at RaceDelays while it stays silent, all inside
++// the dialer's connect timeout.
++func dialRace(ctx context.Context, dialer *net.Dialer, network string, address M.Socksaddr) (net.Conn, error) {
++	timeout := dialer.Timeout
++	if timeout <= 0 {
++		timeout = C.TCPConnectTimeout
++	}
++	raceCtx, cancel := context.WithTimeout(ctx, timeout)
++	defer cancel()
++	startedAt := time.Now()
++	conn, index, err := raceTCP(raceCtx, RaceDelays, func(ctx context.Context) (net.Conn, error) {
++		return dialer.DialContext(ctx, network, address.String())
++	})
++	if err == nil && index > 0 {
++		log.StdLogger().Info("dial race: socket ", index+1, " connected after ", time.Since(startedAt).Milliseconds(), " ms, the first was silent")
++	}
++	return conn, err
++}
++
++// raceable: a plain TCP connect from this process (no TCP Fast Open, whose connect is deferred to the first write; no
++// network namespace, which only the calling goroutine enters) to a non-loopback address.
++func raceable(fastOpen bool, netns string, network string, address M.Socksaddr) bool {
++	return len(RaceDelays) > 0 && netns == "" && !fastOpen && N.NetworkName(network) == N.NetworkTCP && !address.Addr.IsLoopback()
++}
+diff --git a/common/dialer/race_linux_test.go b/common/dialer/race_linux_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d87fb110be6c9ea4f35ed69702fbb5e28e409e10
+--- /dev/null
++++ b/common/dialer/race_linux_test.go
+@@ -0,0 +1,109 @@
++//go:build linux
++
++package dialer
++
++import (
++	"context"
++	"errors"
++	"net"
++	"sync/atomic"
++	"syscall"
++	"testing"
++	"time"
++)
++
++// A "silent" server is a listener whose accept queue is full: Linux drops a SYN to it without an answer, so the client
++// socket sees exactly what the field sees at the joint of two ISPs, a connect that neither connects nor fails until its
++// timeout. The race decides by socket, so a fresh socket of the race is pointed at an answering listener, as a new 4-tuple
++// crosses the joint on its own coin toss.
++
++// silentListener returns the address of a listener with a full accept queue: every further SYN is dropped.
++func silentListener(t *testing.T) string {
++	t.Helper()
++	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { syscall.Close(fd) })
++	if err = syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
++		t.Fatal(err)
++	}
++	if err = syscall.Listen(fd, 0); err != nil {
++		t.Fatal(err)
++	}
++	name, err := syscall.Getsockname(fd)
++	if err != nil {
++		t.Fatal(err)
++	}
++	address := (&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: name.(*syscall.SockaddrInet4).Port}).String()
++	// Fill the queue (backlog 0 holds one connection), then prove a further connect is silent.
++	for i := 0; i < 2; i++ {
++		if conn, err := net.DialTimeout("tcp4", address, 300*time.Millisecond); err == nil {
++			t.Cleanup(func() { conn.Close() })
++		}
++	}
++	if conn, err := net.DialTimeout("tcp4", address, 300*time.Millisecond); err == nil {
++		conn.Close()
++		t.Skip("this kernel answers a full accept queue; no silent listener here")
++	} else if !errors.Is(err, context.DeadlineExceeded) && !isTimeout(err) {
++		t.Fatalf("the full listener did not stay silent: %v", err)
++	}
++	return address
++}
++
++func TestRaceFreshSocketConnectsWhenTheFirstIsSilent(t *testing.T) {
++	silent := silentListener(t)
++	good, accepted := answeringListener(t)
++	var sockets atomic.Int32
++	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++	defer cancel()
++	startedAt := time.Now()
++	conn, index, err := raceTCP(ctx, []time.Duration{200 * time.Millisecond, 500 * time.Millisecond}, dialBySocket([]string{silent, good.Addr().String()}, &sockets))
++	if err != nil {
++		t.Fatalf("the race did not connect: %v", err)
++	}
++	defer conn.Close()
++	took := time.Since(startedAt)
++	if index != 1 || took < 200*time.Millisecond || took > time.Second {
++		t.Fatalf("socket %d connected after %v; want the second socket right after its 200 ms offset", index+1, took)
++	}
++	if sockets.Load() != 2 {
++		t.Fatalf("%d sockets; the third must not start once the second connected", sockets.Load())
++	}
++	select {
++	case <-accepted:
++	case <-time.After(time.Second):
++		t.Fatal("the answering server saw no connection")
++	}
++}
++
++func TestRaceRefusalIsAnAnswer(t *testing.T) {
++	good, _ := answeringListener(t)
++	closed := good.Addr().String()
++	good.Close()
++	var sockets atomic.Int32
++	startedAt := time.Now()
++	_, _, err := raceTCP(context.Background(), []time.Duration{300 * time.Millisecond, 600 * time.Millisecond}, dialBySocket([]string{closed}, &sockets))
++	if !errors.Is(err, syscall.ECONNREFUSED) {
++		t.Fatalf("want the refusal, got %v", err)
++	}
++	if took := time.Since(startedAt); took > 200*time.Millisecond || sockets.Load() != 1 {
++		t.Fatalf("a refusal took %v and %d sockets; want at once and one", took, sockets.Load())
++	}
++}
++
++func TestRaceSilentEverywhereEndsAtTheOneTimeout(t *testing.T) {
++	silent := silentListener(t)
++	var sockets atomic.Int32
++	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
++	defer cancel()
++	startedAt := time.Now()
++	_, _, err := raceTCP(ctx, []time.Duration{200 * time.Millisecond, 400 * time.Millisecond}, dialBySocket([]string{silent}, &sockets))
++	took := time.Since(startedAt)
++	if err == nil || !isTimeout(err) && !errors.Is(err, context.DeadlineExceeded) {
++		t.Fatalf("want a timeout, got %v", err)
++	}
++	if took < 750*time.Millisecond || took > 1300*time.Millisecond || sockets.Load() != 3 {
++		t.Fatalf("ended after %v with %d sockets; want three sockets ending together at the one 800 ms timeout", took, sockets.Load())
++	}
++}
+diff --git a/common/dialer/race_test.go b/common/dialer/race_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..eda0a78c19a25e6827c4c5bc931335196495d101
+--- /dev/null
++++ b/common/dialer/race_test.go
+@@ -0,0 +1,103 @@
++package dialer
++
++import (
++	"context"
++	"errors"
++	"net"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++// Real kernel sockets on loopback. The tests that need a silent server (a SYN dropped without an answer) are Linux-only,
++// in race_linux_test.go: Windows answers a full accept queue with a reset and retries a refused connect for about 2 s.
++
++func answeringListener(t *testing.T) (*net.TCPListener, chan net.Conn) {
++	t.Helper()
++	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	accepted := make(chan net.Conn, 16)
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			accepted <- conn
++		}
++	}()
++	t.Cleanup(func() { listener.Close() })
++	return listener, accepted
++}
++
++func isTimeout(err error) bool {
++	var netErr net.Error
++	return errors.As(err, &netErr) && netErr.Timeout()
++}
++
++// dialBySocket dials addresses[index] (the last one for every later socket) and counts the sockets.
++func dialBySocket(addresses []string, count *atomic.Int32) func(ctx context.Context) (net.Conn, error) {
++	return func(ctx context.Context) (net.Conn, error) {
++		index := int(count.Add(1)) - 1
++		if index >= len(addresses) {
++			index = len(addresses) - 1
++		}
++		var dialer net.Dialer
++		return dialer.DialContext(ctx, "tcp4", addresses[index])
++	}
++}
++
++func TestRaceAnsweringServerGetsOneSocket(t *testing.T) {
++	good, accepted := answeringListener(t)
++	var sockets atomic.Int32
++	conn, index, err := raceTCP(context.Background(), []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, dialBySocket([]string{good.Addr().String()}, &sockets))
++	if err != nil || index != 0 {
++		t.Fatalf("socket %d, %v", index+1, err)
++	}
++	defer conn.Close()
++	time.Sleep(400 * time.Millisecond)
++	if sockets.Load() != 1 || len(accepted) != 1 {
++		t.Fatalf("%d sockets and %d accepted for a server that answers at once; want 1", sockets.Load(), len(accepted))
++	}
++}
++
++func TestRaceClosesALateWinner(t *testing.T) {
++	good, accepted := answeringListener(t)
++	var sockets atomic.Int32
++	dial := func(ctx context.Context) (net.Conn, error) {
++		if sockets.Add(1) == 1 {
++			// The first socket connects late, after the second won: it must be closed, not leaked.
++			time.Sleep(300 * time.Millisecond)
++			return net.Dial("tcp4", good.Addr().String())
++		}
++		var dialer net.Dialer
++		return dialer.DialContext(ctx, "tcp4", good.Addr().String())
++	}
++	conn, index, err := raceTCP(context.Background(), []time.Duration{100 * time.Millisecond}, dial)
++	if err != nil || index != 1 {
++		t.Fatalf("socket %d, %v", index+1, err)
++	}
++	defer conn.Close()
++	var serverSides []net.Conn
++	for len(serverSides) < 2 {
++		select {
++		case c := <-accepted:
++			serverSides = append(serverSides, c)
++		case <-time.After(2 * time.Second):
++			t.Fatalf("the server saw %d connections, want 2", len(serverSides))
++		}
++	}
++	closedSeen := 0
++	for _, c := range serverSides {
++		c.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
++		if _, err := c.Read(make([]byte, 1)); err != nil && !isTimeout(err) {
++			closedSeen++
++		}
++		c.Close()
++	}
++	if closedSeen != 1 {
++		t.Fatalf("%d of 2 server sides saw the close; want exactly the late loser closed", closedSeen)
++	}
++}
