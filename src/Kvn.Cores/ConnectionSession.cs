@@ -158,6 +158,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (outcome is not ("hybrid_xray_sidecar" or "hysteria_sidecar" or "amnezia_sidecar" or "naive_sidecar" or "native_singbox"))
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
+            _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
             var front = Write("sing-box.json", plan["singbox_config"]!);
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
@@ -385,16 +386,23 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             // without a trusted answer, or for an IPv6-only server with «IPv6 first» off, naive resolves the name itself. With «IPv6 first» the IPv6 address goes
             // first (unless the memory says this name answered over IPv4 or not over IPv6) and a silent IPv6 is left for IPv4 after `Ipv6FamilyWindow`.
             pin = await PinNaiveAddressAsync(serverHost, retryAddress, ct);
+            RunningRelay? relay = null;
             if (pin is not null)
             {
                 config["host-resolver-rules"] = $"MAP {pin.Host} {(pin.IsV6 ? $"[{pin.Address}]" : pin.Address)}";
                 Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({pin.Source}), {(pin.IsV6 ? "IPv6" : "IPv4")}");
+                if (NaiveDialRace && _naiveRelayDirect && NaiveRelay.ServerPort(config) is { } serverPort)
+                {
+                    relay = StartNaiveRelay(pin.Address, serverPort, ct);
+                    config["host-resolver-rules"] = $"MAP {pin.Host} 127.0.0.1:{relay.Port}";
+                }
             }
             var cfg = Write("naive.json", config); ManagedProcess proc;
             try
             {
                 proc = Launch("naive", bundle.Naive, cfg);
                 await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
+                if (relay is not null) await relay.Ready;   // both came up side by side
             }
             finally { try { File.Delete(cfg); } catch (IOException) { } }
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
@@ -420,8 +428,31 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
             failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
             Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
-            await Discard(proc);
+            await Discard(proc); if (relay is not null) await Discard(relay.Process);
         }
+    }
+
+    /// The NaiveProxy dial race (see `NaiveRelay`): on by default; off = naive dials the pinned address itself, as before 0.9.57.
+    public bool NaiveDialRace { get; init; } = true;
+    /// The helper's own connection goes `direct` (not into the WARP entry hop): only then is the relay in its path.
+    bool _naiveRelayDirect = true;
+
+    sealed record RunningRelay(ManagedProcess Process, int Port, Task Ready);
+
+    /// Starts the loopback relay of the bundle's sing-box towards the pinned server address; `Ready` completes when it listens. naive is launched
+    /// meanwhile (the relay needs ~0.4 s on win10, about what naive needs to open its own listener), so the relay adds next to nothing to the start.
+    RunningRelay StartNaiveRelay(string address, int serverPort, CancellationToken ct)
+    {
+        int port = NaiveRelay.FreePort(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort));
+        var relay = Launch("naive-relay", bundle.SingBox, "run", "--disable-color", "-c", cfg);
+        async Task WaitReady()
+        {
+            try { await Readiness.WaitTcpAsync("127.0.0.1", port, relay.Exited, TimeSpan.FromSeconds(10), "NaiveProxy relay", ct); }
+            finally { try { File.Delete(cfg); } catch (IOException) { } }
+            Emit("log", $"[naive][stage=relay] ретранслятор sing-box готов за {clock.ElapsedMilliseconds} мс: молчащее подключение к серверу получает новые попытки через 1 и 2,5 с");
+        }
+        return new RunningRelay(relay, port, WaitReady());
     }
 
     /// The addresses of the NaiveProxy / Hysteria server go into the TUN's `route_exclude_address` (see `HelperOutsideTun`). Resolved through the same trusted DNS as the pin a moment later (cached), before the TUN

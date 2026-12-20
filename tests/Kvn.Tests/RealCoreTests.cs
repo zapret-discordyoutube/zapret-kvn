@@ -45,7 +45,7 @@ public sealed class RealTunFactAttribute : FactAttribute
 [Collection("RealCores")]
 public class RealCoreTests
 {
-    static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia", "naive" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
+    internal static int CoreProcessesRunning(string dir) => new[] { "xray", "sing-box", "hysteria", "zapret-amnezia", "naive" }.SelectMany(Process.GetProcessesByName).Count(p => { try { return p.MainModule?.FileName?.StartsWith(dir, StringComparison.OrdinalIgnoreCase) == true; } catch { return false; } });
 
     static async Task PageThroughTunnel(string source, bool expectXray)
     {
