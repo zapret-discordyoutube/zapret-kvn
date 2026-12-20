@@ -44,7 +44,7 @@ public class NaiveRelayTests
         for (int round = 0; round < 6; round++)
         {
             var (withRelay, ms) = await Connect(race: true); relayMs.Add(ms);
-            if (ms > 4000) lock (withRelay) Console.WriteLine($"[naive-relay] slow connect through the relay ({ms} ms):{Environment.NewLine}  " + string.Join(Environment.NewLine + "  ", withRelay.Where(e => !e.Contains("Example"))));
+            if (ms > 4000) lock (withRelay) File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"naive relay: slow connect through the relay ({ms} ms): " + string.Join(" | ", withRelay) + Environment.NewLine);
             lock (withRelay) relayStart.AddRange(withRelay.Where(e => e.Contains("[naive][stage=relay]")).Select(e => System.Text.RegularExpressions.Regex.Match(e, @"за (\d+) мс").Groups[1].Value));
             lock (withRelay)
             {
@@ -52,7 +52,7 @@ public class NaiveRelayTests
                 Assert.Contains(withRelay, e => e.Contains("naive-relay запущен"));
             }
             var (plain, ms2) = await Connect(race: false); plainMs.Add(ms2);
-            if (ms2 > 4000) lock (plain) Console.WriteLine($"[naive-relay] slow connect without the relay ({ms2} ms):{Environment.NewLine}  " + string.Join(Environment.NewLine + "  ", plain));
+            if (ms2 > 4000) lock (plain) File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"naive relay: slow connect without the relay ({ms2} ms): " + string.Join(" | ", plain) + Environment.NewLine);
             lock (plain) Assert.DoesNotContain(plain, e => e.Contains("naive-relay"));
         }
         static long Median(List<long> v) { var s = v.OrderBy(x => x).ToList(); return s[s.Count / 2]; }
