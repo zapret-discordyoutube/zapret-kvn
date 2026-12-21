@@ -17,9 +17,10 @@ public sealed class TabHost : UserControl, IPage
         var g = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = new GridLength(1, GridUnitType.Star) } } };
         var head = _head;
         head.Children.Add(new TextBlock { Text = item.Title, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["PageTitle"] });
-        // the tabs are chosen in the side menu now: here only the name of the tab that is open
-        _tabLabel.Margin = new Thickness(14, 6, 0, 0); head.Children.Add(_tabLabel);
-        foreach (var t in item.Tabs!) _bar.Items.Add(new SelectorBarItem { Text = t.Title, Tag = t.Key }); g.Children.Add(head); Grid.SetRow(_body, 1); g.Children.Add(_body); Content = g;
+        // the tabs of the section are a row next to its title (owner 2026-12-21: the side menu has no nested items any more)
+        _bar.Margin = new Thickness(20, 4, 0, 0); _bar.VerticalAlignment = VerticalAlignment.Center; head.Children.Add(_bar);
+        foreach (var t in item.Tabs!) _bar.Items.Add(new SelectorBarItem { Text = t.Title, Tag = t.Key });
+        _bar.SelectionChanged += (_, _) => { if (!_syncing && _bar.SelectedItem?.Tag is string key && key != CurrentTab) Show(key); }; g.Children.Add(head); Grid.SetRow(_body, 1); g.Children.Add(_body); Content = g;
     }
     public void Attach(MainVM vm) { _vm = vm; if (CurrentTab == "") Select(_item.Tabs![0].Key); }
     public void Select(string key)

@@ -17,23 +17,26 @@ public sealed partial class MainWindow : Window
         InitializeComponent(); Title = "Zapret KVN";
         SessionEndHook.Attach(WinRT.Interop.WindowNative.GetWindowHandle(this), () => _vm?.OnWindowsSessionEnd()); try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
         _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        // The side menu (owner 2026-12-21: «группы с заголовками», «можно свернуть до иконок», «иконки обязательно»): every item has its icon, items sit under small group headings, Обновления and Настройки
+        // below a separator; no nested items (a section's tabs are a row on top of its page, TabHost); the ☰ button folds the menu to its icons (the headings hide then).
+        string group = ""; bool footer = false;
         foreach (var n in Kvn.Ui.Nav.Items)
         {
+            if (n.Footer && !footer) { footer = true; NavView.MenuItems.Add(new NavigationViewItemSeparator()); }
+            else if (n.Group.Length > 0 && n.Group != group) { group = n.Group; NavView.MenuItems.Add(new NavigationViewItemHeader { Content = n.Group }); }
             var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
-            // the tabs of a section are its nested items in the side menu (the tab row on top is gone)
-            if (n.Tabs is { Length: > 1 }) foreach (var tab in n.Tabs) item.MenuItems.Add(new NavigationViewItem { Content = tab.Title, Tag = n.Key + "/" + tab.Key });
+            ToolTipService.SetToolTip(item, n.Title);   // folded to icons, the name is still one hover away
             NavView.MenuItems.Add(item);   // one list for every section: the footer area of the NavigationView is a small scroll box of its own, and «Настройки» opened there showed two of its items behind a scrollbar although the pane had plenty of room
+        }
+        { // a dot on «Обновления» while a new version is offered or waits to be applied
+            var upd = NavView.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == "updates");
+            void Badge() => upd.InfoBadge = _vm.Updates.HasOffer || _vm.Updates.Staged ? new InfoBadge() : null;
+            _vm.Updates.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Kvn.Core.UpdateVM.HasOffer) or nameof(Kvn.Core.UpdateVM.Staged)) DispatcherQueue.TryEnqueue(Badge); }; Badge();
         }
         NavView.SelectionChanged += (_, e) =>
         {
-            if (e.SelectedItem is not NavigationViewItem i) return; var parts = ((string)i.Tag).Split('/'); var t = parts.Length > 1 ? parts[1] : _pendingTab; _pendingTab = null;
-            if (parts.Length == 1 && i.MenuItems.Count > 0)
-            {
-                // a section with tabs was chosen: show the tab it was on (the first one at the start), as the selected nested item
-                i.IsExpanded = true; var current = t ?? (_pages.TryGetValue(parts[0], out var pg) && pg is Kvn.Ui.Controls.TabHost th ? th.CurrentTab : "");
-                var child = i.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => ((string)c.Tag).EndsWith("/" + current)) ?? i.MenuItems.OfType<NavigationViewItem>().First(); NavView.SelectedItem = child; return;
-            }
-            Go(parts[0], t);
+            if (e.SelectedItem is not NavigationViewItem i) return; var t = _pendingTab; _pendingTab = null;
+            Go((string)i.Tag, t);   // a section with tabs opens on the tab it was on; its tab row is on top of the page
         };
         // A section with sub-pages is OPEN whenever the person is inside it, and a click on its name opens it (it never closes it): the sub-pages must always be one click away (owner, 2026-11-29).
         NavigationViewItem? SectionOf(object? sel) => sel is not NavigationViewItem it ? null : NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(x => ReferenceEquals(x, it) || x.MenuItems.Contains(it));
@@ -208,9 +211,8 @@ public sealed partial class MainWindow : Window
     void Open(string path)
     {
         var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
-        var top = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key); var target = top;
-        if (parts.Length > 1) { top.IsExpanded = true; target = top.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(c => (string)c.Tag == path) ?? top; }
-        if (NavView.SelectedItem == target) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = target; }
+        var top = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key);
+        if (NavView.SelectedItem == top) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = top; }
     }
     string? _pendingTab;
 
@@ -724,7 +726,7 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); }   // the side menu folded to its icons (owner 2026-12-21) _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
