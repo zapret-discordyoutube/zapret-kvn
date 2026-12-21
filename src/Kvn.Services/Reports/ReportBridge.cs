@@ -82,6 +82,16 @@ public static class ReportBridge
         return KeyFingerprint.ForNode(s.OutboundJson);
     }
 
+    /// A server that died in a RUNNING session (owner 2026-12-22: «отправлять отчёт, чтобы впн проект видел, что сервер не работает»): until then only a failed START was reported, so a line that broke under a working connection was
+    /// never seen by the service. It goes as a failed attempt on that line with the place where the server's own check ended; the reporter's path check then compares the real name with a neutral one on the same address.
+    public static Task ReportSilence(ClientReporter reporter, ConnectionSupervisor.ServerSilence s, int attempt, IEnumerable<StoredSubscription> subscriptions)
+    {
+        var reference = ServerRefFor(s.Server, subscriptions); var target = ProbeTargetFor(s.Server);
+        var facts = new ReportContract.AttemptFacts(CoreCode: s.Check switch { Kvn.Outage.ServerCheck.NoConnection => "TARGET_NETWORK_TIMEOUT", Kvn.Outage.ServerCheck.NoHandshake => "TARGET_TLS_INTERNAL", _ => null }, TrafficFailed: s.Check is not (Kvn.Outage.ServerCheck.NoConnection or Kvn.Outage.ServerCheck.NoHandshake));
+        long down = (long)s.Down.TotalMilliseconds; var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprintOf(s.Server) : "";
+        return reporter.OnAttempt(reference, s.Server.Scheme, facts, down, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - down, null, target, attempt, s.Server.Name, keyFp: keyFp);
+    }
+
     /// An ended attempt, as the reporter wants it: the core's code from what it said, the carrier and transport from the node.
     public static Task Report(ClientReporter reporter, ConnectAttempt a, IEnumerable<StoredSubscription> subscriptions)
     {

@@ -1,0 +1,368 @@
+{
+ "about": "Rules of a server outage under a working connection, held by both apps: Windows Kvn.Outage, Android :outage. Times are seconds. The first case is the outage of 2026-12-22 as the owner's PC and phone recorded it (first failures 00:03, 2700 complaints a minute from 00:04); names, addresses and connection numbers in the lines are replaced.",
+ "watch": [
+  {
+   "name": "the server dies, stays dead, comes back",
+   "steps": [
+    {
+     "t": 0,
+     "request": {
+      "answered": true,
+      "traffic": false,
+      "failing": 0,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 10,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 0,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 13,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 3,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 22,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 12,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 27,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 17,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "Begin"
+    },
+    {
+     "t": 35,
+     "plan": true,
+     "next": 45
+    },
+    {
+     "t": 44,
+     "due": false
+    },
+    {
+     "t": 45,
+     "due": true
+    },
+    {
+     "t": 53,
+     "check": "NoHandshake",
+     "through": false,
+     "next": 73
+    },
+    {
+     "t": 73,
+     "due": true
+    },
+    {
+     "t": 81,
+     "check": "NoConnection",
+     "through": false,
+     "next": 121
+    },
+    {
+     "t": 129,
+     "check": "NoHandshake",
+     "through": false,
+     "next": 189
+    },
+    {
+     "t": 197,
+     "check": "NoHandshake",
+     "through": true
+    },
+    {
+     "t": 202,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 192,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "HoldAgain"
+    },
+    {
+     "t": 202,
+     "plan": true,
+     "next": 262
+    },
+    {
+     "t": 263,
+     "check": "Answered",
+     "through": true
+    },
+    {
+     "t": 264,
+     "request": {
+      "answered": true,
+      "traffic": false,
+      "failing": 0,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "End"
+    },
+    {
+     "t": 274,
+     "request": {
+      "answered": true,
+      "traffic": false,
+      "failing": 0,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 300,
+     "due": false
+    }
+   ]
+  },
+  {
+   "name": "the app takes another server: nothing to wait for",
+   "steps": [
+    {
+     "t": 0,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 20,
+      "limit": 15,
+      "leaving": true,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 3,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 23,
+      "limit": 15,
+      "leaving": true,
+      "held": false
+     },
+     "expect": "None"
+    }
+   ]
+  },
+  {
+   "name": "the replacement cools down: the silence is told meanwhile, once",
+   "steps": [
+    {
+     "t": 0,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 16,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "Begin"
+    },
+    {
+     "t": 3,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 19,
+      "limit": 15,
+      "leaving": false,
+      "held": true
+     },
+     "expect": "None"
+    },
+    {
+     "t": 6,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 22,
+      "limit": 15,
+      "leaving": false,
+      "held": true
+     },
+     "expect": "None"
+    },
+    {
+     "t": 7,
+     "reset": true,
+     "was": true
+    },
+    {
+     "t": 8,
+     "reset": true,
+     "was": false
+    }
+   ]
+  },
+  {
+   "name": "data flows although the check fails: the server is not silent",
+   "steps": [
+    {
+     "t": 0,
+     "request": {
+      "answered": false,
+      "traffic": true,
+      "failing": 40,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "None"
+    },
+    {
+     "t": 3,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 16,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "Begin"
+    },
+    {
+     "t": 6,
+     "request": {
+      "answered": false,
+      "traffic": true,
+      "failing": 19,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "End"
+    }
+   ]
+  },
+  {
+   "name": "a line that cannot be checked from outside is simply tried",
+   "steps": [
+    {
+     "t": 0,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 15,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "Begin"
+    },
+    {
+     "t": 1,
+     "plan": true,
+     "next": 11
+    },
+    {
+     "t": 11,
+     "check": "NotPossible",
+     "through": true
+    },
+    {
+     "t": 14,
+     "request": {
+      "answered": false,
+      "traffic": false,
+      "failing": 29,
+      "limit": 15,
+      "leaving": false,
+      "held": false
+     },
+     "expect": "HoldAgain"
+    }
+   ]
+  }
+ ],
+ "fold": {
+  "window": 60,
+  "pass": 3,
+  "same": [
+   [
+    "naive",
+    "[1222/000733.123:ERROR:net\\socket\\ssl_client_socket_impl.cc:882] handshake failed; returned -1, SSL error code 1, net_error -101",
+    "[1222/000734.901:ERROR:net\\socket\\ssl_client_socket_impl.cc:882] handshake failed; returned -1, SSL error code 1, net_error -107"
+   ],
+   [
+    "naive-relay",
+    "[14487] [1525489916 5.0s] connection: open connection to 198.51.100.7:443 using outbound/direct[direct]: dial tcp 198.51.100.7:443: i/o timeout",
+    "[14487] [303310391 5.0s] connection: open connection to 198.51.100.7:443 using outbound/direct[direct]: dial tcp 198.51.100.7:443: i/o timeout"
+   ],
+   [
+    "sing-box",
+    "[2331246838 10.0s] dns: exchange failed for example.com. IN A: context deadline exceeded",
+    "[1964145289 231ms] dns: exchange failed for www.example.org. IN A: context deadline exceeded"
+   ]
+  ],
+  "different": [
+   [
+    "sing-box",
+    "[2331246838 10.0s] dns: exchange failed for example.com. IN A: context deadline exceeded",
+    "[1964145289 1.2s] dns: exchange failed for example.com. IN A: EOF"
+   ]
+  ],
+  "untouched": [
+   [
+    "INFO",
+    "core",
+    "Подключено"
+   ],
+   [
+    "INFO",
+    "sing-box",
+    "[1 0ms] inbound/http[http-in]: inbound connection from 127.0.0.1:50000"
+   ]
+  ],
+  "storm": {
+   "level": "INFO",
+   "source": "naive",
+   "text": "[1222/000733.123:ERROR:net\\socket\\ssl_client_socket_impl.cc:882] handshake failed; returned -1, SSL error code 1, net_error -101",
+   "perMinute": 2700,
+   "minutes": 5,
+   "written": 8
+  }
+ }
+}

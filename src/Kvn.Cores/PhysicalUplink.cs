@@ -22,6 +22,19 @@ public static class PhysicalUplink
         throw new InvalidOperationException("Физический интерфейс для UDP-транспорта Amnezia не найден");
     }
 
+    /// Sends one socket of the app past our own TUN: bound to the network card that has the default gateway (`IP_UNICAST_IF`, what the cores do for their own sockets). False = no such card.
+    public static bool Bind(Socket socket, string tunInterface)
+    {
+        bool v6 = socket.AddressFamily == AddressFamily.InterNetworkV6;
+        foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.Name != tunInterface && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)))
+        {
+            var ip = n.GetIPProperties(); if (!ip.GatewayAddresses.Any(g => g.Address.AddressFamily == socket.AddressFamily && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any))) continue;
+            int index; try { index = (v6 ? ip.GetIPv6Properties()?.Index : ip.GetIPv4Properties()?.Index) ?? 0; } catch (NetworkInformationException) { continue; } if (index <= 0) continue;
+            socket.SetSocketOption(v6 ? SocketOptionLevel.IPv6 : SocketOptionLevel.IP, (SocketOptionName)31, v6 ? index : IPAddress.HostToNetworkOrder(index)); return true;
+        }
+        return false;
+    }
+
     public static Uplink? TryResolve(string destinationIpv4)
     {
         var nics = NetworkInterface.GetAllNetworkInterfaces();

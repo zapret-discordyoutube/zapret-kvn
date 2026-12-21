@@ -71,13 +71,13 @@ public sealed class TrayMenuWindow : Window
 
     // ---- the look: a header with a round power button, one row for the mode, two tiles (Zapret, the proxy address), the favourite servers as small rows, and a footer of three small buttons ----
     static Windows.UI.Color C(byte r, byte g, byte b, byte a = 255) => Windows.UI.Color.FromArgb(a, r, g, b);
-    static readonly Windows.UI.Color Green = C(46, 194, 126), Amber = C(245, 166, 35);
+    static readonly Windows.UI.Color Green = C(46, 194, 126), Amber = C(245, 166, 35), Red = C(229, 72, 77);
     static Brush Res(string key) => (Brush)Application.Current.Resources[key];
     static Brush Tint(byte alpha = 34) => new SolidColorBrush(C(128, 128, 128, alpha));
 
     void Build()
     {
-        _list.Children.Clear(); _list.Spacing = 6; var on = _vm.State == ConnState.On; var busy = _vm.State is ConnState.Connecting or ConnState.Stopping; var stateColor = on ? Green : busy ? Amber : C(142, 142, 147);
+        _list.Children.Clear(); _list.Spacing = 6; var on = _vm.State == ConnState.On; var busy = _vm.State is ConnState.Connecting or ConnState.Stopping; var silent = _vm.StateKey == "silent"; var stateColor = silent ? Red : on ? Green : busy ? Amber : C(142, 142, 147);
         // header: the flag (or a shield) in a ring of the state's colour, the state and the server, and the round power button
         var head = new Grid { Margin = new Thickness(6, 4, 4, 2), ColumnSpacing = 10 }; head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); head.ColumnDefinitions.Add(new ColumnDefinition()); head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var ring = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(2), BorderBrush = new SolidColorBrush(stateColor), Background = Tint(26), VerticalAlignment = VerticalAlignment.Center };
@@ -133,8 +133,9 @@ public sealed class TrayMenuWindow : Window
         else g.Children.Add(new FontIcon { Glyph = "\uE774", FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 });
         var name = new TextBlock { Text = item.Name, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = item.IsCurrent ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal }; Grid.SetColumn(name, 1); g.Children.Add(name);
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(right, 2);
-        if (item.PingText is { Length: > 0 } p && item.Ping > 0) right.Children.Add(new TextBlock { Text = p, FontSize = 11, Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center });
-        if (item.IsCurrent) right.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(Green), VerticalAlignment = VerticalAlignment.Center }); g.Children.Add(right);
+        var dead = item.IsCurrent && _vm.StateKey == "silent";   // the last measured delay of a server that does not answer now would be a lie
+        if (!dead && item.PingText is { Length: > 0 } p && item.Ping > 0) right.Children.Add(new TextBlock { Text = p, FontSize = 11, Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center });
+        if (item.IsCurrent) right.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 7, Height = 7, Fill = new SolidColorBrush(dead ? Red : Green), VerticalAlignment = VerticalAlignment.Center }); g.Children.Add(right);
         var b = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(0), Background = new SolidColorBrush(Colors.Transparent) };
         b.Click += (_, _) => { Hide(); _vm.ConnectToCmd.Execute(item); }; return b;
     }

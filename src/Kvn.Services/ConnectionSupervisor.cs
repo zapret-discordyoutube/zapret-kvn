@@ -1,3 +1,4 @@
+using Kvn.Outage;
 namespace Kvn.Services;
 
 /// The user's switches that govern what the app does by itself.
@@ -57,6 +58,33 @@ public sealed class ConnectionSupervisor : IDisposable
     public TimeSpan SameServerDelay { get; set; } = TimeSpan.FromSeconds(2);
 
     public event Action<string>? Log;
+    /// The server of the running session went silent (owner 2026-12-22): requests through the tunnel have failed for `DeadLinkSeconds`, whatever the switches say about replacing it. Once per silence, after the dials to it are held back; the
+    /// rules are `Kvn.Outage.OutageWatch`. Null = it answers again, or the session is over.
+    public event Action<ServerSilence?>? SilenceChanged;
+    public sealed record ServerSilence(StoredServer Server, ServerCheck Check, TimeSpan Down, bool Leaving);
+    public ServerSilence? Silence { get; private set; }
+    static readonly TimeSpan ServerCheckTimeout = TimeSpan.FromSeconds(8);
+    readonly OutageWatch _outage = new();
+
+    async Task HoldSilentAsync(OutageStep step, StoredServer server, TimeSpan down, CancellationToken ct)
+    {
+        if (step is not (OutageStep.Begin or OutageStep.HoldAgain)) return;
+        await _conn.PauseServerDialsAsync(); if (step == OutageStep.HoldAgain) { _outage.PlanCheck(DateTime.UtcNow); return; }
+        var check = await _conn.CheckServerAsync(ServerCheckTimeout, ct); if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != server.Id) return;
+        _outage.PlanCheck(DateTime.UtcNow); Silence = new ServerSilence(server, check, down, Leaving: false);
+        Log?.Invoke($"[supervisor] сервер «{server.Name}» молчит {down.TotalSeconds:0} с: {_probeWhy}; проверка самого сервера: {check switch { ServerCheck.NoConnection => "не открывается соединение", ServerCheck.NoHandshake => "соединение открывается, TLS обрывается", ServerCheck.Answered => "TLS отвечает, данные не идут", _ => "не проводилась" }}{(_conn.ServerDialsPaused ? "; новые подключения к нему остановлены" : "")}");
+        SilenceChanged?.Invoke(Silence);
+    }
+    void ClearSilence(string? why) { _outage.Reset(); if (Silence is not { } was) return; Silence = null; if (why is not null) Log?.Invoke($"[supervisor] сервер «{was.Server.Name}» снова отвечает: {why}"); SilenceChanged?.Invoke(null); }
+
+    /// While the dials to a silent server are held back: true = they are let through again and the request through the tunnel decides next.
+    async Task<bool> HeldTickAsync(CancellationToken ct)
+    {
+        if (!_outage.CheckDue(DateTime.UtcNow)) return false;
+        if (!_outage.OnCheck(await _conn.CheckServerAsync(ServerCheckTimeout, ct), DateTime.UtcNow)) return false;
+        if (await _conn.ResumeServerDialsAsync(ct)) return true;
+        _outage.PlanCheck(DateTime.UtcNow); return false;
+    }
     /// The app switched to another server by itself: (the new server, why).
     public event Action<StoredServer, string>? Switched;
     /// The app gave up (nothing left to try): tell the user.
@@ -219,7 +247,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 
     void ResetCycle(bool cooldown) { _linkDownSince = null; _attempts = 0; _freshLeaves = 0; _exhausted = false; if (cooldown) _lastSwitch = DateTime.MinValue; }
-    void BeginWarmup(StoredServer s) { var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + TimeSpan.FromSeconds(Math.Clamp(_settings().FreshWindowSeconds, 15, 300)); _linkDownSince = null; }
+    void BeginWarmup(StoredServer s) { ClearSilence(null); var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + TimeSpan.FromSeconds(Math.Clamp(_settings().FreshWindowSeconds, 15, 300)); _linkDownSince = null; }
     bool InFresh(DateTime now) => now >= _freshFrom && now < _freshUntil;
 
     /// UDP/QUIC transports: a TCP reachability check says nothing about them, so it is never a dead-link verdict.
@@ -334,23 +362,29 @@ public sealed class ConnectionSupervisor : IDisposable
             {
                 var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
-                if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; continue; }
+                if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; if (_conn.State != LinkState.On) ClearSilence(null); continue; }
+                if (_conn.ServerDialsPaused) { try { if (!await HeldTickAsync(ct)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
                 // Traffic proves the line: a probe that fails while data flows keeps the line anyway (the rule below), so while it flows the probe only feeds the journal, once a minute instead of every
                 // ten seconds (owner 2026-12-07: less useless background work). An idle line and a fresh one keep their cadence: that is where a probe decides.
                 if (!fresh && _linkDownSince is null && _downBps >= IdleBps && now - _lastProbe < BusyProbeEvery) continue;
                 _lastProbe = now;
                 bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
-                if (alive || (IsUdp(_lastTarget) && !fresh) || _downBps >= IdleBps)
+                if (alive || _downBps >= IdleBps)
                 {
-                    if (!alive) NoteKept(IsUdp(_lastTarget) && !fresh ? $"линия UDP, окно новой линии прошло" : $"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
+                    if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
+                    ClearSilence(alive ? "запрос через туннель прошёл" : "идёт трафик");
                     _linkDownSince = null; continue;
                 }
                 now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
                 var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
-                string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
+                // a settled UDP line is never LEFT for a silent probe, but the person and the service are told that it carries nothing
+                string? staying = IsUdp(_lastTarget) && !fresh ? "линия UDP, окно новой линии прошло" : !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
+                bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds);
+                await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, ct);
                 if (staying is not null) { NoteKept(staying, fresh); continue; }
-                if (!fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) continue;
+                if (cooling) continue;
+                if (Silence is null) SilenceChanged?.Invoke(new ServerSilence(_lastTarget, ServerCheck.NotPossible, down, Leaving: true));   // left at once: the service is told too, without holding the switch for a check
                 _linkDownSince = null; Log?.Invoke($"[supervisor] проверка через туннель: {_probeWhy}");
                 await _busy.WaitAsync(ct);
                 try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast); } } finally { _busy.Release(); }

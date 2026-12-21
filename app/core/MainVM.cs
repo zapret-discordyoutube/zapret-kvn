@@ -138,6 +138,12 @@ public sealed partial class MainVM : Obs
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
         _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
+        // the server of the running session went silent: the service learns it by itself (owner 2026-12-22), the window stops saying «Подключено»
+        _sup.SilenceChanged += s =>
+        {
+            if (s is not null) try { _ = ReportBridge.ReportSilence(_reporter, s, _conn.AttemptNumber, _lib.State.Subscriptions.ToList()); } catch (Exception) { }
+            if (s is not { Leaving: true }) _post(() => TellSilence(s?.Server.Name));
+        };
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } if (!a.Succeeded && !a.Cancelled) NoteAttemptFailed(); };
         if (persist) { AppErrors.SetSink(e => { _reporter.OnAppError(e); NoteErrorException(e); }); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
@@ -931,13 +937,25 @@ public sealed partial class MainVM : Obs
 
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
     public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); } }
-    public string StateKey => WaitingShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
+    /// The connection is up and its server answers nothing (`ConnectionSupervisor.SilenceChanged`): the window says so instead of «Подключено» (owner's screenshot 2026-12-22).
+    bool _silent; bool SilentShown => _silent && _state == ConnState.On;
+    void SetSilent(bool on) { if (_silent == on) return; _silent = on; Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(TrayTitle), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); }
+    /// Screenshot runs only: the connected window with a silent server.
+    /// The server of the running session went silent (its name) or answers again (null): told once each way.
+    void TellSilence(string? server)
+    {
+        bool was = _silent; SetSilent(server is not null); if (was == _silent) return;
+        if (server is not null) { Log("ERROR", "vpn", $"Сервер «{server}» не отвечает, VPN не работает. Жду, когда он восстановится"); ShowToast($"VPN не работает: сервер «{server}» не отвечает. Продолжу сам, когда он восстановится, или выберите другой сервер", level: "error"); }
+        else if (_conn.State == LinkState.On) { Log("INFO", "vpn", "Сервер снова отвечает, VPN работает"); ShowToast("Сервер снова отвечает, VPN работает"); }
+    }
+    public void PreviewSilent(bool on) => TellSilence(on ? CurrentServer?.Name ?? "" : null);
+    public string StateKey => SilentShown ? "silent" : WaitingShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
     bool WaitingShown => _waitingNet && _state == ConnState.Connecting && _conn.State == LinkState.Off;
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
-    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On => "Подключено", _ => "Отключение…" };
+    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On => "Подключено", _ => "Отключение…" };
     /// «по IPv6» / «по IPv4»: the family of the connection to the server as the OS shows it; empty while unknown.
     public string FamilyText => ConnectionFamily.Label(_conn.Family) is { Length: > 0 } f ? "по " + f : "";
-    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
+    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", ConnState.Connecting when WaitingShown => "Отменить", _ => "Подождите…" };
     public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }
@@ -959,9 +977,9 @@ public sealed partial class MainVM : Obs
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
     public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);
-    public string PingNowText => _state == ConnState.On && _ping > 0 ? $"{_ping} мс" : "—";
+    public string PingNowText => _state == ConnState.On && _ping > 0 && !SilentShown ? $"{_ping} мс" : "—";
     /// The small line under the server's name on the connection picture: the measured delay while connected, otherwise nothing at all (a lone «—» there read as a stray underscore, owner 2026-12-06).
-    public string ServerPingText => _state == ConnState.On && _ping > 0 ? $"задержка {_ping} мс" : ""; public bool HasServerPing => ServerPingText.Length > 0;
+    public string ServerPingText => _state == ConnState.On && _ping > 0 && !SilentShown ? $"задержка {_ping} мс" : ""; public bool HasServerPing => ServerPingText.Length > 0;
     public double[] DownSeries { get; } = new double[90]; public double[] UpSeries { get; } = new double[90];
     public Cmd ConnectCmd { get; } public Cmd PingAllCmd { get; }
     int _pingDone, _pingTotal; bool _pinging; public string PingAllText => _pinging ? $"Остановить ({_pingDone} из {_pingTotal})" : _multi.Count > 1 ? $"Пинг выбранных ({_multi.Count})" : "Пинг всех";
@@ -1153,7 +1171,7 @@ public sealed partial class MainVM : Obs
         Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         if (s == LinkState.On) OnPhonesConnected(); Raise(nameof(PhonesHint));
-        if (s != LinkState.On) ClearFlows();
+        if (s != LinkState.On) { ClearFlows(); SetSilent(false); }
         Raise(nameof(TrayTitle), nameof(TraySub));
         if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);
         if (s == LinkState.Connecting) { foreach (var o in All) { o.ConnectProgress = 0; o.ConnectStage = ""; } ConnectStageText = ""; } else ConnectStageText = "";
@@ -1172,9 +1190,10 @@ public sealed partial class MainVM : Obs
         }
     }
 
+    readonly Kvn.Outage.RepeatFold _repeats = new();
     void OnSessionLog(SessionEvent e)
     {
-        if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = CoreLogLine.Parse(i > 0 ? t[(i + 1)..] : t); Log(level, src, text); }
+        if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = CoreLogLine.Parse(i > 0 ? t[(i + 1)..] : t); bool pass = _repeats.Pass(level, src, text, DateTime.UtcNow, out var over); foreach (var o in over) Log(o.Level, o.Source, o.Text); if (pass) Log(level, src, text); }
         else Log(e.Kind is "failed" ? "ERROR" : e.Kind is "warn" ? "WARN" : "INFO", "core", e.Text);
     }
 
@@ -1203,7 +1222,7 @@ public sealed partial class MainVM : Obs
     /// One real request through the tunnel: the latency of the connected server (the only server the app may measure without exposing the others).
     async Task MeasurePing()
     {
-        if (_conn.State != LinkState.On || CurrentServer == null) return;
+        if (_conn.State != LinkState.On || CurrentServer == null || _silent) return;   // a silent server is not measured: its checks have their own pace
         try { if (_conn.State != LinkState.On) return; _ping = await LatencyProbe.WarmRttAsync(_conn.HttpPort); Book.Add(CurrentServer.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, _ping, true, "self"); CurrentServer.PingViaTunnel = false; CurrentServer.PingLeg = 0; CurrentServer.Ping = _ping; _lib.SetMeasured(CurrentServer.StoredId, _ping, null); Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); RefreshTop(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or SessionException or InvalidOperationException) { Log("WARN", "core", "Проверка задержки через туннель не удалась: " + e.Message); }
     }
@@ -1477,7 +1496,7 @@ public sealed partial class MainVM : Obs
     /// Switch to this server (the tray menu): select its row and connect.
     public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
     /// The two lines at the top of the tray menu.
-    public string TrayTitle => State switch { ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TrayTitle => State switch { ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
     public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });
@@ -1645,7 +1664,7 @@ public sealed partial class MainVM : Obs
     static readonly HashSet<string> TechnicalSources = new(StringComparer.Ordinal) { "perf", "запуск", "подключение", "пинг", "окно", "команда", "ui", "таблица", "картинка", "подписки", "путь", "sing-box", "naive", "xray", "hysteria", "amnezia", "winws2", "youtube", "core-error", "share", "report" };
     void AddRecent(LogLine line)
     {
-        if (TechnicalSources.Contains(line.Source) || line.Level == "DEBUG") return;
+        if (TechnicalSources.Contains(line.Source) || line.Level == "DEBUG" || line.Source.StartsWith("naive-", StringComparison.Ordinal) || line.Source.Contains("-slot-", StringComparison.Ordinal)) return;   // every helper of a core is the core's own output too
         if (line.Source == "core" && (line.Text.StartsWith("Подключаюсь к серверу", StringComparison.Ordinal) || line.Text.StartsWith("sing-box запущен", StringComparison.Ordinal) || line.Text.EndsWith(" запущен", StringComparison.Ordinal) || line.Text.StartsWith("соединение поднято", StringComparison.Ordinal) || line.Text.StartsWith("К серверу по", StringComparison.Ordinal) || line.Text.StartsWith("стоп:", StringComparison.Ordinal))) return;
         _recentIn.Enqueue(line);   // the bound list is changed in ONE place, on the window thread (the owner's PC reported `ArgumentException` in `AddRecent` for versions 0.9.0.34, .35 and .36: the list was changed from a nested notification and from other threads)
     }

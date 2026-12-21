@@ -92,6 +92,17 @@ public static class XrayOutbound
         return false;
     }
 
+    /// Where the server of an outbound is and under which name its TLS is opened (null = plain TCP), for one handshake past the core. Null when there is nothing to check over TCP (QUIC, KCP) or the outbound names no server.
+    public static (string Host, int Port, string? TlsName)? TcpTarget(JsonObject outbound)
+    {
+        var stream = outbound["streamSettings"] as JsonObject; if (stream is not null && TlsOverQuic(stream)) return null;
+        var settings = outbound["settings"] as JsonObject; var server = (settings?["vnext"] as JsonArray ?? settings?["servers"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault() ?? settings;
+        var host = (server?["address"]?.ToString() ?? "").Trim().Trim('[', ']'); if (host.Length == 0 || !int.TryParse(server!["port"]?.ToString(), out var port) || port <= 0) return null;
+        var tls = Low(stream?["security"]) switch { "tls" => stream!["tlsSettings"], "reality" => stream!["realitySettings"], _ => null };
+        if (Low(stream?["security"]) is not ("tls" or "reality")) return (host, port, null);
+        return (host, port, tls?["serverName"]?.ToString() is { Length: > 0 } name ? name : host);
+    }
+
     /// Puts `fingerprint: chrome` into an Xray outbound that has none (call on a copy).
     public static JsonObject ApplyBrowserFingerprint(JsonObject outbound)
     {

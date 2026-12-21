@@ -12,5 +12,5 @@ foreach (\$kv in "$KVN_WIN_ENV".Split(';')) { if (\$kv -match '=') { \$p = \$kv.
 \$out = & dotnet test -nologo -v:q $FILTER --logger "console;verbosity=normal" 2>&1 | Out-String
 \$lines = \$out -split "\`r?\`n"
 \$brief = "$KVN_WIN_BRIEF" -eq '1'
-\$lines | Where-Object { \$_.Trim().Length -gt 0 -and \$_ -notmatch 'warning|^\s+at |NativeCommand|Тестовый запуск|Общее количество' -and -not (\$brief -and \$_ -match '^\s+Пройден ') } | Select-Object -First 80 | ForEach-Object { \$_.Substring(0, [Math]::Min(400, \$_.Length)) }
+\$lines | Where-Object { \$_.Trim().Length -gt 0 -and \$_ -notmatch 'warning|^\s+at |NativeCommand|Тестовый запуск|Общее количество' -and -not (\$brief -and \$_ -match '^\s+(Пройден|Пропущен) |^\[xUnit') } | Select-Object -First 80 | ForEach-Object { \$_.Substring(0, [Math]::Min(400, \$_.Length)) }
 PS

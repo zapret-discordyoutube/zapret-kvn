@@ -18,7 +18,7 @@ public enum LinkState { Off, Connecting, On, Stopping }
 public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 {
     /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
-    public BootstrapDns Dns { get; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
+    public BootstrapDns Dns { get; init; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
     readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json")); readonly EnvProxy _env = new(Path.Combine(paths.DataDirectory, "env-proxy-backup.json"));
     ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
     public LinkState State { get; private set; } = LinkState.Off;
@@ -391,6 +391,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 _warpActive = await PrepareWarpAsync(_connectCts.Token); Stage(0.10, "Читаю настройки и шаблон");
                 paths.EnsureTemplate();
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
+                var completed = RegionLocked.Complete(doc.Payload, out var regionNote); if (regionNote.Length > 0) { doc = doc with { Payload = completed }; Log?.Invoke(new SessionEvent(DateTime.Now, "log", regionNote)); }
                 var bundle = new CoreBundle(paths.CoreDirectory);
                 var node = PlanNode.From(server.ToImported(), server.Id);
                 if (Masking is { } masking)
@@ -683,6 +684,15 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         Current = server; return true;
     }
 
+    /// A server that went silent in the running session is not dialled any more (see `ConnectionSession.PauseServerDialsAsync`); false = this connection has nothing to pause.
+    public bool ServerDialsPaused => _session?.ServerDialsPaused ?? false;
+    public bool CanPauseServerDials => _session?.CanPauseServerDials ?? false;
+    public Task<bool> PauseServerDialsAsync() => _session?.PauseServerDialsAsync() ?? Task.FromResult(false);
+    public Task<bool> ResumeServerDialsAsync(CancellationToken ct) => _session?.ResumeServerDialsAsync(ct) ?? Task.FromResult(false);
+    /// Where a check of the server itself ends (`ConnectionSession.CheckServerAsync`); not done under the WARP entry, whose point is that the server is never touched from here.
+    public Task<Kvn.Outage.ServerCheck> CheckServerAsync(TimeSpan timeout, CancellationToken ct) => _hop is not null || _session is null ? Task.FromResult(Kvn.Outage.ServerCheck.NotPossible) : _session.CheckServerAsync(timeout, ct);
+    /// The number of the current connection attempt (a report about the running line names it).
+    public int AttemptNumber => _attemptNumber;
     /// One real request through the running tunnel (the "ping" of the connected server).
     public Task<TimeSpan> ProbeAsync(CancellationToken ct = default, TimeSpan? timeout = null) => (_session ?? throw new InvalidOperationException("Не подключено")).ProbeAsync(timeout: timeout, ct: ct);
 

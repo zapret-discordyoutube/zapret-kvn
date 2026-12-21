@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Kvn.Masking\Kvn.Masking.csproj" />
     <ProjectReference Include="..\Kvn.Slots\Kvn.Slots.csproj" />
     <ProjectReference Include="..\Kvn.Swap\Kvn.Swap.csproj" />
+    <ProjectReference Include="..\Kvn.Outage\Kvn.Outage.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Editor\winws2-options.json" LogicalName="winws2-options.json" />

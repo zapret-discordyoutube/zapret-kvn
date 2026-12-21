@@ -1,3 +1,4 @@
+using Kvn.Outage;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 namespace Kvn.Cores;
@@ -151,7 +152,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public async Task StartAsync(JsonObject plan, CancellationToken ct = default)
     {
         if (State is not (SessionState.Idle or SessionState.Failed)) throw new InvalidOperationException("Сессия уже запущена");
-        State = SessionState.Starting; _job = new JobObject(); _cores.Clear(); CollectSecrets(plan, _redactor);
+        State = SessionState.Starting; _plan = plan; ServerDialsPaused = false; _job = new JobObject(); _cores.Clear(); CollectSecrets(plan, _redactor);
         try
         {
             var outcome = plan["outcome"]?.ToString();
@@ -220,6 +221,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         if (relays.Count < 2) { Emit("warn", "[core-switch] fallback: the relay generations are unavailable"); return false; }
         var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, outboundTag, ct);
         if (!ok) { Emit("warn", $"[core-switch] xray control plane rejected {outboundTag}: {output}"); return false; }
+        ServerDialsPaused = false;   // the pin of the pause is gone: the balancer points to a real server again
         var next = relays.First(r => r != now);
         try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0); }
         catch (SessionException e)
@@ -393,7 +395,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 Emit("log", $"[naive][stage=resolve] адрес сервера из доверенного DNS ({pin.Source}), {(pin.IsV6 ? "IPv6" : "IPv4")}");
                 if (NaiveDialRace && _naiveRelayDirect && NaiveRelay.ServerPort(config) is { } serverPort)
                 {
-                    relay = StartNaiveRelay(pin.Address, serverPort, ct);
+                    relay = StartNaiveRelay(pin.Address, serverPort, ct); _relayNow = relay; _relayRoute = (pin.Host, pin.Address, serverPort, relay.Port); ServerDialsPaused = false;
                     config["host-resolver-rules"] = $"MAP {pin.Host} 127.0.0.1:{relay.Port}";
                 }
             }
@@ -439,11 +441,89 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     sealed record RunningRelay(ManagedProcess Process, int Port, Task Ready);
 
+    // ---- a server that went silent in a running session is left alone (owner 2026-12-22: «программа должна не спамить») ----
+    // Every program goes on asking, and each request became a new connection to the dead server: ~1200 handshakes a minute on the owner's PC, for as long as the line stayed. While the dials are paused nothing reaches the server
+    // and the programs get their failure on this PC; only `CheckServerAsync` looks at the server now and then. NaiveProxy: its loopback relay is stopped. Xray (VLESS, VMess, Trojan): the balancer is pinned to a tag that does
+    // not exist, which the core refuses at once without dialling. The other cores have no such storm: Hysteria and AWG keep one connection of their own and pace its retries themselves.
+    const string PausedTag = XrayControl.OutboundPrefix + "paused";
+    JsonObject? _plan; (string Host, string Address, int ServerPort, int Port)? _relayRoute; RunningRelay? _relayNow; readonly SemaphoreSlim _relayGate = new(1, 1); TaskCompletionSource _coresChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    JsonObject? XrayOutboundNow() => _plan?["xray_sidecar"]?["config"]?["outbounds"] is JsonArray all && _plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } tag ? all.OfType<JsonObject>().FirstOrDefault(o => o["tag"]?.ToString() == tag) : null;
+    int XrayApiPort => !SingleNodeXray && _plan?["outcome"]?.ToString() == "hybrid_xray_sidecar" ? _plan["xray_sidecar"]?["api_port"]?.GetValue<int>() ?? 0 : 0;
+    /// Whether this session's new connections to the server can be held back.
+    public bool CanPauseServerDials => State == SessionState.Connected && (_relayRoute is not null || XrayApiPort > 0);
+    public bool ServerDialsPaused { get; private set; }
+    void CoresChanged() => Interlocked.Exchange(ref _coresChanged, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+
+    public async Task<bool> PauseServerDialsAsync()
+    {
+        await _relayGate.WaitAsync();
+        try
+        {
+            if (!CanPauseServerDials || ServerDialsPaused) return false;
+            if (_relayRoute is not null)
+            {
+                if (_relayNow is not { } relay) return false;
+                ServerDialsPaused = true; _relayNow = null; await Discard(relay.Process); CoresChanged();   // out of the watched list first, then killed: the end of the relay is not the end of the session
+            }
+            else
+            {
+                var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, XrayApiPort, XrayControl.BalancerTag, PausedTag);
+                if (!ok) { Emit("warn", $"[xray][stage=paused] ядро не приняло паузу: {output}"); return false; }
+                ServerDialsPaused = true;
+            }
+            Emit("log", $"[{(_relayRoute is not null ? "naive" : "xray")}][stage=paused] сервер молчит: новые подключения к нему остановлены, дальше только редкая проверка"); return true;
+        }
+        finally { _relayGate.Release(); }
+    }
+
+    public async Task<bool> ResumeServerDialsAsync(CancellationToken ct)
+    {
+        await _relayGate.WaitAsync(ct);
+        try
+        {
+            if (!ServerDialsPaused || !CanPauseServerDials) return false;
+            if (_relayRoute is not { } route)
+            {
+                var tag = _plan?["selected_outbound_tag"]?.ToString() ?? ""; if (tag.Length == 0) return false;
+                var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, XrayApiPort, XrayControl.BalancerTag, tag, ct);
+                if (!ok) { Emit("warn", $"[xray][stage=paused] ядро не сняло паузу: {output}"); return false; }
+                ServerDialsPaused = false; return true;
+            }
+            var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port);   // the same loopback port: naive keeps running and dials it again by itself
+            try { await relay.Ready; } catch { await Discard(relay.Process); throw; }
+            if (State != SessionState.Connected) { await Discard(relay.Process); return false; }
+            _relayNow = relay; ServerDialsPaused = false; CoresChanged(); return true;
+        }
+        finally { _relayGate.Release(); }
+    }
+
+    /// One TLS handshake with the server under its real name (a plain connect when the line has no TLS), past the cores: the only thing sent to a silent server. The certificate is the core's business; a finished handshake is an answer.
+    /// `NotPossible` = nothing to check this way (a UDP line, a core of its own kind).
+    public async Task<ServerCheck> CheckServerAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        string address; int port; string? tlsName; bool pastTun = false;
+        if (_relayRoute is { } route) (address, port, tlsName) = (route.Address, route.ServerPort, route.Host);
+        else
+        {
+            if (dns is null || XrayOutboundNow() is not { } outbound || Kvn.Runtime.XrayOutbound.TcpTarget(outbound) is not { } target) return ServerCheck.NotPossible;
+            try { address = (await dns.ResolveAsync(target.Host, ct: ct)).Addresses.OrderBy(a => a.Contains(':')).First(); } catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { return ServerCheck.NotPossible; }
+            (port, tlsName, pastTun) = (target.Port, target.TlsName, TunInterface is not null);   // the servers of Naive and Hysteria are excluded from the TUN, an Xray server is not: the check would go into the tunnel it checks
+        }
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeout); var stage = ServerCheck.NoConnection; var ip = System.Net.IPAddress.Parse(address);
+        try
+        {
+            using var tcp = new System.Net.Sockets.TcpClient(ip.AddressFamily); if (pastTun && !PhysicalUplink.Bind(tcp.Client, TunInterface!)) return ServerCheck.NotPossible;
+            await tcp.ConnectAsync(ip, port, cts.Token); if (tlsName is null) return ServerCheck.Answered; stage = ServerCheck.NoHandshake;
+            using var tls = new System.Net.Security.SslStream(tcp.GetStream(), false, (_, _, _, _) => true); await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions { TargetHost = tlsName }, cts.Token); return ServerCheck.Answered;
+        }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or System.Security.Authentication.AuthenticationException || e is OperationCanceledException && !ct.IsCancellationRequested) { return stage; }
+    }
+
     /// Starts the loopback relay of the bundle's sing-box towards the pinned server address; `Ready` completes when it listens. naive is launched
     /// meanwhile (the relay needs ~0.4 s on win10, about what naive needs to open its own listener), so the relay adds next to nothing to the start.
-    RunningRelay StartNaiveRelay(string address, int serverPort, CancellationToken ct)
+    RunningRelay StartNaiveRelay(string address, int serverPort, CancellationToken ct, int samePort = 0)
     {
-        int port = NaiveRelay.FreePort(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        int port = samePort > 0 ? samePort : NaiveRelay.FreePort(); var clock = System.Diagnostics.Stopwatch.StartNew();
         var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort));
         var relay = Launch("naive-relay", bundle.SingBox, "run", "--disable-color", "-c", cfg);
         async Task WaitReady()
@@ -663,9 +743,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// After the start: any core that exits ends the session at once (Python only noticed through the Qt process signals of each manager).
     async Task WatchAsync(CancellationToken ct)
     {
-        var any = await Task.WhenAny(_cores.Select(c => c.Exited.ContinueWith(_ => c, TaskScheduler.Default)));
-        if (ct.IsCancellationRequested || State != SessionState.Connected) return;
-        var dead = await any; State = SessionState.Failed; Emit("failed", $"{dead.Name} неожиданно завершился (код {dead.Exited.Result})");
+        ManagedProcess? dead = null;
+        while (dead is null)
+        {
+            var changed = _coresChanged.Task; ManagedProcess[] cores; lock (_cores) cores = _cores.ToArray();
+            await Task.WhenAny(cores.Select(c => (Task)c.Exited).Append(changed));
+            if (ct.IsCancellationRequested || State != SessionState.Connected) return;
+            lock (_cores) dead = cores.FirstOrDefault(c => c.Exited.IsCompleted && _cores.Contains(c));   // a relay the app itself stopped has left the list: the watch goes on with the others
+            if (dead is null && !changed.IsCompleted) await Task.WhenAny(changed, Task.Delay(200, CancellationToken.None));
+        }
+        State = SessionState.Failed; Emit("failed", $"{dead.Name} неожиданно завершился (код {dead.Exited.Result})");
     }
 
     async Task TearDownAsync()

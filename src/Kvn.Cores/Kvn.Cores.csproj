@@ -6,6 +6,7 @@
     <RootNamespace>Kvn.Cores</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Kvn.Outage\Kvn.Outage.csproj" />
     <ProjectReference Include="..\Kvn.Domain\Kvn.Domain.csproj" />
     <ProjectReference Include="..\Kvn.Import\Kvn.Import.csproj" />
     <ProjectReference Include="..\Kvn.Runtime\Kvn.Runtime.csproj" />

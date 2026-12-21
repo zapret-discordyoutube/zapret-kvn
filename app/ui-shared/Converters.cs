@@ -32,7 +32,7 @@ public sealed class VisConverter : ConverterBase
 }
 public sealed class StateBrushConverter : ConverterBase
 {
-    public override object Conv(object? v, object? p) => (v as string) switch { "on" => B.Green, "connecting" or "stopping" => B.Amber, _ => B.Grey };
+    public override object Conv(object? v, object? p) => (v as string) switch { "on" => B.Green, "silent" => B.Red, "connecting" or "stopping" => B.Amber, _ => B.Grey };
 }
 /// The favourite star: a soft golden gradient (light top, deeper gold below) when it is set, a faint gold outline colour when it is not.
 public sealed class StarBrushConverter : ConverterBase

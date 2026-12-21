@@ -39,6 +39,7 @@ public sealed class ConnectionScene : UserControl
     readonly Canvas _c = new() { Height = SceneH };
     readonly Stopwatch _clock = Stopwatch.StartNew();
     MainVM? _vm; string _state = "off"; double _lastS, _level, _phase, _burstAt = -10, _w, _lastDraw;
+    bool _silent;   // connected, but the server answers nothing: the scene of a connection without its «ПОДКЛЮЧЕНО»
     bool _hover, _pressed, _running, _loaded, _timerMode; Microsoft.UI.Dispatching.DispatcherQueueTimer? _calmTimer;
 
     // pieces
@@ -55,7 +56,7 @@ public sealed class ConnectionScene : UserControl
     /// Render runs only (`KVN_SHOT_IDLE_PHASE`, degrees): the loop is not started, the button is held at that point of the circle so a picture shows the lean (the render machine has no graphics card, where the loop is off by rule).
     static readonly bool ShotRun = Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE") == "run";   // «run»: the real loop runs although the machine has no graphics card (to see that it moves; the rule itself is AnimationPolicy.IdleLoops)
     static readonly double? ShotPhase = double.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sp) ? sp * Math.PI / 180 : null;
-    readonly SolidColorBrush _beadEdge = new(), _amber = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
+    readonly SolidColorBrush _beadEdge = new(), _amber = new(), _red = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
     int _lastDialOn = -1, _lastBtnOn = -1, _lastCells = -1, _lastBtnHead = -1; double _lastNeedle = -999, _lastNum = -1, _lastUp = -1; string _lastStateText = "";
     Point _l, _r; Color _inkC, _mutedC, _blueC, _iceC;
     // the wave (`WaveField`), the ripples of the pointer and of the connect, and one bead per live connection
@@ -110,12 +111,13 @@ public sealed class ConnectionScene : UserControl
             if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
             if (e.PropertyName is nameof(MainVM.DownValue) or nameof(MainVM.UpValue) && !_running && _state == "on") Kick();
         };
-        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _state = vm.StateKey; Kick();
+        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; Kick();
     }
     void SetServer(string name) => _capR.Text = string.IsNullOrWhiteSpace(name) ? "СЕРВЕР НЕ ВЫБРАН" : name.ToUpperInvariant();
     void SetFlag(string cc) { var img = Kvn.Ui.FlagImageConverter.For(cc); _flagImg.Source = img; _flagBox.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed; _srvGlyph.Visibility = img != null ? Visibility.Collapsed : Visibility.Visible; }
     void SetState(string s)
     {
+        bool silent = s == "silent"; if (silent) s = "on"; if (silent != _silent) { _silent = silent; Kick(); }
         if (s == _state) return;
         if (s == "on" && _state != "on") { _burstAt = _clock.Elapsed.TotalSeconds; AddRipple(_x0, 30, _burstAt); AddRipple(_w / 2, 16, _burstAt + 0.0); } else if (s != "on") _burstAt = -10;
         _state = s; Kick(); ApplyIdle();
@@ -128,7 +130,7 @@ public sealed class ConnectionScene : UserControl
         _inkC = Dark ? Color.FromArgb(255, 236, 231, 221) : Color.FromArgb(255, 27, 27, 27); _mutedC = Dark ? Color.FromArgb(255, 96, 98, 108) : Color.FromArgb(255, 160, 162, 170);
         _blueC = Dark ? Color.FromArgb(255, 91, 108, 255) : Color.FromArgb(255, 50, 70, 220); _iceC = Dark ? Color.FromArgb(255, 150, 170, 255) : Color.FromArgb(255, 70, 90, 235);
         _waveGlow.StrokeThickness = Dark ? 7 : 4; _beadEdge.Color = Dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 255, 255, 255); _amber.Color = Dark ? Color.FromArgb(255, 255, 176, 32) : Color.FromArgb(255, 214, 112, 0);   /* a bead is a different colour from both halves of the wave (white/ice on white/blue was invisible on a real run, 2026-12-01) */   // a thin ring in the colour of the card keeps a bead readable on the wave
-        _ink.Color = _inkC; _muted.Color = _mutedC; _blue.Color = _blueC; _ice.Color = _iceC; _faint.Color = Color.FromArgb(Dark ? (byte)70 : (byte)90, _inkC.R, _inkC.G, _inkC.B); _discFill.Color = Color.FromArgb(Dark ? (byte)120 : (byte)30, _inkC.R, _inkC.G, _inkC.B); _stroke.Color = Color.FromArgb(60, _inkC.R, _inkC.G, _inkC.B);
+        _red.Color = Dark ? Color.FromArgb(255, 255, 99, 97) : Color.FromArgb(255, 200, 40, 45); _ink.Color = _inkC; _muted.Color = _mutedC; _blue.Color = _blueC; _ice.Color = _iceC; _faint.Color = Color.FromArgb(Dark ? (byte)70 : (byte)90, _inkC.R, _inkC.G, _inkC.B); _discFill.Color = Color.FromArgb(Dark ? (byte)120 : (byte)30, _inkC.R, _inkC.G, _inkC.B); _stroke.Color = Color.FromArgb(60, _inkC.R, _inkC.G, _inkC.B);
     }
     void ResetCaches() { _lastDialOn = _lastBtnOn = _lastCells = _lastBtnHead = -1; _lastNeedle = _lastNum = _lastUp = -999; _lastStateText = ""; }
 
@@ -285,7 +287,7 @@ public sealed class ConnectionScene : UserControl
     void Frame(bool force)
     {
         if (_w < 50) return; Interlocked.Increment(ref FramesDrawn); double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now; double cx = _w / 2;
-        bool on = _state == "on", conn = _state is "connecting" or "stopping"; double down = on && _vm != null ? _vm.DownValue : 0, upv = on && _vm != null ? _vm.UpValue : 0;
+        bool on = _state == "on", conn = _state is "connecting" or "stopping", silent = on && _silent;   /* a silent server: this PC still lives, everything after the button is still and red */ double down = on && _vm != null ? _vm.DownValue : 0, upv = on && _vm != null ? _vm.UpValue : 0;
         double target = on ? Level(Math.Max(down, upv) * 125_000) : 0; _level += (target - _level) * Math.Min(1, dt * 3.0); if (Math.Abs(_level - target) < 0.002) _level = target;
         // the needle: the live level, eased (never a jump)
         double ang = Math.PI + _level * Math.PI, nx = cx + (DialR - 8) * Math.Cos(ang), ny = DialCy + (DialR - 8) * Math.Sin(ang); double key = Math.Round(_level * 600);
@@ -296,7 +298,7 @@ public sealed class ConnectionScene : UserControl
         // the button: its ticks show the level, or a travelling light while connecting
         int head = conn ? (int)(now * 80) % BtnTicks : -1, btnOn = conn ? -2 : (int)Math.Round(_level * BtnTicks);
         if (btnOn != _lastBtnOn || head != _lastBtnHead) { for (int i = 0; i < BtnTicks; i++) SetB(_btn[i], conn ? (((i - head + BtnTicks) % BtnTicks) < 14 ? _blue : _muted) : (i < btnOn && _level > 0.004 ? _blue : _muted)); _lastBtnOn = btnOn; _lastBtnHead = head; }
-        SetB(_ring, on || conn ? _blue : _ink); _ring.StrokeThickness = _hover || _pressed ? 3.4 : 2.5; SetO(_disc, _hover ? 1 : 0.8);
+        SetB(_ring, silent ? _red : on || conn ? _blue : _ink); _ring.StrokeThickness = _hover || _pressed ? 3.4 : 2.5; SetO(_disc, _hover ? 1 : 0.8);
         // the wave: ragged before the button, clean after it; the pointer and the connect add ripples; one bead per live connection rides it
         double x0 = _x0, x1 = _x1;
         if (x1 - x0 > 50)
@@ -304,17 +306,17 @@ public sealed class ConnectionScene : UserControl
             _wavePhase += dt * (on ? 1.2 + 6.0 * _level : conn ? 3.0 : 0.6); _ripples.RemoveAll(r => now - r.At > WaveField.RippleLife); _hoverAmp *= Math.Exp(-dt * 3.2); if (_hoverAmp < 0.02) _hoverAmp = 0;
             double hAmp = _inBand ? Math.Max(_hoverAmp, 3.5) : _hoverAmp, hoverX = hAmp > 0 ? _bandX : double.NaN, lvl = on ? _level : 0;
             var raw = _ptsRaw; var lockp = _ptsLock; var glowp = _ptsGlow; raw.Clear(); lockp.Clear(); bool glowOn = on && _level > 0.12; if (glowOn || _glowFilled) glowp.Clear(); _glowFilled = glowOn; int cut = (int)Math.Round((cx - x0) / (x1 - x0) * WavePts);
-            for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { lockp.Add(pt); if (glowOn) glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
+            for (int i = 0; i <= WavePts; i++) { double x = x0 + (x1 - x0) * i / WavePts; var pt = new Point(x, LineY + WaveField.Y(x, x0, x1, cx, lvl, _wavePhase, now, _ripples, hoverX, hAmp)); if (i <= cut) raw.Add(pt); if (i >= cut) { if (silent) pt = new Point(x, LineY); lockp.Add(pt); if (glowOn) glowp.Add(pt); } }   // a collection has one owner: the glow gets its own copy
             /* the glow of a calm wave is invisible: its points are not filled */
-            SetF(_gate, on || conn ? _blue : _muted); SetB(_waveRaw, on ? _ink : _muted); SetB(_waveLock, on || conn ? _ice : _muted); SetO(_waveGlow, on ? (0.18 + 0.4 * _level) * (Dark ? 1 : 0.4) : 0);   // on a light background the same glow is a fat tube: thinner and fainter
+            SetF(_gate, silent ? _red : on || conn ? _blue : _muted); SetB(_waveRaw, on ? _ink : _muted); SetB(_waveLock, silent ? _red : on || conn ? _ice : _muted); SetO(_waveGlow, on && !silent ? (0.18 + 0.4 * _level) * (Dark ? 1 : 0.4) : 0);   // on a light background the same glow is a fat tube: thinner and fainter
             Beads(now, dt, cx, on);
         }
         double bp = (now - _burstAt) / BurstS;
         // texts
-        string st = on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? "ЖДУ СЕТЬ…" : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
+        if (!ReferenceEquals(_stateText.Foreground, silent ? _red : _muted)) _stateText.Foreground = silent ? _red : _muted; string st = silent ? "СЕРВЕР НЕ ОТВЕЧАЕТ" : on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? "ЖДУ СЕТЬ…" : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
         if (Math.Abs(down - _lastNum) > 0.04 || (!on && _lastNum != -2)) { _lastNum = on ? down : -2; SetText(_num, on ? $"{down:0.0}" : "—"); double w = on ? 24 + _num.Text.Length * 31 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
         if (Math.Abs(upv - _lastUp) > 0.04 || (!on && _lastUp != -2)) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{upv:0.0} ↑" : ""); }
-        SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, on || conn ? _blue : _muted);
+        SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, silent ? _red : on || conn ? _blue : _muted);
         var iconBrush = _ink; if (_iconArc.Stroke != iconBrush) { _iconArc.Stroke = iconBrush; _iconLine.Stroke = iconBrush; }
         if (!force && _state is "off" or "waiting" && bp > 1 && !_hover && !_pressed && !_inBand && _hoverAmp < 0.05 && _ripples.Count == 0 && _level < 0.002) Stop();
     }

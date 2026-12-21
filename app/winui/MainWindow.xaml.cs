@@ -68,13 +68,14 @@ public sealed partial class MainWindow : Window
         _tray.Open += () => DispatcherQueue.TryEnqueue(ToggleFromTray);   // a left click on the icon: hide a window that is shown, bring back one that is hidden or minimized (owner 2026-12-02)
         Kvn.Ui.TrayMenuWindow? trayMenu = null;
         _tray.RightClick += pt => DispatcherQueue.TryEnqueue(() => { trayMenu ??= new Kvn.Ui.TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
-        _tray.Toggle += () => DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null));
         if (Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST") == "1")
-        {   /* proof for the toggle on a real window (tools/win10_tray_toggle.ps1): the same handler the tray calls, four times, the real visibility after each */
+        {   /* proof for the toggle on a real window (tools/win10_tray_toggle.ps1): the icon is really held by Explorer, and its own message (what Explorer sends for a click) goes four times to the tray window; the real visibility after each */
             _ = Task.Run(async () =>
             {
                 await Task.Delay(9000); var log = Path.Combine(Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST_LOG") ?? Path.GetTempPath(), "tray-toggle.log");
-                for (int i = 1; i <= 4; i++) { var tcs = new TaskCompletionSource<string>(); DispatcherQueue.TryEnqueue(() => { ToggleFromTray(); tcs.SetResult(AppWindow.IsVisible ? "visible" : "hidden"); }); File.AppendAllText(log, $"click {i}: {await tcs.Task}\n"); await Task.Delay(1500); }
+                File.AppendAllText(log, $"icon held by Explorer: {_tray.IsPresent}\n");
+                for (int i = 1; i <= 4; i++) { _tray.PressForTest(); await Task.Delay(1500); var tcs = new TaskCompletionSource<string>(); DispatcherQueue.TryEnqueue(() => tcs.SetResult(AppWindow.IsVisible ? "visible" : "hidden")); File.AppendAllText(log, $"click {i}: {await tcs.Task}\n"); }
+                var menu = new TaskCompletionSource<bool>(); _tray.RightClick += _ => menu.TrySetResult(true); _tray.PressForTest(right: true); File.AppendAllText(log, $"right button heard: {await Task.WhenAny(menu.Task, Task.Delay(3000)) == menu.Task}\n"); await Task.Delay(1000);
                 DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
             });
         }
@@ -122,7 +123,6 @@ public sealed partial class MainWindow : Window
                 for (int i = 0; i < reconnects; i++) { await Task.Delay(12000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); await Task.Delay(4000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
             });
         }
-        _tray.Exit += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
         SetupToasts(); 
@@ -326,7 +326,7 @@ public sealed partial class MainWindow : Window
     /// The status line of the title bar: the colour of the state (grey off, amber connecting, green on), a dot that pulses while it works, a short pop when the state changes. A click on it starts or stops the VPN.
     void UpdateStatus()
     {
-        var on = _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
+        var silent = _vm.StateKey == "silent"; var on = silent || _vm.StateKey == "on"; var busy = _vm.IsBusy; var c = silent ? Windows.UI.Color.FromArgb(255, 229, 72, 77) : on ? Windows.UI.Color.FromArgb(255, 46, 194, 126) : busy ? Windows.UI.Color.FromArgb(255, 245, 166, 35) : Windows.UI.Color.FromArgb(255, 142, 142, 147);
         StatusText.Text = _vm.StateText; ToolTipService.SetToolTip(StatusBtn, on || busy ? "Нажмите, чтобы отключиться" : "Нажмите, чтобы подключиться");
         if (_dotBrush == null)
         {
@@ -334,7 +334,7 @@ public sealed partial class MainWindow : Window
             StatusDot.Fill = _dotBrush; StatusChip.Background = _chipBrush; StatusChip.RenderTransform = new ScaleTransform();
         }
         else { Anim.ColorToArgb(_dotBrush, 255, c.R, c.G, c.B); Anim.ColorToArgb(_chipBrush, 40, c.R, c.G, c.B); }
-        var key = on ? "on" : busy ? "busy" : "off";
+        var key = silent ? "silent" : on ? "on" : busy ? "busy" : "off";
         if (key == _chipState) return;
         bool first = _chipState.Length == 0; _chipState = key;
         if (key != "busy") Anim.Stop(StatusDot, "Opacity", 1); else Anim.Run(StatusDot, "Opacity", 1, 0.3, 600, loop: true, reverse: true);   // only a connection in progress pulses: an endless animation keeps the window drawing at the screen's refresh rate for as long as the VPN is up
@@ -624,7 +624,11 @@ public sealed partial class MainWindow : Window
                 for (int k = 0; k < 14; k++) { if (down >= 6 && _vm.Flows.Count == 0) _vm.ShowRecordedFlowsForRender(Environment.GetEnvironmentVariable("KVN_SHOT_FLOWS")); _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the recorded connections are put back whenever a reconnect cleared them   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
                 await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
             }
-            return;
+            // the server stopped answering under this connection (owner 2026-12-22): the header, the scene, the hint, the notice and the tray popup
+            _vm.PreviewSilent(true); for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(0, 0); await Task.Delay(220); }
+            await Save(Path.Combine(dir, $"{theme}-scene-5-silent.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"5-silent: key={_vm.StateKey} text={_vm.StateText}\n");
+            { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-scene-5-silent-tray.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
+            _vm.Shutdown(); EndProcess();   // as the app itself ends: Environment.Exit on the window thread fails fast inside CoreMessaging.dll
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_README") == "1")
         {   /* the pictures of the public README: the real app and a real tunnel with real traffic, but every server is shown under a placeholder name and address (MainVM.AnonymiseForRender) */
@@ -726,7 +730,7 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); }   // the side menu folded to its icons (owner 2026-12-21) _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); }   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
