@@ -37,7 +37,7 @@
         <ItemsControl ItemsSource="{Binding Programs.Items}">
           <ItemsControl.ItemTemplate><DataTemplate>
             <StackPanel>
-              <Button Command="{Binding ToggleCmd}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,8" CornerRadius="8">
+              <Button AutomationProperties.Name="{Binding Title}" Command="{Binding ToggleCmd}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,8" CornerRadius="8">
                 <Grid ColumnSpacing="12">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*" MinWidth="150"/><ColumnDefinition Width="124"/><ColumnDefinition Width="110"/><ColumnDefinition Width="146"/><ColumnDefinition Width="80"/><ColumnDefinition Width="80"/><ColumnDefinition Width="84"/><ColumnDefinition Width="16"/></Grid.ColumnDefinitions>
                   <Grid Width="36" Height="36">
@@ -86,9 +86,9 @@
                   </ItemsControl>
                   <Grid Margin="0,6,0,0" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Path}" Style="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Command="{Binding RevealCmd}" Visibility="{Binding HasPath, Converter={StaticResource Vis}}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="12" /><TextBlock Text="Показать файл" FontSize="12"/></StackPanel></Button>
-                    <Button Grid.Column="2" Command="{Binding VpnCmd}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72E;" FontSize="12" /><TextBlock Text="Всегда через VPN" FontSize="12"/></StackPanel></Button>
-                    <Button Grid.Column="3" Command="{Binding DirectCmd}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE968;" FontSize="12" /><TextBlock Text="Всегда напрямую" FontSize="12"/></StackPanel></Button>
+                    <Button AutomationProperties.Name="Показать файл" Grid.Column="1" Command="{Binding RevealCmd}" Visibility="{Binding HasPath, Converter={StaticResource Vis}}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE838;" FontSize="12" /><TextBlock Text="Показать файл" FontSize="12"/></StackPanel></Button>
+                    <Button AutomationProperties.Name="Всегда через VPN" Grid.Column="2" Command="{Binding VpnCmd}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72E;" FontSize="12" /><TextBlock Text="Всегда через VPN" FontSize="12"/></StackPanel></Button>
+                    <Button AutomationProperties.Name="Всегда напрямую" Grid.Column="3" Command="{Binding DirectCmd}" Padding="10,4" CornerRadius="6"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE968;" FontSize="12" /><TextBlock Text="Всегда напрямую" FontSize="12"/></StackPanel></Button>
                   </Grid>
                 </StackPanel>
               </Border>

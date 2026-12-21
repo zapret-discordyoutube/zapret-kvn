@@ -16,7 +16,7 @@
         <Button Style="{StaticResource GhostButton}" Command="{Binding SpeedAllCmd}" Padding="10,0" Height="34" ToolTipService.ToolTip="Измерить скорость серверов (Ctrl+T)"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E945" Size="14"/><TextBlock Text="{Binding SpeedAllText}"/></StackPanel></Button>
         <Rectangle Width="1" Height="20" Fill="#33808080" Margin="4,0"/>
         <Button Style="{StaticResource PrimaryButton}" Command="{Binding AddServerCmd}" Padding="14,0" Height="34"><StackPanel Orientation="Horizontal"><Icon Glyph="E710" Size="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Добавить"/></StackPanel></Button>
-        <Button x:Name="MoreBtn" Style="{StaticResource GhostButton}"><Icon Glyph="E712" Size="16"/></Button>
+        <Button x:Name="MoreBtn" Style="{StaticResource GhostButton}" AutomationProperties.Name="Ещё" ToolTipService.ToolTip="Ещё"><Icon Glyph="E712" Size="16"/></Button>
       </StackPanel>
       <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -98,7 +98,7 @@
               <Border CornerRadius="6" Margin="0,1" Background="#1E808080" Visibility="{XVisT NotHeader}" IsHitTestVisible="False"/>
               <Grid Visibility="{XVisT IsHeader}" Margin="8,0"><Grid Margin="{XBrushT IndentConv Depth}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <Button Command="{XT ToggleCmd}" Background="Transparent" BorderThickness="0" Padding="2,4"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{XB Chevron}" FontSize="12"/></Button>
+                <Button Command="{XT ToggleCmd}" Background="Transparent" BorderThickness="0" Padding="2,4" AutomationProperties.Name="Свернуть или развернуть группу"><TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="{XB Chevron}" FontSize="12"/></Button>
                 <TextBlock Grid.Column="1" Text="{XT Title}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
                 <Border Grid.Column="2" Style="{StaticResource Pill}" VerticalAlignment="Center"><TextBlock Text="{XT Count}" Style="{StaticResource Muted}"/></Border>
               </Grid></Grid>

@@ -21,7 +21,7 @@ public sealed class RealPackagesFactAttribute : FactAttribute
 sealed class RangeServer : IDisposable
 {
     readonly TcpListener _listener = new(IPAddress.Loopback, 0); readonly string _file; readonly CancellationTokenSource _cts = new(); readonly Task _loop;
-    public long CutFirstAfter = -1, FlipAt = -1; public int Requests; public long BytesSent; int _served; readonly List<string> _ranges = new();
+    public long CutFirstAfter = -1, FlipAt = -1; public int SilentRequests; public int Requests; public long BytesSent; int _served; readonly List<string> _ranges = new();
     public IReadOnlyList<string> Ranges { get { lock (_ranges) return _ranges.ToList(); } }
     public RangeServer(string file) { _file = file; _listener.Start(); _loop = Task.Run(Loop); }
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/pack";
@@ -34,18 +34,18 @@ sealed class RangeServer : IDisposable
             while (!head.ToString().EndsWith("\r\n\r\n")) { if (await stream.ReadAsync(one) == 0) return; head.Append((char)one[0]); }
             Interlocked.Increment(ref Requests); long total = new FileInfo(_file).Length, from = 0, to = total - 1; bool ranged = false;
             foreach (var line in head.ToString().Split("\r\n")) if (line.StartsWith("Range: bytes=", StringComparison.OrdinalIgnoreCase)) { var r = line[13..].Split('-'); from = long.Parse(r[0]); to = Math.Min(total - 1, long.Parse(r[1])); ranged = true; lock (_ranges) _ranges.Add($"{from}-{to}"); }
-            bool cut = Interlocked.Increment(ref _served) == 1 && CutFirstAfter >= 0;
+            int number = Interlocked.Increment(ref _served); bool cut = (number == 1 || number <= SilentRequests) && CutFirstAfter >= 0;
             var header = $"HTTP/1.1 {(ranged ? "206 Partial Content" : "200 OK")}\r\nContent-Length: {to - from + 1}\r\n{(ranged ? $"Content-Range: bytes {from}-{to}/{total}\r\n" : "")}Connection: close\r\n\r\n"; await stream.WriteAsync(Encoding.ASCII.GetBytes(header));
             await using var f = new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.Read); f.Seek(from, SeekOrigin.Begin); var buf = new byte[64 * 1024]; long left = to - from + 1, sent = 0;
             while (left > 0)
             {
                 int n = await f.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left))); if (n == 0) break;
                 if (FlipAt >= from + sent && FlipAt < from + sent + n) buf[FlipAt - from - sent] ^= 0x5A;   // only inside the chunk that holds the byte
-                if (cut && sent + n > CutFirstAfter) { await stream.WriteAsync(buf.AsMemory(0, (int)Math.Max(0, CutFirstAfter - sent))); return; }
+                if (cut && sent + n > CutFirstAfter) { await stream.WriteAsync(buf.AsMemory(0, (int)Math.Max(0, CutFirstAfter - sent))); if (number <= SilentRequests) await stream.ReadAsync(one, _cts.Token); return; }   // silent: the connection stays open and brings nothing more
                 await stream.WriteAsync(buf.AsMemory(0, n)); left -= n; sent += n; Interlocked.Add(ref BytesSent, n);
             }
         }
-        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
     }
     public void Dispose() { _cts.Cancel(); _listener.Stop(); }
 }
@@ -124,6 +124,25 @@ public class UpdaterTests : IDisposable
         }
         await done.Task; StagedExactly(stage, plan);
         Assert.True(worst < 250, $"the window thread did not answer for {worst:0} ms while the update was staged");
+    }
+
+    /// The owner's PC, 2026-12-21: the VPN route stopped in the middle of the pack and the staging waited for it for ever. A route that keeps the connection open and says nothing must cost its limit once, not an evening.
+    [RealPackagesFact]
+    public async Task A_download_that_goes_silent_is_asked_again_and_a_route_that_stays_silent_is_given_up()
+    {
+        var (dir, manifest) = Release.Value; var plan = UpdatePlan.Make(manifest, Files(RealPackagesFactAttribute.Old)); var packFile = Path.Combine(dir, manifest.Pack!.Name); long part = Math.Max(1, plan.Fetch.Min(f => f.ZSize) / 2);
+        using (var once = new RangeServer(packFile) { CutFirstAfter = part, SilentRequests = 1 })
+        {
+            var stage = Path.Combine(_work, "stage-silent"); var clock = System.Diagnostics.Stopwatch.StartNew();
+            await new PackFetcher(new HttpClient { Timeout = TimeSpan.FromMinutes(30) }) { StallLimit = TimeSpan.FromSeconds(2) }.StageAsync(plan, manifest, once.Url, RealPackagesFactAttribute.Old, stage);
+            StagedExactly(stage, plan); Assert.True(once.Requests > 1, "the silence should have cost a second request"); Assert.True(clock.Elapsed > TimeSpan.FromSeconds(1.9));
+        }
+        using (var dead = new RangeServer(packFile) { CutFirstAfter = 1, SilentRequests = int.MaxValue })
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await Assert.ThrowsAsync<IOException>(() => new PackFetcher(new HttpClient { Timeout = TimeSpan.FromMinutes(30) }) { StallLimit = TimeSpan.FromSeconds(1) }.StageAsync(plan, manifest, dead.Url, RealPackagesFactAttribute.Old, Path.Combine(_work, "stage-dead")));   // an IOException: the ladder of routes takes the next one
+            Assert.Equal(PackFetcher.Retries, dead.Requests); Assert.True(clock.Elapsed < TimeSpan.FromMinutes(1), $"gave up only after {clock.Elapsed}");
+        }
     }
 
     [RealPackagesFact]

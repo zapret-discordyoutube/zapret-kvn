@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Kvn.Cores;
+using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Services;
 using Xunit;
@@ -695,6 +696,36 @@ public class PingTests
         }
         finally { await session.StopAsync(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "relay: " + string.Join(" | ", report.Select(r => r.Length > 160 ? r[..160] : r).Select(r => r.Replace('\n', ' ').Replace('\r', ' '))) + Environment.NewLine); }
         await Task.Delay(700); Assert.Equal(0, new[] { "xray-speedtest", "hysteria-speedtest", "sing-box-speedtest", "sing-box-relay", "naive-speedtest" }.SelectMany(System.Diagnostics.Process.GetProcessesByName).Count());   // no temporary core and no relay outlives its measurement
+    }
+
+    /// The owner's PC 2026-12-21: 185 of 230 pings «не ответил через туннель» while connected through NaiveProxy. Were the (free) servers dead, or does the chained path lose live ones? Every server of the real subscription is asked twice, directly and through a
+    /// REAL NaiveProxy connection: a server that answers directly must answer through the tunnel too. The counts go to the timings log.
+    [RealNaiveFact]
+    public async Task Servers_that_answer_directly_answer_through_a_NaiveProxy_connection_too()
+    {
+        var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _); var naive = PlanNode.From(LinkParser.ParseSingle(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()), "naive");
+        var targets = lib.State.Servers.Where(s => s.Scheme == "vless").Take(40).Select(s => PlanNode.From(s.ToImported(), s.Id)).ToList(); Assert.NotEmpty(targets);
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-nv-" + Guid.NewGuid().ToString("N")[..8]);
+        var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); var plan = RuntimePlanner.PlanProxy(doc, naive, new SystemPlanEnvironment(bundle, work), "default.json");
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(8)); await session.StartAsync(plan, cts.Token);
+        var report = new List<string>(); int direct = 0, both = 0, onlyTunnel = 0;
+        try
+        {
+            using var lanes = new SemaphoreSlim(4);
+            await Task.WhenAll(targets.Select(async (t, n) =>
+            {
+                await lanes.WaitAsync(cts.Token);
+                try
+                {
+                    var d = await probe.ProbeNodeAsync(t, ct: cts.Token); var v = await probe.ProbeNodeAsync(t, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort);
+                    if (d.State == ProbeResult.Ok && v.State != ProbeResult.Ok) v = await probe.ProbeNodeAsync(t, ct: cts.Token, viaPort: session.HttpPort, viaSocksPort: session.SocksPort);   // one lost packet is not a broken path
+                    lock (report) { if (d.State == ProbeResult.Ok) { direct++; if (v.State == ProbeResult.Ok) both++; else report.Add($"#{n} direct {d.PingMs} ms, tunnel: {v.Reason}"); } else if (v.State == ProbeResult.Ok) onlyTunnel++; }
+                }
+                finally { lanes.Release(); }
+            }));
+        }
+        finally { await session.StopAsync(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"through naive: {targets.Count} asked, {direct} answered directly, {both} of them through the tunnel, {onlyTunnel} only through the tunnel | " + string.Join(" | ", report.Select(r => r.Length > 200 ? r[..200] : r)).Replace('\n', ' ').Replace('\r', ' ') + Environment.NewLine); }
+        Assert.True(direct > 0, "no server of the subscription answered directly"); Assert.True(both >= direct * 0.9, $"{both} of {direct} servers that answer directly answered through the tunnel: " + string.Join("; ", report));
     }
 
     /// Owner 2026-12-02: "let's speed up pings ... if inside the tunnel, delays don't need to be added". A REAL tunnel is up and a whole pass of the real subscription is checked from inside it: the pause (30 s here) is never taken, several checks run side by side,

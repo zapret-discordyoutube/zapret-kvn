@@ -72,6 +72,10 @@ SELECTOR_SWITCH_PATCH = "selector-switch-dials.patch"
 # socket at +1 s and +2.5 s inside the same 5 s connect timeout, the first to connect wins (the same code as Android 0044).
 # It covers every server dial of sing-box, Xray's too (Xray dials through the protect relay of sing-box).
 DIAL_RACE_PATCH = "dial-race.patch"
+# 2026-12-22 (owner: a dead server must not be dialled by every request of every program): the app holds the `proxy`
+# selector while the chosen server is silent, new connections are refused at once (the same code as Android 0045, plus
+# PUT /proxies/{name}/hold of the Clash API, which is how the Windows app reaches it).
+SELECTOR_HOLD_PATCH = "selector-hold.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -221,6 +225,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     dial_race_patch = manifest.parent / DIAL_RACE_PATCH
     apply_exact_patch(source, dial_race_patch, what="гонка TCP-подключения", port_hint=(
         f"перенесите патч {dial_race_patch.name} на новую версию sing-box"))
+    selector_hold_patch = manifest.parent / SELECTOR_HOLD_PATCH
+    apply_exact_patch(source, selector_hold_patch, what="пауза selector", port_hint=(
+        f"перенесите патч {selector_hold_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -249,6 +256,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     # the naive-helper case runs only with NAIVE_EXECUTABLE and a real key, by hand).
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', '.', '-run', '^TestSwitchReleases',
                     '-count=1'], cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
+    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', '.', './experimental/clashapi',
+                    '-run', 'Held|Hold|TestChoice', '-count=1'],
+                   cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     for tags_variant in ("", "with_low_memory"):
         subprocess.run([go, "test", "-mod=readonly", "-tags", tags_variant,
                         "github.com/sagernet/sing/common/network", "-run", "^TestZapret", "-count=1"],
@@ -282,7 +292,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "warp_extra_edges_patch_sha256": sha256(extra_edges_patch),
                   "warp_scan_patch_sha256": sha256(scan_patch),
                   "selector_switch_patch_sha256": sha256(selector_patch),
-                  "dial_race_patch_sha256": sha256(dial_race_patch)}
+                  "dial_race_patch_sha256": sha256(dial_race_patch),
+                  "selector_hold_patch_sha256": sha256(selector_hold_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

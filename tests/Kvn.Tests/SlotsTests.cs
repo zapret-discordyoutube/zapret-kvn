@@ -16,6 +16,18 @@ public class SlotsTests
     static Func<SlotNode, IReadOnlySet<string>> Keys(JsonObject map) => n => { var set = new HashSet<string>(SlotAssigner.DefaultHostKeys(n)); if (map[n.Id] is JsonArray extra) foreach (var k in extra) set.Add(k!.ToString()); return set; };
     static Dictionary<string, HashSet<string>> Failed(JsonObject f) => f.ToDictionary(kv => kv.Key, kv => Strings(kv.Value).ToHashSet());
 
+    /// The diagnostics tell "only the selected sites" from "through the VPN" and a service on its own server from one that is off, and carry no name the person wrote (report of 2026-12-22).
+    [Fact]
+    public void The_routing_facts_of_the_real_template_tell_the_modes_apart_and_carry_no_names()
+    {
+        var template = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "template.json")))!;
+        var facts = RoutingFacts.Of(template); Assert.Equal(template["route"]!["final"]!.ToString(), facts["final"]!.ToString()); Assert.Equal(((JsonArray)template["route"]!["rules"]!).Count, ((JsonObject)facts["rules"]!).Sum(kv => kv.Value!.GetValue<int>()));
+        var own = RoutingFacts.Of(SlotConfig.Apply(template, new[] { "youtube" })); Assert.Equal("own", own["services"]!["youtube"]!.ToString());
+        var selected = (JsonObject)template.DeepClone(); selected["route"]!["final"] = "direct"; Assert.Equal("direct", RoutingFacts.Of(selected)["final"]!.ToString());
+        ((JsonArray)selected["route"]!["rules"]!).Add(new JsonObject { ["process_name"] = new JsonArray("chrome.exe"), ["outbound"] = "proxy" }); var program = RoutingFacts.Of(selected);
+        Assert.True(((JsonObject)program["program_rules"]!)["proxy"]!.GetValue<int>() >= 1); Assert.DoesNotContain("chrome", program.ToJsonString());
+    }
+
     [Fact]
     public void The_catalog_equals_Python()
     {

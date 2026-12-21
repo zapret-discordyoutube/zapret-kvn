@@ -1,0 +1,329 @@
+diff --git a/experimental/clashapi/proxies.go b/experimental/clashapi/proxies.go
+index aff3a3632be6f1ba2b98026f2316b47d0040db6b..8ea2dacfed309c127820ff552f17a15a60e0226c 100644
+--- a/experimental/clashapi/proxies.go
++++ b/experimental/clashapi/proxies.go
+@@ -30,10 +30,35 @@ func proxyRouter(server *Server, router adapter.Router) http.Handler {
+ 		r.Get("/", getProxy(server))
+ 		r.Get("/delay", getProxyDelay(server))
+ 		r.Put("/", updateProxy)
++		r.Put("/hold", holdProxy)
+ 	})
+ 	return r
+ }
+ 
++// HoldProxyRequest is the body of PUT /proxies/{name}/hold.
++type HoldProxyRequest struct {
++	Milliseconds int64 `json:"ms"`
++}
++
++// holdProxy refuses new connections through a selector for the given time, zero lets them through again (see
++// group.Selector.HoldFor). The app calls it while the chosen server does not answer.
++func holdProxy(w http.ResponseWriter, r *http.Request) {
++	var request HoldProxyRequest
++	if err := render.DecodeJSON(r.Body, &request); err != nil {
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, ErrBadRequest)
++		return
++	}
++	selector, isSelector := r.Context().Value(CtxKeyProxy).(adapter.Outbound).(*group.Selector)
++	if !isSelector {
++		render.Status(r, http.StatusBadRequest)
++		render.JSON(w, r, newError("Must be a Selector"))
++		return
++	}
++	selector.HoldFor(time.Duration(request.Milliseconds) * time.Millisecond)
++	render.NoContent(w, r)
++}
++
+ func parseProxyName(next http.Handler) http.Handler {
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 		name := getEscapeParam(r, "name")
+diff --git a/experimental/clashapi/proxies_hold_test.go b/experimental/clashapi/proxies_hold_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a028448eec4b57e342a7b7a568fe18d32b0938ad
+--- /dev/null
++++ b/experimental/clashapi/proxies_hold_test.go
+@@ -0,0 +1,37 @@
++package clashapi
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/protocol/group"
++)
++
++func putHold(t *testing.T, outbound adapter.Outbound, body string) int {
++	t.Helper()
++	request := httptest.NewRequest(http.MethodPut, "/proxies/proxy/hold", strings.NewReader(body))
++	reply := httptest.NewRecorder()
++	holdProxy(reply, request.WithContext(context.WithValue(request.Context(), CtxKeyProxy, outbound)))
++	return reply.Code
++}
++
++func TestHoldEndpoint(t *testing.T) {
++	selector := new(group.Selector)
++	if code := putHold(t, selector, `{"ms":60000}`); code != http.StatusNoContent || !selector.Held(time.Now()) {
++		t.Fatalf("the hold is not set, HTTP %d", code)
++	}
++	if code := putHold(t, selector, "not json"); code != http.StatusBadRequest || !selector.Held(time.Now()) {
++		t.Fatalf("a broken request changed the hold, HTTP %d", code)
++	}
++	if code := putHold(t, selector, `{"ms":0}`); code != http.StatusNoContent || selector.Held(time.Now()) {
++		t.Fatalf("the hold is not lifted, HTTP %d", code)
++	}
++	if code := putHold(t, new(group.URLTest), `{"ms":60000}`); code != http.StatusBadRequest {
++		t.Fatalf("a group that is not a selector was accepted, HTTP %d", code)
++	}
++}
+diff --git a/protocol/group/selector.go b/protocol/group/selector.go
+index f9d4122bc61612d2064e5056ffe5b65c9ea3ec6b..94c5d6e0dda72068e8bd2cab7d868e1b3217e646 100644
+--- a/protocol/group/selector.go
++++ b/protocol/group/selector.go
+@@ -5,6 +5,8 @@ import (
+ 	"io"
+ 	"net"
+ 	"regexp"
++	"sync/atomic"
++	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing-box/adapter/outbound"
+@@ -42,6 +44,7 @@ type Selector struct {
+ 	history                      *urltest.HistoryStorage
+ 	interruptGroup               *interrupt.Group
+ 	interruptExternalConnections bool
++	hold                         atomic.Pointer[holdWindow]
+ 
+ 	provider       adapter.ProviderManager
+ 	providers      map[string]adapter.Provider
+@@ -164,6 +167,8 @@ func (s *Selector) SelectOutbound(tag string) bool {
+ 	if !loaded {
+ 		return false
+ 	}
++	// The hold belongs to the server it was set for: a choice always starts with an open way.
++	s.hold.Store(nil)
+ 	if s.selected.Swap(detour) == detour {
+ 		return true
+ 	}
+@@ -184,6 +189,9 @@ func (s *Selector) SelectOutbound(tag string) bool {
+ }
+ 
+ func (s *Selector) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
++	if s.Held(time.Now()) {
++		return nil, errHeld
++	}
+ 	selected := s.selected.Load()
+ 	conn, err := dialInterruptible(ctx, s.interruptGroup, func(dialCtx context.Context) (net.Conn, error) {
+ 		return selected.DialContext(dialCtx, network, destination)
+@@ -195,6 +203,9 @@ func (s *Selector) DialContext(ctx context.Context, network string, destination
+ }
+ 
+ func (s *Selector) ListenPacket(ctx context.Context, destination M.Socksaddr) (net.PacketConn, error) {
++	if s.Held(time.Now()) {
++		return nil, errHeld
++	}
+ 	conn, err := s.selected.Load().ListenPacket(ctx, destination)
+ 	if err != nil {
+ 		return nil, err
+@@ -259,6 +270,7 @@ func (s *Selector) onProviderUpdated(tag string) error {
+ 	s.tags, s.outbounds = tags, outboundByTag
+ 	detour, _ := s.outboundSelect()
+ 	if s.selected.Swap(detour) != detour {
++		s.hold.Store(nil)
+ 		s.interruptGroup.Interrupt(s.interruptExternalConnections)
+ 	}
+ 	return nil
+diff --git a/protocol/group/selector_hold.go b/protocol/group/selector_hold.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cea8e7fcb10a3802da55d6157885d8fec1da4ea6
+--- /dev/null
++++ b/protocol/group/selector_hold.go
+@@ -0,0 +1,37 @@
++package group
++
++import (
++	"time"
++
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++// errHeld answers new connections at once while the server is known to be silent.
++var errHeld = E.New("the server is not answering, new connections are held")
++
++// holdWindow is wall clock time without the monotonic reading: on Android the monotonic clock stands still while the
++// device sleeps, and a hold of a minute would last for hours.
++type holdWindow struct {
++	from, until time.Time
++}
++
++// HoldFor refuses new connections through the selector for the given time (zero or less = lets them through again). The
++// app holds it once it knows the chosen server is dead: programs repeat a failed request at once, and every repeat would
++// dial the silent server again. The app looks at the server itself through the outbound of the server (RelayProbe),
++// which does not pass the selector, and prolongs the hold after each check without an answer. When the app stops doing
++// so (the screen is off), the hold runs out and the programs' own requests find out whether the server is back. Open
++// connections are left alone, a new choice ends the hold.
++func (s *Selector) HoldFor(duration time.Duration) {
++	if duration <= 0 {
++		s.hold.Store(nil)
++		return
++	}
++	now := time.Now().Round(0)
++	s.hold.Store(&holdWindow{now, now.Add(duration)})
++}
++
++// Held tells whether new connections are refused at this moment. A clock set back ends the hold.
++func (s *Selector) Held(now time.Time) bool {
++	hold := s.hold.Load()
++	return hold != nil && !now.Before(hold.from) && now.Before(hold.until)
++}
+diff --git a/selector_hold_test.go b/selector_hold_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..78f4182c45df24161c603087feba12694c2a84bc
+--- /dev/null
++++ b/selector_hold_test.go
+@@ -0,0 +1,139 @@
++package box_test
++
++import (
++	"context"
++	"io"
++	"net"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++// silentServer accepts connections and never answers, as the entry of a server that is down behind a live front does. It
++// counts what reaches it.
++func silentServer(t *testing.T) (port int, dials *atomic.Int32) {
++	t.Helper()
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = listener.Close() })
++	dials = new(atomic.Int32)
++	go func() {
++		for {
++			conn, err := listener.Accept()
++			if err != nil {
++				return
++			}
++			dials.Add(1)
++			go func() { _, _ = io.Copy(io.Discard, conn) }()
++		}
++	}()
++	return listener.Addr().(*net.TCPAddr).Port, dials
++}
++
++type holdable interface {
++	HoldFor(time.Duration)
++	Held(time.Time) bool
++	SelectOutbound(string) bool
++	DialContext(context.Context, string, M.Socksaddr) (net.Conn, error)
++	ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error)
++}
++
++// The outage of 2026-12-22: the server was down for an hour and the programs of the computer asked it thousands of times.
++func TestHeldSelectorRefusesWithoutDialing(t *testing.T) {
++	port, dials := silentServer(t)
++	instance := startSelectorBox(t, map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": port})
++	out, _ := instance.Outbound().Outbound("proxy")
++	selector := out.(holdable)
++	target := M.ParseSocksaddrHostPort("8.8.8.8", 443)
++
++	selector.HoldFor(time.Minute)
++	started := time.Now()
++	var programs sync.WaitGroup
++	for range 200 {
++		programs.Go(func() {
++			if _, err := selector.DialContext(t.Context(), "tcp", target); err == nil || !strings.Contains(err.Error(), "held") {
++				t.Errorf("a held selector let a connection through, err=%v", err)
++			}
++			if _, err := selector.ListenPacket(t.Context(), target); err == nil {
++				t.Error("a held selector let a packet connection through")
++			}
++		})
++	}
++	programs.Wait()
++	if result := <-exchange(instance); result.err == nil {
++		t.Error("the node DNS answered through a held selector")
++	}
++	if took := time.Since(started); took > time.Second {
++		t.Errorf("a held selector answered in %v, programs must know at once", took)
++	}
++	if reached := dials.Load(); reached != 0 {
++		t.Fatalf("%d connections reached the silent server during the hold", reached)
++	}
++
++	selector.HoldFor(0)
++	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
++	defer cancel()
++	_, _ = selector.DialContext(ctx, "tcp", target)
++	if dials.Load() == 0 {
++		t.Fatal("the released selector does not dial")
++	}
++}
++
++// Another server is chosen during the hold (by a person or by the failover): it must work at once.
++func TestChoiceEndsTheHold(t *testing.T) {
++	port, dials := silentServer(t)
++	instance := startSelectorBox(t, map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": port})
++	out, _ := instance.Outbound().Outbound("proxy")
++	selector := out.(holdable)
++	selector.HoldFor(time.Minute)
++	if !selector.SelectOutbound("alive") {
++		t.Fatal("the selector refused the reserve server")
++	}
++	if selector.Held(time.Now()) {
++		t.Fatal("the hold of the dead server went over to the new one")
++	}
++	if result := <-exchange(instance); result.err != nil {
++		t.Fatalf("no answer through the new server: %v", result.err)
++	}
++	// The same server chosen again is a person's order to try it.
++	_ = selector.SelectOutbound("dead")
++	selector.HoldFor(time.Minute)
++	_ = selector.SelectOutbound("dead")
++	if selector.Held(time.Now()) {
++		t.Fatal("the server chosen again is still held")
++	}
++	if dials.Load() != 0 {
++		t.Fatal("a choice alone must not dial")
++	}
++}
++
++// Nobody prolongs the hold while the screen is off: it must run out by itself, or the device stays cut off from a server
++// that is back. A clock set back by an hour must not turn a minute into an hour either.
++func TestHoldRunsOut(t *testing.T) {
++	port, dials := silentServer(t)
++	instance := startSelectorBox(t, map[string]any{"type": "socks", "server": "127.0.0.1", "server_port": port})
++	out, _ := instance.Outbound().Outbound("proxy")
++	selector := out.(holdable)
++	selector.HoldFor(time.Hour)
++	now := time.Now().Round(0)
++	if !selector.Held(now) || !selector.Held(now.Add(59*time.Minute)) {
++		t.Fatal("the hold is not in force")
++	}
++	if selector.Held(now.Add(61*time.Minute)) || selector.Held(now.Add(-time.Hour)) {
++		t.Fatal("the hold outlives its time")
++	}
++	selector.HoldFor(300 * time.Millisecond)
++	time.Sleep(400 * time.Millisecond)
++	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
++	defer cancel()
++	_, _ = selector.DialContext(ctx, "tcp", M.ParseSocksaddrHostPort("8.8.8.8", 443))
++	if dials.Load() == 0 {
++		t.Fatal("the selector still refuses after its time")
++	}
++}

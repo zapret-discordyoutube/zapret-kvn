@@ -111,7 +111,7 @@ public sealed partial class MainVM
         var stalls = new JsonArray(_stalls.TakeLast(10).Select(s => (JsonNode?)new JsonObject { ["t"] = s.At.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture), ["ms"] = s.Ms, ["where"] = s.Where }).ToArray());
         var failures = new JsonArray(_conn.ErrorJournal.Snapshot().TakeLast(10).Select(r => (JsonNode?)new JsonObject { ["t"] = r.LastSeen, ["code"] = r.Failure.Code, ["stage"] = r.Failure.Stage, ["core"] = r.Failure.Component, ["count"] = r.Occurrences }).ToArray());
         var settings = new JsonObject { ["tun"] = Cfg.Tun, ["system_proxy"] = Cfg.SystemProxy, ["proxy_env"] = Cfg.ProxyEnv, ["auto_connect"] = Cfg.AutoConnect, ["auto_switch"] = Cfg.AutoSwitch, ["self_ping"] = Cfg.SelfPing, ["passive_rtt"] = Cfg.PassiveRtt, ["server_family"] = Cfg.ServerFamilyMode, ["detailed_log"] = Cfg.DetailedLog };
-        var summary = new JsonObject { ["state"] = state, ["memory"] = memory, ["stalls"] = stalls, ["failures"] = failures, ["settings"] = settings };
+        var summary = new JsonObject { ["state"] = state, ["memory"] = memory, ["stalls"] = stalls, ["failures"] = failures, ["settings"] = settings, ["routing"] = _slots.Facts() };
         if (!automatic) summary["recent"] = new JsonArray(_logs.TakeLast(40).Select(l => (JsonNode?)$"{l.Time} {l.Level} {l.Source}: {LogRedactor.Shared.Registry.Redact(l.Text)}").ToArray());
         return summary;
     }

@@ -5,7 +5,7 @@
       <Button Content="Вверх" Command="{Binding Routing.UpCmd}" IsEnabled="{Binding Routing.HasSelected}" Margin="0,0,8,0" Padding="14,6"/>
       <Button Content="Вниз" Command="{Binding Routing.DownCmd}" IsEnabled="{Binding Routing.HasSelected}" Margin="0,0,8,0" Padding="14,6"/>
       <Button Content="Удалить" Command="{Binding Routing.RemoveRuleCmd}" IsEnabled="{Binding Routing.HasSelected}" Margin="0,0,8,0" Padding="14,6"/>
-      <Button Style="{StaticResource PrimaryButton}" Command="{Binding Routing.AddRuleCmd}" Padding="16,6"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE710;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Простое правило"/></StackPanel></Button>
+      <Button AutomationProperties.Name="Простое правило" Style="{StaticResource PrimaryButton}" Command="{Binding Routing.AddRuleCmd}" Padding="16,6"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE710;" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="Простое правило"/></StackPanel></Button>
     </StackPanel></Grid>
     <ListView Grid.Row="1" ItemsSource="{Binding Routing.Rules}" SelectedItem="{Binding Routing.Selected, Mode=TwoWay}" SelectionMode="Single">
       <ListView.ItemTemplate><DataTemplate>

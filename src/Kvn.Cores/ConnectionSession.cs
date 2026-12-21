@@ -221,7 +221,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         if (relays.Count < 2) { Emit("warn", "[core-switch] fallback: the relay generations are unavailable"); return false; }
         var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, api, XrayControl.BalancerTag, outboundTag, ct);
         if (!ok) { Emit("warn", $"[core-switch] xray control plane rejected {outboundTag}: {output}"); return false; }
-        ServerDialsPaused = false;   // the pin of the pause is gone: the balancer points to a real server again
+        ServerDialsPaused = false;   // the choice below ends the hold of the server left
         var next = relays.First(r => r != now);
         try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0); }
         catch (SessionException e)
@@ -443,35 +443,50 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     // ---- a server that went silent in a running session is left alone (owner 2026-12-22: «программа должна не спамить») ----
     // Every program goes on asking, and each request became a new connection to the dead server: ~1200 handshakes a minute on the owner's PC, for as long as the line stayed. While the dials are paused nothing reaches the server
-    // and the programs get their failure on this PC; only `CheckServerAsync` looks at the server now and then. NaiveProxy: its loopback relay is stopped. Xray (VLESS, VMess, Trojan): the balancer is pinned to a tag that does
-    // not exist, which the core refuses at once without dialling. The other cores have no such storm: Hysteria and AWG keep one connection of their own and pace its retries themselves.
-    const string PausedTag = XrayControl.OutboundPrefix + "paused";
+    // and the programs get their failure on this PC; only `CheckServerAsync` looks at the server now and then. NaiveProxy: its loopback relay is stopped. Xray (VLESS, VMess, Trojan) and the protocols of
+    // sing-box itself: the `proxy` selector is held (core patch `selector-hold.patch`, the same code as Android 0045) and refuses at once. Hysteria and AWG have no such storm: one connection of their own, its retries paced by the core.
+    /// A hold runs out by itself, so a program that hangs or dies does not leave the connections shut; every failed check of the server prolongs it (at most a minute apart).
+    static readonly TimeSpan HoldWindow = TimeSpan.FromMinutes(3);
     JsonObject? _plan; (string Host, string Address, int ServerPort, int Port)? _relayRoute; RunningRelay? _relayNow; readonly SemaphoreSlim _relayGate = new(1, 1); TaskCompletionSource _coresChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     JsonObject? XrayOutboundNow() => _plan?["xray_sidecar"]?["config"]?["outbounds"] is JsonArray all && _plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } tag ? all.OfType<JsonObject>().FirstOrDefault(o => o["tag"]?.ToString() == tag) : null;
-    int XrayApiPort => !SingleNodeXray && _plan?["outcome"]?.ToString() == "hybrid_xray_sidecar" ? _plan["xray_sidecar"]?["api_port"]?.GetValue<int>() ?? 0 : 0;
+    /// The control port of sing-box when `proxy` is a selector in this plan, else 0 (Naive, Hysteria, AWG: a plain SOCKS outbound to their helper).
+    int SelectorHoldPort => _plan?["singbox_config"]?["outbounds"] is JsonArray all && all.OfType<JsonObject>().Any(o => o["tag"]?.ToString() == "proxy" && o["type"]?.ToString() == "selector") ? _plan["clash_api_port"]?.GetValue<int>() ?? 0 : 0;
     /// Whether this session's new connections to the server can be held back.
-    public bool CanPauseServerDials => State == SessionState.Connected && (_relayRoute is not null || XrayApiPort > 0);
+    public bool CanPauseServerDials => State == SessionState.Connected && (_relayRoute is not null || SelectorHoldPort > 0);
     public bool ServerDialsPaused { get; private set; }
     void CoresChanged() => Interlocked.Exchange(ref _coresChanged, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 
+    /// PUT /proxies/proxy/hold: new connections through the selector are refused for the given time, zero lets them through.
+    async Task<bool> HoldSelectorAsync(TimeSpan time, CancellationToken ct = default)
+    {
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) };
+            using var reply = await http.PutAsync($"http://127.0.0.1:{SelectorHoldPort}/proxies/proxy/hold", new StringContent(new JsonObject { ["ms"] = (long)time.TotalMilliseconds }.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+            if (reply.IsSuccessStatusCode) return true; Emit("warn", $"[sing-box][stage=paused] ядро не приняло паузу: HTTP {(int)reply.StatusCode}");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { Emit("warn", "[sing-box][stage=paused] ядро не ответило на паузу: " + e.Message); }
+        return false;
+    }
+
+    /// Called again while paused, it prolongs the hold.
     public async Task<bool> PauseServerDialsAsync()
     {
         await _relayGate.WaitAsync();
         try
         {
-            if (!CanPauseServerDials || ServerDialsPaused) return false;
+            if (!CanPauseServerDials) return false;
             if (_relayRoute is not null)
             {
-                if (_relayNow is not { } relay) return false;
+                if (ServerDialsPaused || _relayNow is not { } relay) return false;
                 ServerDialsPaused = true; _relayNow = null; await Discard(relay.Process); CoresChanged();   // out of the watched list first, then killed: the end of the relay is not the end of the session
             }
             else
             {
-                var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, XrayApiPort, XrayControl.BalancerTag, PausedTag);
-                if (!ok) { Emit("warn", $"[xray][stage=paused] ядро не приняло паузу: {output}"); return false; }
-                ServerDialsPaused = true;
+                if (!await HoldSelectorAsync(HoldWindow)) return false;
+                if (ServerDialsPaused) return true; ServerDialsPaused = true;
             }
-            Emit("log", $"[{(_relayRoute is not null ? "naive" : "xray")}][stage=paused] сервер молчит: новые подключения к нему остановлены, дальше только редкая проверка"); return true;
+            Emit("log", $"[{(_relayRoute is not null ? "naive" : "sing-box")}][stage=paused] сервер молчит: новые подключения к нему остановлены, дальше только редкая проверка"); return true;
         }
         finally { _relayGate.Release(); }
     }
@@ -484,9 +499,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (!ServerDialsPaused || !CanPauseServerDials) return false;
             if (_relayRoute is not { } route)
             {
-                var tag = _plan?["selected_outbound_tag"]?.ToString() ?? ""; if (tag.Length == 0) return false;
-                var (ok, output) = await XrayControl.OverrideAsync(bundle.Xray, XrayApiPort, XrayControl.BalancerTag, tag, ct);
-                if (!ok) { Emit("warn", $"[xray][stage=paused] ядро не сняло паузу: {output}"); return false; }
+                if (!await HoldSelectorAsync(TimeSpan.Zero, ct)) return false;
                 ServerDialsPaused = false; return true;
             }
             var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port);   // the same loopback port: naive keeps running and dials it again by itself

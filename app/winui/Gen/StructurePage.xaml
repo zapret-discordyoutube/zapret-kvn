@@ -11,7 +11,7 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="380"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Border Style="{StaticResource Card}" Padding="0"><Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Button x:Name="AddBtn" Margin="12,12,12,8" Padding="14,6" HorizontalAlignment="Stretch"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><FontIcon Glyph="&#xE710;" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{Binding Structure.AddText}"/></StackPanel></Button>
+        <Button AutomationProperties.Name="{Binding Structure.AddText}" x:Name="AddBtn" Margin="12,12,12,8" Padding="14,6" HorizontalAlignment="Stretch"><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><FontIcon Glyph="&#xE710;" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{Binding Structure.AddText}"/></StackPanel></Button>
         <ListView Grid.Row="1" x:Name="ItemList" ItemsSource="{Binding Structure.Items}" SelectedItem="{Binding Structure.Selected, Mode=TwoWay}" SelectionMode="Single">
           <ListView.ItemTemplate><DataTemplate><StackPanel Padding="4,8"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Sub}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/></StackPanel></DataTemplate></ListView.ItemTemplate>
         </ListView>

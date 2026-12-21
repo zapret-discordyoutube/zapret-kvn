@@ -20,6 +20,9 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
     /// How long a neighbour may stay silent before it counts as stuck. The sharing client's default (3 s) suits one small file; a build of hundreds of files meets a cold disk and a busy Wi-Fi, so the staging is more patient.
     public TimeSpan NeighbourTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
+    /// How long the release host may be silent (headers or the next bytes) before the request counts as dead.
+    public TimeSpan StallLimit { get; set; } = StallGuard.Limit;
+
     /// One request: files `[first..last]` of the sorted list of the missing ones, as one byte range of the pack.
     public sealed record Range(long From, long To, IReadOnlyList<FileEntry> Files);
 
@@ -84,7 +87,7 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
             for (int attempt = 1; ; attempt++)
             {
                 try { await FetchRangeAsync(packUrl, range, pending, filesDir, n => { done += n; progress?.Report((double)Math.Min(done, total) / total); }, ct); break; }
-                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested && attempt < Retries) { pending = pending.Where(f => !Verify(Dest(filesDir, f.Path), f)).ToList(); if (pending.Count == 0) break; await Task.Delay(500 * attempt, ct); }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested && attempt < Retries) { int before = pending.Count; pending = pending.Where(f => !Verify(Dest(filesDir, f.Path), f)).ToList(); if (pending.Count == 0) break; if (pending.Count < before) attempt = 1; await Task.Delay(500 * attempt, ct); }   // the tries are counted from the last file that arrived: a poor network that moves forward is not given up on
             }
         }
         foreach (var (first, copy) in copies) { var to = Dest(filesDir, copy.Path); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(Dest(filesDir, first.Path), to, true); }
@@ -116,9 +119,9 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
     {
         var first = files.Min(f => f.Offset); var last = files.Max(f => f.Offset + f.ZSize) - 1;
         using var request = new HttpRequestMessage(HttpMethod.Get, url); request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(first, last);
-        using var reply = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var reply = await StallGuard.SendHeadAsync(http, request, StallLimit, ct);
         if (reply.StatusCode != System.Net.HttpStatusCode.PartialContent && reply.StatusCode != System.Net.HttpStatusCode.OK) throw new HttpRequestException($"HTTP {(int)reply.StatusCode}");
-        await using var body = await reply.Content.ReadAsStreamAsync(ct); long position = reply.StatusCode == System.Net.HttpStatusCode.OK ? 0 : first;   // a server that ignores Range sends the whole pack from the start
+        await using var body = await StallGuard.BodyAsync(reply, StallLimit, ct); long position = reply.StatusCode == System.Net.HttpStatusCode.OK ? 0 : first;   // a server that ignores Range sends the whole pack from the start
         var buffer = new byte[64 * 1024];
         while (position < first) { int n = await body.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, first - position)), ct); if (n == 0) throw new IOException("архив файлов оборвался"); position += n; }
         foreach (var f in files.OrderBy(f => f.Offset))

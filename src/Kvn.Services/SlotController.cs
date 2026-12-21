@@ -18,6 +18,9 @@ public sealed class SlotController(ConnectionService conn, RoutingConfig routing
     /// What every service does in the active JSON (what the page shows).
     public Dictionary<string, ServiceMode> Modes() { var (doc, _, _) = routing.Load(); return doc is null ? new() : SlotConfig.Modes(doc); }
 
+    /// How the routing is set up, for the diagnostics (counts and kinds only); empty when the config cannot be read.
+    public JsonObject Facts() { try { var (doc, _, _) = routing.Load(); return doc is null ? new() : RoutingFacts.Of(doc); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); } }
+
     /// Tick/untick services on servers of their own (the other services keep what they do).
     public string SetEnabled(IEnumerable<string> ids)
     {

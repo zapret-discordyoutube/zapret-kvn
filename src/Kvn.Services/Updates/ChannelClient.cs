@@ -20,7 +20,7 @@ public sealed class ChannelClient(HttpClient http, string product, string channe
         if (!_trusted(url)) throw new UpdateException("адрес файла выпуска не из списка доверенных", "url");
         using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct); reply.EnsureSuccessStatusCode();
         if (reply.Content.Headers.ContentLength is { } n && n > limit) throw new UpdateException("файл больше допустимого", "size");
-        await using var stream = await reply.Content.ReadAsStreamAsync(ct); using var buffer = new MemoryStream(); var chunk = new byte[16 * 1024]; int read;
+        await using var stream = await StallGuard.BodyAsync(reply, StallGuard.Limit, ct); using var buffer = new MemoryStream(); var chunk = new byte[16 * 1024]; int read;
         while ((read = await stream.ReadAsync(chunk, ct)) > 0) { buffer.Write(chunk, 0, read); if (buffer.Length > limit) throw new UpdateException("файл больше допустимого", "size"); }
         return buffer.ToArray();
     }

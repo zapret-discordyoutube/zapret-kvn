@@ -86,7 +86,7 @@ public sealed class ConnectionSupervisor : IDisposable
     async Task<bool> HeldTickAsync(CancellationToken ct)
     {
         if (!_outage.CheckDue(DateTime.UtcNow)) return false;
-        if (!_outage.OnCheck(await _conn.CheckServerAsync(ServerCheckTimeout, ct), DateTime.UtcNow)) return false;
+        if (!_outage.OnCheck(await _conn.CheckServerAsync(ServerCheckTimeout, ct), DateTime.UtcNow)) { await _conn.PauseServerDialsAsync(); return false; }   // the hold of the core runs out by itself: prolong it
         if (await _conn.ResumeServerDialsAsync(ct)) return true;
         _outage.PlanCheck(DateTime.UtcNow); return false;
     }

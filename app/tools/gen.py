@@ -65,6 +65,26 @@ def convert(fw, s, cls):
     s = s.replace('x:Class="CLASS"', f'x:Class="Kvn.Ui.Pages.{cls}"')
     return s
 
+BUTTON_RE = re.compile(r'<(Button|ToggleButton|HyperlinkButton|RepeatButton|DropDownButton)\b((?:[^>"]|"[^"]*")*)(?<!/)>(.*?)</\1>', re.S)
+NAMELESS = []
+
+def name_buttons(s, page):
+    """A button whose content is not plain text (an icon beside a text, or an icon alone) has no name for a screen reader and for UI Automation: it takes the
+    text beside the icon, otherwise its hint. A button with neither is printed at the end."""
+    def one(m):
+        tag, a, inner = m.groups()
+        if 'AutomationProperties.Name' in a or '.Name>' in inner or ' Content="' in a: return m.group(0)
+        texts = [t for t in re.findall(r'<TextBlock\b[^>]*?\sText="([^"]*)"', inner) if t and not t.startswith('&#x')]
+        # a bound glyph (a star, a folder) is not a name
+        texts = [t for t in texts if not re.search(r'Glyph|Star|Icon|Mark|Arrow|Chevron', t)]
+        hint = attrs(a).get('ToolTipService.ToolTip', '')
+        name = texts[0] if texts else hint
+        if not name:
+            if inner.lstrip().startswith('<'): NAMELESS.append(f'{page}: {a.strip()[:110]}')
+            return m.group(0)
+        return f'<{tag} AutomationProperties.Name="{name}"{a}>{inner}</{tag}>'
+    return BUTTON_RE.sub(one, s)
+
 def main():
     fws = ('wpf', 'winui') if '--wpf' in sys.argv else ('winui',)
     for fw in fws:
@@ -76,11 +96,12 @@ def main():
                 src = open(p, encoding='utf-8').read()
                 ns = 'Pages' if kind == 'Pages' else 'Dialogs'
                 src = src.replace('x:Class="CLASS"', f'x:Class="Kvn.Ui.{ns}.{name}"')
-                open(os.path.join(out, name + '.xaml'), 'w', encoding='utf-8').write(convert(fw, src, name))
+                open(os.path.join(out, name + '.xaml'), 'w', encoding='utf-8').write(name_buttons(convert(fw, src, name), name))
                 hand = os.path.join(ROOT, 'ui-shared', kind, name + '.xaml.cs')
                 if not os.path.exists(hand):
                     kinds = 'UserControl'
                     open(os.path.join(out, name + '.xaml.cs'), 'w', encoding='utf-8').write(
                         f'namespace Kvn.Ui.{ns};\npublic partial class {name} : {"System.Windows.Controls" if fw=="wpf" else "Microsoft.UI.Xaml.Controls"}.UserControl\n{{ public {name}() {{ InitializeComponent(); }} }}\n')
     print('generated')
+    for n in NAMELESS: print('no name for a screen reader:', n)
 main()

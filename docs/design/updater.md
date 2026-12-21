@@ -18,6 +18,10 @@ A Dev package is about 100 MB, of which the native cores (sing-box, Xray, Hyster
 
 Not covered by files: the launcher itself (`ZapretKVN.exe`) and the uninstaller. A release that changes them goes by the installer; the list says nothing about them.
 
+## A route that goes silent (2026-12-22)
+
+`HttpClient.Timeout` ends with the headers when the body is read as a stream, so a server or a path that stopped in the middle of a file held a download for ever. `StallGuard` puts a limit of 25 s on the wait for the headers and on every single read of a body. A silent read is an `IOException`: the fetcher asks for the rest again (Range), and after its retries goes to the next route. The retries are counted from the last file that arrived, so a slow but moving download is never given up. Proof: `UpdaterTests.A_download_that_goes_silent_is_asked_again_and_a_route_that_stays_silent_is_given_up` on the real packages 1.0.0 and 1.0.1.
+
 ## What stays separate
 
 - The signed list reader and the key check: `ReleaseManifest`, `Ed25519` (already proven against the real v0.8.140 list).

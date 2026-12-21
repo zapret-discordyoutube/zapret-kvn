@@ -21,7 +21,8 @@ try {
   Get-ChildItem "$out\stage\app" -Recurse -Include *.pdb | Remove-Item -Force
   # the native cores (the pinned bundle) go to app\core, with their licenses
   New-Item -ItemType Directory "$out\stage\app\core" | Out-Null
-  Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db
+  # without Xray's geodata (111 MB) and tun2socks (owner 2026-12-21 «размер пакета жирный»): the app builds every Xray config itself and routes only by inbound tag (XrayGeodataTests), the rule sets of sing-box are the small .srs files; tun2socks was the Python app's
+  Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db, geosite.dat, geoip.dat, tun2socks.exe
   Copy-Item "$Next\core-licenses\*" "$out\stage\app\core"
   # every core the app can ask for must be in the package: a package without naive.exe could never connect to a Naive server (Dev 1-5 shipped without it)
   foreach ($need in 'sing-box.exe', 'xray.exe', 'hysteria.exe', 'zapret-amnezia.exe', 'naive.exe', 'libcronet.dll', 'wintun.dll') { if (-not (Test-Path "$out\stage\app\core\$need")) { throw "the core bundle $Core lacks $need" } }
