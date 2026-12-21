@@ -9,13 +9,23 @@ namespace Kvn.Ui.Controls;
 /// Pages are cached instances, so the host never creates or disposes one. A switch during a move finishes the previous move at once (no stack of half-moved pages), and the same page again does nothing.
 public sealed class SlideHost : Grid
 {
-    public const int InMs = 340, OutMs = 220;
+    /// Owner 2026-12-21 «открывается так будто питон»: the page came in from full transparency over 340 ms (and the old one faded 220 ms), so even a page built in 10 ms was only seen a third of a second later.
+    /// Now the new page is there at once, fully opaque, and only moves a short way into place; the old one leaves at once.
+    public const int InMs = 120, OutMs = 0;
     FrameworkElement? _current; int _generation;
 
     /// Pages kept in the tree while hidden (owner 2026-12-03: «the Servers page lags slightly every time it opens»). A page that leaves the tree unloads its list, and the next open realized and bound every row again (117-225 ms
     /// with 2344 servers on win10); a kept page is only collapsed, so showing it again is one layout pass. Only pages that do no work on Loaded/Unloaded may be kept (the dashboard scene, the editor caret, the sharing timer do).
     static readonly HashSet<FrameworkElement> Kept = new(ReferenceEqualityComparer.Instance);
     public static void Keep(FrameworkElement page) => Kept.Add(page);
+
+    /// A page built ahead (PageCache.WarmUp): it joins the host unseen for one layout pass and stays collapsed, so its first open is a return.
+    public void Prepare(FrameworkElement page)
+    {
+        if (Children.Contains(page) || ReferenceEquals(page, _current)) return;
+        page.Opacity = 0; page.IsHitTestVisible = false; Children.Insert(0, page);
+        page.UpdateLayout(); page.Visibility = Visibility.Collapsed; page.Opacity = 1; page.IsHitTestVisible = true;
+    }
 
     void Show(FrameworkElement page) { Reset(page); page.Visibility = Visibility.Visible; if (!Children.Contains(page)) Children.Add(page); }
     void Leave(FrameworkElement gone) { Reset(gone); if (Kept.Contains(gone)) gone.Visibility = Visibility.Collapsed; else Children.Remove(gone); }
@@ -34,12 +44,10 @@ public sealed class SlideHost : Grid
     {
         if (ReferenceEquals(next, _current)) return;
         var old = _current; if (old is null || direction == 0 || ActualWidth < 200) { Content = next; return; }
-        Finish(); int generation = ++_generation; double distance = Math.Min(96, Math.Max(40, ActualWidth * 0.08)) * Math.Sign(direction);
-        Show(next); _current = next;
-        var enter = new TranslateTransform { X = distance }; next.RenderTransform = enter; next.Opacity = 0;
-        var leave = new TranslateTransform(); old.RenderTransform = leave;
-        Anim.Run(enter, "X", distance, 0, InMs); Anim.Run(next, "Opacity", 0, 1, InMs);
-        Anim.Run(leave, "X", 0, -distance, OutMs); Anim.Run(old, "Opacity", 1, 0, OutMs);
+        Finish(); int generation = ++_generation; double distance = 24 * Math.Sign(direction);
+        Show(next); _current = next; Leave(old);
+        var enter = new TranslateTransform { X = distance }; next.RenderTransform = enter; next.Opacity = 1;
+        Anim.Run(enter, "X", distance, 0, InMs);
         _ = LeaveAfter(old, generation);
     }
 

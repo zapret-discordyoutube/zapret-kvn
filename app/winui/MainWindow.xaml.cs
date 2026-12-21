@@ -125,7 +125,7 @@ public sealed partial class MainWindow : Window
         SetupToasts(); 
         if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
-        NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); 
+        NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); WarmPages(); }; 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
         else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
     }
@@ -160,18 +160,49 @@ public sealed partial class MainWindow : Window
         return null;
     }
 
+    /// A section of the menu: a leaf page from the shared PageCache, or the tab host of a section with tabs (kept in the tree; its tabs come from PageCache too).
+    FrameworkElement Section(string key)
+    {
+        if (_pages.TryGetValue(key, out var made)) return made;
+        var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); FrameworkElement p;
+        if (item.Tabs == null) p = Kvn.Ui.Controls.PageCache.Get(key, _vm);
+        else { p = new Kvn.Ui.Controls.TabHost(item) { DataContext = _vm }; ((IPage)p).Attach(_vm); Kvn.Ui.Controls.SlideHost.Keep(p); }
+        _pages[key] = p; return p;
+    }
+
+    /// After the start, while the window is idle: every section and tab nobody opened yet is built and laid out ahead (PageCache.WarmUp), so the first open is as fast as a return.
+    void WarmPages()
+    {
+        var keys = new List<string>(); foreach (var it in Kvn.Ui.Nav.Items) { if (it.Tabs is null) keys.Add(it.Key); else foreach (var t in it.Tabs) keys.Add(t.Key); }
+        Kvn.Ui.Controls.SlideHost? HostOf(string leaf)
+        {
+            var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == leaf && i.Tabs is null); if (it is not null) return Host;
+            var section = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Tabs?.Any(t => t.Key == leaf) == true); if (section is null) return null;
+            bool fresh = !_pages.ContainsKey(section.Key); var th = (Kvn.Ui.Controls.TabHost)Section(section.Key); if (fresh) { th.Select(section.Tabs![0].Key); Host.Prepare(th); }
+            return th.WarmHost(leaf);
+        }
+        Kvn.Ui.Controls.PageCache.WarmUp(DispatcherQueue, _vm, keys, HostOf);
+    }
+
+    /// Every page open of this run (key, first time, build ms, first frame ms): the timing run (KVN_SHOT_PAGES) reads it.
+    public static readonly List<(string Key, bool First, double BuildMs, double TotalMs)> PageTimings = new();
     void Go(string key, string? tab = null)
     {
         int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard");
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool first = !_pages.ContainsKey(key); double buildMs = 0;
         if (!_pages.TryGetValue(key, out var p))
         {
-            p = item.Tabs == null ? Kvn.Ui.Nav.CreateLeaf(key) : new Kvn.Ui.Controls.TabHost(item); p.DataContext = _vm; _pages[key] = p; if (p is IPage ip) ip.Attach(_vm);
-            if (key is "servers" or "history") Kvn.Ui.Controls.SlideHost.Keep(p);   // heavy lists stay in the tree while hidden (SlideHost.Keep)
+            p = Section(key);
             if (item.Tabs != null && tab == null) ((Kvn.Ui.Controls.TabHost)p).Select(item.Tabs[0].Key);
         }
+        if (first) buildMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
-        Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));   // later item: the page comes from the right; earlier: from the left
+        Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));
+        // how long a page takes to open (owner 2026-12-21: «открывается так будто питон»): built (only the first time) and first frame drawn after the click
+        var shownKey = tab is null ? key : key + "/" + tab; EventHandler<object>? onFrame = null;
+        onFrame = (_, _) => { CompositionTarget.Rendering -= onFrame; var total = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; PageTimings.Add((shownKey, first, buildMs, total)); Kvn.Domain.Tracing.Write(total >= 100 ? "WARN" : "INFO", "окно", $"страница «{shownKey}»: {(first ? $"построена за {buildMs:0} мс, " : "")}первый кадр через {total:0} мс{(first ? " (первое открытие)" : "")}"); };
+        CompositionTarget.Rendering += onFrame;   // later item: the page comes from the right; earlier: from the left
     }
     /// Jump to "group" or "group/tab" (from the global search, other pages, the tray).
     void Open(string path)
@@ -659,6 +690,14 @@ public sealed partial class MainWindow : Window
             for (int i = 0; i < 48 && _vm.Programs.Items.Count == 0; i++) await Task.Delay(250);
             File.AppendAllText(Path.Combine(dir, "charts.log"), $"programs items={_vm.Programs.Items.Count}\n");
             if (_vm.Programs.Items.FirstOrDefault() is { } top) { top.Expanded = true; await Task.Delay(2500); await Save(Path.Combine(dir, $"{theme}-programs-details.png")); top.Expanded = false; }
+            Environment.Exit(0);
+        }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_PAGES") == "1")
+        {   // how fast every page opens (owner 2026-12-21): each section and tab twice (the first build, then a return), the times of the window's own measure in pages.log
+            var keys = new List<string>(); foreach (var it in Kvn.Ui.Nav.Items) { if (it.Tabs is null) keys.Add(it.Key); else foreach (var t in it.Tabs) keys.Add(it.Key + "/" + t.Key); }
+            if (Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") await Task.Delay(12000);   // the warm-up after the start runs first
+            foreach (var round in new[] { 1, 2 }) foreach (var k in keys) { Open(k); await Task.Delay(900); }
+            File.WriteAllLines(Path.Combine(dir, "pages.log"), PageTimings.Select(p => $"{p.Key}\t{(p.First ? "first" : "again")}\tbuild {p.BuildMs:0}\tframe {p.TotalMs:0}"));
             Environment.Exit(0);
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_DIAG") == "1")
