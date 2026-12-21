@@ -409,9 +409,9 @@ public sealed partial class MainWindow : Window
                 using var p = System.Diagnostics.Process.GetCurrentProcess(); var cpu = p.TotalProcessorTime; long now = System.Diagnostics.Stopwatch.GetTimestamp(); double wall = (now - _perfAt) / (double)System.Diagnostics.Stopwatch.Frequency;
                 double pct = wall > 1 ? (cpu - _perfCpu).TotalSeconds / wall * 100 : 0; _perfCpu = cpu; _perfAt = now;
 
-                // who spends it: the interface thread, the busiest other thread (by its system id) and the rest — a CPU number alone cannot say where it goes
-                double uiPct = 0, topPct = 0, restPct = 0; int topId = 0; var now2 = new Dictionary<int, double>();
-                foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; } else restPct += d; }
+                // who spends it: the interface thread, the busiest other thread (by its system id and priority: 15 is the compositor that draws the window, 8-10 the thread pool) and the rest — a CPU number alone cannot say where it goes (2026-12-21: a thread at 100 % for 32 min on the owner's PC could not be told apart afterwards)
+                double uiPct = 0, topPct = 0, restPct = 0; int topId = 0, topPrio = 0; var now2 = new Dictionary<int, double>();
+                foreach (System.Diagnostics.ProcessThread t in p.Threads) { double sec; try { sec = t.TotalProcessorTime.TotalSeconds; } catch (Exception) { continue; } now2[t.Id] = sec; double d = (sec - (_perfThreads.TryGetValue(t.Id, out var before) ? before : 0)) / Math.Max(1, wall) * 100; if (t.Id == _uiThread) uiPct = d; else if (d > topPct) { restPct += topPct; topPct = d; topId = t.Id; try { topPrio = t.CurrentPriority; } catch (Exception) { topPrio = 0; } } else restPct += d; }
                 _perfThreads = now2;
                 // where the rest goes: the garbage collector, memory, how the window answered (the watchdog), and — in the detailed journal — what each core process used
                 var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
@@ -432,7 +432,7 @@ public sealed partial class MainWindow : Window
                 }
                 if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) Kvn.Domain.Tracing.Write("INFO", "perf", polls);
                 if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) Kvn.Domain.Tracing.Write("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
-                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}), остальные {restPct:0.#} %");
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}, приоритет {topPrio}), остальные {restPct:0.#} %");
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}"); _perfFrames = drawnNow;
             }
             catch (Exception) { }

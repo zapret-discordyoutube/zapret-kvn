@@ -1021,7 +1021,7 @@ public sealed partial class MainVM : Obs
         }
         else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.LastGoodNote = LastGoodNoteOf(row.StoredId); row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
         else { row.PingNote = o.Result.Reason; Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_announceEach) ShowToast($"{row.Name}: н/д. {o.Result.Reason}"); }
-        if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && !_announceEach && _silentStreak.Note(o.Result.State == ProbeResult.Ok) && _pinger.Busy)
+        if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && !_announceEach && _silentStreak.Note(SilentStreak.ProvesNetwork(o.Result.State, o.Result.Reason)) && _pinger.Busy)
         {   // a mass check where server after server stays silent: the network, the VPN or a block, not the servers one by one; going on only burns the pause between probes
             int left = _pinger.Cancel(); Log("WARN", "ping", $"проверка остановлена: {PingFreshness.SilentStreakStops} серверов подряд не ответили, не проверено {left}");
             ShowToast($"Первые {PingFreshness.SilentStreakStops} серверов подряд не ответили, остальные ({left}) не проверяю. Проверьте интернет, VPN или Zapret и повторите.");

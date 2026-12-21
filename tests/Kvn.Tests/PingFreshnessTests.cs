@@ -38,6 +38,22 @@ public class PingFreshnessTests
     }
 
     [Fact]
+    public void Dead_domains_do_not_stop_a_real_pass()
+    {
+        // the real pass of 2026-12-21 (owner's PC): it stopped itself after the 8th dead domain in a row of measured results while the live connection answered every round
+        var results = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "corpus", "mass-check-owner-pc-2026-12-21.real.txt")).Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
+        Assert.Equal(221, results.Count); Assert.Equal(26, results.Count(r => r == "name_missing"));
+        static (string State, string Reason) Of(string code) => code switch { "ok" => (Kvn.Cores.ProbeResult.Ok, ""), "name_missing" => (Kvn.Cores.ProbeResult.NoAnswer, Kvn.Cores.LatencyProbe.NameMissing), _ => (Kvn.Cores.ProbeResult.Unmeasured, "") };
+        int StopsAt(Func<string, string, bool> answered)
+        {
+            var s = new SilentStreak(); for (int i = 0; i < results.Count; i++) { var (state, reason) = Of(results[i]); if (state is Kvn.Cores.ProbeResult.Ok or Kvn.Cores.ProbeResult.NoAnswer && s.Note(answered(state, reason))) return i; } return -1;
+        }
+        Assert.Equal(results.Count - 1, StopsAt((state, _) => state == Kvn.Cores.ProbeResult.Ok));   // the old rule: the last result of the file is the one that stopped the pass
+        Assert.Equal(-1, StopsAt(SilentStreak.ProvesNetwork));   // the new one: a resolver that answers «no such name» proves the network, the pass goes on
+        Assert.False(SilentStreak.ProvesNetwork(Kvn.Cores.ProbeResult.NoAnswer, "сервер не ответил за 8 с"), "plain silence still counts");
+    }
+
+    [Fact]
     public void The_measurement_book_keeps_the_last_good_answer_after_later_failures()
     {
         var book = new MeasurementBook(); const string id = "srv-1";

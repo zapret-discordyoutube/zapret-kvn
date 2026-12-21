@@ -32,6 +32,9 @@ public static class PingFreshness
 /// Counts silent servers in a row during one mass check.
 public sealed class SilentStreak
 {
+    /// What one result says about the network (not about the server): an answer proves it works, and so does «имя сервера не существует» (a resolver ANSWERED that the name is gone: the server is dead, the network is fine).
+    /// 2026-12-21 owner's PC, 1714 servers of 19 subscriptions: 26 servers with dead domains, counted as silent, stopped the pass after about 250 servers while every round of the live connection answered.
+    public static bool ProvesNetwork(string state, string reason) => state == Kvn.Cores.ProbeResult.Ok || state == Kvn.Cores.ProbeResult.NoAnswer && reason == Kvn.Cores.LatencyProbe.NameMissing;
     int _run;
     public void Reset() => _run = 0;
     /// `true` when this answer completes a streak long enough to stop the pass.
