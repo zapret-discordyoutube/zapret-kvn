@@ -48,6 +48,9 @@ public static class SimpleRule
 
     static string? RuleSetTag(string prefix, string name, ISet<string> ruleSets) { var tag = $"{prefix}-{name.Trim().ToLowerInvariant()}"; return ruleSets.Contains(tag) ? tag : null; }
 
+    /// The lists named as `geosite:NAME` in the field of sites, in order.
+    public static IEnumerable<string> GeositeNames(string text) => Tokens(text).Where(t => t.StartsWith("geosite:", StringComparison.OrdinalIgnoreCase)).Select(t => t[8..].Trim().ToLowerInvariant()).Where(n => n.Length > 0).Distinct();
+
     public static void ParseSites(string text, ISet<string> ruleSets, JsonObject fields, List<string> errors)
     {
         foreach (var value in Tokens(text))

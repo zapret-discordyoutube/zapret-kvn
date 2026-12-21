@@ -6,6 +6,9 @@
     <RootNamespace>Kvn.Slots</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\shared\region-locked-domains.json" LogicalName="region-locked-domains.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Kvn.Runtime\Kvn.Runtime.csproj" />
     <ProjectReference Include="..\Kvn.Masking\Kvn.Masking.csproj" />
   </ItemGroup>

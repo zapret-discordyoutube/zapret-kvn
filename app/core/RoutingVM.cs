@@ -108,23 +108,27 @@ public sealed class RoutingVM : Obs
         if (_host.Trim().Length == 0) { Verdict = "Введите адрес сайта"; return; } _busy = true; Raise(nameof(Idle)); Verdict = "Проверяю…";
         try
         {
-            var (doc, _, notice) = _cfg.Load(); if (doc is null) { Verdict = notice; return; }
+            var (file, _, notice) = _cfg.Load(); if (file is null) { Verdict = notice; return; }
+            var doc = Kvn.Slots.RegionLocked.Complete(file, out _); int own = OwnRule(file, doc);   // the check speaks of what the core gets, not only of the file
             var exe = Path.Combine(_paths.CoreDirectory, "sing-box.exe"); var host = _host.Trim(); var tun = _tun;
             var verdict = await Task.Run(() =>
             {
                 using var matcher = new RuleSetMatcher(exe, _paths.RuntimeDirectory);
                 return RouteExplain.Explain(doc, host, tun, matcher.Match, name => System.Net.Dns.GetHostAddresses(name).Select(a => a.ToString()).ToList());
             });
-            Verdict = Describe(doc, verdict, tun);
+            Verdict = Describe(doc, verdict, tun, own);
         }
         finally { _busy = false; Raise(nameof(Idle)); }
     }
-    static string Describe(JsonObject doc, RouteVerdict v, bool tun)
+    /// The index of the one rule the app adds at launch (-1 = none): the numbers of the person's own rules after it are one less.
+    static int OwnRule(JsonObject file, JsonObject doc) { var a = RoutingConfig.Rules(file); var b = RoutingConfig.Rules(doc); if (a.Count == b.Count) return -1; int i = 0; while (i < a.Count && JsonNode.DeepEquals(a[i], b[i])) i++; return i; }
+    static string Describe(JsonObject doc, RouteVerdict v, bool tun, int own)
     {
+        int Number(int i) => own >= 0 && i > own ? i : i + 1;
         var lines = new List<string>(); var where = v.Target switch { "reject" => "будет заблокирован", "direct" => "пойдёт напрямую", RouteDocument.ProxyTag => "пойдёт через VPN", var t => $"пойдёт через «{t}»" };
-        lines.Add($"{v.Host}: {where}" + (v.RuleIndex is { } i ? $" (правило {i + 1}: {Catalog.MatchSummary(RoutingConfig.Rules(doc)[i])})" : " (ни одно правило не сработало, действует «final»)"));
+        lines.Add($"{v.Host}: {where}" + (v.RuleIndex is { } i ? i == own ? " (приложение само ведёт этот сервис через VPN: с российского адреса он не работает)" : $" (правило {Number(i)}: {Catalog.MatchSummary(RoutingConfig.Rules(doc)[i])})" : " (ни одно правило не сработало, действует «final»)"));
         if (v.Ips.Count > 0) lines.Add("Адреса: " + string.Join(", ", v.Ips.Take(4)));
-        foreach (var m in v.Maybe) lines.Add($"Правило {m.Index + 1} может сработать для других программ: {m.Reason}");
+        foreach (var m in v.Maybe) lines.Add($"Правило {Number(m.Index)} может сработать для других программ: {m.Reason}");
         lines.AddRange(v.Notes); lines.Add(tun ? "Режим: TUN" : "Режим: системный прокси"); return string.Join("\n", lines);
     }
 

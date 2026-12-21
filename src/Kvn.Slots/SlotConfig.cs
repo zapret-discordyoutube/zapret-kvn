@@ -14,7 +14,7 @@ public static class SlotConfig
     public static string AppTag(string id) => AppPrefix + id;
     public static string DnsTag(string slotId) => DnsPrefix + slotId;
 
-    static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+    internal static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     static bool IsSlotSelectorTag(string? tag) => tag is not null && tag.StartsWith(SelectorPrefix, StringComparison.Ordinal) && !tag.StartsWith(DnsPrefix, StringComparison.Ordinal);
     static bool IsDnsTag(string? tag) => tag is not null && tag.StartsWith(DnsPrefix, StringComparison.Ordinal);
 
@@ -127,7 +127,7 @@ public static class SlotConfig
         var created = new JsonObject(); parent[key] = created; return created;
     }
 
-    static JsonArray Strings(IEnumerable<string> items) => new(items.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
+    internal static JsonArray Strings(IEnumerable<string> items) => new(items.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
 
     static JsonObject Selector(SlotSpec spec) => new()
     {
@@ -146,15 +146,15 @@ public static class SlotConfig
 
     /// Before the first rule that sends traffic to the main server: the leading sniff, DNS hijack, rejects and the user's direct rules stay first; the always-proxy names, the blocked-sites rule set and the RU-direct
     /// rules come after, so a Russian address cannot take a slot's traffic out of the tunnel.
-    static int RouteInsertIndex(JsonArray rules)
+    internal static int RouteInsertIndex(JsonArray rules)
     {
         for (int i = 0; i < rules.Count; i++) if (RoutesTo(rules[i], ProxyTag)) return i;
         for (int i = 0; i < rules.Count; i++) if (rules[i] is JsonObject r && Action(r) == "route" && Str(r["outbound"]) == "direct" && r.ContainsKey("rule_set")) return i;
         return rules.Count;
     }
 
-    static string? Action(JsonObject rule) => rule.ContainsKey("action") ? Str(rule["action"]) : "route";
-    static bool RoutesTo(JsonNode? rule, string outbound) => rule is JsonObject r && Action(r) == "route" && Str(r["outbound"]) == outbound;
+    internal static string? Action(JsonObject rule) => rule.ContainsKey("action") ? Str(rule["action"]) : "route";
+    internal static bool RoutesTo(JsonNode? rule, string outbound) => rule is JsonObject r && Action(r) == "route" && Str(r["outbound"]) == outbound;
 
     /// The node DNS of the main server: plain servers with `detour: proxy`, and the fallback that races them.
     static (List<JsonObject> Plain, JsonObject? Race) NodeDns(JsonObject dns)
@@ -164,6 +164,16 @@ public static class SlotConfig
         var plainTags = plain.Select(s => Str(s["tag"])).ToHashSet();
         var race = plainTags.Count > 0 ? servers.FirstOrDefault(s => Str(s["type"]) == "fallback" && ((s["servers"] as JsonArray)?.Select(x => Str(x)) ?? Enumerable.Empty<string?>()).All(plainTags.Contains)) : null;
         return (plain, race);
+    }
+
+    /// The DNS that goes through the main server (the race of its plain servers, or the only one); null = the profile has a DNS of its own.
+    internal static string? NodeDnsTag(JsonObject dns) { var (plain, race) = NodeDns(dns); return plain.Count == 0 ? null : Str((race ?? plain[0])["tag"]); }
+    /// Where a DNS rule for names of the tunnel goes: before the first rule that already asks the main server, otherwise after the rest.
+    internal static int NodeDnsIndex(JsonObject dns, JsonArray rules)
+    {
+        var (plain, race) = NodeDns(dns); var tags = plain.Select(s => Str(s["tag"])).ToHashSet(); if (race is not null) tags.Add(Str(race["tag"]));
+        for (int i = 0; i < rules.Count; i++) if (rules[i] is JsonObject r && tags.Contains(Str(r["server"]))) return i;
+        return rules.Count;
     }
 
     /// A slot's names are resolved through the slot's own server (Android 0.6.2 lesson: a googlevideo address chosen by the main node can be unreachable from the slot's node). Only when the profile's DNS goes

@@ -30,12 +30,14 @@ public static class SlotCatalog
     public static readonly string[] TelegramCidrs = { "91.108.4.0/22", "91.108.8.0/22", "91.108.12.0/22", "91.108.16.0/22", "91.108.20.0/22", "91.108.56.0/22", "149.154.160.0/20", "185.76.151.0/24" };
 
     /// ChatGPT and Codex share the names: one service. `codex.exe` is the agent the ChatGPT and Codex apps start (it reads the proxy variables, not the Windows proxy).
-    public static readonly string[] OpenAiDomains = { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com" };
+    /// The names of the three services that refuse a Russian address (these, Claude's and Gemini's) are `shared/region-locked-domains.json`, one file for both apps (`RegionLocked`).
+    public static readonly string[] OpenAiDomains = RegionLocked.Names(OpenAi);
     public static readonly string[] OpenAiProcesses = { "ChatGPT.exe", "Codex.exe", "codex.exe" };
-    public static readonly string[] AnthropicDomains = { "anthropic.com", "claude.ai", "claude.com" };
+    public static readonly string[] AnthropicDomains = RegionLocked.Names(Anthropic);
     public static readonly string[] AnthropicProcesses = { "Claude.exe", "claude.exe" };
-    /// Gemini CLI runs as node.exe, so it is caught by its names, not by a process.
-    public static readonly string[] GeminiDomains = { "gemini.google.com", "generativelanguage.googleapis.com", "aistudio.google.com", "cloudcode-pa.googleapis.com", "notebooklm.google.com" };
+    /// Gemini CLI runs as node.exe and the Gemini program shares its names with the browser, so they are caught by names, not by a process. Antigravity asks through a helper of its own (`language_server…exe`).
+    public static readonly string[] GeminiDomains = RegionLocked.Names(Gemini);
+    public static readonly string[] GeminiProcesses = { "Antigravity.exe", "language_server_windows_x64.exe" };
     public static readonly string[] OtherAiDomains = { "perplexity.ai", "deepseek.com", "x.ai", "grok.com", "copilot.microsoft.com", "githubcopilot.com", "mistral.ai", "cursor.com", "cursor.sh" };
     public static readonly string[] OtherAiProcesses = { "Perplexity.exe", "Cursor.exe" };
 
@@ -44,7 +46,7 @@ public static class SlotCatalog
     {
         new SlotSpec(OpenAi, "ChatGPT и Codex", OpenAiDomains, OpenAiProcesses, None, "ChatGPT и Codex в браузере, их приложения и агент codex.exe", GroupAi),
         new SlotSpec(Anthropic, "Claude и Claude Code", AnthropicDomains, AnthropicProcesses, None, "Claude в браузере, приложение Claude и Claude Code", GroupAi),
-        new SlotSpec(Gemini, "Gemini", GeminiDomains, None, None, "Gemini, AI Studio, NotebookLM и Gemini CLI", GroupAi),
+        new SlotSpec(Gemini, "Gemini", GeminiDomains, GeminiProcesses, None, "Gemini в браузере и программе, AI Studio, NotebookLM, Antigravity и Gemini CLI", GroupAi),
         new SlotSpec(OtherAi, "Другие ИИ", OtherAiDomains, OtherAiProcesses, None, "Perplexity, DeepSeek, Grok, Copilot, Mistral, Cursor", GroupAi),
         new SlotSpec(Youtube, "YouTube", YoutubeDomains, None, None, "YouTube в браузере и приложениях", GroupMedia),
         new SlotSpec(Telegram, "Telegram", TelegramDomains, TelegramProcesses, TelegramCidrs, "Telegram Desktop и его сборки", GroupMedia),

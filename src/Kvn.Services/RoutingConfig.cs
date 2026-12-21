@@ -47,7 +47,7 @@ public sealed class RoutingConfig(AppPaths paths)
     {
         ParsedRule parsed = null!; Edit(doc =>
         {
-            var tags = RouteDocument.Tags(doc, "rule_set").ToHashSet(); parsed = SimpleRule.Build(target, sites, ips, programs, tags, exceptRussian);
+            KnownGeosites.Declare(doc, sites); var tags = RouteDocument.Tags(doc, "rule_set").ToHashSet(); parsed = SimpleRule.Build(target, sites, ips, programs, tags, exceptRussian);
             if (parsed.Rule is null) throw new ArgumentException(string.Join("\n", parsed.Errors));
             var rules = RouteDocument.EnsureSectionItems(doc, "route", "rules"); rules.Insert(SimpleRule.InsertIndex(rules), parsed.Rule);
         });

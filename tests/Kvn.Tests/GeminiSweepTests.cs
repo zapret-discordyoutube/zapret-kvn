@@ -32,6 +32,41 @@ public class GeminiSweepTests
         return string.Join(" | ", parts);
     }
 
+    /// The names Google's AI programs ask on a PC: the Gemini app and the Google app, AI Studio, NotebookLM, Gemini CLI, Antigravity (from the report of 2026-12-22 and the programs' own requests).
+    public static readonly string[] GoogleNames = { "gemini.google.com", "geminiweb-pa.clients6.google.com", "generativelanguage.googleapis.com", "aistudio.google.com", "alkalimakersuite-pa.clients6.google.com", "notebooklm.google.com", "notebooklm-pa.googleapis.com",
+        "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "proactivebackend-pa.googleapis.com", "alkalimining-pa.googleapis.com", "ai.google.dev", "antigravity.google", "antigravity-unleash.goog", "accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com",
+        "play.google.com", "www.google.com", "www.gstatic.com", "fonts.gstatic.com", "ssl.gstatic.com", "apis.google.com", "ogs.google.com", "clients6.google.com", "content-push.googleapis.com", "signaler-pa.clients6.google.com", "waa-pa.clients6.google.com", "lh3.googleusercontent.com",
+        "csp.withgoogle.com", "jnn-pa.googleapis.com", "discovery-pa.googleapis.com", "people-pa.clients6.google.com", "firebaseinstallations.googleapis.com", "update.googleapis.com", "dl.google.com", "redirector.gvt1.com" };
+
+    /// One A query over TCP to 8.8.8.8:53 through the local proxy: the core sniffs DNS, takes it over and answers by its own DNS rules, which is where a program under TUN gets its address too.
+    static async Task<string[]> AddressesAsync(int port, string name, CancellationToken ct)
+    {
+        using var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync(IPAddress.Loopback, port, ct); var s = tcp.GetStream(); await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes("CONNECT 8.8.8.8:53 HTTP/1.1\r\nHost: 8.8.8.8:53\r\n\r\n"), ct);
+        var head = new List<byte>(); var one = new byte[1]; while (!(head.Count >= 4 && head[^1] == 10 && head[^3] == 10)) { if (await s.ReadAsync(one, ct) == 0) return new[] { "closed" }; head.Add(one[0]); }
+        var q = new List<byte> { 0x4b, 0x56, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0 }; foreach (var label in name.Split('.')) { q.Add((byte)label.Length); q.AddRange(System.Text.Encoding.ASCII.GetBytes(label)); } q.AddRange(new byte[] { 0, 0, 1, 0, 1 });
+        await s.WriteAsync(new[] { (byte)(q.Count >> 8), (byte)q.Count }.Concat(q).ToArray(), ct); var len = new byte[2]; await s.ReadExactlyAsync(len, ct); var a = new byte[len[0] << 8 | len[1]]; await s.ReadExactlyAsync(a, ct);
+        int at = q.Count; var found = new List<string>(); int answers = a[6] << 8 | a[7];
+        for (int i = 0; i < answers; i++) { while (a[at] != 0 && (a[at] & 0xC0) == 0) at += a[at] + 1; at += a[at] == 0 ? 1 : 2; int type = a[at] << 8 | a[at + 1], size = a[at + 8] << 8 | a[at + 9]; at += 10; if (type == 1) found.Add(new IPAddress(a.AsSpan(at, 4)).ToString()); at += size; }
+        return found.Count > 0 ? found.ToArray() : new[] { $"rcode {a[3] & 15}" };
+    }
+
+    static async Task<string> GoogleAddresses(int port, CancellationToken ct)
+    {
+        var parts = await Task.WhenAll(GoogleNames.Select(async n => { using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(8000); try { return n + "=" + string.Join("/", await AddressesAsync(port, n, limit.Token)); } catch (Exception e) { return n + "=" + e.GetType().Name; } }));
+        return string.Join(" ", parts);
+    }
+
+    /// Does Google show this exit the page «suspicious traffic» (a 302 to /sorry/)? One plain search, as a person's browser asks it.
+    static async Task<string> SorryPage(int port, CancellationToken ct)
+    {
+        try
+        {
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}"), AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) }; http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", ServiceCheck.UserAgent);
+            using var r = await http.GetAsync("https://www.google.com/search?q=weather+paris", ct); var loc = r.Headers.Location?.ToString() ?? ""; return $"search {(int)r.StatusCode}{(loc.Contains("/sorry/") ? " SORRY" : loc.Length > 0 ? " -> " + loc[..Math.Min(60, loc.Length)] : "")}";
+        }
+        catch (Exception e) { return "search failed " + e.GetType().Name; }
+    }
+
     [RealCoreFact]
     public async Task Sweep_a_service_over_every_real_server()
     {
@@ -51,7 +86,7 @@ public class GeminiSweepTests
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45)); await session.StartAsync(plan, cts.Token);
                     var v = await ServiceCheck.CheckServiceAsync(session.HttpPort, spec, cts.Token);
-                    line = $"{source,-9} {pn.Core,-8} {node.Name} | {v.Code} | " + await RegionMarkers(session.HttpPort, cts.Token);
+                    line = $"{source,-9} {pn.Core,-8} {node.Name} | {v.Code} | " + await RegionMarkers(session.HttpPort, cts.Token) + " | " + await SorryPage(session.HttpPort, cts.Token) + " | " + await GoogleAddresses(session.HttpPort, cts.Token);
                     ran++;
                 }
                 finally { await session.StopAsync(); }

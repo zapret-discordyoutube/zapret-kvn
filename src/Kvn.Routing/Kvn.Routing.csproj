@@ -6,6 +6,9 @@
     <RootNamespace>Kvn.Routing</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="known-geosites.json" LogicalName="known-geosites.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Kvn.Import\Kvn.Import.csproj" />
   </ItemGroup>
 </Project>
