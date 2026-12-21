@@ -88,7 +88,7 @@ public class DiagnosticsUploadTests
     [Fact]
     public async Task An_automatic_trigger_sends_no_log_and_only_once_a_day()
     {
-        var sent = new List<JsonObject>(); var old = DiagnosticsUpload.Enabled; DiagnosticsUpload.Enabled = true; var now = DateTimeOffset.UtcNow; var state = Path.Combine(Path.GetTempPath(), "kvn-diag-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+        var sent = new List<JsonObject>(); var old = DiagnosticsUpload.Enabled; var oldLog = DiagnosticsUpload.AutomaticCarriesLog; DiagnosticsUpload.Enabled = true; DiagnosticsUpload.AutomaticCarriesLog = false; var now = DateTimeOffset.UtcNow; var state = Path.Combine(Path.GetTempPath(), "kvn-diag-" + Guid.NewGuid().ToString("N")[..8] + ".json");   // the v1 rule (no log) while v2 is off var state = Path.Combine(Path.GetTempPath(), "kvn-diag-" + Guid.NewGuid().ToString("N")[..8] + ".json");
         try
         {
             var upload = new DiagnosticsUpload((body, _) => { using var gz = new GZipStream(new MemoryStream(body), CompressionMode.Decompress); using var r = new StreamReader(gz); sent.Add((JsonObject)JsonNode.Parse(r.ReadToEnd())!); return Task.FromResult<(int?, string, int?)>((202, "{}", null)); },
@@ -100,7 +100,7 @@ public class DiagnosticsUploadTests
             Assert.True((await upload.SendAutomaticAsync("frozen", summary)).Sent);    // another trigger is its own
             now += TimeSpan.FromHours(25); Assert.True((await upload.SendAutomaticAsync("memory", summary)).Sent);
         }
-        finally { DiagnosticsUpload.Enabled = old; }
+        finally { DiagnosticsUpload.Enabled = old; DiagnosticsUpload.AutomaticCarriesLog = oldLog; }
     }
 
     [Fact]
@@ -113,5 +113,53 @@ public class DiagnosticsUploadTests
             Assert.False((await upload.SendButtonAsync(new JsonObject(), new[] { "x" })).Sent); Assert.False((await upload.SendAutomaticAsync("memory", new JsonObject())).Sent); Assert.Equal(0, calls);
         }
         finally { DiagnosticsUpload.Enabled = old; }
+    }
+
+    static List<string> RealJournal()
+    {
+        // the owner's whole private day journal when KVN_REAL_LOG_DIR points at it, else the real WARN/ERROR lines of that day (placeholders for addresses and names)
+        var dir = Environment.GetEnvironmentVariable("KVN_REAL_LOG_DIR");
+        if (dir is { Length: > 0 } && Directory.Exists(dir)) return Directory.GetFiles(dir, "*.log").OrderBy(f => f).SelectMany(File.ReadAllLines).Where(l => l.Length > 0).ToList();
+        return File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "corpus", "journal-warn-error-owner-pc-2026-12-21.real.txt")).Where(l => l.Length > 0).ToList();
+    }
+
+    [Fact]
+    public async Task An_automatic_upload_v2_carries_the_compacted_journal_in_at_most_eight_parts_and_keeps_the_limits()
+    {
+        var sent = new List<JsonObject>(); var old = DiagnosticsUpload.Enabled; var oldLog = DiagnosticsUpload.AutomaticCarriesLog; DiagnosticsUpload.Enabled = true; DiagnosticsUpload.AutomaticCarriesLog = true; var now = DateTimeOffset.UtcNow;
+        var state = Path.Combine(Path.GetTempPath(), "kvn-diag-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+        try
+        {
+            var upload = new DiagnosticsUpload((body, _) => { Assert.True(body.Length <= DiagnosticsUpload.MaxPartGzipBytes); using var gz = new GZipStream(new MemoryStream(body), CompressionMode.Decompress); using var r = new StreamReader(gz); sent.Add((JsonObject)JsonNode.Parse(r.ReadToEnd())!); return Task.FromResult<(int?, string, int?)>((202, "{\"code\":\"KVN-3F9A-C21B-7E04\"}", null)); },
+                () => "3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "windows", "1.0.2", "stable", state, _ => { }, () => now);
+            var journal = JournalCompactor.Compact(RealJournal());
+            var res = await upload.SendAutomaticAsync("engine", new JsonObject { ["state"] = new JsonObject { ["core"] = "naive" } }, journal);
+            Assert.True(res.Sent, res.Message); Assert.InRange(sent.Count, 1, 8);   // the intake refuses a 9th part (400 client_report_invalid_parts)
+            Assert.All(sent, p => Assert.Equal("engine", (string)p["trigger"]!)); Assert.Equal(sent.Count, (int)sent[^1]["parts"]!); Assert.True((bool)sent[^1]["final"]!);
+            var text = string.Concat(sent.Select(p => (string)p["log"]!)); Assert.Contains("неожиданно завершился", text); Assert.True(Encoding.UTF8.GetByteCount(text) <= 8 * 1024 * 1024);
+            Assert.False((await upload.SendAutomaticAsync("engine", new JsonObject(), journal)).Sent);   // the same trigger within 6 h
+            now += TimeSpan.FromHours(6.1); Assert.True((await upload.SendAutomaticAsync("engine", new JsonObject(), journal)).Sent);
+            foreach (var t in new[] { "memory", "frozen", "failures", "crash", "cpu" }) await upload.SendAutomaticAsync(t, new JsonObject(), journal);   // 2 engine + 5 = 7 today
+            now += TimeSpan.FromHours(6.1); Assert.True((await upload.SendAutomaticAsync("engine", new JsonObject(), journal)).Sent);   // the 8th of the day
+            now += TimeSpan.FromHours(6.1); Assert.False((await upload.SendAutomaticAsync("memory", new JsonObject(), journal)).Sent);   // a 9th within 24 h is not sent
+        }
+        finally { DiagnosticsUpload.Enabled = old; DiagnosticsUpload.AutomaticCarriesLog = oldLog; }
+    }
+
+    /// The live intake (KVN_LIVE_DIAG_AUTO=1, run on win10 by hand): one real automatic upload with the journal through the real route must be taken (202 and the install's code).
+    [Fact]
+    public async Task Live_an_automatic_upload_with_the_journal_is_taken_by_the_intake()
+    {
+        if (Environment.GetEnvironmentVariable("KVN_LIVE_DIAG_AUTO") != "1") return;
+        var root = Path.Combine(Path.GetTempPath(), "kvn-live-diag-" + Guid.NewGuid().ToString("N")[..8]); var old = DiagnosticsUpload.Enabled; var oldLog = DiagnosticsUpload.AutomaticCarriesLog; DiagnosticsUpload.Enabled = true; DiagnosticsUpload.AutomaticCarriesLog = true;
+        try
+        {
+            var reporter = new ClientReporter(root, "1.0.2.0", () => null, enabled: true, log: Console.WriteLine);
+            var upload = new DiagnosticsUpload((body, ct) => reporter.SendDiagnosticsPartAsync(body, ct), () => reporter.InstallId(), "windows", "1.0.2", "stable", Path.Combine(root, "diag-state.json"), Console.WriteLine);
+            var res = await upload.SendAutomaticAsync("engine", new JsonObject { ["state"] = new JsonObject { ["core"] = "naive" }, ["trigger_detail"] = new JsonObject { ["core"] = "naive", ["exit_code"] = 1073807364 } }, JournalCompactor.Compact(RealJournal()));
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-live-diag.log"), $"{DateTime.Now:O} sent={res.Sent} code={res.Code} parts={res.Parts} message={res.Message}{Environment.NewLine}");
+            Assert.True(res.Sent, res.Message); Assert.StartsWith("KVN-", res.Code);
+        }
+        finally { DiagnosticsUpload.Enabled = old; DiagnosticsUpload.AutomaticCarriesLog = oldLog; try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 }

@@ -19,8 +19,8 @@ public sealed class DiagnosticsUpload
     public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(30), ButtonEvery = TimeSpan.FromHours(24);
     public static readonly string[] Triggers = { "button", "live", "memory", "frozen", "failures", "crash", "engine", "cpu" };
     /// Contract v2 (docs/design/errors-and-auto-logs-v2.md, owner 2026-12-21 «более полные логи»): an automatic upload carries the compacted journal of this run, one per trigger per 6 h, at most 8 a day.
-    /// The intake takes it from 2026-12-22 (c_m0ioo1n8ee); until the first 202 there it stays off and the v1 rule (summary only, no addresses, 24 h) holds. KVN_DIAG_AUTO_LOG=1 turns it on for a proof run.
-    public static bool AutomaticCarriesLog { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_AUTO_LOG") == "1";
+    /// The intake takes it since 2026-12-21 19:25 MSK (c_m0ioo1n8ee, 411720eb7d); the first live automatic upload with a journal got 202 at 19:28 (DiagnosticsUploadTests.Live_…). KVN_DIAG_AUTO_LOG=0 turns it off (the v1 rule: summary only, no addresses, 24 h).
+    public static bool AutomaticCarriesLog { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_AUTO_LOG") != "0";
     public static TimeSpan AutomaticEvery => AutomaticCarriesLog ? TimeSpan.FromHours(6) : TimeSpan.FromHours(24);
     public const int MaxAutomaticPerDay = 8, AutomaticJournalBytes = 7_000_000, CrashJournalBytes = 1_000_000;
 
