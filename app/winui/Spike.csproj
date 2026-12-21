@@ -38,7 +38,13 @@
     <Content Include="..\assets\icon-256.png" Link="logo-256.png"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>
     <ProjectReference Include="..\core\Kvn.Core.csproj" />
     <ProjectReference Include="..\tray\Kvn.Tray.csproj" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <!-- Only the parts of the Windows App SDK the app uses (owner 2026-12-21 «размер пакета жирный»): the metapackage also brought AI, ML (onnxruntime 22.5 MB, DirectML 17.8 MB), Search and Widgets, ~55 MB the app never loads. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="[2.7.0]" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="[2.7.0]" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
   </ItemGroup>
 </Project>
