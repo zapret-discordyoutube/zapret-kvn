@@ -14,6 +14,16 @@ public static class AnimationPolicy
     /// frame rate while something moves (traffic, the pointer, a connect in progress) and a calm one when it only shows a steady state.
     public static Drive Decide(bool windowVisible, bool pageOpen, bool lively) => !windowVisible || !pageOpen ? Drive.Stopped : lively ? Drive.Lively : Drive.Calm;
 
+    /// The calm loop of the connection button (owner 2026-12-21, the Android main button has the same: «лёгкие покачивания, покручивания, по кругу», «только на главной и только открытая», «включаем всегда»): the button leans towards a point that circles round it
+    /// once in [IdlePeriodSeconds] and rocks a little in the plane of the screen, forever. It is a Composition animation (the compositor moves it, no frame callback of the app), so it costs the app no CPU on a machine with a graphics card.
+    /// It runs only while the window can be seen AND the page that holds the button is open; the system's «show animations» switch off stops it; so does a connect or a disconnect in progress (the button has its own motion then). Power saver does NOT stop it (the owner decided so
+    /// for Android, and a PC on battery is the same case). Without a graphics card it does not run: a compositor loop costs 33-52 % of a core on the GPU-less test VM (measured 2026-11-29), which is not «light».
+    public static bool IdleLoops(bool windowVisible, bool pageOpen, bool systemAnimations, bool busy, bool gpu) => windowVisible && pageOpen && systemAnimations && !busy && gpu;
+    public const double IdlePeriodSeconds = 9, IdleTiltDegrees = 22, IdleRockDegrees = 4, IdleFadeInSeconds = 0.6, IdleFadeOutSeconds = 0.4;
+    /// The lean (degrees) of the two tilt axes at [phase] radians and [amount] (0..1, the fade): the same circle the composition expression draws, kept here so a test can check it.
+    public static (double X, double Y) IdleLean(double phase, double amount) => (amount * IdleTiltDegrees * Math.Cos(phase), amount * IdleTiltDegrees * Math.Sin(phase));
+    public static double IdleRock(double phase, double amount) => amount * IdleRockDegrees * Math.Sin(2 * phase);
+
     /// Seconds between frames; `double.PositiveInfinity` for Stopped (no frame is scheduled at all).
     public static double Interval(Drive drive, bool gpu) => drive switch
     {

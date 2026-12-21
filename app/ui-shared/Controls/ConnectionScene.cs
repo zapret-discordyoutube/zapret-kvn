@@ -50,6 +50,11 @@ public sealed class ConnectionScene : UserControl
     readonly TextBlock _stateText = new() { FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold }, _num = new() { FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "—" }, _unit = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "МБИТ/С ↓" }, _up = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold };
     readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; static readonly double[] LabelMbit = { 0, 1, 10, 50, 100, 250, 500, 1000 }; readonly TextBlock[] _dialLabels = new TextBlock[LabelMbit.Length]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
     readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
+    // The button (disc, ring, ticks, icon, focus ring) sits in three nested canvases so the calm loop can move it as one piece: the outer one carries the perspective, the middle one the rock in the plane of the screen, the inner one the lean.
+    readonly Canvas _hubHost = new(), _hubRock = new(), _hub = new(); Microsoft.UI.Composition.CompositionPropertySet? _idle; bool _idleOn; static readonly Windows.UI.ViewManagement.UISettings SysUi = new();
+    /// Render runs only (`KVN_SHOT_IDLE_PHASE`, degrees): the loop is not started, the button is held at that point of the circle so a picture shows the lean (the render machine has no graphics card, where the loop is off by rule).
+    static readonly bool ShotRun = Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE") == "run";   // «run»: the real loop runs although the machine has no graphics card (to see that it moves; the rule itself is AnimationPolicy.IdleLoops)
+    static readonly double? ShotPhase = double.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sp) ? sp * Math.PI / 180 : null;
     readonly SolidColorBrush _beadEdge = new(), _amber = new(); readonly SolidColorBrush _ink = new(), _muted = new(), _blue = new(), _ice = new(), _faint = new(), _discFill = new(), _stroke = new();
     int _lastDialOn = -1, _lastBtnOn = -1, _lastCells = -1, _lastBtnHead = -1; double _lastNeedle = -999, _lastNum = -1, _lastUp = -1; string _lastStateText = "";
     Point _l, _r; Color _inkC, _mutedC, _blueC, _iceC;
@@ -81,13 +86,13 @@ public sealed class ConnectionScene : UserControl
         for (int i = 0; i < DialTicks; i++) { _dial[i] = new Line { StrokeThickness = i % 10 == 0 ? 2 : 1.2, Stroke = _muted }; _c.Children.Add(_dial[i]); }
         for (int i = 0; i < _dialLabels.Length; i++) { _dialLabels[i] = new TextBlock { FontFamily = Mono, FontSize = 9, Foreground = _muted, Width = 34, TextAlignment = TextAlignment.Center }; _c.Children.Add(_dialLabels[i]); }
         _needle.StrokeThickness = 2.4; _needle.Stroke = _ink; _needle.StrokeStartLineCap = _needle.StrokeEndLineCap = PenLineCap.Round; _pivot.Width = _pivot.Height = 14; _pivot.Fill = _ink; _c.Children.Add(_needle); _c.Children.Add(_pivot);
-        _ring.StrokeThickness = 2.5; _ring.Stroke = _ink; _disc.Fill = _discFill; _disc.Stroke = _stroke; _disc.StrokeThickness = 1.2; _c.Children.Add(_disc); _c.Children.Add(_ring);
-        for (int i = 0; i < BtnTicks; i++) { _btn[i] = new Line { StrokeThickness = i % 5 == 0 ? 1.8 : 1.2, Stroke = _muted }; _c.Children.Add(_btn[i]); }
-        foreach (var p in new[] { _iconArc, _iconLine }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; p.Stroke = _ink; _icon.Children.Add(p); } _c.Children.Add(_icon);
-        _focus.StrokeThickness = 2; _focus.StrokeDashArray = new DoubleCollection { 1, 2 }; _focus.Stroke = _ink; _focus.Visibility = Visibility.Collapsed; _c.Children.Add(_focus);
+        _ring.StrokeThickness = 2.5; _ring.Stroke = _ink; _disc.Fill = _discFill; _disc.Stroke = _stroke; _disc.StrokeThickness = 1.2; _c.Children.Add(_hubHost); _hubHost.Children.Add(_hubRock); _hubRock.Children.Add(_hub); _hub.Children.Add(_disc); _hub.Children.Add(_ring);
+        for (int i = 0; i < BtnTicks; i++) { _btn[i] = new Line { StrokeThickness = i % 5 == 0 ? 1.8 : 1.2, Stroke = _muted }; _hub.Children.Add(_btn[i]); }
+        foreach (var p in new[] { _iconArc, _iconLine }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; p.Stroke = _ink; _icon.Children.Add(p); } _hub.Children.Add(_icon);
+        _focus.StrokeThickness = 2; _focus.StrokeDashArray = new DoubleCollection { 1, 2 }; _focus.Stroke = _ink; _focus.Visibility = Visibility.Collapsed; _hub.Children.Add(_focus);
         SizeChanged += (_, e) => Layout(e.NewSize.Width);
-        Loaded += (_, _) => { _loaded = true; Recolor(); Layout(ActualWidth); Kick(); };
-        Unloaded += (_, _) => { _loaded = false; Stop(); };
+        Loaded += (_, _) => { _loaded = true; Recolor(); Layout(ActualWidth); Kick(); ApplyIdle(); };
+        Unloaded += (_, _) => { _loaded = false; Stop(); ApplyIdle(); };
         ActualThemeChanged += (_, _) => { Recolor(); ResetCaches(); Kick(); };
         PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; _inBand = false; _ptrX = -1; if (_tip >= 0) { _tip = -1; _tipId = ""; ToolTipService.SetToolTip(this, null); SetO(_beadRing, 0); } SetCursor(false); Kick(); };
         KeyDown += (_, e) => { if (e.Key is VirtualKey.Enter or VirtualKey.Space) { _vm?.ConnectCmd.Execute(null); e.Handled = true; } };
@@ -97,7 +102,7 @@ public sealed class ConnectionScene : UserControl
 
     public void Attach(MainVM vm)
     {
-        _vm = vm; vm.WindowVisibleChanged += () => { if (vm.WindowVisible) Kick(); else Stop(); }; if (!vm.WindowVisible) Stop();
+        _vm = vm; vm.WindowVisibleChanged += () => { if (vm.WindowVisible) Kick(); else Stop(); ApplyIdle(); }; if (!vm.WindowVisible) Stop();
         vm.FlowsChanged += () => { _flows = vm.Flows; var alive = new HashSet<string>(_flows.Select(f => f.Id)); foreach (var k in _beadS.Keys.Where(k => !alive.Contains(k)).ToList()) _beadS.Remove(k); Kick(); }; _flows = vm.Flows;
         vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор"));
         vm.PropertyChanged += (_, e) =>
@@ -113,7 +118,7 @@ public sealed class ConnectionScene : UserControl
     {
         if (s == _state) return;
         if (s == "on" && _state != "on") { _burstAt = _clock.Elapsed.TotalSeconds; AddRipple(_x0, 30, _burstAt); AddRipple(_w / 2, 16, _burstAt + 0.0); } else if (s != "on") _burstAt = -10;
-        _state = s; Kick();
+        _state = s; Kick(); ApplyIdle();
     }
 
     // ---- colours: bone on dark, ink on light, one blue ----
@@ -148,7 +153,7 @@ public sealed class ConnectionScene : UserControl
         // the button
         Move(_disc, cx - (BtnR - 4), BtnY - (BtnR - 4)); _disc.Width = _disc.Height = (BtnR - 4) * 2; Move(_ring, cx - (BtnR - 4), BtnY - (BtnR - 4)); _ring.Width = _ring.Height = (BtnR - 4) * 2; Move(_focus, cx - BtnR - 12, BtnY - BtnR - 12); _focus.Width = _focus.Height = (BtnR + 12) * 2;
         for (int i = 0; i < BtnTicks; i++) { double a = Math.PI * 2 * i / BtnTicks - Math.PI / 2, len = i % 5 == 0 ? 9 : 4, ro = BtnR + 8; var t = _btn[i]; t.X1 = cx + ro * Math.Cos(a); t.Y1 = BtnY + ro * Math.Sin(a); t.X2 = cx + (ro - len) * Math.Cos(a); t.Y2 = BtnY + (ro - len) * Math.Sin(a); }
-        LayoutIcon(); ResetCaches(); Frame(true);
+        LayoutIcon(); CenterHub(cx); ResetCaches(); Frame(true);
     }
     void LayoutIcon()
     {
@@ -178,6 +183,44 @@ public sealed class ConnectionScene : UserControl
     }
     void OnDown(object s, PointerRoutedEventArgs e) { if (InBand(e.GetCurrentPoint(this).Position)) { AddRipple(e.GetCurrentPoint(this).Position.X, 26, _clock.Elapsed.TotalSeconds); Kick(); } if (InButton(e.GetCurrentPoint(this).Position)) { _pressed = true; CapturePointer(e.Pointer); Focus(FocusState.Pointer); LayoutIcon(); Kick(); } }
     void OnUp(object s, PointerRoutedEventArgs e) { bool was = _pressed; _pressed = false; ReleasePointerCapture(e.Pointer); LayoutIcon(); if (was && InButton(e.GetCurrentPoint(this).Position)) _vm?.ConnectCmd.Execute(null); Kick(); }
+
+    // ---- the calm loop (AnimationPolicy.IdleLoops): the button leans towards a point that circles round it and rocks, on the compositor ----
+    bool SystemAnimations { get { try { return SysUi.AnimationsEnabled; } catch { return true; } } }
+    /// The centre the three canvases turn about (the middle of the button) and the perspective of the outer one; set again whenever the width changes.
+    void CenterHub(double cx)
+    {
+        var centre = new Vector3((float)cx, (float)BtnY, 0);
+        ElementCompositionPreview.GetElementVisual(_hubRock).CenterPoint = centre; ElementCompositionPreview.GetElementVisual(_hub).CenterPoint = centre;
+        var persp = Matrix4x4.Identity; persp.M34 = -1f / 220f;
+        ElementCompositionPreview.GetElementVisual(_hubHost).TransformMatrix = Matrix4x4.CreateTranslation(-centre) * persp * Matrix4x4.CreateTranslation(centre);
+    }
+    void ApplyIdle()
+    {
+        bool want = ShotPhase is not null ? _loaded : AnimationPolicy.IdleLoops(Visible, _loaded, SystemAnimations, _state is "connecting" or "stopping", GpuInfo.Hardware || ShotRun);
+        if (want == _idleOn) return; _idleOn = want; if (want) StartIdle(); else StopIdle();
+    }
+    void StartIdle()
+    {
+        var comp = ElementCompositionPreview.GetElementVisual(this).Compositor;
+        if (_idle is null)
+        {
+            _idle = comp.CreatePropertySet(); _idle.InsertScalar("Phase", 0f); _idle.InsertScalar("Amount", 0f);
+            // the lean: a fixed angle about an axis that turns, so the button's face tips towards a point that circles; the rock: a slow swing in the plane, twice per round
+            var axis = comp.CreateExpressionAnimation("Vector3(-Sin(p.Phase), Cos(p.Phase), 0)"); axis.SetReferenceParameter("p", _idle); ElementCompositionPreview.GetElementVisual(_hub).StartAnimation("RotationAxis", axis);
+            var tilt = comp.CreateExpressionAnimation("p.Amount * tilt"); tilt.SetReferenceParameter("p", _idle); tilt.SetScalarParameter("tilt", (float)AnimationPolicy.IdleTiltDegrees); ElementCompositionPreview.GetElementVisual(_hub).StartAnimation("RotationAngleInDegrees", tilt);
+            var rock = comp.CreateExpressionAnimation("p.Amount * rock * Sin(2 * p.Phase)"); rock.SetReferenceParameter("p", _idle); rock.SetScalarParameter("rock", (float)AnimationPolicy.IdleRockDegrees); ElementCompositionPreview.GetElementVisual(_hubRock).StartAnimation("RotationAngleInDegrees", rock);
+        }
+        if (ShotPhase is { } held) { _idle.InsertScalar("Phase", (float)held); _idle.InsertScalar("Amount", 1f); return; }
+        var loop = comp.CreateScalarKeyFrameAnimation(); loop.InsertKeyFrame(0f, 0f); loop.InsertKeyFrame(1f, (float)(2 * Math.PI), comp.CreateLinearEasingFunction()); loop.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdlePeriodSeconds); loop.IterationBehavior = Microsoft.UI.Composition.AnimationIterationBehavior.Forever; _idle.StartAnimation("Phase", loop);
+        var fade = comp.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 1f); fade.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdleFadeInSeconds); _idle.StartAnimation("Amount", fade);
+    }
+    void StopIdle()
+    {
+        if (_idle is null || ShotPhase is not null) return;
+        var comp = _idle.Compositor; var fade = comp.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 0f); fade.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdleFadeOutSeconds);
+        var batch = comp.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation); _idle.StartAnimation("Amount", fade); batch.End();
+        batch.Completed += (_, _) => { if (!_idleOn) _idle?.StopAnimation("Phase"); };   // the phase stops when the button is flat again (nothing runs on the compositor at rest)
+    }
 
     // ---- the drive ----
     /// The window can be seen. When it cannot (hidden in the tray, minimized) no frame is scheduled at all; the window tells the view-model, which tells this control (`AnimationPolicy`).
