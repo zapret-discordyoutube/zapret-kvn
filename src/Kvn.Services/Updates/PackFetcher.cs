@@ -1,11 +1,11 @@
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 namespace Kvn.Services.Updates;
 
-/// Builds the folder of the new version beside the running one: kept files are hard-linked (copied when the volume has no links), reused files are copied from their other name, the missing ones come out of the release's pack file by HTTP ranges and are
-/// decompressed straight into the staging folder. Every fetched file is checked against the size and SHA-256 of the SIGNED list the moment it is written, and the whole folder is checked once more at the end: the address and the server are not trusted,
-/// only the hashes are. Nothing of the running app is touched.
+/// Stages the files that CHANGE (owner 2026-12-21: «нормальное обновление», «без удаления всей папки»; `docs/design/install-update-1.0.md`): every file the new version adds or replaces is written into `update\files\<path>`, from a neighbour, by HTTP ranges
+/// out of the release's pack, or copied from another installed name, and checked against the size and SHA-256 of the SIGNED list the moment it is written; the address and the server are not trusted, only the hashes are. Files that stay the same are
+/// not touched at all (no copy, no link), so nothing in `update\` is ever held by the running app. A retry keeps every file already there and right; a file there that the new plan does not want is deleted by its name. The result is the plan the
+/// launcher applies (`AppSwap.StagedPlan`): add, replace, remove.
 public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUrl = null)
 {
     public const int MaxGap = 256 * 1024, Retries = 3;
@@ -19,8 +19,6 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
     public List<string> NeighbourNotes { get; } = new();
     /// How long a neighbour may stay silent before it counts as stuck. The sharing client's default (3 s) suits one small file; a build of hundreds of files meets a cold disk and a busy Wi-Fi, so the staging is more patient.
     public TimeSpan NeighbourTimeout { get; set; } = TimeSpan.FromSeconds(10);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLinkW(string newFile, string existingFile, IntPtr security);
 
     /// One request: files `[first..last]` of the sorted list of the missing ones, as one byte range of the pack.
     public sealed record Range(long From, long To, IReadOnlyList<FileEntry> Files);
@@ -38,101 +36,73 @@ public sealed class PackFetcher(HttpClient http, Func<string, bool>? isTrustedUr
         if (cur is not null) result.Add(new Range(from, to - 1, cur)); return result;
     }
 
-    /// Always runs on the thread pool. The job clears the old folder, hard-links hundreds of files and hashes the whole new folder again; started from the window's thread (the update page does), the awaits below would bring all of that back to it and the window
-    /// froze for as long as it took (3141 ms on the owner's PC, 2026-11-30). `Progress<T>` still reports on the thread that created it.
-    /// ONE staging per stage folder at a time (owner's PC 2026-12-02: the update button, a second press and the automatic background staging started within six seconds, and each cleared, linked into and hashed the folder while another did the same: «Access to the path ... is denied»
-    /// twice, then a bogus «файл не сошёлся со списком выпуска: Accessibility.dll» and 105 half-built files left behind). Later callers wait their turn and then rebuild from a clean folder.
+    /// Always runs on the thread pool: started from the window's thread (the update page does), the awaits below would bring the hashing back to it and the window froze for as long as it took (3141 ms on the owner's PC, 2026-11-30).
+    /// ONE staging per folder at a time (owner's PC 2026-12-02: the update button, a second press and the automatic background staging started within six seconds and worked in the same folder at once). Later callers wait their turn and then find
+    /// the files already there and right.
+    /// `previous`: the paths of `app\` the installed version owns (its ledger): a path of it that the new list does not have is removed by the apply.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> StageGates = new(StringComparer.OrdinalIgnoreCase);
-    public Task StageAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress = null, CancellationToken ct = default)
+    public Task<Kvn.Swap.StagedPlan> StageAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string filesDir, IReadOnlyCollection<string>? previous = null, IProgress<double>? progress = null, CancellationToken ct = default)
         => Task.Run(async () =>
         {
-            var gate = StageGates.GetOrAdd(Path.GetFullPath(stageDir), _ => new SemaphoreSlim(1, 1)); await gate.WaitAsync(ct).ConfigureAwait(false);
-            try { await StageCoreAsync(plan, manifest, packUrl, installedDir, stageDir, progress, ct).ConfigureAwait(false); } finally { gate.Release(); }
+            var gate = StageGates.GetOrAdd(Path.GetFullPath(filesDir), _ => new SemaphoreSlim(1, 1)); await gate.WaitAsync(ct).ConfigureAwait(false);
+            try { return await StageCoreAsync(plan, manifest, packUrl, installedDir, filesDir, previous, progress, ct).ConfigureAwait(false); } finally { gate.Release(); }
         }, CancellationToken.None);
 
-    async Task StageCoreAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string stageDir, IProgress<double>? progress, CancellationToken ct)
+    async Task<Kvn.Swap.StagedPlan> StageCoreAsync(UpdatePlan plan, Manifest manifest, string packUrl, string installedDir, string filesDir, IReadOnlyCollection<string>? previous, IProgress<double>? progress, CancellationToken ct)
     {
         if (manifest.Pack is null) throw new UpdateException("в выпуске нет архива файлов", "feed");
         if (isTrustedUrl is not null && !isTrustedUrl(packUrl)) throw new UpdateException("адрес архива файлов не из списка доверенных", "url");
-        ClearStage(stageDir, manifest); Directory.CreateDirectory(stageDir);
-        foreach (var e in plan.Keep) Link(Path.Combine(installedDir, e.Path), Dest(stageDir, e.Path), e);
-        foreach (var (e, from) in plan.Reuse) Link(Path.Combine(installedDir, from), Dest(stageDir, e.Path), e);
-        long total = Math.Max(1, plan.FetchBytes), done = 0; var missing = new List<FileEntry>();
+        Directory.CreateDirectory(filesDir);
+        var wantedAll = plan.Reuse.Select(r => r.Entry).Concat(plan.Fetch).ToList(); var wantedByPath = wantedAll.ToDictionary(e => Norm(e.Path), StringComparer.OrdinalIgnoreCase);
+        // what is already in the folder: right and wanted stays (a retry resumes), anything else goes, by its name
+        var already = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in Directory.EnumerateFiles(filesDir, "*", SearchOption.AllDirectories).ToList())
+        {
+            var rel = Path.GetRelativePath(filesDir, file);
+            if (wantedByPath.TryGetValue(rel, out var e) && Verify(file, e)) { already.Add(rel); continue; }
+            if (!Kvn.Swap.OwnFiles.TryDeleteFile(file)) throw new UpdateException($"в папке подготовки обновления занят лишний файл: {rel}", "stage");
+        }
+        foreach (var d in Directory.EnumerateDirectories(filesDir, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length).ToList()) Kvn.Swap.OwnFiles.TryRemoveEmptyDir(d);
+        Directory.CreateDirectory(filesDir);
+        foreach (var (e, from) in plan.Reuse) { var dest = Dest(filesDir, e.Path); if (already.Contains(Norm(e.Path))) continue; Directory.CreateDirectory(Path.GetDirectoryName(dest)!); File.Copy(Path.Combine(installedDir, Norm(from)), dest, true); if (!Verify(dest, e)) { TryDelete(dest); throw new UpdateException($"файл не сошёлся со списком выпуска: {e.Path}", "hash"); } }
+        var fetch = plan.Fetch.Where(e => !already.Contains(Norm(e.Path))).ToList();
+        long total = Math.Max(1, fetch.GroupBy(f => f.Sha256).Sum(g => g.First().ZSize)), done = 0; var missing = new List<FileEntry>();
         // files with the same content (a bundle holds several) are fetched once and copied to the other names afterwards
-        var wanted = plan.Fetch.GroupBy(e => e.Sha256).Select(g => g.First()).ToList(); var copies = plan.Fetch.GroupBy(e => e.Sha256).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1).Select(e => (First: g.First(), Copy: e))).ToList();
-        var work = WorkDirectory ?? Path.Combine(Path.GetDirectoryName(stageDir)!, "peer-work");
-        FromNeighbours = Neighbours.Count > 0 ? await Kvn.Services.Sharing.ShareClient.PrefillAsync(wanted.Select(e => new Kvn.Services.Sharing.ShareWant(e)), work, Neighbours, everything: true, timeout: NeighbourTimeout, why: note => { lock (NeighbourNotes) if (NeighbourNotes.Count < 20) NeighbourNotes.Add(note); }, ct: ct) : new();
+        var wanted = fetch.GroupBy(e => e.Sha256).Select(g => g.First()).ToList(); var copies = fetch.GroupBy(e => e.Sha256).Where(g => g.Count() > 1).SelectMany(g => g.Skip(1).Select(e => (First: g.First(), Copy: e))).ToList();
+        var work = WorkDirectory ?? Path.Combine(Path.GetDirectoryName(filesDir)!, "peer-work");
+        FromNeighbours = Neighbours.Count > 0 && wanted.Count > 0 ? await Kvn.Services.Sharing.ShareClient.PrefillAsync(wanted.Select(e => new Kvn.Services.Sharing.ShareWant(e)), work, Neighbours, everything: true, timeout: NeighbourTimeout, why: note => { lock (NeighbourNotes) if (NeighbourNotes.Count < 20) NeighbourNotes.Add(note); }, ct: ct) : new();
         foreach (var e in wanted)
         {
-            var dest = Dest(stageDir, e.Path); var ready = Path.Combine(work, "ready", e.Sha256);
+            var dest = Dest(filesDir, e.Path); var ready = Path.Combine(work, "ready", e.Sha256);
             if (File.Exists(ready)) { Directory.CreateDirectory(Path.GetDirectoryName(dest)!); File.Move(ready, dest, true); if (Verify(dest, e)) { done += e.ZSize; progress?.Report((double)done / total); continue; } TryDelete(dest); }
             missing.Add(e);
         }
-        try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch (IOException) { }
+        if (Directory.Exists(work)) Kvn.Swap.OwnFiles.DeleteTree(work, Path.GetDirectoryName(work)!);
         foreach (var range in Ranges(missing))
         {
             var pending = range.Files.ToList();
             for (int attempt = 1; ; attempt++)
             {
-                try { await FetchRangeAsync(packUrl, range, pending, stageDir, n => { done += n; progress?.Report((double)Math.Min(done, total) / total); }, ct); break; }
-                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested && attempt < Retries) { pending = pending.Where(f => !Verify(Dest(stageDir, f.Path), f)).ToList(); if (pending.Count == 0) break; await Task.Delay(500 * attempt, ct); }
+                try { await FetchRangeAsync(packUrl, range, pending, filesDir, n => { done += n; progress?.Report((double)Math.Min(done, total) / total); }, ct); break; }
+                catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested && attempt < Retries) { pending = pending.Where(f => !Verify(Dest(filesDir, f.Path), f)).ToList(); if (pending.Count == 0) break; await Task.Delay(500 * attempt, ct); }
             }
         }
-        foreach (var (first, copy) in copies) { var to = Dest(stageDir, copy.Path); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(Dest(stageDir, first.Path), to, true); }
-        // the second pass: the whole folder against the signed list, kept files included
-        foreach (var e in manifest.Files) if (!Verify(Dest(stageDir, e.Path), e)) throw new UpdateException($"файл не сошёлся со списком выпуска: {e.Path}", "hash");
-        var extra = Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(stageDir, f).Replace('\\', '/')).Except(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+        foreach (var (first, copy) in copies) { var to = Dest(filesDir, copy.Path); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(Dest(filesDir, first.Path), to, true); }
+        // the second pass: every staged file against the signed list, and nothing else in the folder
+        foreach (var e in wantedAll) if (!Verify(Dest(filesDir, e.Path), e)) throw new UpdateException($"файл не сошёлся со списком выпуска: {e.Path}", "hash");
+        var extra = Directory.EnumerateFiles(filesDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(filesDir, f)).FirstOrDefault(p => !wantedByPath.ContainsKey(p));
         if (extra is not null) throw new UpdateException($"в папке обновления лишний файл: {extra}", "hash");
+        // the operations: what the new list adds or changes, and what the installed version had that the new one does not
+        var newPaths = new HashSet<string>(manifest.Files.Select(f => Norm(f.Path)), StringComparer.OrdinalIgnoreCase);
+        var prev = (previous is { Count: > 0 } ? previous : PackageInventory.Scan(installedDir).Keys).Select(Norm).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var ops = wantedAll.Select(e => new Kvn.Swap.StagedOp(File.Exists(Path.Combine(installedDir, Norm(e.Path))) ? "replace" : "add", e.Path.Replace('\\', '/')))
+            .Concat(prev.Where(p => !newPaths.Contains(p)).Select(p => new Kvn.Swap.StagedOp("remove", p.Replace('\\', '/')))).ToList();
+        return new Kvn.Swap.StagedPlan(manifest.Version, ops, manifest.Files.Select(f => f.Path.Replace('\\', '/')).ToList(), prev.Select(p => p.Replace('\\', '/')).ToList());
     }
 
-    /// An earlier staging holds HARD LINKS to the files of the running app, and a file a process has mapped (a loaded DLL) cannot be deleted through any of its names: «Access to the path 'clrjit.dll' is denied» on the owner's PC (2026-11-29).
-    /// So the old folder is moved out of the way (a directory with such links can be renamed) and what cannot be deleted yet is left for the next staging or the next start (`CleanLeftovers`).
-    /// Found on the owner's PC 2026-12-02 (`Downloads\Zapret KVN`): after an aborted staging the RENAME was refused too («Access to the path '...\update\stage' is denied»), and no update could be prepared any more. The last resort is to RECONCILE the
-    /// folder with the new signed list instead of emptying it: delete what can be deleted, and keep a file that cannot (a link to a loaded file) only when it is already exactly what the new list wants, which is the usual case for a retry of the same target.
-    /// A locked file that the new list wants different needs the program to be restarted (the launcher clears a stale folder at the start, when nothing is loaded): the message says so.
-    static void ClearStage(string stageDir, Manifest manifest)
-    {
-        CleanLeftovers(stageDir); if (!Directory.Exists(stageDir)) return;
-        try { Directory.Delete(stageDir, true); return; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        var aside = stageDir + ".old-" + Guid.NewGuid().ToString("N")[..8];
-        try { Directory.Move(stageDir, aside); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReconcileStage(stageDir, manifest, e); return; }
-        try { Directory.Delete(aside, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
-    static void ReconcileStage(string stageDir, Manifest manifest, Exception why)
-    {
-        var wanted = manifest.Files.ToDictionary(f => f.Path.Replace('/', '\\'), StringComparer.OrdinalIgnoreCase); var stuck = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(stageDir, "*", SearchOption.AllDirectories).ToList())
-        {
-            var relative = Path.GetRelativePath(stageDir, file);
-            try { File.Delete(file); continue; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            if (wanted.TryGetValue(relative, out var entry) && Verify(file, entry)) continue;   // locked, and already what the new list wants: kept
-            stuck.Add(relative);
-        }
-        if (stuck.Count > 0) throw new UpdateException($"папка подготовки обновления занята загруженными файлами ({stuck.Count}, например {stuck[0]}): перезапустите программу и повторите, при запуске папка очистится. Причина: " + why.Message, "stage");
-    }
-
-    /// Folders moved aside by `ClearStage` that could not be deleted at the time (their files were loaded by the app that has since closed).
-    public static void CleanLeftovers(string stageDir)
-    {
-        try
-        {
-            var parent = Path.GetDirectoryName(stageDir); if (parent is null || !Directory.Exists(parent)) return;
-            foreach (var d in Directory.EnumerateDirectories(parent, Path.GetFileName(stageDir) + ".old-*")) { try { Directory.Delete(d, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
+    static string Norm(string relative) => relative.Replace('/', Path.DirectorySeparatorChar);
 
     static string Dest(string stageDir, string relative) => Path.Combine(stageDir, relative.Replace('/', Path.DirectorySeparatorChar));
-
-    /// A file that is already there and already right (a link kept by `ReconcileStage`, or by an earlier staging of the same target) is left alone: copying onto a hard link of itself would fail or damage the running app's own file.
-    static void Link(string source, string dest, FileEntry entry)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-        if (File.Exists(dest) && Verify(dest, entry)) return;
-        if (!CreateHardLinkW(dest, source, IntPtr.Zero)) File.Copy(source, dest, true);
-    }
 
     static bool Verify(string path, FileEntry e)
     {

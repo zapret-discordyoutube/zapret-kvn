@@ -14,7 +14,7 @@ static class Program
     {
         if (args.Contains("--do-uninstall")) return DoUninstall(args);
         if (args.Contains("--uninstall")) return StartUninstall(args);
-        // A verified update waits in update\stage: the launcher is the only part outside app\, so it swaps the folders before the app starts (and rolls back a build that never confirmed itself). --apply-update: the app has just asked for it and is closing, so wait for it.
+        // A verified update waits in update\files with its plan: the launcher is the only part outside app\, so it puts the new files in place before the app starts (and puts the old ones back for a build that never confirmed itself). --apply-update: the app has just asked for it and is closing, so wait for it.
         try { ApplyUpdate(AppContext.BaseDirectory.TrimEnd('\\', '/'), args.Contains("--apply-update"), args.Contains("--apply-update") || args.Contains("--tray")); } catch (Exception) { }
         args = args.Where(a => a != "--apply-update").ToArray();
         var app = Path.Combine(AppContext.BaseDirectory, "app", "ZapretKVN.exe");
@@ -35,13 +35,14 @@ static class Program
         while (true)
         {
             var outcome = Kvn.Swap.AppSwap.Resolve(root, loginStart);
-            if (outcome != Kvn.Swap.SwapOutcome.StillRunning) { Kvn.Swap.AppSwap.CleanStaleStage(root); return; }   // nothing of the app is loaded yet: a stale stage folder can go
+            if (outcome != Kvn.Swap.SwapOutcome.StillRunning) { Kvn.Swap.AppSwap.CleanLeftovers(root); try { Kvn.Swap.AppSwap.EnsureLedger(root); } catch (Exception) { } return; }   // nothing of the app is loaded yet: leftovers can go, file by file
             if (DateTime.UtcNow >= deadline) return;
             Thread.Sleep(500);
         }
     }
 
-    // --- uninstall: run from a temp copy so the install folder (including this exe) can be deleted ---
+    // --- uninstall: run from a temp copy so the launcher at the root can be deleted too. Only files the program put there go (the ledger install-files.txt), file by file; the folder goes only if nothing else is left in it
+    // (0.9.x deleted the whole install folder: a copy unpacked straight into Downloads would have taken the whole Downloads folder with it). ---
     static int StartUninstall(string[] args)
     {
         bool silent = args.Contains("--silent"); bool purge = args.Contains("--purge"); var dir = AppContext.BaseDirectory.TrimEnd('\\', '/');
@@ -61,14 +62,31 @@ static class Program
         int i = Array.IndexOf(args, "--do-uninstall"); var dir = args[i + 1]; bool purge = args[i + 2] == "1", silent = args[i + 3] == "1";
         try
         {
-            foreach (var p in Process.GetProcessesByName("ZapretKVN")) { try { if (p.Id != Environment.ProcessId) { p.Kill(true); p.WaitForExit(5000); } } catch { } }
+            foreach (var p in Process.GetProcessesByName("ZapretKVN")) { try { if (p.Id == Environment.ProcessId) continue; var path = p.MainModule?.FileName; if (path is null || path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(true); p.WaitForExit(5000); } } catch { } }
             Thread.Sleep(600);
-            foreach (var lnk in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Zapret KVN.lnk"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Zapret KVN.lnk") }) try { File.Delete(lnk); } catch { }
-            try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch { }
+            foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory })
+                try { var lnk = Path.Combine(Environment.GetFolderPath(folder), "Zapret KVN.lnk"); if (File.Exists(lnk)) File.Delete(lnk); } catch { }
+            try { Kvn.Services.Autostart.Disable(); } catch { }   // the app's own sign-in task
+            try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch { }   // the Run entry of the 0.9.x installer
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
-            for (int t = 0; t < 10 && Directory.Exists(dir); t++) { try { Directory.Delete(dir, true); } catch { Thread.Sleep(500); } }
-            if (purge) { try { var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZapretKVN-next"); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { } }
-            if (!silent) MessageBoxW(IntPtr.Zero, Directory.Exists(dir) ? "Программа удалена, но часть файлов осталась в папке:\n" + dir : "Zapret KVN удалён.", Caption, 0x40);
+            try { using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); hklm.DeleteSubKeyTree(UninstallKey, false); } catch { }
+            var ledger = Kvn.Swap.OwnFiles.ReadLedger(dir).ToList();
+            if (ledger.Count == 0)   // a copy without a ledger: the launcher and the files of app\ are the program's by construction, nothing else is touched
+            {
+                ledger.AddRange(Kvn.Swap.AppSwap.KnownRootFiles);
+                var app = Kvn.Swap.AppSwap.AppPath(dir); if (Directory.Exists(app)) ledger.AddRange(Directory.EnumerateFiles(app, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dir, f)));
+            }
+            for (int t = 0; t < 10; t++) { if (Kvn.Swap.OwnFiles.DeleteFiles(dir, ledger).Count == 0) break; Thread.Sleep(500); }
+            foreach (var own in new[] { Kvn.Swap.AppSwap.UpdateDir, Kvn.Swap.AppSwap.Prev, Kvn.Swap.AppSwap.Bad }) Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(dir, own), dir);
+            Kvn.Swap.OwnFiles.DeleteFiles(dir, new[] { Kvn.Swap.AppSwap.LauncherName + ".old", Kvn.Swap.AppSwap.LauncherName + ".new" });
+            if (purge)
+            {
+                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(appData, "ZapretKVN-next"), appData);
+                Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(dir, "data"), dir);   // a portable copy keeps its settings beside it
+                Kvn.Swap.OwnFiles.DeleteTree(Kvn.Swap.AppSwap.AppPath(dir), dir);   // and what the person made inside the program's folder (their own Zapret presets)
+            }
+            Kvn.Swap.OwnFiles.TryRemoveEmptyDir(Kvn.Swap.AppSwap.AppPath(dir)); Kvn.Swap.OwnFiles.TryRemoveEmptyDir(dir);
+            if (!silent) MessageBoxW(IntPtr.Zero, Directory.Exists(dir) ? "Zapret KVN удалён. Папка осталась, потому что в ней есть файлы, которые ставила не программа:\n" + dir : "Zapret KVN удалён.", Caption, 0x40);
         }
         catch (Exception e) { if (!silent) MessageBoxW(IntPtr.Zero, "Не удалось удалить программу:\n" + e.Message, Caption, 0x10); return 1; }
         var self = Environment.ProcessPath!;

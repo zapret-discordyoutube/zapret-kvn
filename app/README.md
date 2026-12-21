@@ -16,7 +16,7 @@ saved library of subscriptions and servers, the supervised native cores and the 
 ## Build and check (Windows 10/11 VM `win10`, .NET 10 SDK)
 
 The scripts in `../tools` are the harness: `sync_win10.sh` (copy, from the Linux side), `win10_build_app.ps1`, `win10_pack.ps1` (portable zip + installer),
-`win10_pkg_check.ps1` (unpack, run, install, uninstall), `win10_app_lifecycle.ps1` (launch with real data, connect, system proxy, close, crash recovery),
+`win10_install_e2e.ps1` (install for all users, install over, update by files, the 0.9.x path to 1.0, autostart, uninstall beside the person's files), `win10_setup_shots.ps1` (every page of the installer wizard), `win10_app_lifecycle.ps1` (launch with real data, connect, system proxy, close, crash recovery),
 `win10_app_tun.ps1` (default TUN mode under a watchdog), `win10_app_shots.ps1` (real-data screenshots). Real data comes from `PrepareRealAppData`
 (see `../docs/ARCHITECTURE.md`, "Dev 1 status").
 

@@ -51,16 +51,6 @@ public sealed partial class MainWindow : Window
         _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
         _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
-        // the system file picker for the state file of the old app (the app runs elevated: where the picker does not open, the person types or pastes the path, and the page says so)
-        _vm.PickPythonStateFile = async () =>
-        {
-            try
-            {
-                var picker = new Windows.Storage.Pickers.FileOpenPicker(); WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this)); picker.FileTypeFilter.Add(".enc"); picker.FileTypeFilter.Add("*");
-                return (await picker.PickSingleFileAsync())?.Path;
-            }
-            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { _vm.ShowToast("Окно выбора файла не открылось: вставьте путь к файлу в поле"); return null; }
-        };
         _vm.Services.PickExe = async () =>
         {
             try
@@ -360,7 +350,7 @@ public sealed partial class MainWindow : Window
     /// The notifications are drawn by the list in the XAML; the mouse over one stops its count, and a window nobody looks at keeps them.
     void SetupToasts()
     {
-        ToastStack.DataContext = _vm; ImportBanner.DataContext = _vm;   /* the window hands the view-model to its parts one by one: without this the banner is always visible and its buttons do nothing (Dev 42, found by the owner 2026-12-02) */
+        ToastStack.DataContext = _vm;
         ToastItem? OwnerOf(object? source) { for (var d = source as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d)) if (d is FrameworkElement { DataContext: ToastItem item }) return item; return null; }
         ToastStack.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerEntered()), true);
         ToastStack.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => OwnerOf(e.OriginalSource)?.PointerLeft()), true);
@@ -605,12 +595,12 @@ public sealed partial class MainWindow : Window
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_README") == "1")
         {   /* the pictures of the public README: the real app and a real tunnel with real traffic, but every server is shown under a placeholder name and address (MainVM.AnonymiseForRender) */
-            _vm.DismissPythonImportCmd.Execute(null); _vm.AnonymiseForRender(); Open("dashboard"); await Task.Delay(1200); var rmRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = rmRows[2]; _vm.ConnectSelectedCmd.Execute(null);
+            _vm.AnonymiseForRender(); Open("dashboard"); await Task.Delay(1200); var rmRows = _vm.Rows.Where(r => r.Server != null).Take(6).ToList(); _vm.SelectedRow = rmRows[2]; _vm.ConnectSelectedCmd.Execute(null);
             for (int i = 0; i < 60 && _vm.State != Kvn.Core.ConnState.On; i++) await Task.Delay(250);
             using var stopRm = new CancellationTokenSource(); var handlerRm = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_vm.Cfg.ProxyHttpPort}"), UseProxy = true }; using var httpRm = new HttpClient(handlerRm) { Timeout = TimeSpan.FromSeconds(60) };
             var workersRm = new[] { "https://speed.cloudflare.com/__down?bytes=300000000", "https://speed.cloudflare.com/__down?bytes=300000001", "https://www.wikipedia.org/", "https://github.com/" }.Select((u, n) => Task.Run(async () => { var buf = new byte[65536]; while (!stopRm.IsCancellationRequested) { try { using var resp = await httpRm.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, stopRm.Token); using var st = await resp.Content.ReadAsStreamAsync(stopRm.Token); while (await st.ReadAsync(buf, stopRm.Token) > 0) { } } catch (Exception) { } if (n >= 2) await Task.Delay(1500, CancellationToken.None); } })).ToList();
             for (int i = 0; i < 40 && _vm.DownValue < 5; i++) await Task.Delay(500);   /* wait for real throughput, then let the wave and the beads settle */
-            await Task.Delay(5000); _vm.DismissPythonImportCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(400); File.AppendAllText(Path.Combine(dir, "banner.log"), $"offer={_vm.PythonImportOffer} dismissed={_vm.Cfg.PythonImportDismissed} banner-visibility={ImportBanner.Visibility}\n"); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-readme-dashboard.png"));
+            await Task.Delay(5000); _vm.ClearToastsForRender(); await Task.Delay(400); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-readme-dashboard.png"));
             Open("servers/list"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Save(Path.Combine(dir, $"{theme}-readme-servers.png"));
             stopRm.Cancel(); try { await Task.WhenAll(workersRm); } catch (Exception) { }
             return;
@@ -713,9 +703,6 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));
         _vm.Cfg.AutoReconnect = true; _vm.Cfg.AutoSwitch = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Менять мёртвый сервер"); await Save(Path.Combine(dir, $"{theme}-settings-switch-off.png"));
         _vm.Cfg.AutoSwitch = true; await Task.Delay(300);
-        /* the offer to bring the old app's data over: a banner above every page until imported or dismissed */
-        _vm.ShowPythonImportBannerForRender(); await Task.Delay(600); Open("dashboard"); await Task.Delay(1200); await ShowTextOnPage("Панель"); await Save(Path.Combine(dir, $"{theme}-import-banner-dashboard.png"));
-        Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-import-banner-servers.png")); _vm.DismissPythonImportCmd.Execute(null); await Task.Delay(400);
         Open("diag"); await Task.Delay(2600); await Save(Path.Combine(dir, $"{theme}-diag.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-diag-bottom.png"));
         { var tm = new Kvn.Ui.TrayMenuWindow(_vm, () => { }, () => { }); await tm.ShotAsync(Path.Combine(dir, $"{theme}-tray-menu.png"), new System.Drawing.Point(900, 800)); tm.Close(); }
         _vm.Cfg.GroupSmart = true; _vm.Cfg.GroupBy = "country+type"; Open("servers/list"); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-servers-grouped.png"));
@@ -738,17 +725,6 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
         Open("servers/list"); await Task.Delay(900); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         _vm.PreviewHistory(_vm.SelectedRow?.Server); _vm.DetailsCmd.Execute(null); await Task.Delay(1500); { var sv = FindScroll(PageLayer as DependencyObject) ?? FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 560, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history.png")); sv?.ChangeView(null, 1400, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history-list.png")); } CloseFullPage(); await Task.Delay(400);
-        if (Environment.GetEnvironmentVariable("KVN_SHOT_PYSTATE") is { Length: > 0 } pyDir)   // the page of the import from the old app, on the REAL recorded state files of the Python app: readable, and protected by a password
-        {
-            // the readable file is the REAL recorded settings of the Python app with the real servers of this render (links written to a temporary file only, never kept) so the page shows a real count
-            var recorded = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(pyDir, "python-state.plain.real.json")))!; var nodes = new System.Text.Json.Nodes.JsonArray(); int k = 0;
-            foreach (var item in _vm.All.Where(x => x.LinkText.Length > 0).Take(14)) nodes.Add(new System.Text.Json.Nodes.JsonObject { ["id"] = item.StoredId, ["name"] = item.Name, ["link"] = item.LinkText, ["subscription_id"] = k % 5 == 4 ? "" : "s1", ["is_favorite"] = k++ % 4 == 0 });
-            recorded["nodes"] = nodes; recorded["subscriptions"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = "s1", ["name"] = "Подписка из прежнего приложения", ["url"] = "https://example.invalid/sub" });
-            var withServers = Path.Combine(Path.GetTempPath(), "kvn-shot-python-state-" + Guid.NewGuid().ToString("N")[..6] + ".json"); File.WriteAllText(withServers, recorded.ToJsonString());
-            foreach (var (file, name) in new[] { (withServers, "python-import"), (Path.Combine(pyDir, "python-state.xfenc1.real.txt"), "python-import-password") })
-            { var pvm = new Kvn.Core.PythonImportVM(new[] { file }); _ = ShowPage("Перенос из прежнего приложения", DialogContent.For(pvm), null, "Закрыть"); await Task.Delay(1100); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(300); }
-            try { File.Delete(withServers); } catch (IOException) { }
-        }
         Open("servers/list"); await Task.Delay(700); _ = _vm.PreviewFindWorking(); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-find-working.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage();
         {   // the row menu of a subscription with the two single-route refreshes (owner via vpnbot 2026-12-11), drawn over its page; then the notice when «через VPN» is asked with the VPN off

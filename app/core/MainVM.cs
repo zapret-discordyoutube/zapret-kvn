@@ -8,7 +8,6 @@ using Kvn.Import;
 using Kvn.Runtime;
 using Kvn.Masking;
 using Kvn.Services;
-using Kvn.Services.Migration;
 using Kvn.Services.Reports;
 using Kvn.Services.Servers;
 using Kvn.Services.Sharing;
@@ -144,7 +143,7 @@ public sealed partial class MainVM : Obs
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
-        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); OfferPythonImport(); PruneLegacyStores(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); PruneLegacyStores(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) { Updates.StartAuto(); StartSilentUpdates(); }
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
@@ -347,6 +346,8 @@ public sealed partial class MainVM : Obs
     /// (the owner's PC stayed on 0.9.30 through a reboot with 0.9.33 staged); the start-up repair re-points such a task.
     void ApplyAutostart(bool repairOnly = false)
     {
+        // the installer's «Запускать вместе с Windows» (update\autostart.txt) wins once: the setting follows what the person chose there
+        if (repairOnly && _persist && Updates.Files.TakeAutostartRequest() is { } asked && asked != Cfg.LaunchOnStartup) { Cfg.LaunchOnStartup = asked; SaveSettings(); return; }   // the property change applies it
         var exe = Environment.ProcessPath; if (exe is null) return; var target = Autostart.DefaultTarget(Path.GetDirectoryName(exe)!); bool on = Cfg.LaunchOnStartup;
         _ = Task.Run(() =>
         {
@@ -467,36 +468,6 @@ public sealed partial class MainVM : Obs
         _ = Task.Run(() => Kvn.Services.Updates.ReleaseWatcher.Supervise(c => _watch.RunAsync(c), m => _post(() => Log("INFO", "update", m)), TimeSpan.FromSeconds(30), _watchCts.Token));
     }
 
-    // ---------- the old app's data (owner 2026-12-01: "the importer window"): found, read, shown, then brought over ----------
-    /// Opens the system file picker for the state file; set by the window.
-    public Func<Task<string?>>? PickPythonStateFile { get; set; }
-    public Cmd PythonImportCmd => Cmd.Async(ShowPythonImport, e => ShowToast("Ошибка: " + e.Message));
-    public async Task ShowPythonImport()
-    {
-        if (Dialogs is null) return;
-        var found = await Task.Run(() => PythonDataFinder.Find(_paths.DataDirectory)); SaveSettings();
-        var vm = new PythonImportVM(found) { PickFile = PickPythonStateFile };
-        vm.Apply = read =>
-        {
-            var (subs, servers, taken) = BringPythonDataOver(read, automatic: false);
-            return $"Перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Подписки обновятся сами по расписанию, а «Обновить все» сделает это сразу.";
-        };
-        await Dialogs.Edit("Перенос из прежнего приложения", vm, "");
-    }
-    /// Puts a read state of the old app into the new one (UI thread): the library, the settings that exist in both, the view, the log line. Shared by the window (the person pressed «Перенести») and the automatic import of the first start.
-    (int Subscriptions, int Servers, int Settings) BringPythonDataOver(PythonReadResult read, bool automatic)
-    {
-        var (subs, servers) = PythonImport.Apply(_lib, read.Plan!); int taken = PythonSettingsImport.Apply(read.State!, Cfg); SyncFromLibrary(); Rebuild(); SaveSettings();
-        Log("INFO", "перенос", $"{(automatic ? "автоматически при первом запуске, " : "")}из прежнего приложения: подписок {subs}, серверов {servers}, настроек {taken}, не перенесено {read.Plan!.Skipped.Count}");
-        Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings();   // brought over: the banner is done
-        return (subs, servers, taken);
-    }
-    bool LibraryIsEmpty() { lock (_lib.Gate) return _lib.State.Servers.Count == 0 && _lib.State.Subscriptions.Count == 0; }
-    /// The offer to bring the old app's data over: a banner on every page while an old copy is found and the person has neither imported nor dismissed it. It stays across restarts (a one-time toast was missed by
-    /// whoever looked away, and then nobody ever got the servers imported). The Settings entry stays for later.
-    public bool PythonImportOffer { get => _pythonOffer; private set { if (_pythonOffer != value) { _pythonOffer = value; Raise(nameof(PythonImportOffer)); } } }
-    bool _pythonOffer;
-    public Cmd DismissPythonImportCmd => new(() => { Cfg.PythonImportDismissed = true; PythonImportOffer = false; SaveSettings(); });
     /// RENDER MODE ONLY (`KVN_SHOT_README=1`, pictures for the public README): replaces what is DISPLAYED for every server (name, address, SNI) with placeholders, so a published picture never shows the servers of a real subscription
     /// (owner 2026-12-02: "the addresses need to be removed"). Display strings only: the stored servers and so every connection stay real. Never called by the app itself.
     public void AnonymiseForRender()
@@ -510,38 +481,6 @@ public sealed partial class MainVM : Obs
     }
     /// Render mode only: no toast of the run (they carry the stored server's real name) in a picture.
     public void ClearToastsForRender() => Toasts.Items.Clear();
-    /// Shows the banner without looking for an old app (render mode only).
-    public void ShowPythonImportBannerForRender() => PythonImportOffer = true;
-    /// The first start of the new app next to an old (Python) one (owner 2026-12-02: "preserving all subscriptions and keys", with nothing for the person to do): when the library is EMPTY and the old data is readable without a password, it is brought over at once
-    /// (subscriptions, servers, favourites, settings, the NaiveProxy and other keys that live in the links) and a notice says so; the old data stays untouched. A state protected by a data password, or one that cannot be read now, gets the banner with the
-    /// old choice (the password is asked for there); a library that already has servers is left alone. Decided once: `PythonImportDismissed` is set by an import or by the person.
-    void OfferPythonImport()
-    {
-        if (Cfg.PythonImportDismissed) return;
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(TimeSpan.FromSeconds(2)); var found = PythonDataFinder.Find(_paths.DataDirectory); if (found.Count == 0) return;
-            var decision = PythonAutoImport.Decide(LibraryIsEmpty(), found, path => PythonImportSession.Read(path, ""));
-            _post(() =>
-            {
-                if (Cfg.PythonImportDismissed) return;
-                switch (decision.Action)
-                {
-                    case AutoImportAction.Import when LibraryIsEmpty():
-                    {
-                        var (subs, servers, taken) = BringPythonDataOver(decision.Read!, automatic: true);
-                        if (subs > 0) UpdateAllCmd.Execute(null);   // the servers of a subscription are made by the new app's own parser from its address: no waiting for the schedule, nothing for the person to press
-                        ShowToast(subs + servers > 0 ? $"Из прежнего Zapret KVN перенесено: подписок {subs}, серверов {servers}, настроек {taken}. Старые данные не тронуты." : $"Из прежнего Zapret KVN перенесены настройки ({taken}): серверов и подписок там не было. Старые данные не тронуты.", level: "success");
-                        break;
-                    }
-                    case AutoImportAction.Import: PythonImportOffer = true; break;   // servers appeared meanwhile: the person chooses
-                    case AutoImportAction.Offer: Log("INFO", "перенос", $"прежнее приложение найдено, но автоматически не перенесено ({decision.Why}): предложен перенос на странице"); PythonImportOffer = true; break;
-                    case AutoImportAction.Nothing when found.Count > 0 && !LibraryIsEmpty(): PythonImportOffer = true; break;   // servers are already here: the old choice stays
-                }
-            });
-        });
-    }
-
     // ---------- «Найти рабочий» (owner decisions 2026-11-30: direct from this PC, quiet, one check per address, at most three at once, stop after three good, never connects by itself) ----------
     LatencyProbe? _probe; CancellationTokenSource? _findCts; TaskCompletionSource? _findSpeedDone;
     sealed class Direct<T>(Action<T> report) : IProgress<T> { public void Report(T value) => report(value); }

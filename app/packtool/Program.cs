@@ -7,7 +7,7 @@
 //
 //   kvn-packtool stage <package-root> <release-folder>
 //       the real update path on a real installed copy without the network: plans from the folder's list against <root>\app, takes the changed files out of the
-//       pack file by the same range logic, builds and verifies <root>\update\stage and writes the journal. The launcher (ZapretKVN.exe --apply-update) then swaps.
+//       pack file by the same range logic, writes and verifies the changed files in <root>\update\files with their plan and the journal. The launcher (ZapretKVN.exe --apply-update) then puts them in place.
 using System.Net;
 using Kvn.Services.Updates;
 using Kvn.Swap;
@@ -19,8 +19,9 @@ if (args.Length >= 3 && args[0] == "stage")
     var app = AppSwap.AppPath(root); var plan = UpdatePlan.Make(manifest, PackageInventory.Scan(app));
     Console.WriteLine($"plan: keep {plan.Keep.Count}, reuse {plan.Reuse.Count}, fetch {plan.Fetch.Count} ({plan.FetchBytes / 1048576.0:0.#} MB of {plan.PackBytes / 1048576.0:0.#} MB), installer: {plan.UseInstaller} ({plan.Reason})");
     using var http = new HttpClient(new FilePackHandler(Path.Combine(release, manifest.Pack!.Name)));
-    await new PackFetcher(http).StageAsync(plan, manifest, "http://pack.local/pack", app, AppSwap.StagePath(root));
-    AppSwap.MarkStaged(root, manifest.Version); Console.WriteLine($"staged {manifest.Version}"); return 0;
+    AppSwap.EnsureLedger(root); var previous = OwnFiles.ReadLedger(root).Where(p => p.StartsWith(AppSwap.App + "\\", StringComparison.OrdinalIgnoreCase)).Select(p => p[(AppSwap.App.Length + 1)..]).ToList();
+    var staged = await new PackFetcher(http).StageAsync(plan, manifest, "http://pack.local/pack", app, AppSwap.FilesPath(root), previous);
+    AppSwap.MarkStaged(root, staged); Console.WriteLine($"staged {manifest.Version}: {staged.Ops.Count(o => o.Op == "add")} added, {staged.Ops.Count(o => o.Op == "replace")} replaced, {staged.Ops.Count(o => o.Op == "remove")} removed"); return 0;
 }
 
 //   kvn-packtool stage-feed <package-root> <installed-version>
@@ -36,14 +37,15 @@ if (args.Length >= 3 && args[0] == "stage-feed")
     var app = AppSwap.AppPath(root); var plan = UpdatePlan.Make(offer.Manifest, PackageInventory.Scan(app)); T($"plan: fetch {plan.Fetch.Count} files ({plan.FetchBytes / 1048576.0:0.#} MB of {plan.PackBytes / 1048576.0:0.#} MB), installer: {plan.UseInstaller} ({plan.Reason})");
     if (plan.UseInstaller || offer.Signed is null) { T("this release goes by the installer: not staged"); return 0; }
     double last = -1; var progress = new Progress<double>(p => { if (p - last >= 0.1 || p >= 1) { last = p; T($"progress {p * 100:0} %"); } });
-    Directory.CreateDirectory(Path.Combine(root, AppSwap.UpdateDir));
+    Directory.CreateDirectory(Path.Combine(root, AppSwap.UpdateDir)); StagedPlan? staged = null;
     await ReleaseRoutes.RunAsync(TimeSpan.FromMinutes(10), agent, 0, async http =>
     {
         var stall = new CancellationTokenSource(TimeSpan.FromSeconds(75)); var over = false;
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { WorkDirectory = Path.Combine(root, AppSwap.UpdateDir, "peer-work") };
-        await fetcher.StageAsync(plan, offer.Manifest, offer.Signed.UrlOf(offer.Manifest.Pack!.Name), app, AppSwap.StagePath(root), new Progress<double>(p => { if (!over) { try { stall.CancelAfter(TimeSpan.FromSeconds(75)); } catch (ObjectDisposedException) { } } ((IProgress<double>)progress).Report(p); }), stall.Token); over = true; stall.Dispose(); return 0;
+        staged = await fetcher.StageAsync(plan, offer.Manifest, offer.Signed.UrlOf(offer.Manifest.Pack!.Name), app, AppSwap.FilesPath(root), null, new Progress<double>(p => { if (!over) { try { stall.CancelAfter(TimeSpan.FromSeconds(75)); } catch (ObjectDisposedException) { } } ((IProgress<double>)progress).Report(p); }), stall.Token); over = true; stall.Dispose(); return 0;
     }, T);
-    AppSwap.MarkStaged(root, offer.Manifest.Version); T($"staged {offer.Manifest.Version}"); return 0;
+    if (staged is null) { T("not staged"); return 1; }
+    AppSwap.MarkStaged(root, staged); T($"staged {offer.Manifest.Version}"); return 0;
 }
 
 if (args.Length < 6) { Console.Error.WriteLine("usage: kvn-packtool <app-folder> <out-folder> <version> <product> <channel> <key-id> [<installer-file>] | stage <package-root> <release-folder>"); return 2; }

@@ -23,17 +23,18 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     {
         if (Root is null) throw new UpdateException("копия программы лежит не в папке пакета", "layout"); var manifest = signed.Manifest;
         var packUrl = signed.UrlOf(manifest.Pack?.Name ?? ""); if (packUrl.Length == 0) throw new UpdateException("в выпуске нет архива файлов, названного в списке", "feed");
-        var stage = AppSwap.StagePath(Root); Directory.CreateDirectory(Path.Combine(Root, AppSwap.UpdateDir));
+        var filesDir = AppSwap.FilesPath(Root); Directory.CreateDirectory(Path.Combine(Root, AppSwap.UpdateDir));
         await StageGate.WaitAsync(ct).ConfigureAwait(false);   // one staging at a time for the whole program (see `StageGate`)
         try
         {
-        if (AppSwap.Read(Root) is { Phase: "staged" } done && ReleaseManifest.CompareVersions(done.Version, manifest.Version) == 0 && Directory.Exists(stage)) return;   // the staging that was running when this call arrived has just finished exactly this version
+        if (AppSwap.Read(Root) is { Phase: "staged" } done && ReleaseManifest.CompareVersions(done.Version, manifest.Version) == 0 && File.Exists(AppSwap.CompletePath(Root))) return;   // the staging that was running when this call arrived has just finished exactly this version
         AppSwap.InvalidateStaged(Root);   // from here on nothing is «staged» until the whole folder has been built and verified
         UpdateReports.Begin(dataDirectory, manifest.Version, UpdateSettings.InstalledVersion(), plan.FetchBytes);   // the clock of «took» for the statistics server starts here
         var fetcher = new PackFetcher(http, UpdateSettings.IsTrustedUrl) { Neighbours = neighbours ?? Array.Empty<Neighbour>(), WorkDirectory = Path.Combine(Root, AppSwap.UpdateDir, "peer-work") };
-        await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, stage, progress, ct);
+        var previous = Kvn.Swap.OwnFiles.ReadLedger(Root).Where(p => p.StartsWith(AppSwap.App + "\\", StringComparison.OrdinalIgnoreCase)).Select(p => p[(AppSwap.App.Length + 1)..]).ToList();   // what the installed version owns in app\
+        var staged = await fetcher.StageAsync(plan, manifest, packUrl, appDirectory, filesDir, previous, progress, ct);
         File.WriteAllBytes(NextPath, signed.Raw); File.WriteAllText(NextPath + ".sig", signed.Signature);   // becomes the list the sharing serves once the new version has started
-        AppSwap.MarkStaged(Root, manifest.Version, applyAt);
+        AppSwap.MarkStaged(Root, staged, applyAt);
         }
         finally { StageGate.Release(); }
     }
@@ -41,7 +42,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     /// The button of the update page, a second press and the automatic staging of a new version can all arrive at once: they must not work in the same folder at the same time (the owner's PC, 2026-12-02: three attempts within six seconds).
     static readonly SemaphoreSlim StageGate = new(1, 1);
 
-    /// The new version is staged: start the launcher, which waits for this process to end, swaps the folders and starts the new app. The caller exits right after.
+    /// The new version is staged: start the launcher, which waits for this process to end, puts the new files in place and starts the new app. The caller exits right after.
     /// `silent`: the new app starts hidden in the tray (a silent update while nobody looks); `reconnect`: it connects again to the last server (the VPN was on before the restart).
     public void RequestRestart(bool silent = false, bool reconnect = false)
     {
@@ -54,7 +55,7 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     {
         if (Root is null) return;
         var root = Root; _ = Task.Run(() => { try { Kvn.Swap.AppSwap.RefreshLauncher(root); } catch (Exception) { } });   // the launcher at the root follows the build
-        _ = Task.Run(() => PackFetcher.CleanLeftovers(AppSwap.StagePath(root)));   // folders an earlier staging had to move aside
+        _ = Task.Run(() => { try { AppSwap.EnsureLedger(root); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } });   // a copy without a ledger (portable zip, or reached 1.0 through the 0.9.x updater) gets one
         try
         {
             if (File.Exists(NextPath) && File.Exists(NextPath + ".sig"))
@@ -71,4 +72,12 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     public void Confirm(string version) { if (Root is not null && AppSwap.Read(Root) is { Phase: "swapped" } j && ReleaseManifest.CompareVersions(j.Version, version) == 0) AppSwap.WriteOk(Root, j.Version); }
 
     public bool IsBad(string version) => Root is not null && AppSwap.IsBad(Root, version);
+
+    /// What the installer's «Запускать вместе с Windows» said (`update\autostart.txt`, «on» or «off»), once: the file is deleted when read. Null when there is none.
+    public bool? TakeAutostartRequest()
+    {
+        if (Root is null) return null; var path = Path.Combine(Root, AppSwap.UpdateDir, "autostart.txt");
+        try { if (!File.Exists(path)) return null; var word = File.ReadAllText(path).Trim(); File.Delete(path); return word == "on" ? true : word == "off" ? false : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
 }

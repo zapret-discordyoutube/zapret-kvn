@@ -382,9 +382,6 @@ public sealed class Library
     }
     bool _measuredPending;
     void ScheduleMeasured() { _measuredPending = true; _saveTimer ??= new Timer(_ => { lock (_gate) _measuredPending = false; Schedule(); }, null, Timeout.Infinite, Timeout.Infinite); _saveTimer.Change(3000, Timeout.Infinite); }
-    /// For the importer of the old app's data: the lock that guards the state, and a save after it changed the state in one piece.
-    public object Gate => _gate;
-    public void SaveNow() { Save(); Flush(); }
 
     /// Remember what a check just measured (ping and/or speed of one server). The state file is written a few seconds later, once, however many servers were measured in between (a sweep of 100 servers is one write, not 100).
     public void SetMeasured(string id, int? pingMs, double? speedMbps, bool viaTunnel = false, int legMs = 0)
