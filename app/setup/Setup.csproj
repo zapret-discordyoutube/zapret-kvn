@@ -16,7 +16,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" Condition="'$(PayloadZip)' != ''" />
+    <EmbeddedResource Include="$(PayloadPack)" LogicalName="payload.kvnp" Condition="'$(PayloadPack)' != ''" />
     <EmbeddedResource Include="..\assets\icon-256.png" LogicalName="icon.png" />
   </ItemGroup>
   <ItemGroup>

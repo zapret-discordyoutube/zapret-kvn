@@ -30,8 +30,9 @@ static class Program
     public static bool AutostartIsOn() { try { return Kvn.Services.Autostart.IsRegistered(); } catch (Exception e) when (e is Kvn.Services.AutostartException or IOException or System.ComponentModel.Win32Exception) { return false; } }
     public static string CommonDesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), LinkName);
     static string UserDesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), LinkName);
-    public static long PayloadBytes() { using var res = Payload(); if (res is null) return 0; using var zip = new ZipArchive(res, ZipArchiveMode.Read); return zip.Entries.Where(e => !e.FullName.StartsWith("data/", StringComparison.OrdinalIgnoreCase)).Sum(e => e.Length); }
-    static Stream? Payload() => Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip");
+    public static long PayloadBytes() { using var res = Payload(); return res is null ? 0 : PayloadPack.Peek(res).Bytes; }
+    /// The program: its file list, then every file Brotli-compressed (PayloadPack; owner 2026-12-21 «размер пакета жирный»).
+    static Stream? Payload() => Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.kvnp");
 
     [STAThread]
     static int Main(string[] args)
@@ -82,8 +83,7 @@ static class Program
             try { var path = p.MainModule?.FileName ?? ""; if (path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) || legacy is not null && path.StartsWith(legacy + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(true); p.WaitForExit(5000); } } catch { }
         }
         using (var res = Payload() ?? throw new InvalidOperationException("В установщике нет данных программы."))
-        using (var zip = new ZipArchive(res, ZipArchiveMode.Read))
-            PayloadInstall.Install(dir, zip, progress);
+            PayloadInstall.InstallPacked(dir, res, progress);
         progress?.Report((92, "Ярлыки и регистрация…"));
         var exe = Path.Combine(dir, AppSwap.LauncherName);
         if (legacy is not null) { progress?.Report((93, "Перенос прежней копии…")); AppSwap.RescueUserFiles(AppSwap.AppPath(legacy), AppSwap.AppPath(dir)); RemoveLegacy(legacy); }

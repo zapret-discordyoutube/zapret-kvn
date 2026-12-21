@@ -37,14 +37,16 @@ try {
   # the launcher also rides inside the signed pack: the app refreshes the launcher at the package root from this copy (AppSwap.RefreshLauncher), so an update brings a new icon and launcher fixes
   New-Item -ItemType Directory "$out\stage\app\launcher" -Force | Out-Null; Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\app\launcher\ZapretKVN.exe"
   L ("launcher: {0:N1} MB" -f ((Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB))
-  if (-not $Light) { & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" "$out\payload.zip" }
+  # the installer's payload (Kvn.Swap.PayloadPack; owner 2026-12-21 «размер пакета жирный»): every file Brotli-compressed at the smallest setting, from the same cache as the update pack (only changed files are compressed again)
+  $env:KVN_PACK_CACHE = 'C:\Users\privacy\kvn-pack-cache'
+  if (-not $Light) { L 'pack the installer payload'; & dotnet run --project "$Root\zipdir" -c Release -- --pack "$out\stage" "$out\payload.kvnp" 2>&1 | ForEach-Object { L ([string]$_) }; if (-not (Test-Path "$out\payload.kvnp")) { throw 'the installer payload was not made' } }
   if (-not $Light) {
   New-Item -ItemType Directory "$out\stage\data" | Out-Null; "Здесь хранятся настройки, подписки и журнал портативной версии Zapret KVN." | Set-Content "$out\stage\data\README.txt" -Encoding UTF8
   $portable = "$out\ZapretKVN-$ver-portable-win-x64.zip"
   & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" $portable
   L ("portable zip: {0:N1} MB" -f ((Get-Item $portable).Length / 1MB))
   Set-Location "$Root\setup"
-  L 'publish setup'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:PayloadZip=$out\payload.zip" "-p:Version=$asmVer" -nologo -v:m -o "$out\setup" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
+  L 'publish setup'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:PayloadPack=$out\payload.kvnp" "-p:Version=$asmVer" -nologo -v:m -o "$out\setup" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   Copy-Item "$out\setup\ZapretKVN-Setup.exe" "$out\ZapretKVN-Setup-$ver.exe"
   L ("setup exe: {0:N1} MB" -f ((Get-Item "$out\ZapretKVN-Setup-$ver.exe").Length / 1MB))
   }

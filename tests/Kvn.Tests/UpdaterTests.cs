@@ -381,6 +381,32 @@ public class OwnFilesTests : IDisposable
         foreach (var f in mine) { Assert.True(File.Exists(f), "the person's file must stay: " + f); Assert.Equal(hashes[f], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))); }
     }
 
+    /// The installer's own payload since 2026-12-21 (owner «размер пакета жирный»): PayloadPack of a real package root (the file list, then every file Brotli-compressed). A fresh install gives every file byte for byte; an install of the next
+    /// real version over it writes only what changed and removes what the new one lacks; the packed stream is far smaller than the zip of the same files.
+    [RealPackagesFact]
+    public void The_packed_payload_installs_byte_for_byte_and_over_an_older_version_writes_only_what_changed()
+    {
+        string Root(string app, string name) { var r = Path.Combine(_work, name); Directory.CreateDirectory(r); File.Copy(Path.Combine(app, "ZapretKVN.exe"), Path.Combine(r, AppSwap.LauncherName)); CopyTree(app, Path.Combine(r, "app")); return r; }
+        string Pack(string root, string name) { var p = Path.Combine(_work, name); using (var o = File.Create(p)) PayloadPack.Write(root, o, new[] { "data" }); return p; }
+        var oldRoot = Root(RealPackagesFactAttribute.Old, "old-root"); var newRoot = Root(RealPackagesFactAttribute.New, "new-root");
+        var oldPack = Pack(oldRoot, "old.kvnp"); var newPack = Pack(newRoot, "new.kvnp");
+        var zip = Path.Combine(_work, "new.zip"); ZipFile.CreateFromDirectory(newRoot, zip, CompressionLevel.Optimal, false);
+        Assert.True(new FileInfo(newPack).Length < new FileInfo(zip).Length * 0.85, $"packed {new FileInfo(newPack).Length / 1048576} MB, zip {new FileInfo(zip).Length / 1048576} MB");
+        using (var s = File.OpenRead(newPack)) { var (count, bytes) = PayloadPack.Peek(s); Assert.Equal(Directory.GetFiles(newRoot, "*", SearchOption.AllDirectories).Length, count); Assert.True(bytes > 0); }
+        var dir = Path.Combine(_work, "Program Files", "Zapret KVN");
+        PayloadInstall.Result first; using (var s = File.OpenRead(oldPack)) first = PayloadInstall.InstallPacked(dir, s);
+        Assert.Equal(0, first.Same); Assert.All(Files(RealPackagesFactAttribute.Old), kv => Assert.Equal(kv.Value.Sha256, Files(Path.Combine(dir, "app"))[kv.Key].Sha256));
+        var oldOnly = Files(Path.Combine(dir, "app")).Keys.Except(Files(RealPackagesFactAttribute.New).Keys, StringComparer.OrdinalIgnoreCase).ToList();
+        var untouched = Path.Combine(dir, "app", Files(RealPackagesFactAttribute.New).Keys.Intersect(Files(RealPackagesFactAttribute.Old).Keys).First(k => Files(RealPackagesFactAttribute.Old)[k].Sha256 == Files(RealPackagesFactAttribute.New)[k].Sha256));
+        var stamp = new DateTime(2020, 1, 2, 3, 4, 5); File.SetLastWriteTime(untouched, stamp);
+        PayloadInstall.Result over; using (var s = File.OpenRead(newPack)) over = PayloadInstall.InstallPacked(dir, s);
+        Assert.True(over.Same > 0 && over.Written > 0); Assert.Equal(oldOnly.Count, over.Removed); Assert.Equal(stamp, File.GetLastWriteTime(untouched));   // an unchanged file is not written again
+        var app = Files(Path.Combine(dir, "app")); var want = Files(RealPackagesFactAttribute.New); Assert.True(want.Count == app.Count, "extra: " + string.Join(", ", app.Keys.Except(want.Keys, StringComparer.OrdinalIgnoreCase)) + " missing: " + string.Join(", ", want.Keys.Except(app.Keys, StringComparer.OrdinalIgnoreCase))); Assert.All(want, kv => Assert.Equal(kv.Value.Sha256, app[kv.Key].Sha256));
+        Assert.Equal(Directory.GetFiles(newRoot, "*", SearchOption.AllDirectories).Length, OwnFiles.ReadLedger(dir).Count(p => !p.Equals(OwnFiles.LedgerName, StringComparison.OrdinalIgnoreCase)));   // every file of the payload, dot-files too (the inventory skips those); the ledger names itself as well Assert.Empty(Directory.GetFiles(dir, "*.kvn-new", SearchOption.AllDirectories));
+    }
+
+    static void CopyTree(string from, string to) { foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories)) { var t = Path.Combine(to, Path.GetRelativePath(from, f)); Directory.CreateDirectory(Path.GetDirectoryName(t)!); File.Copy(f, t); } }
+
     /// A ledger line that points outside the folder (a damaged or planted list) is ignored, never followed; a folder outside its parent is never emptied.
     [Fact]
     public void A_ledger_line_or_a_folder_outside_the_root_is_never_followed()
