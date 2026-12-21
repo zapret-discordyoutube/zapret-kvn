@@ -51,7 +51,7 @@ public sealed class ConnectionScene : UserControl
     readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; static readonly double[] LabelMbit = { 0, 1, 10, 50, 100, 250, 500, 1000 }; readonly TextBlock[] _dialLabels = new TextBlock[LabelMbit.Length]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
     readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
     // The button (disc, ring, ticks, icon, focus ring) sits in three nested canvases so the calm loop can move it as one piece: the outer one carries the perspective, the middle one the rock in the plane of the screen, the inner one the lean.
-    readonly Canvas _hubHost = new(), _hubRock = new(), _hub = new(); Microsoft.UI.Composition.CompositionPropertySet? _idle; bool _idleOn; static readonly Windows.UI.ViewManagement.UISettings SysUi = new();
+    readonly Canvas _hubHost = new(), _hubRock = new(), _hub = new(); Microsoft.UI.Dispatching.DispatcherQueueTimer? _idleTimer; double _idleAmount, _idleTarget, _idleLast; bool _idleOn; static readonly Windows.UI.ViewManagement.UISettings SysUi = new();
     /// Render runs only (`KVN_SHOT_IDLE_PHASE`, degrees): the loop is not started, the button is held at that point of the circle so a picture shows the lean (the render machine has no graphics card, where the loop is off by rule).
     static readonly bool ShotRun = Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE") == "run";   // «run»: the real loop runs although the machine has no graphics card (to see that it moves; the rule itself is AnimationPolicy.IdleLoops)
     static readonly double? ShotPhase = double.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_IDLE_PHASE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sp) ? sp * Math.PI / 180 : null;
@@ -184,7 +184,7 @@ public sealed class ConnectionScene : UserControl
     void OnDown(object s, PointerRoutedEventArgs e) { if (InBand(e.GetCurrentPoint(this).Position)) { AddRipple(e.GetCurrentPoint(this).Position.X, 26, _clock.Elapsed.TotalSeconds); Kick(); } if (InButton(e.GetCurrentPoint(this).Position)) { _pressed = true; CapturePointer(e.Pointer); Focus(FocusState.Pointer); LayoutIcon(); Kick(); } }
     void OnUp(object s, PointerRoutedEventArgs e) { bool was = _pressed; _pressed = false; ReleasePointerCapture(e.Pointer); LayoutIcon(); if (was && InButton(e.GetCurrentPoint(this).Position)) _vm?.ConnectCmd.Execute(null); Kick(); }
 
-    // ---- the calm loop (AnimationPolicy.IdleLoops): the button leans towards a point that circles round it and rocks, on the compositor ----
+    // ---- the calm loop (AnimationPolicy.IdleLoops): the button leans towards a point that circles round it and rocks, in steps set from a timer ----
     bool SystemAnimations { get { try { return SysUi.AnimationsEnabled; } catch { return true; } } }
     /// The centre the three canvases turn about (the middle of the button) and the perspective of the outer one; set again whenever the width changes.
     void CenterHub(double cx)
@@ -199,27 +199,37 @@ public sealed class ConnectionScene : UserControl
         bool want = ShotPhase is not null ? _loaded : AnimationPolicy.IdleLoops(Visible, _loaded, SystemAnimations, _state is "connecting" or "stopping", GpuInfo.Hardware || ShotRun);
         if (want == _idleOn) return; _idleOn = want; if (want) StartIdle(); else StopIdle();
     }
+    /// The loop moves in STEPS from a timer of the window thread (`AnimationPolicy.IdleStepSeconds`), each step sets the three rotations once. An endless composition animation looked free but is not: the WinUI compositor runs in the
+    /// app's process and draws every refresh of the monitor while any animation runs (owner's PC 2026-12-21, 170 Hz screen: its thread took 18 % of a core with the dashboard open behind other windows). Android steps its loop the same way (10 a second).
     void StartIdle()
     {
-        var comp = ElementCompositionPreview.GetElementVisual(this).Compositor;
-        if (_idle is null)
-        {
-            _idle = comp.CreatePropertySet(); _idle.InsertScalar("Phase", 0f); _idle.InsertScalar("Amount", 0f);
-            // the lean: a fixed angle about an axis that turns, so the button's face tips towards a point that circles; the rock: a slow swing in the plane, twice per round
-            var axis = comp.CreateExpressionAnimation("Vector3(-Sin(p.Phase), Cos(p.Phase), 0)"); axis.SetReferenceParameter("p", _idle); ElementCompositionPreview.GetElementVisual(_hub).StartAnimation("RotationAxis", axis);
-            var tilt = comp.CreateExpressionAnimation("p.Amount * tilt"); tilt.SetReferenceParameter("p", _idle); tilt.SetScalarParameter("tilt", (float)AnimationPolicy.IdleTiltDegrees); ElementCompositionPreview.GetElementVisual(_hub).StartAnimation("RotationAngleInDegrees", tilt);
-            var rock = comp.CreateExpressionAnimation("p.Amount * rock * Sin(2 * p.Phase)"); rock.SetReferenceParameter("p", _idle); rock.SetScalarParameter("rock", (float)AnimationPolicy.IdleRockDegrees); ElementCompositionPreview.GetElementVisual(_hubRock).StartAnimation("RotationAngleInDegrees", rock);
-        }
-        if (ShotPhase is { } held) { _idle.InsertScalar("Phase", (float)held); _idle.InsertScalar("Amount", 1f); return; }
-        var loop = comp.CreateScalarKeyFrameAnimation(); loop.InsertKeyFrame(0f, 0f); loop.InsertKeyFrame(1f, (float)(2 * Math.PI), comp.CreateLinearEasingFunction()); loop.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdlePeriodSeconds); loop.IterationBehavior = Microsoft.UI.Composition.AnimationIterationBehavior.Forever; _idle.StartAnimation("Phase", loop);
-        var fade = comp.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 1f); fade.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdleFadeInSeconds); _idle.StartAnimation("Amount", fade);
+        _idleTarget = 1;
+        if (ShotPhase is { } held) { _idleAmount = 1; IdlePose(held, 1); return; }
+        RunIdleTimer();
     }
     void StopIdle()
     {
-        if (_idle is null || ShotPhase is not null) return;
-        var comp = _idle.Compositor; var fade = comp.CreateScalarKeyFrameAnimation(); fade.InsertKeyFrame(1f, 0f); fade.Duration = TimeSpan.FromSeconds(AnimationPolicy.IdleFadeOutSeconds);
-        var batch = comp.CreateScopedBatch(Microsoft.UI.Composition.CompositionBatchTypes.Animation); _idle.StartAnimation("Amount", fade); batch.End();
-        batch.Completed += (_, _) => { if (!_idleOn) _idle?.StopAnimation("Phase"); };   // the phase stops when the button is flat again (nothing runs on the compositor at rest)
+        _idleTarget = 0; if (ShotPhase is not null) return;
+        if (_idleAmount > 0) RunIdleTimer();   // a short fade back to a flat button, then the timer stops: nothing ticks at rest
+    }
+    void RunIdleTimer()
+    {
+        if (DispatcherQueue is null) return;
+        if (_idleTimer is null) { _idleTimer = DispatcherQueue.CreateTimer(); _idleTimer.Interval = TimeSpan.FromSeconds(AnimationPolicy.IdleStepSeconds); _idleTimer.IsRepeating = true; _idleTimer.Tick += (_, _) => IdleStep(); }
+        if (!_idleTimer.IsRunning) { _idleLast = _clock.Elapsed.TotalSeconds; _idleTimer.Start(); }
+    }
+    void IdleStep()
+    {
+        double now = _clock.Elapsed.TotalSeconds; _idleAmount = AnimationPolicy.IdleFade(_idleAmount, _idleTarget, now - _idleLast); _idleLast = now;
+        IdlePose(AnimationPolicy.IdlePhase(now), _idleAmount);
+        if (_idleAmount <= 0 && _idleTarget <= 0) _idleTimer?.Stop();
+    }
+    /// One pose: the face tips by the lean angle about an axis that turns with the phase, and the inner canvas rocks in the plane.
+    void IdlePose(double phase, double amount)
+    {
+        var hub = ElementCompositionPreview.GetElementVisual(_hub);
+        hub.RotationAxis = new Vector3((float)-Math.Sin(phase), (float)Math.Cos(phase), 0); hub.RotationAngleInDegrees = (float)(amount * AnimationPolicy.IdleTiltDegrees);
+        ElementCompositionPreview.GetElementVisual(_hubRock).RotationAngleInDegrees = (float)AnimationPolicy.IdleRock(phase, amount);
     }
 
     // ---- the drive ----

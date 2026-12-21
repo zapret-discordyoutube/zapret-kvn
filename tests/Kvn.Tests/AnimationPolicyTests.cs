@@ -69,4 +69,19 @@ public class AnimationPolicyTests
         typeof(Kvn.Core.MainVM).GetProperty(nameof(Kvn.Core.MainVM.WindowVisible))!.SetValue(vm, true);
         vm.SetWindowVisible(true); Assert.Equal(0, n); vm.SetWindowVisible(false); vm.SetWindowVisible(false); Assert.Equal(1, n); vm.SetWindowVisible(true); Assert.Equal(2, n);
     }
+
+    [Fact]
+    public void IdleLoopStepsAndFades()
+    {
+        // twelve steps a second: a step is not a refresh of the monitor (the owner's 170 Hz screen made the endless composition animation cost 18 % of a core)
+        Assert.Equal(12, 1 / AnimationPolicy.IdleStepSeconds, 6);
+        Assert.Equal(0, AnimationPolicy.IdlePhase(0), 9); Assert.Equal(Math.PI, AnimationPolicy.IdlePhase(AnimationPolicy.IdlePeriodSeconds / 2), 9);
+        Assert.Equal(AnimationPolicy.IdlePhase(1.25), AnimationPolicy.IdlePhase(1.25 + 3 * AnimationPolicy.IdlePeriodSeconds), 9);   // a long-running clock keeps the same circle
+        // the fade in reaches a full lean in its time and never goes past it; the fade out reaches a flat button in its time
+        double a = 0; int steps = 0; while (a < 1) { a = AnimationPolicy.IdleFade(a, 1, AnimationPolicy.IdleStepSeconds); steps++; }
+        Assert.Equal(1, a, 9); Assert.InRange(steps * AnimationPolicy.IdleStepSeconds, AnimationPolicy.IdleFadeInSeconds - 1e-9, AnimationPolicy.IdleFadeInSeconds + AnimationPolicy.IdleStepSeconds);
+        steps = 0; while (a > 0) { a = AnimationPolicy.IdleFade(a, 0, AnimationPolicy.IdleStepSeconds); steps++; }
+        Assert.Equal(0, a, 9); Assert.InRange(steps * AnimationPolicy.IdleStepSeconds, AnimationPolicy.IdleFadeOutSeconds - 1e-9, AnimationPolicy.IdleFadeOutSeconds + AnimationPolicy.IdleStepSeconds);
+        Assert.Equal(0.5, AnimationPolicy.IdleFade(0.5, 0.5, 1), 9); Assert.Equal(0.5, AnimationPolicy.IdleFade(0.5, 1, -3), 9);   // at the target, or a clock that went back: no move
+    }
 }
