@@ -33,6 +33,26 @@ public class OutageCasesTests
     }
 
     [Fact]
+    public void Every_line_is_marked_and_cleared_as_written()
+    {
+        int checks = 0;
+        foreach (var c in Cases.GetProperty("marks").EnumerateArray())
+        {
+            var m = new LineMarks(); var lines = new HashSet<string>();
+            foreach (var s in c.GetProperty("steps").EnumerateArray())
+            {
+                var now = At(s.GetProperty("t"));
+                if (s.TryGetProperty("network", out var net)) m.OnNetwork(net.GetString()!);
+                if (s.TryGetProperty("line", out var line)) { lines.Add(line.GetString()!); m.Note(line.GetString()!, Enum.Parse<LineSign>(s.GetProperty("sign").GetString()!), now); }
+                if (s.TryGetProperty("works", out _)) m.NetworkWorks(now);
+                if (s.TryGetProperty("restart", out _)) { var saved = m.Save(now); var network = m.Network; m = new LineMarks(); m.Load(network, saved); }
+                if (s.TryGetProperty("marked", out var marked)) { checks++; Assert.True(marked.EnumerateArray().Select(x => x.GetString()!).SequenceEqual(lines.Where(l => m.Marked(l, now)).Order()), $"{c.GetProperty("name")} at {s.GetProperty("t")}: {string.Join(',', lines.Where(l => m.Marked(l, now)))}"); }
+            }
+        }
+        Assert.True(checks > 20);
+    }
+
+    [Fact]
     public void The_same_complaint_is_one_event_and_other_lines_are_not_touched()
     {
         var f = Cases.GetProperty("fold"); Assert.Equal(f.GetProperty("window").GetDouble(), RepeatFold.Window.TotalSeconds); Assert.Equal(f.GetProperty("pass").GetInt32(), RepeatFold.PassPerWindow);

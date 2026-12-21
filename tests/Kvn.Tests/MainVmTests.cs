@@ -268,7 +268,7 @@ public class PingVerdictTests
             var row = vm.All.First(x => x.Proto.StartsWith("Hysteria", StringComparison.OrdinalIgnoreCase)); Assert.Equal("", row.PingText);   // never measured: the cell stays empty
             vm.TunnelProbes = () => true;                                                                                                          // a tunnel is up and the person checks the others from inside it
             await vm.PingOneAsync(row);
-            Assert.Equal("н/д", row.PingText); Assert.False(row.PingBusy, "a server turned down is not «checking»"); Assert.Contains("через туннель", row.PingDetail); Assert.Equal(1, row.AddressSpan);   // the address must not run over the cell that now says something
+            Assert.Equal("н/д", row.PingText); Assert.False(row.PingBusy, "a server turned down is not «checking»"); Assert.Contains("через туннель", row.PingWords); Assert.Equal(1, row.AddressSpan);   // the address must not run over the cell that now says something
             Assert.Contains(vm.Toasts.Items, t => t.Message.Contains(row.Name) && t.Message.Contains("н/д"));
         }
         finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }

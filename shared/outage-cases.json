@@ -364,5 +364,242 @@
    "minutes": 5,
    "written": 8
   }
- }
+ },
+ "marks": [
+  {
+   "name": "one failed connection marks a line when the internet works, the first success takes the mark away",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 10,
+     "line": "a",
+     "sign": "Worked",
+     "marked": []
+    },
+    {
+     "t": 40,
+     "line": "b",
+     "sign": "ConnectFailed",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 3000,
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 3010,
+     "line": "b",
+     "sign": "Worked",
+     "marked": []
+    }
+   ]
+  },
+  {
+   "name": "one unanswered check is no verdict, the second one is",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 0,
+     "line": "a",
+     "sign": "Worked"
+    },
+    {
+     "t": 5,
+     "line": "b",
+     "sign": "NoAnswer",
+     "marked": []
+    },
+    {
+     "t": 700,
+     "line": "a",
+     "sign": "Worked",
+     "marked": []
+    },
+    {
+     "t": 705,
+     "line": "b",
+     "sign": "NoAnswer",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 720,
+     "line": "b",
+     "sign": "Worked",
+     "marked": []
+    },
+    {
+     "t": 725,
+     "line": "b",
+     "sign": "NoAnswer",
+     "marked": []
+    }
+   ]
+  },
+  {
+   "name": "everything is silent: the internet is gone and no line is blamed",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 10,
+     "line": "a",
+     "sign": "ConnectFailed",
+     "marked": []
+    },
+    {
+     "t": 30,
+     "line": "b",
+     "sign": "ConnectFailed",
+     "marked": []
+    },
+    {
+     "t": 50,
+     "line": "c",
+     "sign": "NoAnswer",
+     "marked": []
+    },
+    {
+     "t": 400,
+     "line": "c",
+     "sign": "Worked",
+     "marked": []
+    }
+   ]
+  },
+  {
+   "name": "the proof comes after the failure: the only line is dead and an ordinary site opens",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 10,
+     "line": "a",
+     "sign": "ConnectFailed",
+     "marked": []
+    },
+    {
+     "t": 14,
+     "works": true,
+     "marked": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "another network forgets, a failed reading of the network does not",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 0,
+     "line": "a",
+     "sign": "Worked"
+    },
+    {
+     "t": 5,
+     "line": "b",
+     "sign": "ConnectFailed",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 60,
+     "network": "",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 90,
+     "network": "phone",
+     "marked": []
+    },
+    {
+     "t": 95,
+     "line": "b",
+     "sign": "ConnectFailed",
+     "marked": []
+    },
+    {
+     "t": 100,
+     "line": "a",
+     "sign": "Worked",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 200,
+     "network": "home",
+     "marked": []
+    }
+   ]
+  },
+  {
+   "name": "a restart keeps the marks of the same network, a day later they are old",
+   "steps": [
+    {
+     "t": 0,
+     "network": "home"
+    },
+    {
+     "t": 0,
+     "line": "a",
+     "sign": "Worked"
+    },
+    {
+     "t": 5,
+     "line": "b",
+     "sign": "ConnectFailed",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 60,
+     "restart": true,
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 61,
+     "network": "home",
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 86400,
+     "marked": [
+      "b"
+     ]
+    },
+    {
+     "t": 86410,
+     "marked": []
+    }
+   ]
+  }
+ ]
 }

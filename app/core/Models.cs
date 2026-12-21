@@ -46,13 +46,13 @@ public sealed class ServerItem : Obs
     public string Sni { get; set; } = "";
     public string Transport { get; set; } = "tcp";
     int _ping; bool _fav, _cur;
-    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingDetail), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
+    public int Ping { get => _ping; set { if (Set(ref _ping, value)) Raise(nameof(PingText), nameof(PingKind), nameof(HasPing), nameof(PingBig), nameof(PingWords), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
     /// How many columns the address may take: its own and, while this row has no ping, no «До сервера» and no speed (owner 2026-11-30: «if we don't have a ping there, nothing needs to be cut off»), the three empty ones beside it.
     public int AddressSpan => _ping > 0 || _pingBusy || _pingNote.Length > 0 || _toServer > 0 || _speed != 0 || _speedPct >= 0 ? 1 : 4;
     /// The last ping was taken THROUGH the tunnel that was up (another server, checked from inside it): the number includes the leg to the connected server, and the cell says so.
-    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText), nameof(PingSubText), nameof(HasPingSub), nameof(PingDetail)); } }
+    bool _pingVia; public bool PingViaTunnel { get => _pingVia; set { if (Set(ref _pingVia, value)) Raise(nameof(PingText), nameof(PingSubText), nameof(HasPingSub), nameof(PingBig), nameof(PingWords)); } }
     /// With `PingViaTunnel`: the active line's own trip to the same target, measured in the same round (owner 2026-12-06: two real numbers, the check itself bigger); 0 = not measured.
-    int _pingLeg; public int PingLeg { get => _pingLeg; set { if (Set(ref _pingLeg, value)) Raise(nameof(PingSubText), nameof(HasPingSub), nameof(PingDetail)); } }
+    int _pingLeg; public int PingLeg { get => _pingLeg; set { if (Set(ref _pingLeg, value)) Raise(nameof(PingSubText), nameof(HasPingSub), nameof(PingBig), nameof(PingWords)); } }
     /// The small line under the ping of a server checked through the tunnel.
     public string PingSubText => !_pingVia || _pingBusy || _ping <= 0 || _ping >= 9999 ? "" : Kvn.Cores.TunnelPing.SubText(_pingLeg);
     public bool HasPingSub => PingSubText.Length > 0;
@@ -71,15 +71,16 @@ public sealed class ServerItem : Obs
     public string PingText => _pingBusy ? "…" : _ping <= 0 ? (_pingNote.Length > 0 ? "н/д" : "") : _ping >= 9999 ? "таймаут" : $"{_ping} мс";
     // The state of a check, shown in the row at once: «…» while it is queued or running, «н/д» (with the reason on hover) when the policy turned the server down, the value the moment it ends.
     bool _pingBusy; string _pingNote = "";
-    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
+    public bool PingBusy { get => _pingBusy; set { if (Set(ref _pingBusy, value)) Raise(nameof(PingText), nameof(PingKind), nameof(PingBig), nameof(PingWords), nameof(AddressSpan), nameof(PingSubText), nameof(HasPingSub)); } }
     /// Why the last check was not made; empty when it was (or none was asked).
-    public string PingNote { get => _pingNote; set { if (Set(ref _pingNote, value ?? "")) Raise(nameof(PingText), nameof(PingKind), nameof(PingDetail), nameof(AddressSpan)); } }
+    public string PingNote { get => _pingNote; set { if (Set(ref _pingNote, value ?? "")) Raise(nameof(PingText), nameof(PingKind), nameof(PingBig), nameof(PingWords), nameof(AddressSpan)); } }
     string _stabText = "", _stabKind = "none";
     /// «42 мин»: the median length of the connections to this server in the last week; empty until it has been connected to. `StabilityKind` is none, good, mid or bad.
     public string StabilityText { get => _stabText; set { if (Set(ref _stabText, value)) { } } } public string StabilityKind { get => _stabKind; set => Set(ref _stabKind, value); }
-    public bool HasPing => _ping > 0; public string PingDetail => _pingBusy ? "Проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "Не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? _lastGoodNote : PingSubText.Length > 0 ? $"{PingText}, {PingSubText}" : PingText;
+    public bool HasPing => _ping > 0; /// The server page: the number in large type, the words about it under it in small type (in one large line they did not fit beside the name).
+    public string PingBig => _pingBusy || _ping <= 0 ? "—" : PingText; public string PingWords => _pingBusy ? "проверяется…" : _ping <= 0 ? (_pingNote.Length > 0 ? "не измерена: " + _pingNote : "не измерялась") : _ping >= 9999 && _lastGoodNote.Length > 0 ? _lastGoodNote : PingSubText;
     /// A timeout keeps the last real answer with its age in the hover text: a failed re-check must not erase what the server did answer.
-    string _lastGoodNote = ""; public string LastGoodNote { get => _lastGoodNote; set { if (Set(ref _lastGoodNote, value ?? "")) Raise(nameof(PingDetail)); } }
+    string _lastGoodNote = ""; public string LastGoodNote { get => _lastGoodNote; set { if (Set(ref _lastGoodNote, value ?? "")) Raise(nameof(PingBig), nameof(PingWords)); } }
     public string PingKind => _pingBusy || _ping <= 0 ? "none" : _ping >= 9999 ? "bad" : _ping < 90 ? "good" : _ping < 220 ? "mid" : "bad";
     int _toServer;
     /// «До сервера»: the last round trip to the server read from the kernel's statistics of the tunnel's own connection (ms; 0 = never read).
@@ -100,6 +101,10 @@ public sealed class ServerItem : Obs
     public bool HasServices => _services.Length > 0;
     public string Star => _fav ? "" : "";
     public string CurrentMark => _cur ? "●" : "";
+    /// The red mark (owner 2026-12-22): this line does not connect from this PC, by the app's own attempts and checks (`LineMarkStore`); when the last of them was, null = no mark.
+    DateTime? _deadAt; public DateTime? DeadAt { get => _deadAt; set { if (Set(ref _deadAt, value)) Raise(nameof(IsDead), nameof(DeadNote)); } }
+    public bool IsDead => _deadAt is not null;
+    public string DeadNote => _deadAt is { } at ? $"Не подключается с этого компьютера, последняя попытка {PingFreshness.Ago(DateTime.UtcNow - at)}. Программа сама её не выберет, вручную можно. Отметка снимется после первого удачного подключения или проверки" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";
     /// A server a service may use: AmneziaWG has no helper for services yet (NaiveProxy has had one since 0.9.7).

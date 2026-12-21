@@ -87,6 +87,8 @@ public sealed class ClientReporter
     /// An attempt on another line this soon after a failure names it (`prev_report_id`): the failover's or the person's next line is the control line of the failed one (agreed with vpnbot 2026-12-03 instead of a control probe).
     public const long PrevLinkMs = 120_000;
     public event Action<FailureReport?>? FailureChanged;
+    /// The path check of a failed line got an answer from somewhere else past the VPN: the internet of this PC works, the line does not.
+    public event Action? InternetProven;
     public bool Enabled => _enabled;
 
     sealed class Pending(int attempt, ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, ProbeTarget? target, string name)
@@ -215,6 +217,7 @@ public sealed class ClientReporter
             pending.Checking = true; Publish(pending); PathFacts facts;
             try { facts = await _probe!.RunAsync(target!, KnownAddress(target!)); } catch (Exception e) { _log($"[client-report] path check failed: {e.GetType().Name}"); facts = PathFacts.Empty; }
             foreach (var kv in facts.Checks) pending.Checks[kv.Key] = kv.Value; pending.ProbedAddress = facts.ProbedAddress;
+            if (new[] { "control_front", "control_neutral" }.Any(k => facts.Checks.TryGetValue(k, out var c) && c.R == ReportChecks.Answered)) try { InternetProven?.Invoke(); } catch (Exception) { }
             if (facts.ProbedAddress is not null) TakeSlot(_probedAt, "ip:" + facts.ProbedAddress, PathCheckPerServerMs);
         }
         if (pending.Checking)

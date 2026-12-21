@@ -47,6 +47,7 @@ public sealed partial class MainVM : Obs
         // A screenshot run (persist=false) must never touch the user's real data.
         // (KVN_SHOT_DATA: a prepared copy of real data to photograph; it is only read.)
         if (!persist) _paths = new AppPaths(_paths.AppDirectory, Environment.GetEnvironmentVariable("KVN_SHOT_DATA") is { Length: > 0 } sd ? sd : Path.Combine(Path.GetTempPath(), "kvn-shot-" + Environment.ProcessId));
+        _marks = new Kvn.Services.Servers.LineMarkStore(persist ? Path.Combine(_paths.DataDirectory, "line-marks.json") : null);   // before the list of servers is first shown
         Stats = new TrafficStats(_paths.DataDirectory, persist);
         Tracing.Mark("начало разбора окна и сервисов"); _cfgPath = _paths.SettingsFile; Cfg = LoadSettings(); if (!Cfg.ZapretBypassDefaultOff) { Cfg.ZapretTcpEnabled = false; Cfg.ZapretBypassDefaultOff = true; } FreshSecondsForToast = Cfg.FreshAnswerSeconds; Tracing.Mark("настройки прочитаны");
         if (!persist) Cfg.Tun = false;   // a screenshot run must never raise a TUN
@@ -138,6 +139,9 @@ public sealed partial class MainVM : Obs
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
         _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
+        // the red mark of a line that does not connect from this PC (owner 2026-12-22): only our own attempts and checks put it, the first success takes it away
+        _marks.Changed += forgot => _post(() => ApplyMarks(forgot));
+        _marks.Follow(_conn, _sup); _reporter.InternetProven += () => _marks.InternetWorks(); _marks.Start();
         // the server of the running session went silent: the service learns it by itself (owner 2026-12-22), the window stops saying «Подключено»
         _sup.SilenceChanged += s =>
         {
@@ -281,23 +285,23 @@ public sealed partial class MainVM : Obs
     /// The servers as the smart check sees them: what the last pings and speed tests said, who is under maintenance and who the ordinary speed test cannot measure.
     IReadOnlyList<SmartNode> SmartNodes()
     {
-        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First()); int order = 0;
+        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First()); int order = 0; var marked = _marks.Marked(_lib.State.Servers);
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0; var plan = PlanNode.From(s.ToImported(), s.Id);
             bool maintenance = new[] { s.Name, s.Group }.Any(v => (v ?? "").Trim().ToLowerInvariant() is "maintenance" or "техработы" or "обслуживание");
-            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0);
+            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0);
         }).ToList();
     }
 
     /// Every server with what the last checks said about it (the choice of a server for a service reads it).
     IReadOnlyList<SlotCandidate> SlotCandidates()
     {
-        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First());
+        var rows = All.Where(x => x.StoredId.Length > 0).GroupBy(x => x.StoredId).ToDictionary(g => g.Key, g => g.First()); var marked = _marks.Marked(_lib.State.Servers);
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
-            return new SlotCandidate(s, ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "");
+            return new SlotCandidate(s, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "");
         }).ToList();
     }
 
@@ -589,7 +593,7 @@ public sealed partial class MainVM : Obs
         try { if (_colsSaveTimerField is not null) Cfg.ServerColumns = Columns.Save(); } catch (Exception) { }   // a layout still waiting for its save goes to disk now
         FlushSettings(); try { _lib.Flush(); } catch (AggregateException) { }   // the list of servers is written off the window's thread: what is still on its way goes to disk now
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); Stats.Save(true);
+        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); _marks.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         // two independent chains run side by side, each timed in the journal: the tunnel and winws2 one after another (they share the Zapret release), the update sharing apart (its router search is abandoned at once,
@@ -1032,6 +1036,11 @@ public sealed partial class MainVM : Obs
         // Through the live tunnel the number is the check itself; the active line's own trip, measured in the same round, is shown beside it, smaller (owner 2026-12-06, `TunnelPing`).
         int leg = o.Result.ViaTunnel ? o.Result.LegMs ?? 0 : 0;
         if (o.Result.State != ProbeResult.Unmeasured) Book.Add(row.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, o.Result.State == ProbeResult.Ok ? o.Result.PingMs ?? 0 : 0, o.Result.State == ProbeResult.Ok, o.Result.ViaTunnel ? "tunnel" : "direct", o.Result.State == ProbeResult.Ok ? "" : o.Result.Reason);
+        if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId) is { } line)
+        {   // the red mark: an unanswered check counts only when the internet is known to work (a live connection, or a server name the resolver itself says is gone)
+            if (o.Result.State == ProbeResult.NoAnswer && (_conn.State == LinkState.On && !_silent || SilentStreak.ProvesNetwork(o.Result.State, o.Result.Reason))) _marks.InternetWorks();
+            _marks.Note(line, o.Result.State == ProbeResult.Ok ? Kvn.Outage.LineSign.Worked : Kvn.Outage.LineSign.NoAnswer);
+        }
         if (o.Result.State == ProbeResult.Ok)
         {
             row.PingNote = ""; row.PingViaTunnel = o.Result.ViaTunnel; row.PingLeg = leg; row.Ping = o.Result.PingMs ?? 0; _lib.SetMeasured(row.StoredId, row.Ping, null, o.Result.ViaTunnel, leg);
@@ -1047,6 +1056,15 @@ public sealed partial class MainVM : Obs
         }
         RefreshTop();
     }
+    readonly Kvn.Services.Servers.LineMarkStore _marks;
+    /// The marks on the rows. `forgot`: the PC is in another network, so the timeouts measured in the last one say nothing either.
+    void ApplyMarks(bool forgot)
+    {
+        if (forgot) { Log("INFO", "servers", "Сеть сменилась: прежние отметки «не подключается» сняты"); foreach (var r in All) if (r.Ping >= 9999) { r.Ping = 0; r.LastGoodNote = ""; _lib.SetMeasured(r.StoredId, 0, null); } }
+        var marked = _marks.Marked(_lib.State.Servers); foreach (var r in All) r.DeadAt = marked.TryGetValue(r.StoredId, out var at) ? at : null;
+    }
+    /// Screenshot runs only: the red mark on some rows.
+    public void PreviewMarks(params int[] rows) { var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); foreach (var i in rows) if (i < shown.Count) shown[i].DeadAt = DateTime.UtcNow.AddMinutes(-7); }
     readonly SilentStreak _silentStreak = new();
     /// «последний ответ 142 мс, 7 мин назад» from the measurement book, or empty.
     string LastGoodNoteOf(string storedId)
@@ -1473,7 +1491,7 @@ public sealed partial class MainVM : Obs
             else rows.Add(RowOf(item!, depth));
         }
         _serverRows.Clear(); foreach (var kv in usedServers) _serverRows[kv.Key] = kv.Value; _headerRows.Clear(); foreach (var kv in usedHeaders) _headerRows[kv.Key] = kv.Value;
-        SyncRows(rows); CountText = $"{list.Count} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop(); RefreshChips();
+        SyncRows(rows); CountText = list.Count == All.Count ? $"{All.Count}" : $"{list.Count} из {All.Count}"; if (_sel != null) _selRow = Rows.FirstOrDefault(r => r.Server == _sel); Raise(nameof(SelectedRow)); RefreshTop(); RefreshChips();
     }
     /// Make `Rows` equal `target` with the fewest changes: rows that stay are left alone (no reload, no flicker), a server that moves is moved, only new rows are inserted.
     void SyncRows(List<ServerRow> target)
@@ -1520,7 +1538,7 @@ public sealed partial class MainVM : Obs
         // The list was rebuilt (a subscription refresh gives the servers new ids, or the server left the subscription) while the VPN runs through a server: find it again by what it is,
         // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».
         if (CurrentServer is null && prevCurrent is not null && State != ConnState.Off) CurrentServer = All.FirstOrDefault(s => s.Address == prevCurrent.Address && s.Port == prevCurrent.Port && s.Proto == prevCurrent.Proto) ?? prevCurrent;
-        ApplyActive();
+        ApplyActive(); ApplyMarks(false);
         Columns.FitName(All.Select(x => x.Name)); Columns.FitAll(All);   // the name column is as wide as the usual names of THIS list need
         string? selId = SelectedSub?.Id; Subs.Clear();
         foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));

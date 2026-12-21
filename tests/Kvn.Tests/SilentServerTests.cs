@@ -14,7 +14,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class SilentServerTests
 {
-    sealed class CuttableWay : IDisposable
+    internal sealed class CuttableWay : IDisposable
     {
         readonly TcpListener _l; readonly string _server; readonly int _port; readonly List<IDisposable> _held = new(); readonly CancellationTokenSource _cts = new(); int _accepted; volatile bool _open = true; public Action? Knock;
         public int Accepted => Volatile.Read(ref _accepted);

@@ -63,6 +63,11 @@ public sealed class ConnectionSupervisor : IDisposable
     public event Action<ServerSilence?>? SilenceChanged;
     public sealed record ServerSilence(StoredServer Server, ServerCheck Check, TimeSpan Down, bool Leaving);
     public ServerSilence? Silence { get; private set; }
+    /// A request through the tunnel really came back through this server: once after a connect and once after every failure. (A finished connect proves nothing: Xray dials the server with the first request.)
+    public event Action<StoredServer>? LineAnswered;
+    string _answeredBy = "";
+    /// The ids of the lines that do not connect from this PC (`Servers.LineMarkStore`): never taken by themselves.
+    public Func<IReadOnlyList<StoredServer>, IReadOnlySet<string>>? MarkedLines { get; set; }
     static readonly TimeSpan ServerCheckTimeout = TimeSpan.FromSeconds(8);
     readonly OutageWatch _outage = new();
 
@@ -130,7 +135,7 @@ public sealed class ConnectionSupervisor : IDisposable
                     {
                         await RefreshAfterFailureAsync(server, ct);
                         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                        var next = PickNext(servers, server.Id, _health, _book); if (next is null) throw;
+                        var next = PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers)); if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
                         Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
                         Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); NoteLeftFailed(server, next); server = next; manual = false;
@@ -190,7 +195,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
-        return PickNext(servers, server.Id, _health, _book) is not null;
+        return PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers)) is not null;
     }
 
     bool StartFallbackPossible(Exception e, int lines)
@@ -260,8 +265,9 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// The next server to try: a measured-alive one with the best speed, then the best ping, then simply the next in the list.
     /// With a `book` (the supervisor's own): a line that failed lately is not offered, and lines of ANOTHER entry than the current one come first (lines of one entry fail together); the same entry only when nothing else is left.
-    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book = null, DateTime? now = null)
+    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book = null, DateTime? now = null, IReadOnlySet<string>? marked = null)
     {
+        if (marked is { Count: > 0 }) servers = servers.Where(s => s.Id == currentId || !marked.Contains(s.Id)).ToList();   // a line with the red mark is never taken by itself, only by hand (owner 2026-12-22)
         if (servers.Count == 0) return null;
         var t = now ?? DateTime.UtcNow; var currentEntry = book is null ? null : LineFailover.EntryKey(servers.FirstOrDefault(s => s.Id == currentId)?.Server);
         IEnumerable<StoredServer> OtherEntryFirst(IEnumerable<StoredServer> items) => currentEntry is null ? items : items.OrderBy(s => LineFailover.EntryKey(s.Server) == currentEntry);   // a stable sort: the order inside each group stays
@@ -317,7 +323,7 @@ public sealed class ConnectionSupervisor : IDisposable
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
         if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
-        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
+        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: MarkedLines?.Invoke(servers)); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
@@ -369,6 +375,8 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (!fresh && _linkDownSince is null && _downBps >= IdleBps && now - _lastProbe < BusyProbeEvery) continue;
                 _lastProbe = now;
                 bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
+                if (alive && _lastTarget is { } answered && _answeredBy != answered.Id) { _answeredBy = answered.Id; LineAnswered?.Invoke(answered); }
+                if (!alive) _answeredBy = "";
                 if (alive || _downBps >= IdleBps)
                 {
                     if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
