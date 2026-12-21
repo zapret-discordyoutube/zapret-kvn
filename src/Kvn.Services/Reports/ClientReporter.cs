@@ -107,7 +107,7 @@ public sealed class ClientReporter
         // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an older version is left behind and a fresh one is asked (the value itself stays opaque)
         _tokens = new ReportContract.NetworkTokenCache(Path.Combine(root, "network-token-2")); _ingest = new IngestHostCache(Path.Combine(root, "ingest-hosts")); _random = random ?? Random.Shared; _tunnelProxyPort = tunnelProxyPort; _directIsDirect = directIsDirect ?? (() => true);
         _transport = transport ?? new HttpReportTransport(); _probe = probe; _flowProbe = flowProbe ?? (port => ReportProbes.MeasureFlowAsync(port)); _noDataProbe = noDataProbe; _relayCheck = relayCheck ?? (async r => await ReportProbes.RelayHealthAsync(r, ReportProbes.HttpsEndpoints, TimeSpan.FromSeconds(10)));
-        _context = context ?? (() => new AttemptDetails()); _serverAddress = serverAddress ?? (_ => null); _appErrors = new AppErrors.Store(Path.Combine(root, "app-errors.json"), _now);
+        _context = context ?? (() => new AttemptDetails()); _serverAddress = serverAddress ?? (_ => null); _appErrors = new AppErrors.Store(Path.Combine(root, "app-errors.json"), _now); _errorGroups = new ErrorGroupStore(Path.Combine(root, "error-groups.json"), _now);
     }
 
     static string SafeVersion(string? version) { var cleaned = new string((version ?? "").Where(c => (c < 128 && char.IsLetterOrDigit(c)) || c is '.' or '+' or '-').ToArray()); cleaned = cleaned.Length > 32 ? cleaned[..32] : cleaned; return cleaned.Length > 0 ? cleaned : "0"; }
@@ -316,7 +316,7 @@ public sealed class ClientReporter
         while (true)
         {
             var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
-            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushZeroDownAsync(); return; }
+            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushErrorGroupsAsync(); await FlushZeroDownAsync(); return; }
             // a refused batch is split until the refused reports stand alone: the good ones are never lost
             var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
@@ -341,6 +341,42 @@ public sealed class ClientReporter
         if (!_enabled) return; AttemptDetails details; try { details = _context(); } catch (Exception) { details = new AttemptDetails(); }
         var record = _appErrors.Add(error, _app.Version, _tokens.Current(_now()), details, atMs); if (record is null) return;
         _log($"[client-report] app error {error.Code} ({error.Step}), times: {record.Count}"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    readonly ErrorGroupStore _errorGroups;
+    /// Error signatures of a closed window (app_error schema 2): kept on disk and sent with the next pass while the intake takes them (ErrorSignatures.Live); one window is one call.
+    public void OnErrorGroups(IReadOnlyList<ErrorGroup> groups)
+    {
+        if (!_enabled || groups.Count == 0) return; _errorGroups.Add(groups, _app.Version);
+        _log($"[client-report] error signatures: {groups.Count} group(s), {groups.Sum(g => g.Count)} event(s), waiting {_errorGroups.Size()}"); if (ErrorSignatures.Live) { _stoppedUntilNext = false; _ = Flush(); }
+    }
+
+    async Task FlushErrorGroupsAsync()
+    {
+        if (!ErrorSignatures.Live) return;
+        while (true)
+        {
+            var due = _errorGroups.Due(ErrorSignatures.MaxGroups); if (due.Count == 0) return;
+            var stopped = await DeliverAsync<ErrorGroupStore.Pending>(due, part => SendCorrectedAsync(part, SendErrorGroupsOnceAsync), (part, action) => { _errorGroups.Sent(part); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} error signature(s), removed"); });
+            if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
+        }
+    }
+
+    async Task<SendAction?> SendErrorGroupsOnceAsync(IReadOnlyList<ErrorGroupStore.Pending> batch)
+    {
+        var installId = InstallId();
+        foreach (var (via, proxyPort) in Routes())
+        {
+            long offset = _clock.Applied(); var token = _tokens.Current(_now());
+            var items = new JsonArray(batch.Select(p => (JsonNode)ErrorSignatures.RecordJson(installId, AppName, Platform, p.Version, p.Group, via, token, offset, p.ReportId)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
+            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+            {
+                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
+                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
+                _log($"[client-report] error signatures {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+            }
+        }
+        return null;
     }
 
     readonly List<ZeroDownRecord> _zeroDown = new(); readonly object _zeroDownLock = new();

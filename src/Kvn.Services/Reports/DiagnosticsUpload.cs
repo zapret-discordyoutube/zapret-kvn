@@ -16,8 +16,13 @@ public sealed class DiagnosticsUpload
     public const int ButtonTailBytes = 1_250_000;
     /// KVN_DIAG_LIVE_SECONDS shortens the live tail for the whole-cycle proof on win10 (tools/win10_diag_shots.ps1, so the closing part is seen); the app in the field never sets it.
     public static readonly TimeSpan LiveFor = double.TryParse(Environment.GetEnvironmentVariable("KVN_DIAG_LIVE_SECONDS"), out var liveSec) && liveSec > 0 ? TimeSpan.FromSeconds(liveSec) : TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(30), AutomaticEvery = TimeSpan.FromHours(24);
-    public static readonly string[] Triggers = { "button", "live", "memory", "frozen", "failures", "crash" };
+    public static readonly TimeSpan LiveEvery = TimeSpan.FromSeconds(30), ButtonEvery = TimeSpan.FromHours(24);
+    public static readonly string[] Triggers = { "button", "live", "memory", "frozen", "failures", "crash", "engine", "cpu" };
+    /// Contract v2 (docs/design/errors-and-auto-logs-v2.md, owner 2026-12-21 «более полные логи»): an automatic upload carries the compacted journal of this run, one per trigger per 6 h, at most 8 a day.
+    /// The intake takes it from 2026-12-22 (c_m0ioo1n8ee); until the first 202 there it stays off and the v1 rule (summary only, no addresses, 24 h) holds. KVN_DIAG_AUTO_LOG=1 turns it on for a proof run.
+    public static bool AutomaticCarriesLog { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_AUTO_LOG") == "1";
+    public static TimeSpan AutomaticEvery => AutomaticCarriesLog ? TimeSpan.FromHours(6) : TimeSpan.FromHours(24);
+    public const int MaxAutomaticPerDay = 8, AutomaticJournalBytes = 7_000_000, CrashJournalBytes = 1_000_000;
 
     /// On since the intake answers 202 on /v1/diagnostics (2026-12-07 19:12 MSK, release 01b9da4069f1); `KVN_DIAG_UPLOAD=0` turns it off (the button hides, automatic triggers only write the journal).
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("KVN_DIAG_UPLOAD") != "0";
@@ -90,7 +95,7 @@ public sealed class DiagnosticsUpload
     public async Task<Result> SendButtonAsync(JsonObject summary, IReadOnlyList<string> logTail, Func<IReadOnlyList<string>>? liveLines = null, CancellationToken ct = default)
     {
         if (!Enabled) return new(false, Code, "Отправка диагностики ещё не включена на сервере", "", 0);
-        if (!Allow("button", MaxButtonPerDay)) return new(false, Code, "Сегодня диагностика уже отправлялась пять раз: следующая отправка завтра", "", 0);
+        if (!Allow("button", MaxButtonPerDay, ButtonEvery)) return new(false, Code, "Сегодня диагностика уже отправлялась пять раз: следующая отправка завтра", "", 0);
         var uploadId = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var chunks = Chunks(logTail, ButtonTailBytes); int parts = chunks.Count; string code = Code; long used = chunks.Sum(c => (long)Encoding.UTF8.GetByteCount(c));
         for (int i = 0; i < parts; i++)
@@ -128,11 +133,23 @@ public sealed class DiagnosticsUpload
         catch (OperationCanceledException) { }
     }
 
-    /// An automatic trigger: only the cleaned summary (no log at all), at most once per trigger per 24 h. Returns the reason when nothing was sent.
-    public async Task<Result> SendAutomaticAsync(string trigger, JsonObject summary, CancellationToken ct = default)
+    /// An automatic trigger. v2 (AutomaticCarriesLog): the summary and the compacted journal of this run as parts, oldest lines dropped over the budget; v1: only the cleaned summary, no log. Returns the reason when nothing was sent.
+    public async Task<Result> SendAutomaticAsync(string trigger, JsonObject summary, IReadOnlyList<string>? journal = null, int journalBytes = AutomaticJournalBytes, CancellationToken ct = default)
     {
         if (!Enabled) return new(false, Code, "off", "", 0);
-        if (!Allow(trigger, 1)) return new(false, Code, "already sent today", "", 0);
+        if (!Allow(trigger, 1, AutomaticEvery)) return new(false, Code, "already sent for this trigger", "", 0);
+        if (!AllowAutomaticToday()) return new(false, Code, "eight automatic uploads today already", "", 0);
+        if (AutomaticCarriesLog && journal is not null)
+        {
+            var id = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); var chunks = Chunks(journal, journalBytes); string code = Code;
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                var rr = await SendPartAsync(Part(id, i + 1, chunks.Count, i == chunks.Count - 1, trigger, i == 0 ? summary : null, chunks[i]), ct);
+                if (rr.Error is { } e2) return new(false, Code, e2, id, i);
+                if (rr.Code.Length > 0) code = rr.Code;
+            }
+            Note(trigger); return new(true, code, "sent", id, chunks.Count);
+        }
         var cleaned = (JsonObject)CleanNode(summary)!;
         if (CarriesRaw(cleaned.ToJsonString())) return new(false, Code, "summary still carries an address", "", 0);   // never sent: the intake would refuse it anyway
         var uploadId = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
@@ -167,15 +184,19 @@ public sealed class DiagnosticsUpload
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
         return new();
     }
-    bool Allow(string trigger, int perDay)
+    bool AllowAutomaticToday()
     {
-        lock (_gate) { long cutoff = _now().ToUnixTimeMilliseconds() - (long)AutomaticEvery.TotalMilliseconds; var st = ReadState(); return (st.GetValueOrDefault(trigger) ?? new()).Count(t => t >= cutoff) < perDay; }
+        lock (_gate) { long cutoff = _now().ToUnixTimeMilliseconds() - (long)TimeSpan.FromHours(24).TotalMilliseconds; var st = ReadState(); return st.Where(kv => kv.Key is not ("button" or "live")).Sum(kv => kv.Value.Count(t => t >= cutoff)) < MaxAutomaticPerDay; }
+    }
+    bool Allow(string trigger, int perDay, TimeSpan? window = null)
+    {
+        lock (_gate) { long cutoff = _now().ToUnixTimeMilliseconds() - (long)(window ?? ButtonEvery).TotalMilliseconds; var st = ReadState(); return (st.GetValueOrDefault(trigger) ?? new()).Count(t => t >= cutoff) < perDay; }
     }
     void Note(string trigger)
     {
         lock (_gate)
         {
-            long now = _now().ToUnixTimeMilliseconds(), cutoff = now - (long)AutomaticEvery.TotalMilliseconds; var st = ReadState();
+            long now = _now().ToUnixTimeMilliseconds(), cutoff = now - (long)ButtonEvery.TotalMilliseconds; var st = ReadState();
             var list = (st.GetValueOrDefault(trigger) ?? new()).Where(t => t >= cutoff).ToList(); list.Add(now); st[trigger] = list;
             try { Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!); File.WriteAllText(_stateFile, new JsonObject(st.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)new JsonArray(kv.Value.Select(v => (JsonNode?)v).ToArray())))).ToJsonString()); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

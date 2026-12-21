@@ -432,7 +432,7 @@ public sealed partial class MainWindow : Window
                 }
                 if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) Kvn.Domain.Tracing.Write("INFO", "perf", polls);
                 if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) Kvn.Domain.Tracing.Write("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
-                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}, приоритет {topPrio}), остальные {restPct:0.#} %");
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}, приоритет {topPrio}), остальные {restPct:0.#} %"); _vm.NoteBusiestThread(Math.Max(uiPct, topPct), uiPct >= topPct ? (int)_uiThread : topId, topPrio, pageKey);
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}"); _perfFrames = drawnNow;
             }
             catch (Exception) { }

@@ -30,8 +30,30 @@ public sealed partial class MainVM
 
     // ---- the live tail: the journal lines written after the press, redacted like the journal file ----
     readonly ConcurrentQueue<string> _liveLines = new(); long _liveUntilMs;
+    // ---- error signatures (app_error schema 2, docs/design/errors-and-auto-logs-v2.md; owner 2026-12-21): every WARN/ERROR line and every crash, grouped per 15 minutes, kept on disk, sent with the reports ----
+    ErrorCollector? _errors; Timer? _errorTimer; readonly object _errorGate = new();
+    void NoteErrorLine(DateTime at, string level, string source, string text)
+    {
+        if (!_persist || level is not ("WARN" or "ERROR")) return;
+        try
+        {
+            var clean = LogRedactor.Shared.Registry.Redact(text);
+            lock (_errorGate) { _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errorTimer ??= new Timer(_ => TakeErrors(), null, ErrorSignatures.Window, ErrorSignatures.Window); }
+            var (kind, signed) = ErrorSignatures.Classify(source, clean); _errors.Note(kind, source, level, "", null, signed, $"{at:yyyy-MM-dd HH:mm:ss.fff} {level,-5} {source,-8} {clean}");
+        }
+        catch (Exception) { }   // the journal of errors must never become an error of its own
+    }
+    void NoteErrorException(AppError e)
+    {
+        if (!_persist || e.Step != AppErrors.StepCrash) return;
+        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
+        catch (Exception) { }
+    }
+    void TakeErrors() { try { var groups = _errors?.Take(); if (groups is { Count: > 0 }) _reporter.OnErrorGroups(groups); } catch (Exception) { } }
+
     void NoteLiveLine(DateTime at, string level, string source, string text)
     {
+        NoteErrorLine(at, level, source, text); if (level == "ERROR" && source == "core") NoteEngineDied(text);
         if (Environment.TickCount64 > Interlocked.Read(ref _liveUntilMs) || _liveLines.Count > 20000) return;
         _liveLines.Enqueue($"{at:yyyy-MM-dd HH:mm:ss.fff} {level,-5} {source,-8} {LogRedactor.Shared.Registry.Redact(text)}");
     }
@@ -128,9 +150,38 @@ public sealed partial class MainVM
         try
         {
             var summary = BuildDiagnosticsSummary(automatic: true); summary["crash"] = new JsonObject { ["code"] = e.GetType().Name, ["frames"] = new JsonArray(AppErrors.FramesOf(AppErrors.Innermost(e)).Take(16).Select(f => (JsonNode?)f).ToArray()) };
-            Upload.SendAutomaticAsync("crash", summary).Wait(TimeSpan.FromSeconds(3));
+            Upload.SendAutomaticAsync("crash", summary, DiagnosticsUpload.AutomaticCarriesLog ? RunJournal() : null, DiagnosticsUpload.CrashJournalBytes).Wait(TimeSpan.FromSeconds(5));
         }
         catch (Exception) { }
+    }
+
+    /// The journal of THIS run (contract v2): the journal files from the start of the process on, compacted (JournalCompactor); what is still queued is written first. Never throws: no journal, no lines.
+    List<string> RunJournal()
+    {
+        try
+        {
+            FlushLogsNow(); Journal.FlushAndWait(TimeSpan.FromSeconds(2)); DateTime started; using (var self = System.Diagnostics.Process.GetCurrentProcess()) started = self.StartTime;
+            var lines = new List<string>(); var stamp = started.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var name in new[] { "app.1.log", "app.log" })
+            {
+                var f = Path.Combine(_paths.LogDirectory, name); if (!File.Exists(f)) continue;
+                using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var reader = new StreamReader(s);
+                string? l; while ((l = reader.ReadLine()) is not null) if (l.Length >= 19 && string.CompareOrdinal(l, 0, stamp, 0, 19) >= 0) lines.Add(l);
+            }
+            return JournalCompactor.Compact(lines);
+        }
+        catch (Exception) { return new List<string>(); }
+    }
+
+    /// A core that ended by itself while connected (ConnectionSession: «… неожиданно завершился (код N)»): the journal of the run goes with the «engine» trigger (contract v2).
+    void NoteEngineDied(string text) { var m = System.Text.RegularExpressions.Regex.Match(text, @"^(\S+) неожиданно завершился \(код (-?\d+)\)"); if (m.Success) _post(() => Automatic("engine", new JsonObject { ["core"] = m.Groups[1].Value, ["exit_code"] = long.Parse(m.Groups[2].Value) })); }
+
+    /// The per-minute summary saw one thread of the app above 80 % of a core for five minutes in a row (2026-12-21: one sat at 100 % for 32 min on the owner's PC and nobody could say which): the journal and the thread's priority go with the «cpu» trigger.
+    int _busyMinutes;
+    public void NoteBusiestThread(double percent, int threadId, int priority, string page)
+    {
+        _busyMinutes = percent >= 80 ? _busyMinutes + 1 : 0; if (_busyMinutes != 5) return;
+        _post(() => { Log("WARN", "perf", $"поток №{threadId} (приоритет {priority}) занят на {percent:0} % ядра уже 5 минут подряд; страница: {page}"); Automatic("cpu", new JsonObject { ["percent"] = (int)percent, ["priority"] = priority, ["page"] = page, ["minutes"] = 5 }); });
     }
 
     void Automatic(string trigger, JsonObject detail)
@@ -138,7 +189,7 @@ public sealed partial class MainVM
         Log("WARN", "diag", $"сработал автоматический сбор диагностики «{trigger}»: {detail.ToJsonString()}{(DiagnosticsUpload.Enabled ? "" : " (отправка на сервер пока выключена)")}");
         if (!DiagnosticsUpload.Enabled || !_persist) return;   // a test or picture run never sends on its own (the button, pressed on purpose, still does)
         var summary = BuildDiagnosticsSummary(automatic: true); summary["trigger_detail"] = detail;
-        _ = Task.Run(async () => { var r = await Upload.SendAutomaticAsync(trigger, summary); _post(() => Log("INFO", "diag", r.Sent ? $"автоматическая диагностика «{trigger}» отправлена · {r.Code}" : $"автоматическая диагностика «{trigger}» не отправлена: {r.Message}")); });
+        _ = Task.Run(async () => { var r = await Upload.SendAutomaticAsync(trigger, summary, DiagnosticsUpload.AutomaticCarriesLog ? RunJournal() : null); _post(() => Log("INFO", "diag", r.Sent ? $"автоматическая диагностика «{trigger}» отправлена · {r.Code}" : $"автоматическая диагностика «{trigger}» не отправлена: {r.Message}")); });
     }
 
     // ---- the silent update (owner 2026-12-07 19:42: «we need to update the app silently, preferably even if there is traffic», «the update is fast») ----
