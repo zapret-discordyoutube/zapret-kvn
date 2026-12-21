@@ -82,6 +82,34 @@ class SendTests(unittest.TestCase):
                 with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": bad})
             with self.assertRaises(a.AnnounceError): run({**base, "version": "0.9.0-dev22", "file": "ZapretKVN-Setup-0.9.0-dev99.exe"})   # not in the folder
 
+    def test_all_files_go_as_one_album_and_a_post_with_only_the_installer_gets_the_portable_zip_as_a_reply(self):
+        # owner 2026-12-21: «добавь все файлы для пользователей», «делай альбом»; the real notes of the stable 1.0.1
+        notes = (NOTES / "stable-1.0.1-notes.md").read_text(encoding="utf-8"); links = [["Страница выпуска", "https://git.zapret.moe/zapretkvn/zapret-kvn/releases/tag/v1.0.1"]]
+        exe, zipf = "ZapretKVN-Setup-1.0.1.exe", "ZapretKVN-1.0.1-portable-win-x64.zip"
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d); (folder / exe).write_bytes(b"MZ" + b"\0" * 10); (folder / zipf).write_bytes(b"PK" + b"\0" * 20); state = folder / "state.json"; singles, albums = [], []
+            async def send(text): raise AssertionError("no text-only post when files are attached")
+            async def send_file(path, caption, reply_to): singles.append((path.name, caption, reply_to)); return 300 + len(singles)
+            async def send_files(paths, caption, reply_to): albums.append(([p.name for p in paths], caption, reply_to)); return [400 + i for i in range(len(paths))]
+            run = lambda p: asyncio.run(a.announce_from_local_payload(p, send=send, state_path=state, send_file=send_file, files_dir=folder, send_files=send_files))
+            base = {"channel": "stable", "notes": notes, "links": links}
+            # 1.0.1 as it was posted: the installer alone; then the portable zip comes as a reply, once
+            self.assertEqual("sent", run({**base, "version": "1.0.1", "file": exe})["status"]); self.assertEqual(1, len(singles)); self.assertIsNone(singles[0][2])
+            later = run({**base, "version": "1.0.1", "files": [exe, zipf]}); self.assertEqual("file-attached", later["status"]); self.assertEqual([zipf], later["files"])
+            self.assertEqual((zipf, singles[1][1], 301), singles[1]); self.assertIn("portable", singles[1][1]); self.assertIn("1.0.1", singles[1][1])
+            self.assertEqual("already-announced", run({**base, "version": "1.0.1", "files": [exe, zipf]})["status"]); self.assertEqual(2, len(singles)); self.assertEqual([], albums)
+            # the next version: both files in ONE album, the post under the last one
+            (folder / "ZapretKVN-Setup-1.0.2.exe").write_bytes(b"MZ"); (folder / "ZapretKVN-1.0.2-portable-win-x64.zip").write_bytes(b"PK")
+            new = run({**base, "version": "1.0.2", "files": ["ZapretKVN-Setup-1.0.2.exe", "ZapretKVN-1.0.2-portable-win-x64.zip"]})
+            self.assertEqual("sent", new["status"]); self.assertEqual([401], [new["message_id"]]); self.assertEqual([400, 401], new["file_message_ids"])
+            names, caption, reply = albums[0]; self.assertEqual(["ZapretKVN-Setup-1.0.2.exe", "ZapretKVN-1.0.2-portable-win-x64.zip"], names); self.assertIsNone(reply)
+            self.assertIn("Стабильный 1.0.2", caption); self.assertLessEqual(len(caption), 1024)
+            dry = run({**base, "version": "1.0.3", "files": [exe, zipf], "dry_run": True}); self.assertEqual([12, 22], dry["files_bytes"])
+            for bad in (["x.zip"], ["ZapretKVN-1.0.1-portable-win-x64.zip.exe"], [exe, exe], [exe] * 5):
+                with self.assertRaises(a.AnnounceError): run({**base, "version": "1.0.4", "files": bad})
+            async def no_album(*_): raise AssertionError
+            with self.assertRaises(a.AnnounceError): asyncio.run(a.announce_from_local_payload({**base, "version": "1.0.5", "files": [exe, zipf]}, send=send, state_path=state, send_file=send_file, files_dir=folder))   # an album needs send_files
+
     def test_a_failed_send_records_nothing_and_the_rewrite_is_applied_to_the_final_text(self):
         with tempfile.TemporaryDirectory() as d:
             state = Path(d) / "state.json"

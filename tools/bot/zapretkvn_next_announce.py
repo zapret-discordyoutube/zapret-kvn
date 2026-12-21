@@ -2,8 +2,8 @@
 the first line says which update channel it is).
 
 Lives in the bot (CT 202, /root/zapretgpt) next to `zapretkvn_publisher.py`; this copy is the one that is tested (`tools/bot/test_announce.py`). The bot's admin socket calls
-`announce_from_local_payload` (route `/admin/zkvn_announce`, same trust as `/admin/zkvn_publish`: a Unix socket only). Nothing here uploads files: the installer, the portable zip and
-the signed lists are public on the release pages, so the post carries the notes and the links.
+`announce_from_local_payload` (route `/admin/zkvn_announce`, same trust as `/admin/zkvn_publish`: a Unix socket only). The files a person downloads (the installer and the portable zip) are copied to the bot by the release tool and
+attached to the post (one message, or one album when there are several); the signed lists stay on the release pages.
 
 Rules kept here, not in the caller: the channel/version shapes, only known release pages as links, one announcement per (channel, version) unless forced, a text that fits Telegram,
 and `dry_run` to see the exact post without sending it.
@@ -28,8 +28,12 @@ MAX_CAPTION = 1024
 CAPTION_BUDGET = 900     # before the entry-link rewrite, which can make the links longer
 MAX_NOTES_INPUT = 20000
 MAX_LINKS = 6
-#: The installer that may be attached to a post: one file of the project's own name, from the folder the release tool copied it to (never a path from the request).
-FILE_NAME = re.compile(r"^ZapretKVN-Setup-\d+\.\d+\.\d+(?:-dev\d+)?\.exe$")
+#: The files a person downloads, attached to a post: the installer and the portable zip of the project's own names, from the folder the release tool copied them to (never a path from the request).
+#: Owner 2026-12-21: «добавь все файлы для пользователей», «делай альбом» — several files go as ONE album (Telegram media group), the post as the caption of the last one.
+FILE_NAME = re.compile(r"^ZapretKVN-(?:Setup-\d+\.\d+\.\d+(?:-dev\d+)?\.exe|\d+\.\d+\.\d+(?:-dev\d+)?-portable-win-x64\.zip)$")
+MAX_FILES = 4
+#: What a file sent later, as a reply to the post, says under it.
+LATE_CAPTION = {".exe": "📎 Установщик {label} {version} для Windows 10/11 (64-бит)", ".zip": "📦 Версия без установки (portable) {label} {version} для Windows 10/11 (64-бит): распакуйте и запустите ZapretKVN.exe"}
 
 
 class AnnounceError(ValueError):
@@ -73,7 +77,7 @@ def build_post(channel: str, version: str, notes_markdown: str, links: list[tupl
     return "\n\n".join(p for p in parts if p)
 
 
-def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], bool, bool, str]:
+def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], bool, bool, list[str]]:
     if not isinstance(payload, dict):
         raise AnnounceError("JSON object expected")
     channel = payload.get("channel")
@@ -96,10 +100,15 @@ def validate(payload: object) -> tuple[str, str, str, list[tuple[str, str]], boo
         if not 1 <= len(label) <= 40 or "\n" in label or not url.startswith(ALLOWED_LINK_PREFIXES) or any(c in url for c in " \n\r\t"):
             raise AnnounceError("a link must be a release page of the project")
         links.append((label, url))
-    file = payload.get("file", "")
-    if file and (not isinstance(file, str) or not FILE_NAME.match(file)):
-        raise AnnounceError("file is the installer: ZapretKVN-Setup-<version>.exe")
-    return channel, version, notes, links, bool(payload.get("dry_run")), bool(payload.get("force")), file or ""
+    files = payload.get("files")
+    if files is None:
+        files = [payload["file"]] if payload.get("file") else []
+    if not isinstance(files, list) or len(files) > MAX_FILES or len(set(map(str, files))) != len(files):
+        raise AnnounceError(f"files: a list of up to {MAX_FILES} different names")
+    for name in files:
+        if not isinstance(name, str) or not FILE_NAME.match(name):
+            raise AnnounceError("a file is the installer ZapretKVN-Setup-<version>.exe or the portable ZapretKVN-<version>-portable-win-x64.zip")
+    return channel, version, notes, links, bool(payload.get("dry_run")), bool(payload.get("force")), files
 
 
 def _load(path: Path) -> dict:
@@ -118,12 +127,13 @@ async def announce_from_local_payload(
     rewrite: Callable[[str], str] = lambda text: text,
     send_file: Callable[[Path, str, int | None], Awaitable[int]] | None = None,
     files_dir: Path | None = None,
+    send_files: Callable[[list[Path], str, int | None], Awaitable[list[int]]] | None = None,
 ) -> dict:
     """Validate, build the post, and (unless `dry_run`) send it once. `send` takes the final text and returns the message id; `rewrite` is the entry-link rewrite of the channel posts.
-    With `file` (the installer, found in `files_dir`) the post is ONE message: the installer with the post as its caption (at most 1024 characters, the notes cut at a whole line, the full list on the release page).
-    A post that went out earlier as text without its file gets the file as a reply later (status `file-attached`)."""
-    channel, version, notes, links, dry_run, force, file = validate(payload)
-    if file:
+    With `files` (the installer and the portable zip, found in `files_dir`) the post is ONE message or ONE album: the files with the post as the caption of the last one (at most 1024 characters, the notes cut at a whole line,
+    the full list on the release page). A post that went out earlier gets the files it does not carry yet as a reply (status `file-attached`): one file as a document, several as an album."""
+    channel, version, notes, links, dry_run, force, files = validate(payload)
+    if files:
         budget = CAPTION_BUDGET
         text = rewrite(build_post(channel, version, notes, links, limit=budget))
         while len(text) > MAX_CAPTION and budget > 300:      # the rewrite lengthened the links: cut the notes more
@@ -134,15 +144,20 @@ async def announce_from_local_payload(
         text = rewrite(build_post(channel, version, notes, links))
     if len(text) > 4096:
         raise AnnounceError("the post is longer than Telegram allows")
-    path = None
-    if file:
+    paths: list[Path] = []
+    if files:
         if send_file is None or files_dir is None:
             raise AnnounceError("this bot cannot attach files")
-        path = files_dir / file
-        if not path.is_file():
-            raise AnnounceError(f"the installer {file} is not in the folder of the release tool")
+        if len(files) > 1 and send_files is None:
+            raise AnnounceError("this bot cannot send an album")
+        for name in files:
+            path = files_dir / name
+            if not path.is_file():
+                raise AnnounceError(f"the file {name} is not in the folder of the release tool")
+            paths.append(path)
     if dry_run:
-        return {"status": "dry-run", "channel": channel, "version": version, "length": len(text), "text": text, "file": file or None, "file_bytes": path.stat().st_size if path else None}
+        return {"status": "dry-run", "channel": channel, "version": version, "length": len(text), "text": text, "files": files, "file": files[0] if files else None,
+                "file_bytes": paths[0].stat().st_size if paths else None, "files_bytes": [p.stat().st_size for p in paths]}
     state = _load(state_path)
     done = state.setdefault("announced", {}).setdefault(channel, {})
 
@@ -150,19 +165,33 @@ async def announce_from_local_payload(
         state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = state_path.with_suffix(".tmp"); tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"); tmp.replace(state_path)
 
+    async def deliver(chosen: list[Path], caption: str, reply_to: int | None) -> list[int]:
+        if len(chosen) == 1:
+            return [await send_file(chosen[0], caption, reply_to)]
+        ids = list(await send_files(chosen, caption, reply_to))
+        if len(ids) != len(chosen):
+            raise RuntimeError("Telegram returned an incomplete album")
+        return ids
+
     from datetime import datetime
     now = lambda: datetime.now().astimezone().isoformat(timespec="seconds")
     entry = done.get(version)
     if entry is not None and not force:
-        if path is not None and "file_message_id" not in entry:
-            caption = f"📎 Установщик {LABELS[channel]} {version} для Windows 10/11 (64-бит)"
-            entry["file_message_id"] = await send_file(path, caption, entry["message_id"]); entry["file"] = file; save()
-            return {"status": "file-attached", "channel": channel, "version": version, "message_id": entry["message_id"], "file_message_id": entry["file_message_id"]}
+        carried = set(entry.get("files", [])) | ({entry["file"]} if entry.get("file") else set())
+        if "file" not in entry and "files" not in entry and "file_message_id" in entry:
+            carried |= {n for n in files if n.endswith(".exe")}   # an older record: its file was the installer
+        missing = [p for p in paths if p.name not in carried]
+        if missing:
+            label = LABELS[channel]
+            caption = LATE_CAPTION[missing[0].suffix].format(label=label, version=version) if len(missing) == 1 else f"📎 Файлы {label} {version} для Windows 10/11 (64-бит): установщик и версия без установки"
+            ids = await deliver(missing, caption, entry["message_id"])
+            entry["files"] = sorted(carried | {p.name for p in missing}); entry.setdefault("file_message_id", ids[-1]); entry.setdefault("file_message_ids", []).extend(ids); save()
+            return {"status": "file-attached", "channel": channel, "version": version, "message_id": entry["message_id"], "file_message_id": ids[-1], "file_message_ids": ids, "files": [p.name for p in missing]}
         return {"status": "already-announced", "channel": channel, "version": version, "message_id": entry.get("message_id"), "file_message_id": entry.get("file_message_id")}
-    if path is not None:
-        message_id = await send_file(path, text, None)
-        done[version] = {"message_id": message_id, "file_message_id": message_id, "file": file, "at": now()}; save()
-        return {"status": "sent", "channel": channel, "version": version, "message_id": message_id, "file_message_id": message_id, "length": len(text)}
+    if paths:
+        ids = await deliver(paths, text, None)
+        done[version] = {"message_id": ids[-1], "file_message_id": ids[-1], "file_message_ids": ids, "file": files[0], "files": files, "at": now()}; save()
+        return {"status": "sent", "channel": channel, "version": version, "message_id": ids[-1], "file_message_id": ids[-1], "file_message_ids": ids, "length": len(text)}
     message_id = await send(text)
     done[version] = {"message_id": message_id, "at": now()}; save()
     return {"status": "sent", "channel": channel, "version": version, "message_id": message_id, "length": len(text)}

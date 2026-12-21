@@ -4,7 +4,7 @@
 # Usage: [SKIP_TESTS=1] tools/release_stable.sh 0.9.2      (needs docs/release/stable-0.9.1-notes.md and a clean commit)
 # NEVER set MAKE_LATEST by habit: it makes the release the repository's `releases/latest`, which the old Python apps read; while the bridge v0.8.146 is latest that strands them
 # (incidents 2026-12-04 with 0.9.17 and 2026-12-19 with 0.9.55). The switch is refused unless the owner has ended the bridge and KVN_BRIDGE_ENDED_BY_OWNER=1 says so.
-# It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes>`.
+# It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes> --file <dir>/ZapretKVN-Setup-0.9.1.exe --file <dir>/ZapretKVN-0.9.1-portable-win-x64.zip` (one album: installer + portable zip).
 set -e
 cd "$(dirname "$0")/.."
 VER="$1"; [ -n "$VER" ] || { echo "usage: release_stable.sh 0.9.1"; exit 2; }
