@@ -604,7 +604,7 @@ public class PackagedCoresTests
             checkedFiles++;
         }
         Assert.True(checkedFiles >= 7, $"only {checkedFiles} core files were checked against the manifest");
-        Assert.False(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll served only sing-box's own naive outbound, which is not built since 1.0.4 (Naive runs on naive.exe): 9 MB of dead weight");
+        Assert.False(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll served only sing-box's own naive outbound, which is not built since 1.0.5 (Naive runs on naive.exe): 9 MB of dead weight");
     }
 }
 

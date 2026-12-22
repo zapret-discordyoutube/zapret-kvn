@@ -1,7 +1,7 @@
 # Install, install over, update by files, the 0.9.x path to 1.0, autostart and uninstall of Windows 1.0 on REAL packages (owner 2026-12-21: «нормальный установщик», «нормальное обновление», «без удаления всей папки»).
 # Elevated in the desktop session: tools/win10_admin_ps1.sh tools/win10_install_e2e.ps1 'C:\Users\privacy\kvn-install-e2e.txt' INSTALLE2EDONE 1500
 # A and B: two packages of the new code (win10_pack.ps1 keeps them in C:\Users\privacy\kvn-releases\<version>); Old: the last 0.9.x package (per-user installer, whole-folder swap).
-param([string]$A = '1.0.2', [string]$B = '1.0.4-dev2', [string]$Old = '0.9.57')   # A = the version people have now, B = the build to be released (KVN_PS_ARGS="-A 1.0.3 -B 1.0.4"); installers before 1.0.2-dev1 have no packed payload
+param([string]$A = '1.0.4', [string]$B = '1.0.5-dev1', [string]$Old = '0.9.57')   # A = the version people have now, B = the build to be released (KVN_PS_ARGS="-A 1.0.3 -B 1.0.5"); installers before 1.0.2-dev1 have no packed payload
 $out = "C:\Users\privacy\kvn-install-e2e.txt"; "" | Set-Content $out
 $fails = 0
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }

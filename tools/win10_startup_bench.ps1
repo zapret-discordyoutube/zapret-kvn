@@ -1,6 +1,6 @@
 # Two packages of the app on the same machine and the same data: size on disk, time to the first window, memory and processor time after 10 s idle. The runs alternate (A B A B …), so a busy host slows both alike.
-# Usage: KVN_PS_ARGS="-A 1.0.2 -B 1.0.4-dev1 -Runs 6" tools/win10_admin_ps1.sh tools/win10_startup_bench.ps1 'C:\Users\privacy\kvn-startup-bench.txt' STARTUPBENCHDONE 600
-param([string]$A = '1.0.2', [string]$B = '1.0.4-dev1', [int]$Runs = 6)
+# Usage: KVN_PS_ARGS="-A 1.0.4 -B 1.0.5-dev1 -Runs 6" tools/win10_admin_ps1.sh tools/win10_startup_bench.ps1 'C:\Users\privacy\kvn-startup-bench.txt' STARTUPBENCHDONE 600
+param([string]$A = '1.0.4', [string]$B = '1.0.5-dev1', [int]$Runs = 6)
 $out = "C:\Users\privacy\kvn-startup-bench.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
 $base = "C:\Users\privacy\kvn-bench"; $rel = "C:\Users\privacy\kvn-releases"

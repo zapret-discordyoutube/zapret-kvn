@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Kvn.Swap;
 
 /// The installer's payload (owner 2026-12-21: «размер пакета жирный», 2026-12-22: «продолжим дальше уменьшать»): a list of the files (path, size, SHA-256), then all of them as ONE compressed stream (.xz: x86 filter + LZMA2,
-/// XzReader). One stream finds what the files have in common, which a file compressed alone cannot: the 1.0.4 package (329 MB) is 95 MB as a file-by-file Brotli pack and 81 MB this way. The installer always reads everything, so
+/// XzReader). One stream finds what the files have in common, which a file compressed alone cannot: the 1.0.5 package (329 MB) is 95 MB as a file-by-file Brotli pack and 81 MB this way. The installer always reads everything, so
 /// it loses nothing; the update pack (PackBuilder) stays file by file, because a client fetches only the files that changed. Every file is checked against its SHA-256 as it is laid.
 public static class PayloadPack
 {

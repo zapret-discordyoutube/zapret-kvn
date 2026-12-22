@@ -5,7 +5,7 @@ using Kvn.Services.Editor;
 using Xunit;
 namespace Kvn.Tests;
 
-/// The shipped sing-box is built without the modules the app never uses (1.0.4, docs/design/package-size.md). A person who wrote one of them into the config by hand must read what is wrong, and the editor must not offer them.
+/// The shipped sing-box is built without the modules the app never uses (1.0.5, docs/design/package-size.md). A person who wrote one of them into the config by hand must read what is wrong, and the editor must not offer them.
 public class MissingCoreModuleTests
 {
     /// The lines are what the core built this way really printed (sing-box check, 2026-12-22).
