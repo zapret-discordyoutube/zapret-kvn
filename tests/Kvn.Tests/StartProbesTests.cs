@@ -1,0 +1,60 @@
+using System.Diagnostics;
+using Kvn.Cores;
+using Xunit;
+namespace Kvn.Tests;
+
+/// The start check with the times of the owner's journal of 2026-12-23 00:17 (Windows 1.0.6, NaiveProxy, connected after 27.4 s): www.google.com took the stream in 2.3 s and stayed silent for 8 s more,
+/// connectivitycheck.gstatic.com answered in 1.04 s. Everything runs ten times faster than it did there.
+public class StartProbesTests
+{
+    static readonly (string, string)[] Sites = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };
+    static TimeSpan Ms(double journal) => TimeSpan.FromMilliseconds(journal / 10);
+    static Task<StartProbes.Outcome> Run(Func<string, CancellationToken, Task<Socks5Probe.Staged>> line, double wait, List<string>? log = null, Func<TimeSpan, long, TimeSpan>? accepted = null, TimeSpan? family = null, Task? exited = null, CancellationToken ct = default) =>
+        StartProbes.RunAsync(Sites, (h, _, stop) => line(h, stop), Ms(wait), exited ?? new TaskCompletionSource().Task, accepted, family, log is null ? null : log.Add, Ms(1500), Ms(1000), ct);
+
+    static async Task<Socks5Probe.Staged> OwnersLine(string host, CancellationToken stop)
+    {
+        if (host == "www.google.com") { await Task.Delay(Ms(10318), stop); return new("no answer in 10 s", true, 2300); }
+        await Task.Delay(Ms(1042), stop); return new(null, true, 900);
+    }
+
+    [Fact]
+    public async Task A_silent_first_site_no_longer_holds_a_line_that_answers()
+    {
+        var clock = Stopwatch.StartNew(); var end = await Run(OwnersLine, 25000);
+        Assert.Equal((StartProbes.End.Answered, "connectivitycheck.gstatic.com", 2), (end.End, end.Host, end.Number));
+        Assert.InRange(clock.Elapsed, Ms(2500), Ms(8000));   // 1.5 s + 1.04 s in the journal's time; one after another it was 10.3 + 1 + 1.04
+    }
+
+    [Fact]
+    public async Task A_line_that_answers_at_once_is_asked_once()
+    {
+        int asked = 0; var end = await Run(async (_, stop) => { asked++; await Task.Delay(Ms(300), stop); return new(null, true, 100); }, 25000);
+        Assert.Equal((StartProbes.End.Answered, 1), (end.End, asked));
+    }
+
+    [Fact]
+    public async Task A_dead_line_ends_after_its_wait_and_every_silent_request_is_in_the_journal()
+    {
+        var log = new List<string>(); int now = 0, most = 0;
+        var end = await Run(async (_, stop) => { most = Math.Max(most, Interlocked.Increment(ref now)); await Task.Delay(Ms(4000), stop); Interlocked.Decrement(ref now); return new("no answer in 4 s", false, -1); }, 5000, log);
+        Assert.Equal(StartProbes.End.Silent, end.End); Assert.Equal(3, end.Errors.Count); Assert.InRange(end.Ms, 500, 2500); Assert.InRange(most, 2, 3); Assert.True(log.Count >= 3); Assert.Contains("www.google.com", log[0]);
+    }
+
+    [Fact]
+    public async Task A_server_that_took_a_stream_gets_the_longer_wait_and_one_silent_over_IPv6_is_left_for_IPv4()
+    {
+        // The first request ends at 4 s accepted but unanswered with a wait of 5 s: the wait grows and a later request answers.
+        int n = 0; var slow = await Run(async (_, stop) => { int k = Interlocked.Increment(ref n); await Task.Delay(Ms(4000), stop); return k < 5 ? new("no answer in 4 s", true, 900) : new(null, true, 900); }, 5000, accepted: (_, _) => Ms(25000));
+        Assert.Equal(StartProbes.End.Answered, slow.End);
+        var silent = await Run(async (_, stop) => { await Task.Delay(Ms(4000), stop); return new("no answer in 4 s", false, -1); }, 25000, family: Ms(5000));
+        Assert.Equal(StartProbes.End.OtherFamily, silent.End);
+    }
+
+    [Fact]
+    public async Task A_core_that_dies_and_a_pressed_stop_end_the_wait_at_once()
+    {
+        var gone = await Run(async (_, stop) => { await Task.Delay(Ms(4000), stop); return new("x", false, -1); }, 25000, exited: Task.Delay(Ms(500))); Assert.Equal(StartProbes.End.CoreExited, gone.End); Assert.InRange(gone.Ms, 0, 390);
+        using var stop = new CancellationTokenSource(Ms(500)); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(async (_, s) => { await Task.Delay(Ms(40000), s); return new("x", false, -1); }, 250000, ct: stop.Token));
+    }
+}

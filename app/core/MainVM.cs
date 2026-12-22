@@ -267,7 +267,7 @@ public sealed partial class MainVM : Obs
         _timer = new Timer(_ => { if (_state == ConnState.On && WindowVisible) _post(Tick); }, null, 1000, 1000);   // the uptime counter is only drawn for a visible window; it catches up when the window is shown
         if (persist)
         {
-            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Share.On) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
+            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Share.On) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall(changed: false);
             _ = Task.Run(() => _zapret.Manager.KillOrphans());   // winws2 left over by a crashed run of this installation
             if (Cfg.ZapretAutostart && _zapret.Available && Cfg.ZapretPreset.Length > 0) _ = Task.Run(async () => { try { await _zapret.StartSitesAsync(Cfg.ZapretPreset); } catch (ZapretException e) { _post(() => Log("ERROR", "zapret", e.Message)); } });
         }   // the path of the cores may have changed (a moved folder): the rule is by program
@@ -317,13 +317,13 @@ public sealed partial class MainVM : Obs
     }
 
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
-    void ApplyLanFirewall()
+    void ApplyLanFirewall(bool changed = true)
     {
         bool on = Cfg.LanProxy || (Cfg.ShareVpn ?? false); var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
         _ = Task.Run(() =>
         {
-            var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved;   // UDP for the phones that use this PC (their calls and games), local subnet only
-            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" + (removed > 0 ? $"; сняты запреты Windows для ядер: {removed} (их ставит отменённый вопрос «разрешить доступ»)" : "") : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (_conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
+            var clock = System.Diagnostics.Stopwatch.StartNew(); var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved; var how = (LanFirewall.LastUntouched ? "; правила Windows уже были верны, ничего не менялось" : "; правила Windows обновлены") + $" ({clock.ElapsedMilliseconds} мс)";   // UDP for the phones that use this PC (their calls and games), local subnet only
+            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" + (removed > 0 ? $"; сняты запреты Windows для ядер: {removed} (их ставит отменённый вопрос «разрешить доступ»)" : "") + how : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (changed && _conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
         });
     }
 

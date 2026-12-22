@@ -886,6 +886,26 @@ public class LanFirewallTests
         Assert.False(UplinkIpv6.IsNativeGlobal("fe80::1%12")); Assert.False(UplinkIpv6.IsNativeGlobal("fd00::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2002:c000:204::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2001:0:4136:e378::1")); Assert.False(UplinkIpv6.IsNativeGlobal("192.168.1.2"));
     }
 
+    /// The rules of the real Windows: once they are right the next start leaves them alone and is done at once (the owner's PC spent 6 to 27 s here at every start, 2026-12-22/23); a block rule Windows made for a core is removed by its name.
+    [AdminFact]
+    public void Rules_that_are_right_already_are_left_alone_and_a_block_rule_goes_by_its_name()
+    {
+        var program = Path.Combine(AppContext.BaseDirectory, "Kvn.Tests.exe"); var one = new[] { program }; const string block = "KVN test block";
+        void Netsh(params string[] args) { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh.exe", args) { UseShellExecute = false, CreateNoWindow = true })!; p.WaitForExit(); }
+        try
+        {
+            LanFirewall.Apply(false, one); Assert.False(LanFirewall.Judge(LanFirewall.StoredRules()!, one, true).Open);
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.False(LanFirewall.LastUntouched);
+            var state = LanFirewall.Judge(LanFirewall.StoredRules()!, one, true); Assert.True(state.Open, string.Join("\n", LanFirewall.StoredRules()!.Where(r => r.Text.Contains(LanFirewall.RuleName)).Select(r => r.Text))); Assert.Empty(state.Blocks);
+            var clock = System.Diagnostics.Stopwatch.StartNew(); Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.True(LanFirewall.LastUntouched); Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
+            Assert.False(LanFirewall.Judge(LanFirewall.StoredRules()!, one, false).Open);   // a UDP rule too many is not «right»
+            Netsh("advfirewall", "firewall", "add", "rule", "name=" + block, "dir=in", "action=block", "program=" + program, "protocol=TCP");
+            Assert.Single(LanFirewall.Judge(LanFirewall.StoredRules()!, one, true).Blocks);
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.Equal(1, LanFirewall.LastBlocksRemoved); state = LanFirewall.Judge(LanFirewall.StoredRules()!, one, true); Assert.True(state.Open); Assert.Empty(state.Blocks);
+        }
+        finally { Netsh("advfirewall", "firewall", "delete", "rule", "name=" + block); LanFirewall.Apply(false, Array.Empty<string>()); }
+    }
+
     [AdminFact]
     public void The_real_firewall_gets_the_rule_and_loses_it()
     {

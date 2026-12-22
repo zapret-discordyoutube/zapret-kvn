@@ -47,6 +47,50 @@ public static class LanFirewall
 
     /// Block rules removed by the last `Apply` (0 = there were none).
     public static int LastBlocksRemoved { get; private set; }
+    /// The last `Apply` found everything in place and changed nothing.
+    public static bool LastUntouched { get; private set; }
+
+    /// Where Windows keeps its firewall rules: one text value per rule, readable by everybody.
+    const string RulesKey = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+    /// The rules as Windows stores them (value name, text), or null when they cannot be read. A few milliseconds; the PowerShell cmdlets walk the same list for 6 to 27 seconds.
+    public static IReadOnlyList<(string Id, string Text)>? StoredRules()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(RulesKey); if (key is null) return null;
+            return key.GetValueNames().Select(n => (n, key.GetValue(n, "", Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "")).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    }
+
+    /// `Open`: exactly our allow rules are there for every program and protocol. `Blocks`: ids of the inbound block rules Windows made for these programs.
+    public sealed record RulesState(bool Open, IReadOnlyList<string> Blocks);
+
+    /// Reads one stored rule («v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|App=C:\…\sing-box.exe|RA4=LocalSubnet|RA6=LocalSubnet|Name=…|»).
+    static ILookup<string, string> Fields(string text) =>
+        text.Split('|').Select(p => p.Split('=', 2)).Where(p => p.Length == 2).ToLookup(p => p[0], p => p[1], StringComparer.OrdinalIgnoreCase);
+
+    /// Pure. The settings used to be applied at EVERY start (PowerShell over all rules, delete, four additions), and on the owner's PC each of five starts said «connected» only when that work ended, twice after 27 s (2026-12-22/23):
+    /// for that time no program opened a new connection through the line. Rules that are right already are left alone.
+    public static RulesState Judge(IEnumerable<(string Id, string Text)> stored, IReadOnlyCollection<string> programs, bool udp)
+    {
+        var wanted = programs.SelectMany(p => (udp ? new[] { "6", "17" } : new[] { "6" }).Select(proto => (p.ToLowerInvariant(), proto))).ToHashSet(); var have = new HashSet<(string, string)>(); var blocks = new List<string>(); bool exact = true;
+        foreach (var (id, text) in stored)
+        {
+            if (!text.Contains("App=", StringComparison.OrdinalIgnoreCase) && !text.Contains(RuleName, StringComparison.Ordinal)) continue;   // hundreds of rules of Windows and of store apps
+            var r = Fields(text); string One(string k) => r[k].FirstOrDefault() ?? ""; bool Is(string k, string v) => One(k).Equals(v, StringComparison.OrdinalIgnoreCase); var app = Environment.ExpandEnvironmentVariables(One("App")).ToLowerInvariant();
+            if (One("Name") == RuleName)
+            {
+                bool good = Is("Action", "Allow") && Is("Active", "TRUE") && Is("Dir", "In") && Is("RA4", "LocalSubnet") && !r.Contains("LPort") && !r.Contains("Profile") && wanted.Contains((app, One("Protocol")));
+                if (!good || !have.Add((app, One("Protocol")))) exact = false;
+            }
+            else if (Is("Action", "Block") && Is("Active", "TRUE") && Is("Dir", "In") && programs.Any(p => p.Equals(app, StringComparison.OrdinalIgnoreCase))) blocks.Add(id);
+        }
+        return new(exact && have.SetEquals(wanted), blocks);
+    }
+
+    /// Removes the named rules only: no walk over all of them.
+    public static string RemoveRulesScript(IEnumerable<string> ids) => "$n = 0; foreach ($i in @(" + string.Join(",", ids.Select(i => "'" + i.Replace("'", "''") + "'")) + ")) { Remove-NetFirewallRule -Name ([WildcardPattern]::Escape($i)) -ErrorAction Stop; $n++ }; $n";
 
     static (int Code, string Output) Netsh(string[] args)
     {
@@ -61,10 +105,21 @@ public static class LanFirewall
     /// Applies the rule; an empty result is success, otherwise netsh's own text. Never throws.
     public static string Apply(bool enabled, IEnumerable<string> programs, bool udp = false)
     {
-        var errors = new List<string>(); int index = 0; var list = programs.ToList(); LastBlocksRemoved = 0;
+        var errors = new List<string>(); int index = 0; var list = programs.ToList(); LastBlocksRemoved = 0; LastUntouched = false;
         try
         {
-            if (enabled && list.Count > 0)
+            bool known = false;
+            if (enabled && list.Count > 0 && StoredRules() is { } stored)
+            {
+                var state = Judge(stored, list, udp); known = state.Blocks.Count == 0;
+                if (!known)
+                {
+                    int count = state.Blocks.Count; PowerShell(RemoveRulesScript(state.Blocks)); var after = StoredRules() is { } again ? Judge(again, list, udp) : state;   // what is left is judged by the rules themselves
+                    if (after.Blocks.Count == 0) { known = true; LastBlocksRemoved = count; }
+                }
+                if (known && state.Open) { LastUntouched = LastBlocksRemoved == 0; return ""; }
+            }
+            if (enabled && list.Count > 0 && !known)
             {
                 var (code, output) = PowerShell(RemoveBlockingRulesScript(list));
                 if (code == 0 && int.TryParse(output.Split('\n').LastOrDefault()?.Trim(), out var removed)) LastBlocksRemoved = removed; else errors.Add("запрещающие правила Windows не убраны: " + (output.Length > 0 ? output : $"код {code}"));
