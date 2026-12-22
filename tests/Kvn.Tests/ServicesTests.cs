@@ -701,6 +701,24 @@ public class PingTests
     /// The owner's PC 2026-12-21: 185 of 230 pings «не ответил через туннель» while connected through NaiveProxy. Were the (free) servers dead, or does the chained path lose live ones? Every server of the real subscription is asked twice, directly and through a
     /// REAL NaiveProxy connection: a server that answers directly must answer through the tunnel too. The counts go to the timings log.
     [RealNaiveFact]
+    public async Task One_real_NaiveProxy_key_works_in_every_form_the_import_reads()
+    {
+        var paths = Paths(); var probe = Probe(paths, out _); var link = File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim(); var key = NaiveKey.Parse(link);
+        static string Every(string s) => string.Concat(System.Text.Encoding.UTF8.GetBytes(s).Select(b => $"%{b:X2}"));   // the worst case of a password with special characters: every byte percent-encoded
+        var forms = new (string Name, string Text)[]
+        {
+            ("the key itself", link), ("percent-encoded, no name", $"naive+https://{Every(key.ClientId)}:{Every(key.Secret)}@{key.Host}:{key.Port}"),
+            ("config.json", new System.Text.Json.Nodes.JsonObject { ["listen"] = "socks://127.0.0.1:1080", ["proxy"] = key.ProxyUrl }.ToJsonString()),
+            ("sing-box outbound", new System.Text.Json.Nodes.JsonObject { ["type"] = "naive", ["tag"] = "n", ["server"] = key.Host, ["server_port"] = key.Port, ["username"] = key.ClientId, ["password"] = key.Secret, ["tls"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = true, ["server_name"] = key.Host } }.ToJsonString()),
+        };
+        var report = new List<string>();
+        foreach (var (name, text) in forms) { using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); var r = await probe.ProbeNodeAsync(PlanNode.From(LinkParser.ParseSingle(text), name), ct: cts.Token); report.Add($"{name}: {r.State} {r.PingMs} ms {r.Reason}"); }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "naive key forms: " + string.Join(" | ", report) + Environment.NewLine);
+        Assert.All(report, l => Assert.Contains($": {ProbeResult.Ok} ", l));
+        var wrong = await probe.ProbeNodeAsync(PlanNode.From(LinkParser.ParseSingle($"naive+https://{key.ClientId}:wrong%40password@{key.Host}:{key.Port}"), "wrong")); Assert.NotEqual(ProbeResult.Ok, wrong.State);   // the check can tell a bad key
+    }
+
+    [RealNaiveFact]
     public async Task Servers_that_answer_directly_answer_through_a_NaiveProxy_connection_too()
     {
         var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _); var naive = PlanNode.From(LinkParser.ParseSingle(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()), "naive");

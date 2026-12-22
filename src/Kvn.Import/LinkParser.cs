@@ -37,7 +37,7 @@ public static partial class LinkParser
             "hysteria" => ParseHysteria(text),
             "hy2" or "hysteria2" => ParseHysteria2(text),
             "tuic" => ParseTuic(text),
-            "naive+https" => ParseNaive(text),
+            "naive+https" or "naive+quic" => ParseNaive(text),   // QUIC is refused there with its own words
             "socks" or "socks5" => ParseSocks(text),
             "http" or "https" => ParseHttpProxy(text),
             _ => throw new LinkParseException($"unsupported scheme: {(scheme.Length == 0 ? "unknown" : scheme)}"),

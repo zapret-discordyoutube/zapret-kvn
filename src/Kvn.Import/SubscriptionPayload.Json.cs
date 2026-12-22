@@ -9,7 +9,7 @@ public static partial class SubscriptionPayload
 {
     static readonly HashSet<string> SkippedXray = new() { "freedom", "blackhole", "dns", "loopback" }, SkippedSingbox = new() { "direct", "block", "dns", "selector", "urltest", "url-test", "logical" };
     static readonly HashSet<string> SupportedXray = new() { "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "wireguard" };
-    static readonly HashSet<string> SupportedSingbox = new() { "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "hysteria2", "tuic", "wireguard" };
+    static readonly HashSet<string> SupportedSingbox = new() { "vless", "vmess", "trojan", "shadowsocks", "socks", "http", "hysteria", "hysteria2", "tuic", "naive", "wireguard" };
     static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     static string Low(JsonNode? n) => LinkParser.StrOr(n).Trim().ToLowerInvariant();
@@ -25,7 +25,7 @@ public static partial class SubscriptionPayload
             if (endpoints != null) result.AddRange(endpoints.OfType<JsonObject>().Select(o => (JsonObject)o.DeepClone()));
             return result;
         }
-        return item.ContainsKey("protocol") || item.ContainsKey("type") ? new() { (JsonObject)item.DeepClone() } : result;
+        return item.ContainsKey("protocol") || item.ContainsKey("type") || NaiveKey.IsClientConfig(item) ? new() { (JsonObject)item.DeepClone() } : result;
     }
 
     static string SkipReason(JsonObject c)
@@ -34,6 +34,7 @@ public static partial class SubscriptionPayload
         if (SkippedXray.Contains(protocol) || SkippedSingbox.Contains(nativeType)) return "служебный outbound";
         if (LinkParser.Truthy(c["detour"])) return "зависимые sing-box outbounds с detour не импортируются";
         if (c["proxySettings"] is JsonObject ps && LinkParser.Truthy(ps["tag"])) return "зависимые Xray outbounds с proxySettings не импортируются";
+        if (NaiveKey.IsClientConfig(c)) return "";
         if (protocol.Length == 0 && nativeType.Length == 0) return "нет protocol/type";
         if (protocol.Length > 0 && !SupportedXray.Contains(protocol)) return $"неподдерживаемый Xray protocol: {protocol}";
         if (nativeType.Length > 0 && !SupportedSingbox.Contains(nativeType)) return $"неподдерживаемый sing-box type: {nativeType}";
@@ -45,6 +46,7 @@ public static partial class SubscriptionPayload
     static string StructuralProblem(JsonObject c)
     {
         var protocol = Low(c["protocol"]); var nativeType = Low(c["type"]);
+        if (NaiveKey.IsClientConfig(c)) return "";   // naive's own config.json: `NaiveKey` says what is wrong with it
         if (nativeType.Length > 0)
         {
             if (nativeType == "wireguard") return "";
@@ -120,7 +122,7 @@ public static partial class SubscriptionPayload
                 var raw = candidate.ToJsonString(Compact); var node = LinkParser.ParseSingle(raw);
                 var problem = NodeValidation.Problem(node); if (problem != null) throw new SubscriptionParseException(problem);
                 var tag = Text(candidate["tag"]); if (tag.Length > 0) node = node with { Name = tag };
-                if (!(node.Scheme == "hysteria2" && Low(candidate["protocol"]) == "hysteria")) node = node with { Link = raw };   // a converted Xray hysteria keeps its hy2:// link: the Hysteria core starts only from it
+                if (node.Scheme != "naive" && !(node.Scheme == "hysteria2" && Low(candidate["protocol"]) == "hysteria")) node = node with { Link = raw };   // a converted Xray hysteria keeps its hy2:// link: the Hysteria core starts only from it (and naive from its own key line)
                 if (JsonEndpoint(candidate) is var (server, port)) node = node with { Server = server, Port = port };
                 nodes.Add(node);
             }

@@ -224,10 +224,14 @@ public static partial class LinkParser
     public const string NaiveGroup = "NaiveProxy";
     static ImportedNode ParseNaive(string link)
     {
-        var key = NaiveKey.Parse(link);
+        var key = NaiveKey.Parse(link); return NaiveNode(key, link);
+    }
+    /// `link` is what the server is stored as: the stock client starts only from it.
+    static ImportedNode NaiveNode(NaiveKey key, string link)
+    {
         var outbound = new JsonObject { ["type"] = "naive", ["server"] = key.Host, ["server_port"] = key.Port };
         if (key.Concurrency > 1) outbound["insecure_concurrency"] = key.Concurrency;   // no credentials: this dictionary is safe to export
-        return new ImportedNode(CleanName(UrlSplit.Parse(link).Fragment, $"naive-{key.Host}:{key.Port}"), "naive", key.Host, key.Port, link, outbound, NaiveGroup);
+        return new ImportedNode(key.Name.Length > 0 ? key.Name : $"naive-{key.UrlHost}:{key.Port}", "naive", key.Host, key.Port, link, outbound, NaiveGroup);
     }
 
     // ---- raw JSON: an Xray outbound, a sing-box outbound/endpoint, or a whole config whose `proxy` (or first) outbound is taken ----
@@ -236,6 +240,7 @@ public static partial class LinkParser
         JsonObject payload;
         try { payload = JsonNode.Parse(text) as JsonObject ?? throw new LinkParseException("JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`"); }
         catch (JsonException e) { throw new LinkParseException("invalid JSON: " + e.Message); }
+        if (NaiveKey.IsClientConfig(payload)) { var own = NaiveKey.FromClientConfig(payload); return NaiveNode(own, own.ToLink()); }   // naive's own config.json
         JsonObject outbound;
         if (payload.ContainsKey("protocol") || payload.ContainsKey("type")) outbound = (JsonObject)payload.DeepClone();
         else if (payload["outbounds"] is JsonArray obs && obs.Count > 0) outbound = PickProxy(obs, "outbounds");
@@ -243,6 +248,7 @@ public static partial class LinkParser
         else throw new LinkParseException("JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`");
         string protocol = StrOr(outbound["protocol"], StrOr(outbound["type"], "custom")); string tag = StrOr(outbound["tag"], protocol);
         if (protocol == "hysteria" && XrayHysteria.ToLink(outbound, StrOr(outbound["tag"]), out _) is { } hy2) return ParseHysteria2(hy2);   // official Hysteria core, see XrayHysteria
+        if (!Truthy(outbound["protocol"]) && protocol.Trim().Equals("naive", StringComparison.OrdinalIgnoreCase)) { var key = NaiveKey.FromSingBox(outbound); return NaiveNode(key, key.ToLink()); }   // the stock naive client, never sing-box
         string server = ""; int port = 0;
         if (Truthy(outbound["type"]) && !Truthy(outbound["protocol"]))
         {

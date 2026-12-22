@@ -814,7 +814,7 @@ public sealed partial class MainVM : Obs
     async Task AddServersFlow(AddServerVM vm, string title)
     {
         if (!await Dialogs!.Edit(title, vm, "Добавить") || !vm.Valid) return;
-        var lines = Kvn.Import.LinkParser.LooksLikeWireGuardConf(vm.Link) ? new[] { vm.Link } : Kvn.Import.LinkParser.SplitLines(vm.Link).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        var lines = Kvn.Import.LinkParser.LooksLikeWireGuardConf(vm.Link) || vm.Link.TrimStart().StartsWith('{') ? new[] { vm.Link } : Kvn.Import.LinkParser.SplitLines(vm.Link).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
         int added = 0; string? lastName = null, problem = null; StoredServer? last = null;
         foreach (var line in lines)
         {
@@ -1435,14 +1435,14 @@ public sealed partial class MainVM : Obs
     public IReadOnlyList<string> SourceOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CountryOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CoreOptions { get; private set; } = Array.Empty<string>();
     void RefreshFilterOptions() { SourceOptions = All.Select(x => x.Group).Distinct().OrderBy(x => x).ToList(); CountryOptions = All.Select(x => x.Country).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); CoreOptions = All.Select(x => x.Core).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); Raise(nameof(SourceOptions), nameof(CountryOptions), nameof(CoreOptions)); }
     public bool FavOnly { get => _favOnly; set { if (Set(ref _favOnly, value)) { Rebuild(); Raise(nameof(HasFilter)); } } }
-    public string[] ProtoNames { get; } = { "Все протоколы", "VLESS", "Hysteria2", "VMess / Trojan", "WireGuard", "Прочие" };
+    public string[] ProtoNames => ProtocolFilter.Names;
     public string[] SortNames { get; } = { "По пингу", "По имени", "По провайдеру" };
         public ServerItem? Selected { get => _sel; private set { if (Set(ref _sel, value)) Raise(nameof(HasSelected), nameof(NoSelected), nameof(SelectedDetails)); } }
     public bool HasSelected => _sel != null; public bool NoSelected => _sel == null; public IReadOnlyList<KV> SelectedDetails => _sel?.Details ?? Array.Empty<KV>();
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
     ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, s.ProviderServer, s.Address, s.Favorite, s.Ping, s.Speed);
     GroupNode<ServerItem>? _lastRoot;
-    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto.StartsWith("Hysteria2"), 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
+    bool ProtoMatch(ServerItem s) => ProtocolFilter.Matches(_protoFilter, s.Proto);
     public void Rebuild()
     {
         var facts = All.ToDictionary(x => x, FactsOf); var filter = new ServerFilter(Text: _search, Source: _srcFilter, Country: _countryFilter, Core: _coreFilter, FavoritesOnly: _favOnly, Status: _statusFilter);
