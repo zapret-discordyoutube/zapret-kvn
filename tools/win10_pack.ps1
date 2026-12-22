@@ -9,6 +9,8 @@ $asmVer = if ($ver -match '^(\d+\.\d+\.\d+)-dev(\d+)$') { "$($Matches[1]).$($Mat
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $log }
 New-Item -ItemType Directory $out -Force | Out-Null; "" | Set-Content $log
 try {
+  # a run of the app from the stage (pictures of the Zapret page) leaves its packet driver loaded from there, and Windows keeps the .sys file: the stage could not be removed (2026-12-22). Only a driver of THIS folder is stopped
+  Get-CimInstance Win32_SystemDriver | Where-Object { $_.State -eq 'Running' -and "$($_.PathName)".IndexOf("$out\", [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { L "driver $($_.Name) is loaded from the old stage: stopping it"; sc.exe stop $_.Name | Out-Null; Start-Sleep -Seconds 2 }
   foreach ($d in "$out\stage", "$out\launcher", "$out\setup", "$out\release") { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }
   Remove-Item "$out\*.zip", "$out\*.exe", "$out\SHA256SUMS.txt" -ErrorAction SilentlyContinue
   New-Item -ItemType Directory "$out\stage" | Out-Null
