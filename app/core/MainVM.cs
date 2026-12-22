@@ -66,7 +66,7 @@ public sealed partial class MainVM : Obs
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy) or nameof(Settings.Tun)) Raise(nameof(ProxyAuthHint));
-            if (e.PropertyName == nameof(Settings.LanProxy)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); Raise(nameof(LanProxyHint)); }
+            if (e.PropertyName is nameof(Settings.LanProxy) or nameof(Settings.ShareVpn)) { if (_conn is not null) _conn.ShareLan = Cfg.LanProxy; if (_persist) ApplyLanFirewall(); }
             if (e.PropertyName == nameof(Settings.PhonesPort) && _conn is not null) _conn.RequestedPhonesPort = Cfg.PhonesPort;
             if (e.PropertyName is nameof(Settings.ServerFamilyMode) or nameof(Settings.ServerIpv6First) && _conn is not null) { _conn.ServerIpv6First = Cfg.ServerFamilyMode == "auto"; _conn.StrictFamily = Cfg.ServerFamilyMode is "v4" or "v6" ? Cfg.ServerFamilyMode : ""; }
             if (e.PropertyName is nameof(Settings.AppsFamily) or nameof(Settings.AppsIpv4Only) && _conn is not null) _conn.AppsFamily = Cfg.AppsFamily;
@@ -133,7 +133,7 @@ public sealed partial class MainVM : Obs
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off", ServerBypass: _zapret?.ReportState), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
-        _reporter.SharedDevicesNow = () => Cfg.LanProxy && Cfg.SharedPhones.Count > 0 ? _conn.PhonesSeen.Count(DateTimeOffset.UtcNow, Cfg.SharedPhones.Count) : null;   // phones that used this PC (owner 2026-12-17); null = not sharing
+        _reporter.SharedDevicesNow = () => Share.On && Cfg.SharedPhones.Count > 0 ? _conn.PhonesSeen.Count(DateTimeOffset.UtcNow, Cfg.SharedPhones.Count) : null;   // phones that used this PC (owner 2026-12-17); null = not sharing
         // an attempt the supervisor started after leaving a failed line keeps that failure on screen (its verdict still arrives); a person's own connect clears it
         _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
@@ -267,7 +267,7 @@ public sealed partial class MainVM : Obs
         _timer = new Timer(_ => { if (_state == ConnState.On && WindowVisible) _post(Tick); }, null, 1000, 1000);   // the uptime counter is only drawn for a visible window; it catches up when the window is shown
         if (persist)
         {
-            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Cfg.LanProxy) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
+            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Share.On) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
             _ = Task.Run(() => _zapret.Manager.KillOrphans());   // winws2 left over by a crashed run of this installation
             if (Cfg.ZapretAutostart && _zapret.Available && Cfg.ZapretPreset.Length > 0) _ = Task.Run(async () => { try { await _zapret.StartSitesAsync(Cfg.ZapretPreset); } catch (ZapretException e) { _post(() => Log("ERROR", "zapret", e.Message)); } });
         }   // the path of the cores may have changed (a moved folder): the rule is by program
@@ -319,7 +319,7 @@ public sealed partial class MainVM : Obs
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
     void ApplyLanFirewall()
     {
-        bool on = Cfg.LanProxy; var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
+        bool on = Cfg.LanProxy || (Cfg.ShareVpn ?? false); var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
         _ = Task.Run(() =>
         {
             var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved;   // UDP for the phones that use this PC (their calls and games), local subnet only
@@ -340,17 +340,6 @@ public sealed partial class MainVM : Obs
     });
     public Cmd NewProxyPasswordCmd => new(() => { Cfg.ProxyAuthPassword = Settings.NewProxyPassword(); ShowToast("Новый пароль сделан, он начнёт действовать при следующем подключении"); });
     public Cmd CopyProxyAuthCmd => new(() => { CopyRequested?.Invoke($"{Cfg.ProxyAuthUser}:{Cfg.ProxyAuthPassword}"); ShowToast("Логин и пароль скопированы"); });
-    /// What to type into the other device: this PC's addresses and the ports of the running connection (or a note while there is none).
-    public string LanProxyHint
-    {
-        get
-        {
-            if (!Cfg.LanProxy) return "Выключено: прокси доступен только на этом компьютере";
-            var addresses = LanFirewall.LanAddresses(_conn.TunInterface); var a = addresses.Count > 0 ? string.Join(" или ", addresses) : "адрес компьютера в сети";
-            return _conn.State == LinkState.On ? $"На другом устройстве: прокси {a}, порт {_conn.UserHttpPort} (HTTP) или {_conn.UserSocksPort} (SOCKS5)" : $"На другом устройстве: прокси {a}; порты видны при подключении";
-        }
-    }
-
     /// The scheduled task that starts the app with Windows follows the setting; a moved portable folder is repaired at every start. Off the UI thread: schtasks is slow.
     /// A package starts through its LAUNCHER (`Autostart.DefaultTarget`): until 2026-12-10 the task named `app\ZapretKVN.exe` itself, so a staged update was never applied at sign-in
     /// (the owner's PC stayed on 0.9.30 through a reboot with 0.9.33 staged); the start-up repair re-points such a task.

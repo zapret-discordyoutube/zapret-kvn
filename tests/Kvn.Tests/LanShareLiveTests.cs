@@ -20,7 +20,7 @@ public class LanShareLiveTests
         var node = RealData.ImportAll().Where(x => x.source == "vless").Select((x, i) => PlanNode.From(x.node, $"lan-{i}")).First();
         var login = auth ? ("tv" + Guid.NewGuid().ToString("N")[..6], Guid.NewGuid().ToString("N")[..16]) : default((string, string)?);
         var env = new SystemPlanEnvironment(bundle, work) { LocalProxyAuth = login };
-        var plan = RuntimePlanner.PlanProxy(doc, node, env, "default.json"); int http = plan["http_port"]!.GetValue<int>(), socks = plan["socks_port"]!.GetValue<int>();
+        var plan = RuntimePlanner.PlanProxy(doc, node, env, "default.json", shareLan: true); int http = plan["http_port"]!.GetValue<int>(), socks = plan["socks_port"]!.GetValue<int>();
         var core = Path.Combine(RealCoreFactAttribute.CoreDir, "sing-box.exe"); Assert.Equal("", LanFirewall.Apply(true, new[] { core }, udp: true));
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 120)); await session.StartAsync(plan, cts.Token);
         try

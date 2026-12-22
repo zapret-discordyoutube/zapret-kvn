@@ -16,7 +16,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent(); Title = "Zapret KVN";
         SessionEndHook.Attach(WinRT.Interop.WindowNative.GetWindowHandle(this), () => _vm?.OnWindowsSessionEnd()); try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
-        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
         // The side menu (owner 2026-12-21: «группы с заголовками», «можно свернуть до иконок», «иконки обязательно»): every item has its icon, items sit under small group headings, Обновления and Настройки
         // below a separator; no nested items (a section's tabs are a row on top of its page, TabHost); the ☰ button folds the menu to its icons (the headings hide then).
         string group = ""; bool footer = false;
@@ -738,11 +738,14 @@ public sealed partial class MainWindow : Window
         await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-off.png"));
         _vm.Cfg.ProxyAuthEnabled = true; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-on.png")); bool sysBefore = _vm.Cfg.SystemProxy; _vm.Cfg.SystemProxy = false; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-active.png")); _vm.Cfg.SystemProxy = sysBefore; _vm.Cfg.ProxyAuthEnabled = false; _vm.Cfg.ProxyAuthPassword = "";
         // Phones through this PC (owner 2026-12-17): the empty card, the QR code of a new phone, the list of two phones; everything is undone after (a picture run never saves settings).
-        { bool lanBefore = _vm.Cfg.LanProxy; var phonesBefore = _vm.Cfg.SharedPhones;
-          await ShowTextOnPage("Телефоны через этот компьютер"); await Save(Path.Combine(dir, $"{theme}-settings-phones-empty.png"));
-          _vm.AddPhoneCmd.Execute(null); await Task.Delay(900); await ShowTextOnPage("Телефоны через этот компьютер"); await Save(Path.Combine(dir, $"{theme}-settings-phones-qr.png"));
-          _vm.HidePhoneQrCmd.Execute(null); _vm.AddPhoneCmd.Execute(null); await Task.Delay(300); _vm.HidePhoneQrCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(700); await ShowTextOnPage("Телефоны через этот компьютер"); await Save(Path.Combine(dir, $"{theme}-settings-phones-list.png"));
-          _vm.Cfg.SharedPhones = phonesBefore; _vm.Cfg.LanProxy = lanBefore; }
+        { bool lanBefore = _vm.Cfg.LanProxy; var shareBefore = _vm.Cfg.ShareVpn; var phonesBefore = _vm.Cfg.SharedPhones; var kindBefore = _vm.Cfg.ShareKind;
+          _vm.ClearToastsForRender(); await ShowTextOnPage("Раздать VPN другим устройствам"); await Save(Path.Combine(dir, $"{theme}-settings-share.png"));
+          _vm.Share.Kind = "phone"; Open("share"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-share-phone-empty.png"));
+          _vm.AddPhoneCmd.Execute(null); await Task.Delay(1200); _vm.ClearToastsForRender(); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-share-phone-qr.png"));
+          _vm.HidePhoneQrCmd.Execute(null); _vm.AddPhoneCmd.Execute(null); await Task.Delay(300); _vm.HidePhoneQrCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-phone-list.png"));
+          foreach (var kind in new[] { "iphone", "computer", "tv" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-{kind}.png")); }
+          _vm.Share.Open = true; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-tv-open.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-share-bottom.png"));
+          _vm.Cfg.SharedPhones = phonesBefore; _vm.Cfg.LanProxy = lanBefore; _vm.Cfg.ShareVpn = shareBefore; _vm.Share.Kind = kindBefore; Open("settings/general"); await Task.Delay(900); }
         await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
         /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));

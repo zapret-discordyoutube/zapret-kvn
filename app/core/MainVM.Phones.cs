@@ -2,7 +2,7 @@ using Kvn.Services;
 using Kvn.Services.Sharing;
 namespace Kvn.Core;
 
-/// A phone in the list under «Прокси для устройств в сети».
+/// A phone in the list of the «Раздать VPN» page.
 public sealed record PhoneRow(string Name, string Detail, Cmd ShowQr, Cmd Remove);
 
 /// Phones that use this PC's VPN (owner 2026-12-17): «Добавить телефон» hands out a login as a QR code (`socks5://`), Zapret KVN on the phone scans it and the PC is a server in its list.
@@ -33,10 +33,15 @@ public sealed partial class MainVM
         }
     }
 
+    /// The «Раздать VPN» page.
+    public ShareVM Share { get; private set; } = null!;
+
     void WirePhones()
     {
+        Share = new ShareVM(Cfg, _conn, t => ShowToast(t), (level, text) => Log(level, "lan", text), text => CopyRequested?.Invoke(text), _post, () => ReconnectToSelected());
+        _conn.ConnectionsRead += (_, _, _) => Share.OnConnectionsRead();
         // Read at every connect (off the window thread): only the settings are read here, the spare is made on the window thread (`EnsurePhoneSpare`).
-        _conn.PhoneLogins = () => Cfg.LanProxy ? PhoneShare.CoreLogins(Cfg.SharedPhones, Cfg.PhoneSpare, _lib.State.PhoneShareDevices) : Array.Empty<(string, string)>();
+        _conn.PhoneLogins = () => Share.On ? PhoneShare.CoreLogins(Cfg.SharedPhones, Cfg.PhoneSpare, _lib.State.PhoneShareDevices) : Array.Empty<(string, string)>();
         _conn.RequestedPhonesPort = Cfg.PhonesPort;
         EnsurePhoneSpare(); RefreshPhones();
     }
@@ -53,6 +58,7 @@ public sealed partial class MainVM
     /// After a connect: the core may have had to take another port for the phones (the one in their codes was busy). The new one is kept, and the person is told the phones need new codes.
     void OnPhonesConnected()
     {
+        Share.OnConnected();
         int port = _conn.PhonesPort; if (port <= 0 || port == Cfg.PhonesPort) return;
         bool hadPhones = Cfg.SharedPhones.Count > 0; Cfg.PhonesPort = port; _conn.RequestedPhonesPort = port;
         Log("WARN", "lan", $"Порт для телефонов занят, взят {port}");
@@ -63,7 +69,7 @@ public sealed partial class MainVM
     {
         int paired = Cfg.SharedPhones.Count; var devices = _lib.State.PhoneShareDevices;
         if (!PhoneShare.CanPair(paired, devices)) { ShowToast($"Тариф позволяет {devices} устройств вместе с этим компьютером: удалите телефон, чтобы добавить новый"); return; }
-        if (!Cfg.LanProxy) Cfg.LanProxy = true;   // the phones reach the PC through the same opening in the firewall
+        if (!Share.On) Share.On = true;   // the phones reach the PC through the same opening in the firewall
         EnsurePhoneSpare();
         var phone = Cfg.PhoneSpare! with { Name = PhoneShare.NextName(Cfg.SharedPhones), AddedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() };
         Cfg.SharedPhones = Cfg.SharedPhones.Append(phone).ToList(); Cfg.PhoneSpare = PhoneShare.NewLogin("", DateTimeOffset.UtcNow);

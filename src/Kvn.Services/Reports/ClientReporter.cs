@@ -359,7 +359,7 @@ public sealed class ClientReporter
         if (!ErrorSignatures.Live) return;
         while (true)
         {
-            var due = _errorGroups.Due(ErrorSignatures.MaxGroups); if (due.Count == 0) return;
+            var due = _errorGroups.Due(ErrorSignatures.PerBatch); if (due.Count == 0) return;
             var stopped = await DeliverAsync<ErrorGroupStore.Pending>(due, part => SendCorrectedAsync(part, SendErrorGroupsOnceAsync), (part, action) => { _errorGroups.Sent(part); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} error signature(s), removed"); });
             if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }

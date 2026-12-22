@@ -64,8 +64,8 @@ public class CorpusPlanTests
                 var src = env0["template_path"]!.ToString();
                 plan = mode switch
                 {
-                    "tun" => RuntimePlanner.PlanTun(doc, node, env, src), "proxy" => RuntimePlanner.PlanProxy(doc, node, env, src),
-                    "tun-lan-v6" => RuntimePlanner.PlanTun(doc, node, env, src, shareLan: true, ipv6First: true), "proxy-v6" => RuntimePlanner.PlanProxy(doc, node, env, src, ipv6First: true),
+                    "tun" => RuntimePlanner.PlanTun(doc, node, env, src), "proxy" => RuntimePlanner.PlanProxy(doc, node, env, src, shareLan: true),
+                    "tun-lan-v6" => RuntimePlanner.PlanTun(doc, node, env, src, shareLan: true, ipv6First: true), "proxy-v6" => RuntimePlanner.PlanProxy(doc, node, env, src, ipv6First: true, shareLan: true),   // the old app always listened on all addresses in proxy mode; ours only when shared (SingboxContracts.ApplyForProxy)
                     _ => throw new InvalidOperationException("unknown mode " + mode),
                 };
             }

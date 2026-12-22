@@ -1,3 +1,23 @@
+# Other devices use this PC's VPN
+
+The page «Раздать VPN» (owner 2026-12-21) covers every kind of device; the part about phones with Zapret KVN below is the design of 2026-12-17 and still holds.
+
+## The page «Раздать VPN»
+
+Owner decision, 2026-12-21: a page of its own, a step-by-step guide for a person who never typed a proxy address, the address or the QR code beside the steps, a «connected» sign; a password by default; without one only for the home network and only by a switch; for a TV without proxy settings the PC turns its Wi-Fi hotspot on.
+
+| Device | Way | Where |
+| --- | --- | --- |
+| Android phone | Zapret KVN on the phone, QR code, a login per phone | `lan-phones-in`, port 1392, SOCKS5 |
+| iPhone, iPad, another computer | proxy settings of the system, one login for all | `lan-devices-in`, port 1393, HTTP and SOCKS5 on one port |
+| TV, console, box; the PC has Wi-Fi | the PC's hotspot, everything goes through TUN | `WindowsHotspot` (WinRT) |
+| the same; the PC has no Wi-Fi | the ports without a password, switch «Без пароля в домашней сети» | `socks-in`, `http-in`, ports of the Settings |
+
+- **Rules** are pure text and decisions in `Kvn.Services.Sharing.ShareGuide` (steps, what stands in the way, what is missing); `ShareVM` keeps the settings, the core and the page in step. `LanDevices` names who is connected from the `/connections` reading the app takes anyway, for 24 hours, in memory only, without destinations.
+- **The ports without a password are closed by the core, not by the firewall alone.** The firewall rule is by program, so opening it for the ports with a password opens it for every port of the core. Until 2026-12-22 proxy mode listened on all addresses always; now both modes listen on loopback unless the switch is on (`shareLan`). With the switch on, the first rule of the route refuses a source that is not a private address (`SingboxContracts.GuardOpenPorts`), whatever «allow access» the person once gave the core in Windows' own prompt. Proven on win10 with the real cores and a real key: another machine of the network gets 204 through both ports, a client with the source 100.64.77.1 is refused.
+- **Settings of an older version**: whoever had «Прокси для устройств в сети» on goes on sharing (`ShareVpn` = null follows `LanProxy`).
+- **Not proven yet**: that a device on the hotspot really goes through TUN. win10 has no Wi-Fi adapter; it needs a PC with one and a device.
+
 # Phones use this PC's VPN
 
 Owner idea, 2026-12-17: «the Android app connects to the PC, and the PC shares the internet over the local network, so the VPN does not have to be set up on every phone». The owner chose the design where the phone runs Zapret KVN with the PC as its server. A Wi-Fi hotspot on the PC and a wiki-only guide were offered and not chosen.
@@ -9,7 +29,7 @@ Owner idea, 2026-12-17: «the Android app connects to the PC, and the PC shares 
 
 ## How it works
 
-- **PC (Windows).** The card «Телефоны через этот компьютер» under «Прокси для устройств в сети». «Добавить телефон» gives the next phone its own SOCKS5 login and shows a QR code with `socks5://login:password@address:port#Компьютер NAME`. The QR is made by `Kvn.Services.Sharing.QrCode` (no library: byte mode, level M, versions 1-10) and is never written to disk.
+- **PC (Windows).** The page «Раздать VPN», «Телефон на Android». «Добавить телефон» gives the next phone its own SOCKS5 login and shows a QR code with `socks5://login:password@address:port#Компьютер NAME`. The QR is made by `Kvn.Services.Sharing.QrCode` (no library: byte mode, level M, versions 1-10) and is never written to disk.
 - **Core.** The planner adds one inbound `lan-phones-in` (sing-box `socks`, all addresses, one user per phone, UDP allowed) only while phones are shared (`IPlanEnvironment.PhoneLogins`). Without phones the plan is byte for byte the old one. The port is 1392 by default and is kept while free; if it moves, the app keeps the new one and asks to show the codes again. The person's own ports and their password/UDP rule are untouched.
 - **Spare login.** The running core always accepts one login that no phone has yet, while the cap leaves room. Pairing hands it out, so a phone added while connected works at once. The next spare joins at the next connection. A removed phone stops at the next connection.
 - **Firewall.** The same rule as the LAN proxy (`LanFirewall`, by program, `remoteip=localsubnet`), plus UDP when the LAN sharing is on (the phones' calls and games go through SOCKS5 UDP associations).

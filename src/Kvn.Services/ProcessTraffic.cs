@@ -41,8 +41,7 @@ public sealed class ProcessTrafficCollector
     {
         var type = Text(meta, "type"); var source = Text(meta, "sourceIP");
         if (type.EndsWith("/" + Kvn.Runtime.SingboxContracts.PhonesInboundTag, StringComparison.Ordinal)) return source.Length > 0 ? $"Телефон · {source}" : "Телефон";
-        bool proxyPort = type.EndsWith("/socks-in", StringComparison.Ordinal) || type.EndsWith("/http-in", StringComparison.Ordinal);
-        if (proxyPort && source.Length > 0 && System.Net.IPAddress.TryParse(source, out var ip) && !System.Net.IPAddress.IsLoopback(ip)) return $"Устройство в сети · {source}";
+        if (Sharing.LanDevices.WayOf(type, source) is not null) return $"Устройство в сети · {source}";
         return "";
     }
 

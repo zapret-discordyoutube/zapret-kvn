@@ -26,6 +26,20 @@ public class ErrorSignaturesTests
         Assert.False(c.Any, "Take starts a new window");
     }
 
+    /// The rules of the intake (2026-12-22): one sign outside them refuses the record, one body over 128 KB refuses the batch. The journal here is the owner's own, colour codes included.
+    [Fact]
+    public void Every_record_of_the_real_journal_is_one_the_intake_takes_and_a_full_batch_fits()
+    {
+        long t = 1_798_000_000_000; var c = new ErrorCollector(() => t += 1000); foreach (var l in Real()) { var (level, source, text) = Split(l); c.Note("log", source, level, @"System.IO.IOException \ x", new[] { "C:/a b/File.cs Method:12", "" }, text, (char)27 + "[33m" + l); }
+        var records = c.Take().Select(g => ErrorSignatures.RecordJson("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn-next", "windows", "1.0.2", g, "direct")).ToList();
+        foreach (var o in records)
+        {
+            Assert.Matches("^[A-Za-z0-9_.:/ -]{1,64}$", (string)o["source"]!); Assert.Matches(@"^[^\s/\\]{1,200}$", (string)o["type"]!); Assert.All((JsonArray)o["where"]!, f => Assert.Matches(@"^[^\s/\\]{1,200}$", (string)f!)); Assert.InRange(((string)o["text"]!).Length, 1, 512); Assert.InRange(((string)o["sample"]!).Length, 1, 1024);
+            foreach (var key in new[] { "text", "sample" }) Assert.DoesNotContain((string)o[key]!, ch => char.IsControl(ch) && ch is not ('\n' or '\t'));
+        }
+        var longest = records.Max(o => System.Text.Encoding.UTF8.GetByteCount(Kvn.Services.Reports.PyJson.Dumps(o, false))); Assert.InRange((longest + 1) * ErrorSignatures.PerBatch, 1, 128 * 1024);   // the serializer of the real request
+    }
+
     [Fact]
     public void The_record_has_the_agreed_fields_and_survives_the_disk()
     {
@@ -35,7 +49,7 @@ public class ErrorSignaturesTests
         store.Add(new[] { g }, "1.0.1"); var back = new ErrorGroupStore(Path.Combine(dir, "error-groups.json"), () => now).Due(10).Single();
         Assert.Equal(g with { Where = back.Group.Where }, back.Group); Assert.Equal(g.Where, back.Group.Where); Assert.Equal("1.0.1", back.Version);   // every field round-trips (Zapret KVN once lost a field for ten releases)
         var o = ErrorSignatures.RecordJson("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn-next", "windows", back.Version, back.Group, "direct", "", 0, back.ReportId);
-        var want = new[] { "kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "type", "where", "text", "first", "sample" };
+        var want = new[] { "kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "where", "text", "first", "sample" };   // no exception here: the type is left out, not sent empty
         Assert.Equal(want.OrderBy(x => x), o.Select(kv => kv.Key).OrderBy(x => x));
         Assert.Equal("app_error", (string)o["kind"]!); Assert.Equal(2, (int)o["schema"]!); Assert.Equal("log", (string)o["error_kind"]!); Assert.Equal("core", (string)o["source"]!);
         Assert.Equal("naive неожиданно завершился (код #)", (string)o["text"]!); Assert.Matches("^[0-9a-f]{16}$", (string)o["sig"]!);

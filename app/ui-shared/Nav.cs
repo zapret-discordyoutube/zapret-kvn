@@ -16,6 +16,7 @@ public static class Nav
         new("dashboard", "Главная", "\uE80F"),
         new("servers", "Серверы", "\uE774", false, new Tab[] { new("list", "Список"), new("subs", "Подписки"), new("services", "Сервисы") }, "Подключение"),
         new("programs", "Программы", "\uE71D", false, null, "Подключение"),
+        new("share", "Раздать VPN", "\uE88A", false, null, "Подключение"),
         new("routing", "Маршрутизация", "\uE8AB", false, new Tab[] { new("rules", "Правила"), new("structure", "Структура"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }, "Сеть"),
         new("zapret", "Zapret", "\uE72E", false, new Tab[] { new("run", "Обход"), new("presets", "Пресеты") }, "Сеть"),
         new("masking", "Маскировка", "\uE928", false, null, "Сеть"),
@@ -29,7 +30,7 @@ public static class Nav
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
         "dashboard" => new DashboardPage(), "programs" => new ProgramsPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "run" => new ZapretPage(), "presets" => new ZapretPresetsPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
-        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(),
+        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(), "share" => new ShareVpnPage(),
         _ => throw new ArgumentException(key),
     };
 }

@@ -23,6 +23,11 @@ public interface IPlanEnvironment
     IReadOnlyList<(string User, string Password)> PhoneLogins => Array.Empty<(string, string)>();
     /// The port the phones were given in their QR codes; the planner keeps it while it is free.
     int RequestedPhonesPort => 1392;
+    /// The one login of every other device that uses this PC's VPN (owner 2026-12-21, «Раздать VPN»: iPhone, another computer): an inbound of its own on all addresses that speaks HTTP and SOCKS5 on one port (`lan-devices-in`). None (the default) leaves the plan as before.
+    (string User, string Password)? DeviceLogin => null;
+    int RequestedDevicesPort => 1393;
+    /// The ports without a password that listen on all addresses answer only private source addresses (a rule of the core, first in the route), whatever the Windows firewall was told. The recorded plans of the old app have no such rule, so the default is off.
+    bool GuardOpenPorts => false;
     /// A resolved path of an app-owned file by its constant name in the Python app (`HYSTERIA_PATH_DEFAULT`, ...).
     string Path(string constantName);
     /// Addresses remembered after a trusted DoH answer for a server name (`network/bootstrap_dns.cached_addresses`).
@@ -30,7 +35,7 @@ public interface IPlanEnvironment
 }
 
 public sealed record SpeedTestPaths(string Xray, string Hysteria, string SingBox);
-public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort, int InternalSocksPort = 0, int InternalHttpPort = 0, int PhonesPort = 0);
+public sealed record ProxyPortSelection(int RequestedSocksPort, int RequestedHttpPort, int SocksPort, int HttpPort, int InternalSocksPort = 0, int InternalHttpPort = 0, int PhonesPort = 0, int DevicesPort = 0);
 
 /// The call-order-based environment of the golden run (tools/golden_plans.py `Det`); also records the allocation calls so a test can
 /// prove that the C# planner asks for the same things in the same order.

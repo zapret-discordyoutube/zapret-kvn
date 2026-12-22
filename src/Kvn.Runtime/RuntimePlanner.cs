@@ -24,13 +24,13 @@ public static class RuntimePlanner
     public static JsonObject PlanTun(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool shareLan = false, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
     {
         var (runtime, sel, clash) = SingboxContracts.ApplyForTun(doc, env, shareLan); ApplyAppsFamily(runtime, appsIpv4Only);
-        return Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
+        var plan = Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only); return shareLan && env.GuardOpenPorts ? SingboxContracts.GuardOpenPorts(plan) : plan;
     }
 
-    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true)
+    public static JsonObject PlanProxy(SingboxDocument doc, PlanNode? node, IPlanEnvironment env, string sourcePath, IReadOnlyList<PlanNode>? pool = null, bool ipv6First = false, string? strictFamily = null, bool appsIpv4Only = true, bool shareLan = false)
     {
-        var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env); ApplyAppsFamily(runtime, appsIpv4Only);
-        return Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only);
+        var (runtime, sel, clash) = SingboxContracts.ApplyForProxy(doc, env, shareLan); ApplyAppsFamily(runtime, appsIpv4Only);
+        var plan = Ipv6Refusal.Apply(PlanRuntimeOutbound(doc, runtime, node, sel, clash, env, sourcePath, pool, ipv6First, strictFamily), appsIpv4Only); return shareLan && env.GuardOpenPorts ? SingboxContracts.GuardOpenPorts(plan) : plan;
     }
 
     /// «Только IPv4 для приложений» (on by default): what the programs are told. The template carries it as the DNS strategy `ipv4_only` (no AAAA answers), so ON leaves the template exactly as it is. OFF only takes that strategy out
@@ -53,6 +53,7 @@ public static class RuntimePlanner
     };
         if (sel.InternalSocksPort > 0) { plan["internal_socks_port"] = sel.InternalSocksPort; plan["internal_http_port"] = sel.InternalHttpPort; }
         if (sel.PhonesPort > 0) plan["phones_port"] = sel.PhonesPort;   // only while phones use this PC (owner 2026-12-17)   // only with a password on the local ports: the plan is otherwise byte for byte what it was
+        if (sel.DevicesPort > 0) plan["devices_port"] = sel.DevicesPort;
         return plan;
     }
 

@@ -332,6 +332,14 @@ public sealed class Settings : Obs
     public Kvn.Services.Sharing.SharedPhone? PhoneSpare { get => _phoneSpare; set => Set(ref _phoneSpare, value); }
     /// The port the phones were given in their QR codes (kept while it is free).
     public int PhonesPort { get => _phonesPort; set => Set(ref _phonesPort, Math.Clamp(value, 1024, 65535)); }
+    // «Раздать VPN» (owner 2026-12-21: a page of its own, a password by default, without one only in the home network and only by a switch). ShareVpn = the ports with a password (phones, devices);
+    // LanProxy above = the ordinary ports without one, for a TV or a console that cannot type a password. null = settings written before the page existed: whoever shared before goes on sharing.
+    bool? _shareVpn; Kvn.Services.Sharing.SharedPhone? _deviceLogin; int _devicesPort = Kvn.Services.Sharing.LanDevices.DefaultPort; string _shareKind = "phone";
+    public bool? ShareVpn { get => _shareVpn; set => Set(ref _shareVpn, value); }
+    public Kvn.Services.Sharing.SharedPhone? DeviceLogin { get => _deviceLogin; set => Set(ref _deviceLogin, value); }
+    public int DevicesPort { get => _devicesPort; set => Set(ref _devicesPort, Math.Clamp(value, 1024, 65535)); }
+    /// The kind of device last chosen on the page.
+    public string ShareKind { get => _shareKind; set => Set(ref _shareKind, value ?? "phone"); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
     public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
     /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.

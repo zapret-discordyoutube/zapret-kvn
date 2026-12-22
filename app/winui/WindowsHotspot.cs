@@ -1,0 +1,49 @@
+using Kvn.Core;
+using Windows.Networking.Connectivity;
+using Windows.Networking.NetworkOperators;
+namespace Spike;
+
+/// The Wi-Fi hotspot of Windows itself (the «Мобильный хот-спот» of its Settings) behind `IHotspot`. It shares the connection of the real network adapter, not of the TUN: the packets of the devices are forwarded by
+/// the routing table of the PC, and while the TUN mode is on that table leads them into the tunnel. The name and the password are the ones Windows keeps; the app does not change them and never writes them to the journal.
+sealed class WindowsHotspot : IHotspot
+{
+    static NetworkOperatorTetheringManager? Manager(out string why)
+    {
+        why = "";
+        var profiles = NetworkInformation.GetConnectionProfiles().Where(p => p.NetworkAdapter is not null && p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None).ToList();
+        // IANA interface types: 6 = Ethernet, 71 = Wi-Fi; the TUN adapter is 53 («proprietary virtual») and is never shared
+        var profile = profiles.FirstOrDefault(p => p.NetworkAdapter.IanaInterfaceType == 6) ?? profiles.FirstOrDefault(p => p.NetworkAdapter.IanaInterfaceType == 71);
+        if (profile is null) { why = "Компьютер не подключён к интернету"; return null; }
+        var can = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
+        if (can != TetheringCapability.Enabled) { why = can == TetheringCapability.DisabledByHardwareLimitation ? "У этого компьютера нет Wi-Fi, который умеет раздавать сеть" : "Windows не разрешает точку доступа на этом компьютере"; return null; }
+        return NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
+    }
+
+    public Task<HotspotState> ReadAsync() => Task.Run(() =>
+    {
+        try
+        {
+            if (Manager(out var why) is not { } m) return HotspotState.None with { Why = why };
+            var c = m.GetCurrentAccessPointConfiguration(); bool on = m.TetheringOperationalState == TetheringOperationalState.On;
+            var clients = on ? m.GetTetheringClients().Select(t => t.HostNames.Select(h => h.DisplayName).FirstOrDefault(n => !System.Net.IPAddress.TryParse(n, out _)) ?? t.HostNames.FirstOrDefault()?.DisplayName ?? t.MacAddress).ToList() : new List<string>();
+            return new HotspotState(true, "", on, c.Ssid, c.Passphrase, clients);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return HotspotState.None with { Why = "Windows не отвечает о точке доступа: " + e.Message }; }
+    });
+
+    public async Task<string> SwitchAsync(bool on)
+    {
+        try
+        {
+            if (Manager(out var why) is not { } m) return why;
+            var r = on ? await m.StartTetheringAsync() : await m.StopTetheringAsync();
+            return r.Status switch
+            {
+                TetheringOperationStatus.Success => "", TetheringOperationStatus.WiFiDeviceOff => "Wi-Fi на этом компьютере выключен. Включите его в параметрах Windows и попробуйте ещё раз",
+                TetheringOperationStatus.OperationInProgress => "Windows ещё занята прошлым переключением, попробуйте через несколько секунд",
+                _ => "Windows не смогла переключить точку доступа" + (string.IsNullOrWhiteSpace(r.AdditionalErrorMessage) ? "" : ": " + r.AdditionalErrorMessage),
+            };
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return "Windows не смогла переключить точку доступа: " + e.Message; }
+    }
+}

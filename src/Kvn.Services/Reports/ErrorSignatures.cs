@@ -80,10 +80,20 @@ public static class ErrorSignatures
         };
         if (ReportContract.IsNetworkToken(networkToken)) o["network_token"] = networkToken;
         if (g.Sig == "overflow") return o;
-        o["error_kind"] = g.ErrorKind; o["source"] = g.Source; o["level"] = g.Level; o["type"] = g.Type; o["where"] = new JsonArray(g.Where.Take(MaxWhere).Select(f => (JsonNode)f).ToArray());
-        o["text"] = g.Text; o["first"] = ReportContract.IsoUtc(g.FirstMs + clockOffsetMs); o["sample"] = Cut(g.Sample);
+        o["error_kind"] = g.ErrorKind; o["source"] = CleanSource(g.Source); o["level"] = g.Level; if (CleanName(g.Type) is { Length: > 0 } type) o["type"] = type;
+        o["where"] = new JsonArray(g.Where.Take(MaxWhere).Select(CleanName).Where(f => f.Length > 0).Select(f => (JsonNode)f).ToArray());
+        o["text"] = Printable(g.Text); o["first"] = ReportContract.IsoUtc(g.FirstMs + clockOffsetMs); if (Cut(Printable(g.Sample)) is { Length: > 0 } sample) o["sample"] = sample;
         return o;
     }
+
+    // What the intake takes (its rules of 2026-12-22): one sign outside them refuses the whole record.
+    /// Signatures in one request: the body goes uncompressed and the intake takes 128 KB; a full record is about 2 KB.
+    public const int PerBatch = 40;
+    public static string CleanSource(string source) { var s = Regex.Replace(source, "[^A-Za-z0-9_.:/ -]", "_").Trim(); s = s.Length <= 64 ? s : s[..64]; return s.Length == 0 ? "app" : s; }
+    /// An exception's type or a frame: no spaces and no slashes, at most 200 signs.
+    public static string CleanName(string name) { var s = Regex.Replace(Printable(name), @"[\s/\\]+", ""); return s.Length <= 200 ? s : s[..200]; }
+    /// Control signs other than a new line and a tab are refused by the intake.
+    public static string Printable(string text) => text.Any(c => char.IsControl(c) && c is not ('\n' or '\t')) ? new string(text.Where(c => !char.IsControl(c) || c is '\n' or '\t').ToArray()) : text;
 }
 
 /// The client's rollup: every error noted from any thread is added to its group; Take hands over the groups so far (at most MaxGroups, the rest as one «overflow» group) and starts a new window.
