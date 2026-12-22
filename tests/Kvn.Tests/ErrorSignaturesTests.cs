@@ -45,6 +45,8 @@ public class ErrorSignaturesTests
     sealed class Intake : IReportTransport
     {
         public readonly List<(int Bytes, List<string> Sigs)> Got = new();
+        /// The reporter sends from its own thread: a reader takes a copy, never the live list.
+        public List<(int Bytes, List<string> Sigs)> Snapshot() { lock (Got) return Got.ToList(); }
         public Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((400, null, null));   // a plain body is not how signatures go
         public Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct)
         {
@@ -69,9 +71,10 @@ public class ErrorSignaturesTests
             var reporter = new ClientReporter(root, "1.0.3", () => null, transport: intake, enabled: true, log: s => { lock (log) log.Add(s); });
             var windows = 6; for (int i = 0; i < windows; i++) reporter.OnErrorGroups(groups);   // six windows waiting, as after a night without a network
             var store = new ErrorGroupStore(Path.Combine(root, "error-groups.json"), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            for (int i = 0; i < 200 && store.Size() > 0; i++) await Task.Delay(50);
-            Assert.True(store.Size() == 0, string.Join("\n", log)); Assert.All(intake.Got, g => Assert.InRange(g.Bytes, 1, IngestHosts.MaxBodyBytes)); Assert.True(intake.Got.Count > 1);
-            Assert.Equal(groups.Count * windows, intake.Got.Sum(g => g.Sigs.Count)); Assert.Equal(groups.Select(g => g.Sig).OrderBy(x => x), intake.Got.SelectMany(g => g.Sigs).Distinct().OrderBy(x => x));
+            // an empty store also means «not written yet»: the end is every signature at the intake and nothing left in the store
+            for (int i = 0; i < 400 && (intake.Snapshot().Sum(g => g.Sigs.Count) < groups.Count * windows || store.Size() > 0); i++) await Task.Delay(50);
+            var got = intake.Snapshot(); string[] said; lock (log) said = log.ToArray(); Assert.True(store.Size() == 0, string.Join("\n", said)); Assert.All(got, g => Assert.InRange(g.Bytes, 1, IngestHosts.MaxBodyBytes)); Assert.True(got.Count > 1);
+            Assert.Equal(groups.Count * windows, got.Sum(g => g.Sigs.Count)); Assert.Equal(groups.Select(g => g.Sig).OrderBy(x => x), got.SelectMany(g => g.Sigs).Distinct().OrderBy(x => x));
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
