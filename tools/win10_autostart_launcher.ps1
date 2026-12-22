@@ -11,11 +11,10 @@ function L($m) { "$(Get-Date -Format 'HH:mm:ss') $m" | Add-Content $log }
 $task = "ZapretKVN Next Autostart"
 function TaskCommand { $x = schtasks /Query /TN $task /XML 2>$null; if ($LASTEXITCODE -ne 0) { return "no task" }; ([xml]($x -join "`n")).Task.Actions.Exec.Command }
 if (-not $Release) { $Release = (Get-ChildItem C:\Users\privacy\kvn-releases -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } | Select-Object -Last 1).Name }
-$zip = "C:\Users\privacy\kvn-releases\$Release\ZapretKVN-$Release-portable-win-x64.zip"
 $build = Split-Path (Get-ChildItem C:\Users\privacy\kvn-next\app\winui\bin -Recurse -Filter ZapretKVN.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 try {
   foreach ($case in "before", "after") {
-    $root = "$base\$case"; Expand-Archive $zip $root -Force
+    $root = "$base\$case"; & C:\Users\privacy\kvn-next\tools\win10_portable_copy.ps1 $Release $root
     if ($case -eq "after") { robocopy $build "$root\app" /E /NFL /NDL /NJH /NJS /NP | Out-Null }
     $data = "$root\data"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse; $env:KVN_DATA = $data   # real prepared data: an empty folder would import the old Python app's settings (autostart off) at first start
     '{"LaunchOnStartup":true,"AutoConnect":false,"TourDone":true,"CloseToTray":true}' | Set-Content "$data\settings.json" -Encoding UTF8

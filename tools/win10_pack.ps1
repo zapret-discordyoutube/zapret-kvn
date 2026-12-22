@@ -1,5 +1,5 @@
-﻿# Builds the Dev package on win10: portable zip, installer, launcher. Usage: win10_pack.ps1 -Version 0.9.0-dev1
-param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min', [string]$Zapret = 'C:\Users\privacy\kvn-zapret-src\zapret', [string]$Next = 'C:\Users\privacy\kvn-next', [switch]$Light)   # -Light: only the file pack and the signed list (no installer, no portable zip): for a Dev build that clients update by files (clients from Dev 23 on)
+﻿# Builds the package on win10: the installer (it makes the portable copy too: owner 2026-12-22, no separate zip), the launcher, the update pack. Usage: win10_pack.ps1 -Version 0.9.0-dev1
+param([string]$Version = '0.9.0-dev1', [string]$Core = 'C:\Users\privacy\kvn-next-core-min', [string]$Zapret = 'C:\Users\privacy\kvn-zapret-src\zapret', [string]$Next = 'C:\Users\privacy\kvn-next', [switch]$Light)   # -Light: only the file pack and the signed list (no installer): for a Dev build that clients update by files (clients from Dev 23 on)
 $ErrorActionPreference = 'Stop'
 $Root = "$Next\app"; $out = "$Next\dist"; $log = "$out\pack.log"; $ver = $Version
 # the channel of this package: a version with -devN is Dev, any other is stable (it is written into app\channel.txt and names the product of the signed list)
@@ -48,10 +48,6 @@ try {
   # the installer's payload (Kvn.Swap.PayloadPack; owner 2026-12-21 «размер пакета жирный»): all the files as one stream, made by 7-Zip (2-3 minutes)
   if (-not $Light) { L 'pack the installer payload'; & dotnet run --project "$Root\zipdir" -c Release -- --pack "$out\stage" "$out\payload.kvnp" 2>&1 | ForEach-Object { L ([string]$_) }; if (-not (Test-Path "$out\payload.kvnp")) { throw 'the installer payload was not made' } }
   if (-not $Light) {
-  New-Item -ItemType Directory "$out\stage\data" | Out-Null; "Здесь хранятся настройки, подписки и журнал портативной версии Zapret KVN." | Set-Content "$out\stage\data\README.txt" -Encoding UTF8
-  $portable = "$out\ZapretKVN-$ver-portable-win-x64.zip"
-  & dotnet run --project "$Root\zipdir" -c Release -- "$out\stage" $portable
-  L ("portable zip: {0:N1} MB" -f ((Get-Item $portable).Length / 1MB))
   Set-Location "$Root\setup"
   L 'publish setup'; & dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:PayloadPack=$out\payload.kvnp" "-p:Version=$asmVer" -nologo -v:m -o "$out\setup" 2>&1 | Select-Object -Last 2 | ForEach-Object { L $_ }
   Copy-Item "$out\setup\ZapretKVN-Setup.exe" "$out\ZapretKVN-Setup-$ver.exe"
@@ -61,10 +57,10 @@ try {
   $env:KVN_PACK_CACHE = 'C:\Users\privacy\kvn-pack-cache'   # compressed files are kept by content hash: only what changed is compressed again
   L 'pack files (the list to sign)'; $ptArgs = @("$out\stage\app", "$out\release", $asmVer, $product, $channel, "kvn-2026a"); if (-not $Light) { $ptArgs += "$out\ZapretKVN-Setup-$ver.exe" }; & dotnet run --project "$Root\packtool" -c Release -- @ptArgs 2>&1 | ForEach-Object { L ([string]$_) }
   if (-not (Test-Path "$out\release\update-manifest.json")) { throw 'the file list was not made' }
-  Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup|portable' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"
+  Get-ChildItem $out -File | Where-Object { $_.Name -match 'Setup' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content "$out\SHA256SUMS.txt"
   # keep this build's release files in one folder (the next pack wipes dist\): the publish tool and the update check read them from here
   $keep = "C:\Users\privacy\kvn-releases\$ver"; Remove-Item -Recurse -Force $keep -ErrorAction SilentlyContinue; New-Item -ItemType Directory $keep -Force | Out-Null
-  Copy-Item "$out\*.zip", "$out\*.exe", "$out\SHA256SUMS.txt" $keep -ErrorAction SilentlyContinue; Copy-Item "$out\release\*" $keep
+  Copy-Item "$out\*.exe", "$out\SHA256SUMS.txt" $keep -ErrorAction SilentlyContinue; Copy-Item "$out\release\*" $keep
   L "release files kept in $keep"
   L 'OK'
 } catch { L ("FAILED: " + $_.Exception.Message) }

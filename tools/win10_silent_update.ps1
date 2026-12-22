@@ -8,7 +8,7 @@ $rel = "C:\Users\privacy\kvn-releases"; $base = "C:\Users\privacy\kvn-silent-e2e
 Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue; New-Item -ItemType Directory $base | Out-Null
 try {
-  Expand-Archive "$rel\$Old\ZapretKVN-$Old-portable-win-x64.zip" $root -Force
+  & "$PSScriptRoot\tools\win10_portable_copy.ps1" $Old $root
   Remove-Item -Recurse -Force "$root\data" -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$root\data" | Out-Null
   $env:KVN_DATA = "$root\data"; $env:KVN_SILENT_UPDATE_SECONDS = "60"
   L "installed: $((Get-Item "$root\app\ZapretKVN.exe").VersionInfo.FileVersion)"

@@ -18,10 +18,10 @@
 - **Trimming exists only in a published build.** `dotnet build`, the unit tests and the pictures of `bin\` do not see it. Before a release: `KVN_PS_ARGS="-App <package>\app\ZapretKVN.exe"` with `win10_app_shots.ps1` and `win10_app_tun.ps1`, then `win10_install_e2e.ps1` from the released version and `win10_startup_bench.ps1`.
 - A new library that finds types by name needs either a `TrimmerRootAssembly` line or generated code.
 
-The update pack stays per-file Brotli: clients fetch single changed files from it. The portable build stays a plain .zip, which Windows opens by itself; 7-Zip makes it at its strongest Deflate (103 MB where .NET made 107).
+The update pack stays per-file Brotli: clients fetch single changed files from it. The separate portable .zip (102 MB in 1.0.5) is gone after 1.0.5: the installer makes the portable copy (`install-update-1.0.md`), so a release has one download of about 80 MB.
 
 Start and memory against 1.0.4 (win10, 20 alternating pairs, 1.0.5-dev1): first window 881 ms against 811 (mean difference 49 ± 33 ms, inside the noise), working set 250 MB against 260, private memory 162 against 168.
 
 ## What is left
 
-By weight: sing-box, Xray, Hysteria, naive and Amnezia are half of the package (official builds, or built from the pinned source), WinUI with .NET is most of the rest. The next step down would be one download instead of two: a portable mode inside the installer.
+By weight: sing-box, Xray, Hysteria, naive and Amnezia are half of the package (official builds, or built from the pinned source), WinUI with .NET is most of the rest.

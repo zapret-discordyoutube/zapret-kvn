@@ -16,7 +16,7 @@ function Click($name) { $e = Find $name; if (-not $e) { throw "no button '$name'
 $p = $null
 try {
   Remove-Item $shots, $base -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $shots, $base | Out-Null
-  $s = Start-Process $Exe -ArgumentList '--shot', $shots -PassThru; if (-not $s.WaitForExit(90000)) { $s.Kill() }; $n = @(Get-ChildItem $shots -Filter *.png).Count; Check 'the pages are drawn' ($n -eq 10) "$n of 10"
+  $s = Start-Process $Exe -ArgumentList '--shot', $shots -PassThru; if (-not $s.WaitForExit(90000)) { $s.Kill() }; $n = @(Get-ChildItem $shots -Filter *.png).Count; Check 'the pages are drawn' ($n -eq 19) "$n of 19"
   $p = Start-Process $Exe -PassThru; Check 'the window opens' ([bool](Find 'Далее >' 40))
   Click 'Далее >'; $browse = Find 'Обзор…'; Check 'folder page' ([bool]$browse)
   $edit = @(Own)[0].FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))); $value = $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern); Check 'the folder is filled in' ($value.Current.Value -match 'Zapret KVN') $value.Current.Value
@@ -30,6 +30,18 @@ try {
   Check 'the last page' ([bool](Find 'Готово' 120)); Check 'the program is in the chosen folder' ((Test-Path "$dir\ZapretKVN.exe") -and (Test-Path "$dir\app\ZapretKVN.exe")) "$(@(Get-ChildItem $dir -Recurse -File).Count) files"
   Click 'Готово'; Start-Sleep 10; Check 'the wizard ended' $p.HasExited "exit $($p.ExitCode)"
   $app = Get-Process ZapretKVN -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" }; Check 'its last page started the program' ([bool]$app); $app | Stop-Process -Force; Start-Sleep 2
+
+  # the portable mode, by the same clicks: the choice on the first page, its folder, no options page, and nothing registered in Windows
+  if (Test-Path "$dir\ZapretKVN.exe") { Start-Process "$dir\ZapretKVN.exe" -ArgumentList '--uninstall', '--silent' -Wait; Start-Sleep 8 }
+  $stick = "$base\stick\Zapret KVN"; $p = Start-Process $Exe -PassThru; $radio = Find 'Портативная версия' 40; Check 'portable: the choice is on the first page' ([bool]$radio)
+  Press $radio; Click 'Далее >'; Check 'portable: folder page' ([bool](Find 'Папка портативной версии'))
+  $edit = @(Own)[0].FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))); $value = $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern); L "     offered folder: $($value.Current.Value)"
+  $value.SetValue($stick); Click 'Скопировать'; Check 'portable: the last page' ([bool](Find 'Портативная версия готова' 120)); Click 'Готово'; Start-Sleep 12
+  $app = Get-Process ZapretKVN -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$stick\*" }; Check 'portable: started from its folder' ([bool]$app); $app | Stop-Process -Force; Start-Sleep 2
+  Check 'portable: settings beside it, nothing registered' ((Test-Path "$stick\data") -and -not (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ZapretKVN') -and -not (Test-Path (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Zapret KVN.lnk')))
+  $p = Start-Process $Exe -PassThru; Press (Find 'Портативная версия' 40); Click 'Далее >'
+  $edit = @(Own)[0].FindFirst($T::Descendants, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Edit))); $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($stick)
+  Check 'portable: the same folder again offers an update' ([bool](Find 'Обновить')); Click 'Отмена'; Start-Sleep 1; Check 'portable: cancel closes' $p.HasExited
 } catch { L "FAIL $_" }
 finally {
   if ($p -and -not $p.HasExited) { $p.Kill() }

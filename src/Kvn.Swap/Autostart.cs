@@ -77,7 +77,12 @@ public static class Autostart
         if (code != 0) throw new AutostartException(output.Length > 0 ? output : $"schtasks: код {code}");
     }
 
-    public static void Apply(bool enabled, Target target) { if (enabled) Enable(target); else Disable(); }
+    /// The person's own choice in the settings: switching on takes the task over, switching off removes it unless it starts another copy.
+    public static void Apply(bool enabled, Target target) { if (enabled) Enable(target); else if (!IsAnotherCopy(RegisteredCommand(), target)) Disable(); }
+
+    /// The task starts a program outside this copy's folder, and that program is still there: a portable copy beside an installed one (both are made by the installer since 2026-12-22). A moved or removed copy is not «another» one.
+    public static bool IsAnotherCopy(string? command, Target target) =>
+        command is { Length: > 0 } && !command.StartsWith(target.WorkingDirectory.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(command);
 
     /// The task as it is registered: the command it starts (to tell a moved portable folder from a correct task).
     public static string? RegisteredCommand()
@@ -86,13 +91,14 @@ public static class Autostart
         try { var x = XDocument.Parse(output.Substring(output.IndexOf('<'))); return x.Descendants().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value; } catch (System.Xml.XmlException) { return null; }
     }
 
-    /// At start: bring the task in line with the setting and the current path (a portable folder may have been moved). Never throws.
+    /// At start: bring the task in line with the setting and the current path (a portable folder may have been moved). A task of another living copy is left alone: only the person's choice takes it over. Never throws.
     public static void Repair(bool enabled, Target target, Action<string>? log = null)
     {
         try
         {
+            var command = RegisteredCommand(); if (IsAnotherCopy(command, target)) { log?.Invoke("Автозапуск принадлежит другой копии программы: " + command); return; }
             if (!enabled) { if (IsRegistered()) Disable(); return; }
-            if (!string.Equals(RegisteredCommand(), target.Executable, StringComparison.OrdinalIgnoreCase)) Enable(target);
+            if (!string.Equals(command, target.Executable, StringComparison.OrdinalIgnoreCase)) Enable(target);
         }
         catch (Exception e) when (e is AutostartException or IOException or System.ComponentModel.Win32Exception) { log?.Invoke("Не удалось сверить автозапуск: " + e.Message); }
     }

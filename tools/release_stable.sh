@@ -1,10 +1,10 @@
 #!/bin/sh
 # One command for a STABLE release of the new app, from the committed tree to a published release (the pointer `zapret-kvn/stable.json` on both hosts; the release object is a pre-release on purpose, see publish_release.py):
-#   sync -> fast tests -> pack on win10 (the FULL pack: installer and portable zip, the bridge embeds the installer) -> copy the files to CT 201 -> publish both hosts -> remove the copy
+#   sync -> fast tests -> pack on win10 (the FULL pack: the installer, which also makes a portable copy; the bridge embeds the installer) -> copy the files to CT 201 -> publish both hosts -> remove the copy
 # Usage: [SKIP_TESTS=1] tools/release_stable.sh 0.9.2      (needs docs/release/stable-0.9.1-notes.md and a clean commit)
 # NEVER set MAKE_LATEST by habit: it makes the release the repository's `releases/latest`, which the old Python apps read; while the bridge v0.8.146 is latest that strands them
 # (incidents 2026-12-04 with 0.9.17 and 2026-12-19 with 0.9.55). The switch is refused unless the owner has ended the bridge and KVN_BRIDGE_ENDED_BY_OWNER=1 says so.
-# It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes> --file <dir>/ZapretKVN-Setup-0.9.1.exe --file <dir>/ZapretKVN-0.9.1-portable-win-x64.zip` (one album: installer + portable zip).
+# It does NOT announce in Telegram: the first stable post belongs to the moment the bridge release goes live (owner decision 2026-12-01), then `tools/announce_release.py stable 0.9.1 <notes> --file <dir>/ZapretKVN-Setup-0.9.1.exe`.
 set -e
 cd "$(dirname "$0")/.."
 VER="$1"; [ -n "$VER" ] || { echo "usage: release_stable.sh 0.9.1"; exit 2; }
@@ -27,7 +27,7 @@ ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privac
 ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' 2>/dev/null | iconv -f cp866 -t utf-8 -c | tr -d "\r" | grep -q "^.* OK$" || { echo "PACK FAILED"; ssh win10 'type C:\Users\privacy\kvn-next\dist\pack.log' | iconv -f cp866 -t utf-8 | grep -i "FAILED\|error CS" | head -5; exit 4; }
 step "copy the files"
 DIR="/root/kvn-pub/$VER"; rm -rf "$DIR"; mkdir -p "$DIR"
-for f in package-$ASM.pack update-manifest.json SHA256SUMS.txt ZapretKVN-$VER-portable-win-x64.zip ZapretKVN-Setup-$VER.exe; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
+for f in package-$ASM.pack update-manifest.json SHA256SUMS.txt ZapretKVN-Setup-$VER.exe; do scp -q "win10:C:/Users/privacy/kvn-releases/$VER/$f" "$DIR/" & done; wait
 # `wait` does not report a failed copy: 0.9.45 (2026-12-17) was copied onto a full disk, every file cut at 200 KB, and only the publisher's size check stopped it
 ( cd "$DIR" && sha256sum -c --quiet SHA256SUMS.txt ) || { echo "COPY FAILED: the files do not match SHA256SUMS.txt (full disk?)"; df -h "$DIR" | tail -1; exit 6; }
 grep -Eq '"product": *"zapret-kvn"' "$DIR/update-manifest.json" && grep -Eq '"channel": *"stable"' "$DIR/update-manifest.json" || { echo "the signed list is not a stable list: refusing"; exit 5; }

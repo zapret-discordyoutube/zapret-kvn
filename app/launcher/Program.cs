@@ -19,7 +19,7 @@ static class Program
         args = args.Where(a => a != "--apply-update").ToArray();
         var app = Path.Combine(AppContext.BaseDirectory, "app", "ZapretKVN.exe");
         if (!File.Exists(app)) { try { Kvn.Swap.AppSwap.Repair(AppContext.BaseDirectory.TrimEnd('\\', '/')); } catch (Exception) { } }   // no program in app\: the previous version comes back at once
-        if (!File.Exists(app)) { MessageBoxW(IntPtr.Zero, "Не найдена папка app рядом с ZapretKVN.exe.\nПереустановите программу или распакуйте архив целиком.", Caption, 0x10); return 1; }
+        if (!File.Exists(app)) { MessageBoxW(IntPtr.Zero, "Не найдена папка app рядом с ZapretKVN.exe.\nЗапустите установщик ещё раз и выберите эту папку.", Caption, 0x10); return 1; }
         try
         {
             // The app asks for administrator rights (TUN needs them): ShellExecute shows the one UAC prompt, a plain CreateProcess would fail with error 740.
@@ -49,12 +49,19 @@ static class Program
         if (!silent)
         {
             if (MessageBoxW(IntPtr.Zero, "Удалить Zapret KVN с этого компьютера?", Caption, 0x24 /* YESNO + QUESTION */) != 6) return 0;
-            purge = MessageBoxW(IntPtr.Zero, "Удалить также настройки и статистику?\n(папка %APPDATA%\\ZapretKVN-next; если оставить, они пригодятся при повторной установке)", Caption, 0x24) == 6;
+            purge = MessageBoxW(IntPtr.Zero, "Удалить также настройки и статистику?\n(папка " + (IsPortable(dir) ? "data рядом с программой" : "%APPDATA%\\ZapretKVN-next") + "; если оставить, они пригодятся при повторной установке)", Caption, 0x24) == 6;
         }
         var tmp = Path.Combine(Path.GetTempPath(), "zapretkvn-uninstall-" + Environment.ProcessId + ".exe");
         File.Copy(Environment.ProcessPath!, tmp, true);
         Process.Start(new ProcessStartInfo(tmp) { UseShellExecute = false, ArgumentList = { "--do-uninstall", dir, purge ? "1" : "0", silent ? "1" : "0" } });
         return 0;
+    }
+
+    static bool IsPortable(string dir)
+    {
+        string? At(RegistryKey hive) { try { using var k = hive.OpenSubKey(UninstallKey); return (k?.GetValue("InstallLocation") as string)?.Trim() is { Length: > 3 } d ? d : null; } catch (Exception) { return null; } }
+        using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        return Kvn.Swap.SetupFolder.Look(dir, At(hklm), At(Registry.CurrentUser)) == Kvn.Swap.SetupFolder.Holds.PortableCopy;
     }
 
     static int DoUninstall(string[] args)
@@ -64,12 +71,17 @@ static class Program
         {
             foreach (var p in Process.GetProcessesByName("ZapretKVN")) { try { if (p.Id == Environment.ProcessId) continue; var path = p.MainModule?.FileName; if (path is null || path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(true); p.WaitForExit(5000); } } catch { } }
             Thread.Sleep(600);
-            foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory })
+            // a portable copy beside an installed one: the shortcuts, the entry in «Приложения» and the settings in %APPDATA% are the installed copy's
+            bool portable = IsPortable(dir);
+            if (!portable) foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory })
                 try { var lnk = Path.Combine(Environment.GetFolderPath(folder), "Zapret KVN.lnk"); if (File.Exists(lnk)) File.Delete(lnk); } catch { }
-            try { Kvn.Services.Autostart.Disable(); } catch { }   // the app's own sign-in task
+            try { if (!portable || Kvn.Services.Autostart.RegisteredCommand()?.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) == true) Kvn.Services.Autostart.Disable(); } catch { }   // the app's own sign-in task
+            if (!portable)
+            {
             try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch { }   // the Run entry of the 0.9.x installer
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
             try { using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); hklm.DeleteSubKeyTree(UninstallKey, false); } catch { }
+            }
             var ledger = Kvn.Swap.OwnFiles.ReadLedger(dir).ToList();
             if (ledger.Count == 0)   // a copy without a ledger: the launcher and the files of app\ are the program's by construction, nothing else is touched
             {
@@ -81,7 +93,7 @@ static class Program
             Kvn.Swap.OwnFiles.DeleteFiles(dir, new[] { Kvn.Swap.AppSwap.LauncherName + ".old", Kvn.Swap.AppSwap.LauncherName + ".new" });
             if (purge)
             {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(appData, "ZapretKVN-next"), appData);
+                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); if (!portable) Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(appData, "ZapretKVN-next"), appData);
                 Kvn.Swap.OwnFiles.DeleteTree(Path.Combine(dir, "data"), dir);   // a portable copy keeps its settings beside it
                 Kvn.Swap.OwnFiles.DeleteTree(Kvn.Swap.AppSwap.AppPath(dir), dir);   // and what the person made inside the program's folder (their own Zapret presets)
             }

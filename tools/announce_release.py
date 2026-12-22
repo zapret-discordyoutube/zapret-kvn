@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Announces a release of the new app in the Telegram channel through the bot on CT 202 (its admin socket, route /admin/zkvn_announce; one post per channel and version, a second call says «already-announced»).
-Usage: announce_release.py CHANNEL VERSION NOTES_FILE [--file INSTALLER.exe] [--file PORTABLE.zip] [--dry-run]     (dev: 0.9.0-dev41; stable: 0.9.1)
-Every --file (the installer, the portable zip) is copied to the bot (its own folder, SHA-256 checked) and the post goes as ONE message (one file) or ONE album (several, owner 2026-12-21 «добавь все файлы для пользователей»), the post as the caption of the last file (max 1024 characters, bot limit); a post that went out earlier gets the files it does not carry yet as a reply (status file-attached).
+Usage: announce_release.py CHANNEL VERSION NOTES_FILE [--file INSTALLER.exe] [--dry-run]     (dev: 0.9.0-dev41; stable: 0.9.1)
+Every --file (the installer; up to 1.0.5 a portable zip too) is copied to the bot (its own folder, SHA-256 checked) and the post goes as ONE message (one file) or ONE album (several, owner 2026-12-21 «добавь все файлы для пользователей»), the post as the caption of the last file (max 1024 characters, bot limit); a post that went out earlier gets the files it does not carry yet as a reply (status file-attached).
 Owner decision 2026-12-01: Dev builds are announced automatically, with the Russian notes and the links of the release pages."""
 import hashlib
 import json

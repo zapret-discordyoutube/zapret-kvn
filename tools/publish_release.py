@@ -4,7 +4,7 @@
 Run on CT 201 (the keys and tokens live there; none is ever printed).
   publish_release.py --channel dev|stable --tag v0.9.0-devN --dir <folder with the files> --notes <notes.md> [--hosts github,forgejo] [--dry-run]
 
-The folder holds what kvn-packtool and win10_pack.ps1 made: update-manifest.json, the pack, the installer, the portable zip, SHA256SUMS.txt.
+The folder holds what kvn-packtool and win10_pack.ps1 made: update-manifest.json, the pack, the installer, SHA256SUMS.txt.
 Order (a client must never see a pointer to files that are not there):
   1. sign the list, check sizes and hashes, build release-notes.md and the signed pointer;
   2. on every host: create a DRAFT release, upload every asset, check it, publish it (a Dev release is a PRE-release: `releases/latest`, which the Python app reads, skips it);
@@ -216,7 +216,7 @@ def main() -> int:
     notes_copy = folder / "release-notes.md"
     shutil.copyfile(args.notes, notes_copy)
     names = {"update-manifest.json", "update-manifest.json.sig", "release-notes.md", manifest["pack"]["name"]} | ({manifest["installer"]["name"]} if manifest.get("installer") else set())
-    names |= {p.name for p in folder.glob("ZapretKVN-*-portable-win-x64.zip")} | ({"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()})
+    names |= {"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()}
     print("light release (no installer): the files of the pack and the signed list only" if not manifest.get("installer") else "full release (with the installer)")
     hosts = [Host(n) for n in args.hosts.split(",")]
     issued = int(time.time())

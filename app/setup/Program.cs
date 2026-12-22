@@ -1,7 +1,8 @@
 // Zapret KVN installer (owner 2026-12-21: «нормальный установщик, как у полноценной программы»; docs/design/install-update-1.0.md): a wizard (welcome, folder, options, progress, done), for ALL users (Program Files, HKLM, the common Start menu),
 // laid over an existing copy FILE BY FILE (Kvn.Swap.PayloadInstall: same files stay, different ones are replaced, files the old version had and the new one does not go by name; nothing is ever deleted whole).
 // A per-user copy of 0.9.x (%LocalAppData%\Programs, HKCU) is moved: the new copy goes to Program Files and the old one is removed by its own list of files.
-// Silent mode (also what the app's own updater uses): ZapretKVN-Setup.exe /S [/DIR=C:\path] [/NODESKTOP] [/AUTOSTART] [/RUN]
+// A PORTABLE copy (owner 2026-12-22, instead of a separate zip): the same files plus a `data` folder beside the launcher; no registry, no shortcuts, no sign-in task, and the installed copy is not touched.
+// Silent mode (also what the app's own updater uses): ZapretKVN-Setup.exe /S [/DIR=C:\path] [/NODESKTOP] [/AUTOSTART] [/RUN] | /S /PORTABLE [/DIR=E:\Zapret KVN] [/RUN]
 // Render mode (pictures of every page for the owner): ZapretKVN-Setup.exe --shot <folder>
 using System.Diagnostics;
 using System.IO.Compression;
@@ -40,7 +41,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         int shot = Array.IndexOf(args, "--shot"); if (shot >= 0 && shot + 1 < args.Length) { InstallerForm.Shoot(args[shot + 1]); return 0; }
         string? existing = MachineDir(), legacy = LegacyUserDir();
-        string? dirArg = null; bool silent = false, run = false, desktopOff = false, autostartOn = false;
+        string? dirArg = null; bool silent = false, run = false, desktopOff = false, autostartOn = false, portable = false;
         foreach (var a in args)
         {
             if (a.Equals("/S", StringComparison.OrdinalIgnoreCase) || a.Equals("/SILENT", StringComparison.OrdinalIgnoreCase)) silent = true;
@@ -48,29 +49,46 @@ static class Program
             else if (a.Equals("/NODESKTOP", StringComparison.OrdinalIgnoreCase)) desktopOff = true;
             else if (a.Equals("/AUTOSTART", StringComparison.OrdinalIgnoreCase)) autostartOn = true;
             else if (a.Equals("/RUN", StringComparison.OrdinalIgnoreCase)) run = true;
+            else if (a.Equals("/PORTABLE", StringComparison.OrdinalIgnoreCase)) portable = true;
         }
         // the folder: what the command line says, else the copy installed for all users, else Program Files (a per-user 0.9.x copy is moved there)
-        var dir = dirArg ?? existing ?? DefaultDir; bool update = existing is not null || legacy is not null;
+        string beside = Path.GetDirectoryName(Environment.ProcessPath) ?? DefaultDir, portableDir = portable && dirArg is not null ? dirArg : OfferPortable(beside, existing, legacy);
+        portable |= existing is null && legacy is null && dirArg is null && !silent && SetupFolder.Look(beside) == SetupFolder.Holds.PortableCopy;   // started from inside a portable copy: offer to update that one
+        var dir = (portable ? null : dirArg) ?? existing ?? DefaultDir; bool update = existing is not null || legacy is not null;
         // an update keeps the person's choices: the desktop shortcut only if it is there, the autostart only if it is on (a fresh install offers both defaults)
         bool desktop = !desktopOff && (!update || File.Exists(CommonDesktopLink) || File.Exists(UserDesktopLink)), autostart = autostartOn || update && AutostartIsOn();
         if (silent)
         {
-            try { Install(dir, desktop, autostart, null); if (run) Start(dir); return 0; }
+            try { if (portable) InstallPortable(dir = portableDir.TrimEnd('\\'), null); else Install(dir, desktop, autostart, null); if (run) Start(dir); return 0; }
             catch (Exception e) { File.WriteAllText(Path.Combine(Path.GetTempPath(), "zapretkvn-setup-error.txt"), e.ToString()); return 1; }
         }
-        Application.Run(new InstallerForm(dir, desktop, autostart, update, legacy is not null && existing is null));
+        Application.Run(new InstallerForm(dir, portableDir, portable, desktop, autostart, update, legacy is not null && existing is null));
         return 0;
     }
 
     public static void Start(string dir) => Process.Start(new ProcessStartInfo(Path.Combine(dir, AppSwap.LauncherName)) { UseShellExecute = true, WorkingDirectory = dir });
 
-    /// A folder that is not empty and holds no Zapret KVN gets its own subfolder: the program never shares a folder with other files (its uninstaller removes only its own files, but the person should not have to sort them out).
-    public static string OwnFolder(string chosen)
+    /// Never a reason not to start: a folder that cannot be listed gives the plain default.
+    static string OfferPortable(string beside, string? existing, string? legacy)
     {
-        var d = chosen.Trim().TrimEnd('\\'); if (d.Length < 3) return d;
-        bool ours = File.Exists(Path.Combine(d, AppSwap.LauncherName)) || File.Exists(OwnFiles.LedgerPath(d));
-        bool empty = !Directory.Exists(d) || !Directory.EnumerateFileSystemEntries(d).Any();
-        return ours || empty || Path.GetFileName(d).Equals("Zapret KVN", StringComparison.OrdinalIgnoreCase) ? d : Path.Combine(d, "Zapret KVN");
+        try { return SetupFolder.OfferPortable(beside, existing, legacy); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Zapret KVN Portable"); }
+    }
+    static void CloseRunning(params string?[] folders)
+    {
+        foreach (var p in Process.GetProcessesByName("ZapretKVN"))
+        {
+            try { var path = p.MainModule?.FileName ?? ""; if (folders.Any(f => f is not null && path.StartsWith(f + "\\", StringComparison.OrdinalIgnoreCase))) { p.Kill(true); p.WaitForExit(5000); } } catch { }
+        }
+    }
+    static void CopyFiles(string dir, IProgress<(int Percent, string Text)>? progress) { using var res = Payload() ?? throw new InvalidOperationException("В установщике нет данных программы."); PayloadInstall.InstallPacked(dir, res, progress); }
+
+    /// The portable copy: its folder and nothing else. Only a program running from that folder is closed; an installed copy keeps running and keeps its registration, shortcuts and settings.
+    public static void InstallPortable(string dir, IProgress<(int Percent, string Text)>? progress)
+    {
+        SetupFolder.MakePortable(dir, MachineDir(), LegacyUserDir());
+        progress?.Report((2, "Закрытие программы…")); CloseRunning(dir);
+        CopyFiles(dir, progress); progress?.Report((100, "Готово"));
     }
 
     public static void Install(string dir, bool desktop, bool autostart, IProgress<(int Percent, string Text)>? progress)
@@ -78,12 +96,7 @@ static class Program
         progress?.Report((2, "Закрытие программы…"));
         string? legacy = LegacyUserDir(); bool legacyHere = legacy is not null && string.Equals(Path.GetFullPath(legacy).TrimEnd('\\'), Path.GetFullPath(dir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         if (legacyHere) legacy = null;   // the per-user copy is updated where it is (the app's own updater runs this installer with /DIR= its folder): only its HKCU entry goes, below
-        foreach (var p in Process.GetProcessesByName("ZapretKVN"))
-        {
-            try { var path = p.MainModule?.FileName ?? ""; if (path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) || legacy is not null && path.StartsWith(legacy + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(true); p.WaitForExit(5000); } } catch { }
-        }
-        using (var res = Payload() ?? throw new InvalidOperationException("В установщике нет данных программы."))
-            PayloadInstall.InstallPacked(dir, res, progress);
+        CloseRunning(dir, legacy); CopyFiles(dir, progress);
         progress?.Report((92, "Ярлыки и регистрация…"));
         var exe = Path.Combine(dir, AppSwap.LauncherName);
         if (legacy is not null) { progress?.Report((93, "Перенос прежней копии…")); AppSwap.RescueUserFiles(AppSwap.AppPath(legacy), AppSwap.AppPath(dir)); RemoveLegacy(legacy); }

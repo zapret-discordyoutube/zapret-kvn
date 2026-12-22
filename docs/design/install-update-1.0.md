@@ -36,6 +36,14 @@ A 0.9.x copy reaches 1.0.0 the old way (its own launcher swaps a full stage). Th
 - **A per-user copy of 0.9.x** (HKCU registration) is moved: the new copy goes to Program Files, then the old one is removed by its own ledger or, without one, by the files its signed list names, plus its launcher, its shortcuts and its HKCU entry. Autostart is the app's own scheduled task, which the app re-points at its new launcher on the next start.
 - Silent mode unchanged: `/S [/DIR=...] [/NODESKTOP] [/AUTOSTART] [/RUN]`.
 
+### Portable copy (owner 2026-12-22, instead of the separate zip)
+
+- Chosen on the first page (or `/S /PORTABLE [/DIR=...] [/RUN]`). It is the same set of files plus a `data\` folder beside the launcher; the app keeps its settings there as soon as that folder exists. No registry, no shortcuts, no sign-in task; an installed copy, running or not, is not touched. A portable copy made from the old zip is the same thing: the installer updates it in place, and it goes on updating itself by files.
+- The offered folder is beside the installer (`Zapret KVN` in its folder; never the root of a drive); an installer that lies inside a portable copy offers to update that copy.
+- **Refused** in the folder of an ordinary copy (registered in Windows, or a program without `data\`): a `data\` folder there would switch the installed program to empty settings. `data\` is made before the files, so an interrupted copying never looks like an ordinary copy. The rules are `Kvn.Swap.SetupFolder`.
+- Two copies on one computer: the sign-in task belongs to one of them. A copy leaves the task of another living copy alone at its start (`Autostart.IsAnotherCopy`); only the switch in its settings takes the task over. `--uninstall` of a portable copy keeps the installed one's shortcuts, registration, task and `%APPDATA%` settings.
+- The settings are encrypted for the Windows account, so subscriptions and servers do not travel to another computer; the folder page says so.
+
 ## Uninstall (`ZapretKVN.exe --uninstall`)
 
 Runs from a temporary copy. Closes the program, removes shortcuts (common and per-user), registration (HKLM and HKCU), the app's scheduled task, then the files of the ledger, the files of `update\`, and the directories that became empty. Anything else in the folder stays, and the closing message names the folder when something is left. «Delete settings too» empties `%APPDATA%\ZapretKVN-next` file by file.

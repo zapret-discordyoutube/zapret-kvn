@@ -137,7 +137,7 @@ All six Dev 1 conditions are met and proven on win10 with real data (details in 
 3. Real state: states come from the supervised processes, the traffic chart is fed by the clash API stream, peaks and the launch counter persist.
 4. Clean exit: the system proxy is restored first and synchronously, cores die with the app (job object, also when the app is killed), a crashed run is repaired at the next launch.
 5. Safe data: `state.dat` is DPAPI-encrypted, secrets are redacted in the journal and `logs\app.log`.
-6. Package: portable zip and installer built by `tools/win10_pack.ps1`, checked installed, updated and uninstalled by `tools/win10_install_e2e.ps1` (since 1.0, see `docs/design/install-update-1.0.md`); the core bundle is the minimal set (sing-box, Xray, Hysteria, Amnezia, wintun, rule-sets): no geo data and no naive, proven by the real-core tests.
+6. Package: the installer (it also makes the portable copy) built by `tools/win10_pack.ps1`, checked installed, updated and uninstalled by `tools/win10_install_e2e.ps1` (since 1.0, see `docs/design/install-update-1.0.md`); the core bundle is the minimal set (sing-box, Xray, Hysteria, Amnezia, wintun, rule-sets): no geo data and no naive, proven by the real-core tests.
 
 Design rules learned the hard way: library code that is started from the UI thread and awaited later must run on the thread pool (a blocked UI thread deadlocked the stop); real-core tests share ports and are one xUnit collection; the framework teardown crash on exit is avoided by ending the process after the cleanup; the guide for users is `docs/guides/first-steps.md`.
 

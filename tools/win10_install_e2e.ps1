@@ -90,7 +90,7 @@ try {
 
   # 8. the 0.9.x path to 1.0: the OLD launcher swaps a full stage of the new build (what a 0.9.57 app stages), the new app replaces the launcher, the NEW launcher confirms and removes app.prev file by file
   Check 'old per-user install again' ((Setup $setupOld @('/S', "/DIR=$legacy", '/NODESKTOP')) -eq 0)
-  Expand-Archive "$rel\$A\ZapretKVN-$A-portable-win-x64.zip" "$base\portableA" -Force
+  & "$PSScriptRoot\tools\win10_portable_copy.ps1" $A "$base\portableA"
   $verA = (Get-Item "$base\portableA\app\ZapretKVN.exe").VersionInfo.FileVersion
   Copy-Item "$base\portableA\app" "$legacy\update\stage" -Recurse
   [IO.File]::WriteAllText("$legacy\update\stage.complete", $verA); [IO.File]::WriteAllText("$legacy\update\journal.json", "{""phase"":""staged"",""version"":""$verA"",""attempts"":0,""bad_version"":"""",""apply_at"":""""}")
@@ -103,6 +103,28 @@ try {
   Check 'ledger written for the copy that came from 0.9.x' ((Ledger $legacy).Count -gt 100)
   KillApp; Start-Process "$legacy\ZapretKVN.exe" -ArgumentList '--uninstall', '--silent' -Wait; Start-Sleep 8
   Check 'that copy uninstalls fully' (-not (Test-Path "$legacy\app"))
+
+  # 9. the portable mode of the installer (since the release after 1.0.5; the ones before had a zip): one folder, nothing of an installed copy is touched, neither by the copying nor by the update and the removal
+  if (Test-Path "$rel\$A\ZapretKVN-$A-portable-win-x64.zip") { L "SKIP portable mode: $A is older than it (run again with -A = the build to be released)" }
+  else {
+    $stick = "$base\stick\Zapret KVN"
+    function Installed { $l = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu); "$((Get-ItemProperty $ukMachine -ErrorAction SilentlyContinue).InstallLocation) | $(Test-Path $startMenu) $($l.TargetPath) | $(((schtasks /Query /TN $task /XML 2>$null) -join '') -match [regex]::Escape("$pf\ZapretKVN.exe")) | $(@(Get-ChildItem $pf -Recurse -File -ErrorAction SilentlyContinue).Count) | $(Test-Path "$pf\data")" }
+    Check 'portable: an installed copy beside it' ((Setup $setupA @('/S', '/NODESKTOP', '/AUTOSTART')) -eq 0); $was = Installed
+    Check 'portable: made by the installer' ((Setup $setupA @('/S', '/PORTABLE', "/DIR=""$stick""")) -eq 0 -and (Test-Path "$stick\app\ZapretKVN.exe") -and (Test-Path "$stick\data\README.txt")) "$(@(Get-ChildItem $stick -Recurse -File -ErrorAction SilentlyContinue).Count) files"
+    Check 'portable: the installed copy is untouched' ((Installed) -eq $was) (Installed)
+    $code = Setup $setupA @('/S', '/PORTABLE', "/DIR=""$pf"""); Check 'portable: refused in the folder of the installed copy' ($code -eq 1 -and -not (Test-Path "$pf\data") -and (Installed) -eq $was) "exit $code"
+    Start-Process "$stick\ZapretKVN.exe"; Start-Sleep 20; Check 'portable: starts' (AppRunning $stick) (Ver $stick); KillApp
+    $own = @(Get-ChildItem "$stick\data" -Recurse -File | Where-Object Name -ne 'README.txt'); Check 'portable: keeps its settings beside itself' ($own.Count -gt 0) "$($own.Count) files: $(($own | Select-Object -First 6 -ExpandProperty Name) -join ', ')"
+    $mark = "$stick\data\e2e-marker.txt"; 'mine' | Set-Content $mark; $exeTime = (Get-Item "$stick\app\ZapretKVN.dll").LastWriteTimeUtc
+    Check 'portable: laid over itself, settings and equal files stay' ((Setup $setupA @('/S', '/PORTABLE', "/DIR=""$stick""")) -eq 0 -and (Test-Path $mark) -and (Get-Item "$stick\app\ZapretKVN.dll").LastWriteTimeUtc -eq $exeTime)
+    & dotnet run --project C:\Users\privacy\kvn-next\app\packtool -c Release -- stage $stick "$rel\$B" 2>&1 | ForEach-Object { L "stage: $_" }
+    Start-Process "$stick\ZapretKVN.exe" -ArgumentList '--apply-update'; Start-Sleep 20
+    Check 'portable: updates itself by files' ((AppRunning $stick) -and (Ver $stick) -eq (AsmOf $B) -and (Test-Path $mark)) "version $(Ver $stick)"; KillApp
+    Check 'portable: the installed copy is still untouched' ((Installed) -eq $was) (Installed)
+    Start-Process "$stick\ZapretKVN.exe" -ArgumentList '--uninstall', '--silent' -Wait; Start-Sleep 8
+    Check 'portable: its removal leaves the installed copy and the settings' (-not (Test-Path "$stick\app") -and (Test-Path $mark) -and (Installed) -eq $was) (Installed)
+    Start-Process "$pf\ZapretKVN.exe" -ArgumentList '--uninstall', '--silent' -Wait; Start-Sleep 8; Check 'portable: the installed copy uninstalls fully' (-not (Test-Path $pf) -and -not (Test-Path $ukMachine))
+  }
 } catch { $fails++; L ("FAILED: " + $_.Exception.Message + " at " + $_.InvocationInfo.PositionMessage) }
 L "failures: $fails"
 L "INSTALLE2EDONE"

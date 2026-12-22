@@ -4,7 +4,7 @@
 Run on CT 201 (the keys and the GitHub token live there; neither is ever printed).
   publish_dev_release.py --repo zapret-discordyoutube/zapret-kvn-next --tag v0.9.0-dev2 --dir <folder with the assets> --notes <notes.md> [--key-id kvn-2026a]
 
-The folder holds: update-manifest.json (made by kvn-packtool), the pack file named in it, the installer named in it, the portable zip, SHA256SUMS.txt.
+The folder holds: update-manifest.json (made by kvn-packtool), the pack file named in it, the installer named in it, SHA256SUMS.txt.
 The release is created as a DRAFT, every asset is uploaded and checked (name, size), and only then it is published, so a client never sees a half-uploaded release.
 It is always a pre-release and the tag must contain "-dev": a Dev build never goes into a stable channel.
 """
@@ -119,7 +119,7 @@ def main() -> int:
     digest = hashlib.sha256((folder / manifest["installer"]["name"]).read_bytes()).hexdigest()
     if digest != manifest["installer"]["sha256"]:
         raise SystemExit("refused: the installer does not match the hash in the list")
-    names |= {p.name for p in folder.glob("ZapretKVN-*-portable-win-x64.zip")} | {"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()}
+    names |= {"SHA256SUMS.txt"} & {p.name for p in folder.iterdir()}
 
     token = TOKEN_FILE.read_text().strip()
     target = fresh_commit(args.repo, args.tag, token)

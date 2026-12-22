@@ -10,7 +10,7 @@ foreach ($Ver in $Versions.Split(',')) {
   Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
   Remove-Item -Recurse -Force $base -ErrorAction SilentlyContinue; New-Item -ItemType Directory $base | Out-Null
   try {
-    Expand-Archive "$rel\$Ver\ZapretKVN-$Ver-portable-win-x64.zip" "$base\root" -Force
+    & "$PSScriptRoot\tools\win10_portable_copy.ps1" $Ver "$base\root"
     Remove-Item -Recurse -Force "$base\root\data" -ErrorAction SilentlyContinue; New-Item -ItemType Directory "$base\root\data" | Out-Null
     $env:KVN_DATA = "$base\root\data"; Start-Process "$base\root\ZapretKVN.exe"; Start-Sleep 30
     $p = Get-Process ZapretKVN | Where-Object { $_.Path -like "$base*" } | Select-Object -First 1

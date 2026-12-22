@@ -18,7 +18,7 @@ $rows = @{ $A = @(); $B = @() }
 try {
   Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force
   foreach ($v in $A, $B) {
-    Remove-Item "$base\$v" -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive "$rel\$v\ZapretKVN-$v-portable-win-x64.zip" "$base\$v" -Force
+    Remove-Item "$base\$v" -Recurse -Force -ErrorAction SilentlyContinue; & "$PSScriptRoot\tools\win10_portable_copy.ps1" $v "$base\$v"
     $f = Get-ChildItem "$base\$v" -Recurse -File; L ("{0}: {1} files, {2:N1} MB on disk" -f $v, $f.Count, (($f | Measure-Object Length -Sum).Sum / 1MB))
   }
   for ($i = 0; $i -le $Runs; $i++) {   # run 0 warms the disk cache and is not counted

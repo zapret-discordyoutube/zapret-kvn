@@ -527,6 +527,10 @@ public class AutostartTests
             var moved = new Autostart.Target(Path.Combine(Path.GetTempPath(), "moved", "ZapretKVN.exe"), "--tray", Path.Combine(Path.GetTempPath(), "moved"));
             Autostart.Repair(true, moved); Assert.Equal(moved.Executable, Autostart.RegisteredCommand(), ignoreCase: true);
             Autostart.Repair(false, moved); Assert.False(Autostart.IsRegistered());
+            // A portable copy beside an installed one: its start leaves the installed copy's task alone, whatever its own setting says; the switch in its settings takes the task over.
+            var installed = new Autostart.Target(Environment.ProcessPath!, "--tray", Path.GetDirectoryName(Environment.ProcessPath)!); Autostart.Enable(installed);
+            Autostart.Repair(false, moved); Autostart.Repair(true, moved); Autostart.Apply(false, moved); Assert.Equal(installed.Executable, Autostart.RegisteredCommand(), ignoreCase: true);
+            Autostart.Apply(true, moved); Assert.Equal(moved.Executable, Autostart.RegisteredCommand(), ignoreCase: true);
         }
         finally { Autostart.Disable(); }
     }
