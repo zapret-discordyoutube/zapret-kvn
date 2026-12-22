@@ -37,6 +37,8 @@ public class ErrorSignaturesTests
             Assert.Matches("^[A-Za-z0-9_.:/ -]{1,64}$", (string)o["source"]!); Assert.Matches(@"^[^\s/\\]{1,200}$", (string)o["type"]!); Assert.All((JsonArray)o["where"]!, f => Assert.Matches(@"^[^\s/\\]{1,200}$", (string)f!)); Assert.InRange(((string)o["text"]!).Length, 1, 512); Assert.InRange(((string)o["sample"]!).Length, 1, 1024);
             foreach (var key in new[] { "text", "sample" }) Assert.DoesNotContain((string)o[key]!, ch => char.IsControl(ch) && ch is not ('\n' or '\t'));
         }
+        var sources = Real().Select(l => Split(l).Source).Distinct().ToList(); Assert.Contains("окно", sources); Assert.Equal(sources.Count, records.Select(o => (string)o["source"]!).Distinct().Count());   // «окно» and «пинг» both arrived as ____ in the first live batch
+        foreach (var latin in new[] { "okno", "ping", "zapusk" }) Assert.Contains(records, o => (string)o["source"]! == latin);
         var longest = records.Max(o => System.Text.Encoding.UTF8.GetByteCount(Kvn.Services.Reports.PyJson.Dumps(o, false))); Assert.InRange((longest + 1) * ErrorSignatures.PerBatch, 1, 128 * 1024);   // the serializer of the real request
     }
 

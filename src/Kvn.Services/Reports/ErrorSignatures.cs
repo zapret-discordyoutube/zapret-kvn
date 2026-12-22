@@ -96,7 +96,9 @@ public static class ErrorSignatures
         using var ms = new MemoryStream(); using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.SmallestSize, leaveOpen: true)) gz.Write(Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false)));
         return ms.ToArray();
     }
-    public static string CleanSource(string source) { var s = Regex.Replace(source, "[^A-Za-z0-9_.:/ -]", "_").Trim(); s = s.Length <= 64 ? s : s[..64]; return s.Length == 0 ? "app" : s; }
+    const string Cyrillic = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"; static readonly string[] Latin = "a b v g d e e zh z i y k l m n o p r s t u f kh ts ch sh sch _ y _ e yu ya".Replace("_", "").Split(' ');
+    /// The journal names some sources in Russian («окно», «пинг», «запуск»): they go in Latin letters, otherwise every one of them would arrive as underscores.
+    public static string CleanSource(string source) { var s = Regex.Replace(string.Concat(source.Select(c => Cyrillic.IndexOf(char.ToLowerInvariant(c)) is >= 0 and var i ? Latin[i] : c.ToString())), "[^A-Za-z0-9_.:/ -]", "_").Trim(); s = s.Length <= 64 ? s : s[..64]; return s.Length == 0 ? "app" : s; }
     /// An exception's type or a frame: no spaces and no slashes, at most 200 signs.
     public static string CleanName(string name) { var s = Regex.Replace(Printable(name), @"[\s/\\]+", ""); return s.Length <= 200 ? s : s[..200]; }
     /// Control signs other than a new line and a tab are refused by the intake.
