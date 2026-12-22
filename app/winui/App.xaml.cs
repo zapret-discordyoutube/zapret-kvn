@@ -46,7 +46,7 @@ public partial class App : Application
     {
         var argv = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (!BecomePrimary(argv)) { System.Diagnostics.Process.GetCurrentProcess().Kill(); return; }   // the running copy has the word now. Environment.Exit on the window thread died inside CoreMessaging.dll (0xC0000602), so every second start was a crash in the Windows journal (12 PCs, 2026-12-22)
-        Kvn.Ui.UiQueue.InstallContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
+        Kvn.Core.WorkerPool.Widen(); Kvn.Ui.UiQueue.InstallContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
         Main = new MainWindow(); Main.Activate();
         if (_show is not null)
         {

@@ -70,8 +70,8 @@ public static class LanFirewall
     static ILookup<string, string> Fields(string text) =>
         text.Split('|').Select(p => p.Split('=', 2)).Where(p => p.Length == 2).ToLookup(p => p[0], p => p[1], StringComparer.OrdinalIgnoreCase);
 
-    /// Pure. The settings used to be applied at EVERY start (PowerShell over all rules, delete, four additions), and on the owner's PC each of five starts said «connected» only when that work ended, twice after 27 s (2026-12-22/23):
-    /// for that time no program opened a new connection through the line. Rules that are right already are left alone.
+    /// Pure. The settings used to be applied at EVERY start (PowerShell over all rules, delete, four additions). On the owner's PC that took 7 to 28 s and ended together with the connect in each of five starts (2026-12-22/23); on win10 the same work takes 1.4 s and
+    /// holds no connection, so it is one more thing that waited there, not the proven cause. Rules that are right already are left alone.
     public static RulesState Judge(IEnumerable<(string Id, string Text)> stored, IReadOnlyCollection<string> programs, bool udp)
     {
         var wanted = programs.SelectMany(p => (udp ? new[] { "6", "17" } : new[] { "6" }).Select(proto => (p.ToLowerInvariant(), proto))).ToHashSet(); var have = new HashSet<(string, string)>(); var blocks = new List<string>(); bool exact = true;

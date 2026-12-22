@@ -25,7 +25,7 @@ public sealed class UiWatchdog : IDisposable
         while (!_stop)
         {
             bool detailed = Tracing.Detailed; int interval = detailed ? 250 : 500, threshold = detailed ? 120 : 250;   // quiet mode reported only 0.7 s and more: the owner's «slight freeze» (2026-12-03) never reached the journal
-            answered.Reset(); long sent = Stopwatch.GetTimestamp();
+            WorkerPool.Ask(); answered.Reset(); long sent = Stopwatch.GetTimestamp();
             if (!_enqueue(() => answered.Set())) { Thread.Sleep(1000); continue; }   // the window is closing
             double enqueueMs = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; long waitFrom = Stopwatch.GetTimestamp(); int waitMs = Math.Max(0, threshold - (int)enqueueMs);   // a post that itself blocked past the threshold is a stall too
             if (answered.Wait(waitMs)) { baseline = Snapshot(); double ms = Stopwatch.GetElapsedTime(sent).TotalMilliseconds; lock (_gate) { _pings++; if (ms > _maxLatencyMs) _maxLatencyMs = ms; } Thread.Sleep(Math.Max(10, interval - (int)ms)); continue; }
