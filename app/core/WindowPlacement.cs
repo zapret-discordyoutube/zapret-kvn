@@ -6,7 +6,7 @@ public readonly record struct DesktopRect(int X, int Y, int W, int H) { public i
 /// Where the window opens again: the place and size it was left at, kept only where the person can still reach its title bar (a monitor that is gone, or a resolution that shrank, must not hide the window off screen).
 public static class WindowPlacement
 {
-    public const double NavMin = 190, NavMax = 420;
+    public const double NavMin = 170, NavMax = 420, NavDefault = 212, NavOldDefault = 248;
     public const int MinW = 760, MinH = 520, TitleStrip = 40, Reach = 120;
 
     /// The rectangle to open at, or null when nothing was saved. `workAreas` are the usable areas of the monitors (the taskbar excluded), the first is the main one.

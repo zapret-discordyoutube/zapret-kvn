@@ -149,7 +149,7 @@ public sealed partial class MainVM : Obs
             if (s is not { Leaving: true }) _post(() => TellSilence(s?.Server.Name));
         };
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } if (!a.Succeeded && !a.Cancelled) NoteAttemptFailed(); };
-        if (persist) { AppErrors.SetSink(e => { _reporter.OnAppError(e); NoteErrorException(e); }); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = _reporter.Flush(); }
+        if (persist) { AppErrors.SetSink(e => { _reporter.OnAppError(e); NoteErrorException(e); }); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = Task.Run(async () => { TellNativeCrashes(); await _reporter.Flush(); }); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
@@ -572,10 +572,11 @@ public sealed partial class MainVM : Obs
     bool MayMeasure(string id, string kind) => Book.Due(id, kind);
 
     /// Windows ends the session (shutdown, restart, sign-out): the process is ended without the exit path, so the system proxy goes back now, synchronously, and the settings are written.
-    public void OnWindowsSessionEnd() { try { _conn.ReleaseProxyForSessionEnd(); } catch (Exception) { } try { FlushSettings(); } catch (Exception) { } }
+    public void OnWindowsSessionEnd() { CloseGuard(StartGuard.Ended); try { _conn.ReleaseProxyForSessionEnd(); } catch (Exception) { } try { FlushSettings(); } catch (Exception) { } }
 
     public void Shutdown()
     {
+        CloseGuard(StartGuard.Ended);
         EndSession("exit"); try { _bookTimer?.Dispose(); Book.Save(); } catch (Exception) { }
         try { _errorTimer?.Dispose(); TakeErrors(); } catch (Exception) { }   // the open window of error signatures goes to disk; the next start sends it
         try { _watchCts?.Cancel(); } catch (ObjectDisposedException) { }

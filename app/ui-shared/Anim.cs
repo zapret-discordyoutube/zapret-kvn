@@ -12,6 +12,8 @@ public static class Anim
 #if !WPF
     static readonly ConcurrentDictionary<(object, string), Storyboard> Running = new();
     static volatile bool _visible = true;
+    /// A simple start (StartGuard): nothing moves, every animation is its last frame at once.
+    public static bool Off;
     /// The window can be seen or not (`AnimationPolicy`): while it cannot, every running animation is paused (a looping spinner in a window in the tray would still cost a frame at the screen rate) and animations started meanwhile begin paused. Focus plays no part.
     public static void SetVisible(bool visible) { _visible = visible; foreach (var sb in Running.Values) { if (visible) sb.Resume(); else sb.Pause(); } }
 #else
@@ -27,6 +29,7 @@ public static class Anim
         ((IAnimatable)o).BeginAnimation(dp, a);
 #else
         if (Running.TryRemove((o, prop), out var old)) old.Stop();
+        if (Off) { o.GetType().GetProperty(prop)?.SetValue(o, loop || reverse ? from : to); return; }
         var a = new DoubleAnimation { From = from, To = to, Duration = new Duration(TimeSpan.FromMilliseconds(ms)), BeginTime = TimeSpan.FromMilliseconds(delay), AutoReverse = reverse, EnableDependentAnimation = !(prop is "Opacity" or "Angle" or "ScaleX" or "ScaleY" or "X" or "Y") };   // opacity and transforms animate on the compositor, not the UI thread
         if (ease) a.EasingFunction = new CubicEase { EasingMode = reverse ? EasingMode.EaseInOut : EasingMode.EaseOut };
         if (loop) a.RepeatBehavior = RepeatBehavior.Forever;

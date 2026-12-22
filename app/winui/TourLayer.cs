@@ -1,3 +1,4 @@
+using Kvn.Ui;
 using Kvn.Core;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -90,13 +91,12 @@ public sealed class TourLayer
         _tween?.Stop(); var from = _curLit; double fx = _curX, fy = _curY; bool known = !double.IsNaN(fx); _curLit = lit; _curX = x; _curY = y;
         if (!known) { Apply(lit, x, y); return; }
         var start = Environment.TickCount64; const int ms = 380;
-        _tween = _card.DispatcherQueue.CreateTimer(); _tween.Interval = TimeSpan.FromMilliseconds(15);
-        _tween.Tick += (timer, _) =>
+        _tween = _card.DispatcherQueue.Timer(TimeSpan.FromMilliseconds(15), true, timer =>
         {
             double p = Math.Min(1, (Environment.TickCount64 - start) / (double)ms), e = 1 - Math.Pow(1 - p, 3);
             Rect? now = lit; if (from is { } f && lit is { } t) now = new Rect(f.X + (t.X - f.X) * e, f.Y + (t.Y - f.Y) * e, f.Width + (t.Width - f.Width) * e, f.Height + (t.Height - f.Height) * e);
             Apply(now, fx + (x - fx) * e, fy + (y - fy) * e); if (p >= 1) timer.Stop();
-        };
+        });
         _tween.Start();
     }
 }

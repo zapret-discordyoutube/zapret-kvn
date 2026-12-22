@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 namespace Kvn.Ui.Controls;
 
-/// The icon of a program by its file (the «Программы» page and the dashboard block, owner 2026-12-07: «nice app icons»). The shell's own picture of the exe is taken once, saved as a small file in
+/// The icon of a program by its file (the «Программы» page and the dashboard block, owner 2026-12-07: «nice app icons»). The icon of the exe is read once, saved as a small file in
 /// `%APPDATA%\ZapretKVN-next\icons` and reused, so the saved history keeps its icons after the program is gone and a row never waits for the disk twice. Until it is there, and for a program whose
 /// file is unknown or has no icon, a rounded tile with the first letter of its name, in a colour of its own, stands in.
 public sealed class ProgramIcon : Grid
@@ -60,20 +60,15 @@ public sealed class ProgramIcon : Grid
 
     void Show(ImageSource? source) { _image.Source = source; _tile.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed; }
 
-    /// The cached picture of this file, taken from the shell the first time (off the window thread for the disk work). Null: the file is gone or has no picture.
+    /// The cached picture of this file, read from the program file the first time (off the window thread). Null: the file is gone or has no picture.
     static async Task<string?> Extract(string path)
     {
         var name = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..20] + ".png";
         var cached = System.IO.Path.Combine(Dir, name);
         if (File.Exists(cached) && new FileInfo(cached).Length > 0) return cached;
         if (!File.Exists(path)) return null;
-        var storage = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-        using var thumb = await storage.GetThumbnailAsync(Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 64, Windows.Storage.FileProperties.ThumbnailOptions.UseCurrentScale);
-        if (thumb is null || thumb.Size == 0) return null;
-        Directory.CreateDirectory(Dir);
-        var tmp = cached + ".tmp";
-        using (var input = thumb.AsStreamForRead()) using (var output = File.Create(tmp)) await input.CopyToAsync(output);
-        File.Move(tmp, cached, true); return cached;
+        var png = await Task.Run(() => Kvn.Core.ExeIcon.Png(path)); if (png is null) return null;   // read from the file itself, never through the shell (ExeIcon says why)
+        Directory.CreateDirectory(Dir); var tmp = cached + ".tmp"; await File.WriteAllBytesAsync(tmp, png); File.Move(tmp, cached, true); return cached;
     }
 }
 #endif

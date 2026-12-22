@@ -38,9 +38,9 @@ public static class PageCache
             while (todo.Count > 0 && Built.ContainsKey(todo.Peek())) todo.Dequeue();
             if (todo.Count == 0) return; var key = todo.Dequeue();
             try { var page = Get(key, vm, warm: true); host(key)?.Prepare(page); } catch (Exception e) { Kvn.Domain.Tracing.Write("WARN", "окно", $"страница «{key}» заранее не построилась: {e.GetType().Name}"); }
-            queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Next);
+            queue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Next);
         }
-        queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Next);
+        queue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Next);
     }
 }
 #endif

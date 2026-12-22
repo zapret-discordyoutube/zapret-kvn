@@ -73,11 +73,11 @@ public sealed class CodeView : Grid
         _popup.Child = _list; _list.ItemTemplate = null; _list.DoubleTapped += (_, _) => AcceptCompletion();
         foreach (var r in new[] { _lineHighlight, _bracketA, _bracketB, _caret }) { r.IsHitTestVisible = false; _overlay.Children.Add(r); }
         var dq = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-        _blink = dq.CreateTimer(); _blink.Interval = TimeSpan.FromMilliseconds(530); _blink.Tick += (_, _) => { if (FocusState != FocusState.Unfocused) _caret.Opacity = _caret.Opacity > 0.5 ? 0 : 1; };
-        _diagTimer = dq.CreateTimer(); _diagTimer.Interval = TimeSpan.FromMilliseconds(350); _diagTimer.IsRepeating = false; _diagTimer.Tick += (_, _) => { _diagnostics = _language.Diagnose(Model.Buffer); Render(); };
-        _miniTimer = dq.CreateTimer(); _miniTimer.Interval = TimeSpan.FromMilliseconds(250); _miniTimer.IsRepeating = false; _miniTimer.Tick += (_, _) => BuildMinimap();
+        _blink = dq.Timer(TimeSpan.FromMilliseconds(530), true, _ => { if (FocusState != FocusState.Unfocused) _caret.Opacity = _caret.Opacity > 0.5 ? 0 : 1; });
+        _diagTimer = dq.Timer(TimeSpan.FromMilliseconds(350), false, _ => { _diagnostics = _language.Diagnose(Model.Buffer); Render(); });
+        _miniTimer = dq.Timer(TimeSpan.FromMilliseconds(250), false, _ => BuildMinimap());
         _miniHost.PointerPressed += OnMiniPressed; _miniHost.PointerMoved += OnMiniMoved; _miniHost.PointerReleased += (_, e) => { _miniDragging = false; _miniHost.ReleasePointerCapture(e.Pointer); };
-        _completeTimer = dq.CreateTimer(); _completeTimer.Interval = TimeSpan.FromMilliseconds(120); _completeTimer.IsRepeating = false; _completeTimer.Tick += (_, _) => ShowCompletion(explicitRequest: false);
+        _completeTimer = dq.Timer(TimeSpan.FromMilliseconds(120), false, _ => ShowCompletion(explicitRequest: false));
         _vbar.Scroll += (_, e) => { _top = e.NewValue; Render(); }; _hbar.Scroll += (_, e) => { _left = e.NewValue; Render(); };
         Loaded += (_, _) => { MeasureChar(); ApplyTheme(); Layout(); _blink.Start(); }; Unloaded += (_, _) => _blink.Stop(); ActualThemeChanged += (_, _) => { ApplyTheme(); Render(); _miniTimer.Stop(); _miniTimer.Start(); }; SizeChanged += (_, _) => Layout();
         GotFocus += (_, _) => { _caret.Opacity = 1; _blink.Start(); }; LostFocus += (_, _) => { if (!_findBar.IsPresent() && !_popup.IsPresent()) _caret.Opacity = 0; };

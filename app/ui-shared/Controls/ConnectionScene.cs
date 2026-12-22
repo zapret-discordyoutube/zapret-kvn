@@ -91,10 +91,10 @@ public sealed class ConnectionScene : UserControl
         for (int i = 0; i < BtnTicks; i++) { _btn[i] = new Line { StrokeThickness = i % 5 == 0 ? 1.8 : 1.2, Stroke = _muted }; _hub.Children.Add(_btn[i]); }
         foreach (var p in new[] { _iconArc, _iconLine }) { p.StrokeStartLineCap = p.StrokeEndLineCap = PenLineCap.Round; p.Stroke = _ink; _icon.Children.Add(p); } _hub.Children.Add(_icon);
         _focus.StrokeThickness = 2; _focus.StrokeDashArray = new DoubleCollection { 1, 2 }; _focus.Stroke = _ink; _focus.Visibility = Visibility.Collapsed; _hub.Children.Add(_focus);
-        SizeChanged += (_, e) => Layout(e.NewSize.Width);
-        Loaded += (_, _) => { _loaded = true; Recolor(); Layout(ActualWidth); Kick(); ApplyIdle(); };
-        Unloaded += (_, _) => { _loaded = false; Stop(); ApplyIdle(); };
-        ActualThemeChanged += (_, _) => { Recolor(); ResetCaches(); Kick(); };
+        SizeChanged += (_, e) => Safely(() => Layout(e.NewSize.Width));
+        Loaded += (_, _) => { _loaded = true; Safely(() => { Recolor(); Layout(ActualWidth); Kick(); ApplyIdle(); }); };
+        Unloaded += (_, _) => { _loaded = false; Safely(() => { Stop(); ApplyIdle(); }); };
+        ActualThemeChanged += (_, _) => Safely(() => { Recolor(); ResetCaches(); Kick(); });
         PointerMoved += OnMove; PointerPressed += OnDown; PointerReleased += OnUp; PointerExited += (_, _) => { _hover = false; _pressed = false; _inBand = false; _ptrX = -1; if (_tip >= 0) { _tip = -1; _tipId = ""; ToolTipService.SetToolTip(this, null); SetO(_beadRing, 0); } SetCursor(false); Kick(); };
         KeyDown += (_, e) => { if (e.Key is VirtualKey.Enter or VirtualKey.Space) { _vm?.ConnectCmd.Execute(null); e.Handled = true; } };
         GotFocus += (_, _) => { _focus.Visibility = FocusState == FocusState.Keyboard ? Visibility.Visible : Visibility.Collapsed; };
@@ -103,14 +103,14 @@ public sealed class ConnectionScene : UserControl
 
     public void Attach(MainVM vm)
     {
-        _vm = vm; vm.WindowVisibleChanged += () => { if (vm.WindowVisible) Kick(); else Stop(); ApplyIdle(); }; if (!vm.WindowVisible) Stop();
-        vm.FlowsChanged += () => { _flows = vm.Flows; var alive = new HashSet<string>(_flows.Select(f => f.Id)); foreach (var k in _beadS.Keys.Where(k => !alive.Contains(k)).ToList()) _beadS.Remove(k); Kick(); }; _flows = vm.Flows;
+        _vm = vm; vm.WindowVisibleChanged += () => Safely(() => { if (vm.WindowVisible) Kick(); else Stop(); ApplyIdle(); }); if (!vm.WindowVisible) Stop();
+        vm.FlowsChanged += () => Safely(() => { _flows = vm.Flows; var alive = new HashSet<string>(_flows.Select(f => f.Id)); foreach (var k in _beadS.Keys.Where(k => !alive.Contains(k)).ToList()) _beadS.Remove(k); Kick(); }); _flows = vm.Flows;
         vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор"));
-        vm.PropertyChanged += (_, e) =>
+        vm.PropertyChanged += (_, e) => Safely(() =>
         {
             if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
             if (e.PropertyName is nameof(MainVM.DownValue) or nameof(MainVM.UpValue) && !_running && _state == "on") Kick();
-        };
+        });
         SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; Kick();
     }
     void SetServer(string name) => _capR.Text = string.IsNullOrWhiteSpace(name) ? "СЕРВЕР НЕ ВЫБРАН" : name.ToUpperInvariant();
@@ -191,6 +191,7 @@ public sealed class ConnectionScene : UserControl
     /// The centre the three canvases turn about (the middle of the button) and the perspective of the outer one; set again whenever the width changes.
     void CenterHub(double cx)
     {
+        if (Simple) return;
         var centre = new Vector3((float)cx, (float)BtnY, 0);
         ElementCompositionPreview.GetElementVisual(_hubRock).CenterPoint = centre; ElementCompositionPreview.GetElementVisual(_hub).CenterPoint = centre;
         var persp = Matrix4x4.Identity; persp.M34 = -1f / 220f;
@@ -198,6 +199,7 @@ public sealed class ConnectionScene : UserControl
     }
     void ApplyIdle()
     {
+        if (Simple) return;
         bool want = ShotPhase is not null ? _loaded : AnimationPolicy.IdleLoops(Visible, _loaded, SystemAnimations, _state is "connecting" or "stopping", GpuInfo.Hardware || ShotRun);
         if (want == _idleOn) return; _idleOn = want; if (want) StartIdle(); else StopIdle();
     }
@@ -217,10 +219,11 @@ public sealed class ConnectionScene : UserControl
     void RunIdleTimer()
     {
         if (DispatcherQueue is null) return;
-        if (_idleTimer is null) { _idleTimer = DispatcherQueue.CreateTimer(); _idleTimer.Interval = TimeSpan.FromSeconds(AnimationPolicy.IdleStepSeconds); _idleTimer.IsRepeating = true; _idleTimer.Tick += (_, _) => IdleStep(); }
+        if (_idleTimer is null) { _idleTimer = DispatcherQueue.Timer(TimeSpan.FromSeconds(AnimationPolicy.IdleStepSeconds), true, _ => IdleStep()); }
         if (!_idleTimer.IsRunning) { _idleLast = _clock.Elapsed.TotalSeconds; _idleTimer.Start(); }
     }
-    void IdleStep()
+    void IdleStep() => Safely(IdleStepCore);
+    void IdleStepCore()
     {
         double now = _clock.Elapsed.TotalSeconds; _idleAmount = AnimationPolicy.IdleFade(_idleAmount, _idleTarget, now - _idleLast); _idleLast = now;
         IdlePose(AnimationPolicy.IdlePhase(now), _idleAmount);
@@ -237,26 +240,43 @@ public sealed class ConnectionScene : UserControl
     // ---- the drive ----
     /// The window can be seen. When it cannot (hidden in the tray, minimized) no frame is scheduled at all; the window tells the view-model, which tells this control (`AnimationPolicy`).
     bool Visible => _vm is null || _vm.WindowVisible;
-    void Kick() { if (_timerMode) { StopTimer(); _running = false; } if (_loaded && !_running && Visible) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
+    /// An error while drawing never reaches the program: the first ones put the picture into the simple mode (one plain frame a second), the fifth stops it and takes its texts away, so no old state stays on the screen. The button works all the time.
+    int _errors; const int MostErrors = 5; bool _broken; bool Simple => Anim.Off || _errors > 0;
+    void Safely(Action draw)
+    {
+        if (_broken) return;
+        try { draw(); }
+        catch (Exception e)
+        {
+            _errors++; _broken = _errors >= MostErrors; Kvn.Services.Reports.AppErrors.NoteCrash(e);
+            Kvn.Domain.Tracing.Write("ERROR", "окно", $"ошибка картинки подключения ({_errors}), {(_broken ? "картинка остановлена" : "дальше простая")}: {e.GetType().Name} " + string.Join(" < ", Kvn.Services.Reports.AppErrors.FramesOf(e).Take(4)));
+            try { Stop(); _idleTimer?.Stop(); if (_broken) foreach (var t in new UIElement[] { _stateText, _num, _unit, _up }) t.Visibility = Visibility.Collapsed; else Kick(); } catch (Exception) { }
+        }
+    }
+    /// A simple start: one frame a second from a timer, never the compositor's frame callback.
+    const double SimpleInterval = 1;
+    void Kick() { if (_broken) return; if (Simple) { if (_loaded && !_running && Visible) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; ToTimer(SimpleInterval); } return; } if (_timerMode) { StopTimer(); _running = false; } if (_loaded && !_running && Visible) { _running = true; _lastS = _clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += OnFrame; } }
     void StopTimer() { _calmTimer?.Stop(); _timerMode = false; }
     void Stop() { if (_running) { CompositionTarget.Rendering -= OnFrame; _running = false; } StopTimer(); }
     void ToTimer(double interval)
     {
         if (!_running || _timerMode || DispatcherQueue is null) return;
-        CompositionTarget.Rendering -= OnFrame; _calmTimer ??= CreateCalmTimer(); _calmTimer.Interval = TimeSpan.FromSeconds(interval); _timerMode = true; _calmTimer.Start();
+        if (!Simple) CompositionTarget.Rendering -= OnFrame; _calmTimer ??= CreateCalmTimer(); _calmTimer.Interval = TimeSpan.FromSeconds(interval); _timerMode = true; _calmTimer.Start();
     }
-    Microsoft.UI.Dispatching.DispatcherQueueTimer CreateCalmTimer() { var t = DispatcherQueue.CreateTimer(); t.IsRepeating = true; t.Tick += (_, _) => OnCalmTick(); return t; }
+    Microsoft.UI.Dispatching.DispatcherQueueTimer CreateCalmTimer() => DispatcherQueue.Timer(TimeSpan.FromSeconds(1), true, _ => OnCalmTick());
     bool IsLively(double now) => _level > LiveLevel || _pressed || _hover || _inBand || _hoverAmp > 0.15 || _ripples.Count > 0 || _state is "connecting" or "stopping" || now - _burstAt < BurstS + 0.1;
     double CalmInterval() => AnimationPolicy.Interval(AnimationPolicy.Drive.Calm, GpuInfo.Hardware);
-    void OnCalmTick()
+    void OnCalmTick() => Safely(CalmTick);
+    void CalmTick()
     {
         if (!_timerMode) return;
         double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now); long ft0 = Stopwatch.GetTimestamp(); Frame(false); long ft = Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
-        if (!_running) return;
+        if (!_running || Simple) return;
         if (lively || _state != "on") { StopTimer(); CompositionTarget.Rendering += OnFrame; _lastS = now; }
         else { double want = CalmInterval(); if (Math.Abs(_calmTimer!.Interval.TotalSeconds - want) > 0.001) _calmTimer.Interval = TimeSpan.FromSeconds(want); }
     }
-    void OnFrame(object? s, object e)
+    void OnFrame(object? s, object e) => Safely(NextFrame);
+    void NextFrame()
     {
         double now = _clock.Elapsed.TotalSeconds; bool lively = IsLively(now); double interval = lively || _state != "on" ? AnimationPolicy.Interval(AnimationPolicy.Drive.Lively, GpuInfo.Hardware) : CalmInterval();
         if (now - _lastDraw < interval - 0.002) return; _lastDraw = now; long ft0 = Stopwatch.GetTimestamp(); Frame(false); long ft = Stopwatch.GetTimestamp() - ft0; lock (StatsGate) { _frameTicks += ft; if (ft > _worstTicks) _worstTicks = ft; if (lively) _livelyFrames++; }
