@@ -18,7 +18,7 @@ public class DnsProbeTests
         var template = (JsonObject)JsonNode.Parse(RealData.Text("template.json"))!; edit(template);
         var plan = RuntimePlanner.PlanProxy(SingboxContracts.Parse("default.json", template.ToJsonString()), Vless(), new SystemPlanEnvironment(bundle, work), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-        await session.StartAsync(plan, cts.Token); Assert.True(session.ClashApiPort > 0, "the plan has the core's control API");
+        await session.StartAsync(plan, cts.Token); Assert.True(session.ClashApiPort > 0, "the plan has the core's control API"); await RealLine.AnswersAsync(session, cts.Token);   // a site request alone, by name through the exit: it answers with the DNS of the server dead too
         bool before = ConnectionSession.ProbeDns; ConnectionSession.ProbeDns = probeDns;
         try { await session.ProbeAsync(timeout: TimeSpan.FromSeconds(15), ct: cts.Token); return null; }
         catch (SessionException e) { return e.Message; }

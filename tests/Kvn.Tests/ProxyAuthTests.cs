@@ -32,7 +32,7 @@ public class ProxyAuthTests
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-auth-" + Guid.NewGuid().ToString("N")[..8]);
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json")); const string user = "zapret", pass = "s3cret-pass-1";
         var plan = RuntimePlanner.PlanProxy(doc, RealVless(), new SystemPlanEnvironment(bundle, work) { LocalProxyAuth = (user, pass) }, "default.json");
-        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         try
         {
             Assert.NotEqual(session.HttpPort, session.InternalHttpPort); Assert.NotEqual(session.SocksPort, session.InternalSocksPort);
@@ -71,7 +71,7 @@ public class ProxyAuthTests
         {
             var work = Path.Combine(Path.GetTempPath(), "kvn-authudp-" + Guid.NewGuid().ToString("N")[..8]);
             var plan = RuntimePlanner.PlanProxy(doc, RealVless(), new SystemPlanEnvironment(bundle, work) { LocalProxyAuth = (user, pass), LocalProxyBlocksUdp = blocked }, "default.json");
-            await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+            await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
             try { results[blocked] = await UdpDnsAnswersAsync(session.SocksPort, user, pass, cts.Token); } finally { await session.StopAsync(); }
             await Task.Delay(1500);
         }

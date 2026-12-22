@@ -39,7 +39,7 @@ public class PhoneShareTests
         // The person's own ports have a password with UDP refused: the phones' port must not inherit that.
         var env = new SystemPlanEnvironment(bundle, work) { PhoneLogins = PhoneShare.CoreLogins(new[] { phone }, spare, 5), LocalProxyAuth = ("zapret", "own-pass-1"), LocalProxyBlocksUdp = true };
         var plan = RuntimePlanner.PlanProxy(doc, RealVless(), env, "default.json"); int port = plan["phones_port"]!.GetValue<int>();
-        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         try
         {
             Assert.Null(await Socks5Probe.HttpsAsync(port, phone.User, phone.Password, "www.google.com", "/generate_204", TimeSpan.FromSeconds(15), cts.Token));   // the paired phone reaches the internet through the tunnel
@@ -62,7 +62,7 @@ public class PhoneShareTests
         var phone = PhoneShare.NewLogin("Телефон 1", DateTimeOffset.UtcNow);
         var plan = RuntimePlanner.PlanProxy(doc, RealVless(), new SystemPlanEnvironment(bundle, work) { PhoneLogins = new[] { (phone.User, phone.Password) } }, "default.json"); int port = plan["phones_port"]!.GetValue<int>();
         var core = Path.Combine(RealCoreFactAttribute.CoreDir, "sing-box.exe"); Assert.Equal("", LanFirewall.Apply(true, new[] { core }, udp: true));
-        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 120)); await session.StartAsync(plan, cts.Token);
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds + 120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         try
         {
             var address = LanFirewall.LanAddresses().First();
@@ -194,7 +194,7 @@ public class ZeroDownTests
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
         var node = PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "zd-vless");
         var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
-        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         var silent = new List<System.Net.Sockets.TcpClient>();
         var hole = (await System.Net.Dns.GetHostAddressesAsync("blackhole.webpagetest.org")).First(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).GetAddressBytes();
         try

@@ -32,7 +32,7 @@ public class ShareVpnTests
         var plan = RuntimePlanner.PlanProxy(doc, RealVless(), new SystemPlanEnvironment(bundle, work) { DeviceLogin = (login.User, login.Password), PhoneLogins = new[] { (phone.User, phone.Password) } }, "default.json");
         int port = plan["devices_port"]!.GetValue<int>(); Assert.NotEqual(port, plan["phones_port"]!.GetValue<int>());
         var inbound = plan["singbox_config"]!["inbounds"]!.AsArray().OfType<JsonObject>().Single(i => i["tag"]!.ToString() == SingboxContracts.DevicesInboundTag); Assert.Equal("mixed", inbound["type"]!.ToString()); Assert.Equal("0.0.0.0", inbound["listen"]!.ToString());
-        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         try
         {
             var good = new NetworkCredential(login.User, login.Password);
@@ -55,7 +55,7 @@ public class ShareVpnTests
             var closed = Plan(tun, false, Work()); Assert.All(new[] { "socks-in", "http-in" }, t => Assert.Equal("127.0.0.1", Listen(closed, t))); Assert.Equal("0.0.0.0", Listen(closed, SingboxContracts.DevicesInboundTag)); Assert.False(Guarded(closed));
             var opened = Plan(tun, true, Work()); Assert.All(new[] { "socks-in", "http-in" }, t => Assert.Equal("0.0.0.0", Listen(opened, t))); Assert.True(Guarded(opened));
         }
-        var work = Work(); var plan = Plan(false, true, work); await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        var work = Work(); var plan = Plan(false, true, work); await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         try { Assert.Equal(204, await ThroughAsync("http", plan["http_port"]!.GetValue<int>(), null, cts.Token)); Assert.Equal(204, await ThroughAsync("socks5", plan["socks_port"]!.GetValue<int>(), null, cts.Token)); }   // the guard lets this PC and private addresses through
         finally { await session.StopAsync(); }
     }
