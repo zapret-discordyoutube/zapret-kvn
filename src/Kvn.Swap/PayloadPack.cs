@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 namespace Kvn.Swap;
 
 /// The installer's payload (owner 2026-12-21: «размер пакета жирный», «сделай сжатие»): the same form as the update pack — every file compressed alone with Brotli at its smallest setting, one after another —
@@ -13,7 +14,7 @@ public static class PayloadPack
 {
     static readonly byte[] Magic = "KVNP1\n"u8.ToArray();
     public sealed record Entry(string Path, long Size, string Sha256, long ZSize);
-    sealed record HeaderDoc(int Schema, long Bytes, List<Entry> Files);
+    internal sealed record HeaderDoc(int Schema, long Bytes, List<Entry> Files);
     const string LevelTag = "3";   // ((int)CompressionLevel.SmallestSize): the cache key PackBuilder uses
 
     public static string CacheDirectory => Environment.GetEnvironmentVariable("KVN_PACK_CACHE") is { Length: > 0 } d ? d : Path.Combine(Path.GetTempPath(), "kvn-pack-cache");
@@ -38,7 +39,7 @@ public static class PayloadPack
             }
             done[i] = (new Entry(rels[i], size, sha, new FileInfo(blob).Length), blob);
         });
-        var head = JsonSerializer.SerializeToUtf8Bytes(new HeaderDoc(1, done.Sum(d => d.E.Size), done.Select(d => d.E).ToList()));
+        var head = JsonSerializer.SerializeToUtf8Bytes(new HeaderDoc(1, done.Sum(d => d.E.Size), done.Select(d => d.E).ToList()), PayloadJson.Default.HeaderDoc);
         output.Write(Magic); Span<byte> len = stackalloc byte[8]; BinaryPrimitives.WriteInt64LittleEndian(len, head.Length); output.Write(len); output.Write(head);
         foreach (var (_, blob) in done) using (var b = File.OpenRead(blob)) b.CopyTo(output);
         return (done.Length, done.Sum(d => d.E.Size), compressed);
@@ -49,7 +50,7 @@ public static class PayloadPack
         var magic = new byte[Magic.Length]; packed.ReadExactly(magic); if (!magic.AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("not a Zapret KVN payload");
         var len = new byte[8]; packed.ReadExactly(len); long n = BinaryPrimitives.ReadInt64LittleEndian(len); if (n is <= 0 or > 64 * 1024 * 1024) throw new InvalidDataException("the payload list is damaged");
         var head = new byte[n]; packed.ReadExactly(head);
-        return JsonSerializer.Deserialize<HeaderDoc>(head) ?? throw new InvalidDataException("the payload list is unreadable");
+        return JsonSerializer.Deserialize(head, PayloadJson.Default.HeaderDoc) ?? throw new InvalidDataException("the payload list is unreadable");
     }
 
     /// The list and total, and the files after it (each streamed once, in order, and checked against its SHA-256).
@@ -82,3 +83,7 @@ public static class PayloadPack
         public override void Flush() { } public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException(); public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b, int o, int c) => throw new NotSupportedException();
     }
 }
+
+/// The list is read and written by generated code: the installer is trimmed and the launcher is native, where reflection over these records would find nothing.
+[JsonSerializable(typeof(PayloadPack.HeaderDoc))]
+sealed partial class PayloadJson : JsonSerializerContext;

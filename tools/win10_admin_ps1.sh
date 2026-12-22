@@ -1,14 +1,15 @@
 #!/bin/sh
 # Run a PowerShell script ELEVATED on win10 (scheduled task, highest rights) and show its log when a marker line appears in it.
 # Usage: tools/win10_admin_ps1.sh tools/win10_app_lifecycle.ps1 'C:\Users\privacy\kvn-run-log.txt' LIFECYCLEDONE [timeout_seconds]
+# KVN_PS_ARGS="-App C:\path\ZapretKVN.exe" goes to the script (a scheduled task sees no environment variables); KVN_WIN_DIR is the folder of sync_win10.sh.
 set -e
 cd "$(dirname "$0")/.."
-SCRIPT="$1"; LOG="$2"; MARK="$3"; LIMIT="${4:-300}"
+SCRIPT="$1"; LOG="$2"; MARK="$3"; LIMIT="${4:-300}"; W="${KVN_WIN_DIR:-kvn-next}"
 sh tools/sync_win10.sh
-scp -q "$SCRIPT" "win10:C:/Users/privacy/kvn-next/admin_run.ps1"
+scp -q "$SCRIPT" "win10:C:/Users/privacy/$W/admin_run.ps1"
 cat <<PS | /root/bin/winps.sh
 Remove-Item "$LOG" -ErrorAction SilentlyContinue
-schtasks /Create /TN KvnAdminRun /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-next\\admin_run.ps1" /SC ONCE /ST 00:00 /RL HIGHEST /IT /RU privacy /F | Out-Null
+schtasks /Create /TN KvnAdminRun /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\$W\\admin_run.ps1 $KVN_PS_ARGS" /SC ONCE /ST 00:00 /RL HIGHEST /IT /RU privacy /F | Out-Null
 schtasks /Run /TN KvnAdminRun | Out-Null
 PS
 i=0; step=5

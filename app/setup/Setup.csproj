@@ -14,6 +14,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The wizard carries its own .NET: trimmed, it is 15 MB instead of 47 (owner 2026-12-22). WinForms is not officially trimmable, so the pack is released only after tools/win10_install_e2e.ps1 and the wizard's pictures. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishTrimmed>true</PublishTrimmed>
+    <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="$(PayloadPack)" LogicalName="payload.kvnp" Condition="'$(PayloadPack)' != ''" />

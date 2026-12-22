@@ -1,7 +1,7 @@
 # Install, install over, update by files, the 0.9.x path to 1.0, autostart and uninstall of Windows 1.0 on REAL packages (owner 2026-12-21: «нормальный установщик», «нормальное обновление», «без удаления всей папки»).
 # Elevated in the desktop session: tools/win10_admin_ps1.sh tools/win10_install_e2e.ps1 'C:\Users\privacy\kvn-install-e2e.txt' INSTALLE2EDONE 1500
 # A and B: two packages of the new code (win10_pack.ps1 keeps them in C:\Users\privacy\kvn-releases\<version>); Old: the last 0.9.x package (per-user installer, whole-folder swap).
-param([string]$A = '1.0.2-dev1', [string]$B = '1.0.2-dev2', [string]$Old = '0.9.57')   # 1.0.2-dev1/dev2: the first installers with the packed payload (PayloadPack, 2026-12-21)
+param([string]$A = '1.0.2', [string]$B = '1.0.4-dev2', [string]$Old = '0.9.57')   # A = the version people have now, B = the build to be released (KVN_PS_ARGS="-A 1.0.3 -B 1.0.4"); installers before 1.0.2-dev1 have no packed payload
 $out = "C:\Users\privacy\kvn-install-e2e.txt"; "" | Set-Content $out
 $fails = 0
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
@@ -32,6 +32,8 @@ try {
   Check 'installed in Program Files' (Test-Path "$pf\app\ZapretKVN.exe") $pf
   Check 'registered for all users (HKLM)' ((Get-ItemProperty $ukMachine -ErrorAction SilentlyContinue).InstallLocation -eq $pf)
   Check 'common Start menu shortcut' (Test-Path $startMenu)
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu)   # read by Windows itself: the installer writes it through its own IShellLinkW calls
+  Check 'shortcut points at the launcher' ($lnk.TargetPath -eq "$pf\ZapretKVN.exe" -and $lnk.WorkingDirectory -eq $pf -and $lnk.IconLocation -eq "$pf\ZapretKVN.exe,0" -and $lnk.Description -eq 'Zapret KVN') "$($lnk.TargetPath) | $($lnk.WorkingDirectory) | $($lnk.IconLocation) | $($lnk.Description)"
   $ledger = Ledger $pf; $n = OnDisk $pf
   Check 'ledger names every installed file' ($ledger.Count -gt 100 -and $ledger.Count -eq $n) "ledger $($ledger.Count), on disk $n"
   Check 'old per-user copy removed' (-not (Test-Path "$legacy\app") -and -not (Test-Path "$legacy\ZapretKVN.exe")) "left: $((Get-ChildItem $legacy -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($legacy.Length) }) -join ', ')"

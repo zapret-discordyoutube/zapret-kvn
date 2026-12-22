@@ -27,7 +27,32 @@
     <!-- Owner 2026-12-05 «memory leak»: with debugger support on, .NET's ComWrappers records EVERY marshal of a managed object for the debugger (RegisterManagedObjectWrapperForDiagnostics appends the same wrapper again), so each PropertyChanged of MainVM
          seen by a native {Binding} grew one list without bound (134 MB array after 2 h on the owner's PC, heap dump). The app is never debugged in the field: the switch turns that bookkeeping off. -->
     <DebuggerSupport>false</DebuggerSupport>
+    <!-- Package size (owner 2026-12-22): a published build is trimmed. Only what declares itself trimmable is cut (the .NET libraries and the Windows SDK projection, 55 MB down to 1); the app's own assemblies stay whole, their view models are read by {Binding} through reflection.
+         A trimmed app also loses features by default: built-in COM (NetworkConnectivity asks Windows' network list), JSON by reflection (settings, statistics) and event tracing (memory dumps from the field) are kept on by name. docs/design/package-size.md -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <EventSourceSupport>true</EventSourceSupport>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Kept whole. The WinRT projections find their helper types by name while the app runs: trimmed, the server list was empty and the structure page crashed (GetInterfaceTableEntries). Collections and JSON are reached by reflection from bindings and from the settings files. -->
+    <TrimmerRootAssembly Include="Microsoft.WinUI;WinRT.Runtime;Microsoft.InteractiveExperiences.Projection;System.ObjectModel;System.Collections;System.Text.Json" />
+  </ItemGroup>
+  <!-- Debugger parts of the self-contained runtime (2 MB packed): nothing loads them outside a debugger. Removed before the list of the app's files (deps.json) is written, so the host does not look for them. -->
+  <Target Name="KvnNoDebuggerFiles" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <KvnDebuggerFile Include="@(RuntimePackAsset)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump'" />
+      <RuntimePackAsset Remove="@(KvnDebuggerFile)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="KvnNoDebuggerFilesPublished" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <KvnDebuggerPublished Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump'" />
+      <ResolvedFileToPublish Remove="@(KvnDebuggerPublished)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Compile Include="App.xaml.cs;MainWindow.xaml.cs;ForegroundWindow.cs;SessionEndHook.cs;WindowMemory.cs;SideMenuRows.cs;TourLayer.cs;TrayMenuWindow.cs;WindowsHotspot.cs;Gen\**\*.cs;..\ui-shared\**\*.cs" />
     <Content Include="..\assets\flags\*.png" Link="flags\%(Filename)%(Extension)"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></Content>

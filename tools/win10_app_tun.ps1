@@ -1,4 +1,5 @@
 ﻿# The REAL app in its default TUN mode, under the watchdog (tun_watch.ps1 kills the cores and the app if this script hangs).
+param([string]$App = '')   # the program of a package; without it the build in bin\
 $root = "C:\Users\privacy\kvn-next"; $marker = "$root\tun.done"; $out = "C:\Users\privacy\kvn-app-tun-log.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
 Remove-Item $marker -ErrorAction SilentlyContinue
@@ -6,7 +7,7 @@ Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile -Executio
 function Get-Direct($u) { $w = New-Object Net.WebClient; $w.Proxy = $null; $w.DownloadString($u) }   # Windows PowerShell 5.1 has no -NoProxy
 function PublicIp { foreach ($u in 'https://icanhazip.com','https://api64.ipify.org','https://ifconfig.co/ip') { try { return (Get-Direct $u).Trim() } catch { } }; return "none" }
 function TunUp { @(Get-NetAdapter -Name 'xftun*' -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up').Count }
-$exe = (Get-ChildItem "$root\app\winui\bin" -Recurse -Filter ZapretKVN.exe | Select-Object -First 1).FullName
+$exe = if ($App) { $App } else { (Get-ChildItem "$root\app\winui\bin" -Recurse -Filter ZapretKVN.exe | Select-Object -First 1).FullName }
 $data = "C:\Users\privacy\kvn-run-data3"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse
 '{"CloseToTray":false,"Tun":true,"AutoConnect":true}' | Set-Content "$data\settings.json" -Encoding UTF8
 $env:KVN_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core-min"

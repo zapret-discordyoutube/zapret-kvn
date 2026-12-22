@@ -120,9 +120,6 @@ static class Program
 
     static void Shortcut(string lnk, string target, string workDir)
     {
-        var t = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell недоступен");
-        Directory.CreateDirectory(Path.GetDirectoryName(lnk)!);
-        dynamic sh = Activator.CreateInstance(t)!; dynamic s = sh.CreateShortcut(lnk);
-        s.TargetPath = target; s.WorkingDirectory = workDir; s.IconLocation = target + ",0"; s.Description = "Zapret KVN"; s.Save();
+        Directory.CreateDirectory(Path.GetDirectoryName(lnk)!); ShellLink.Create(lnk, target, workDir, "Zapret KVN");
     }
 }

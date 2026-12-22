@@ -1,45 +1,38 @@
-# Startup, memory and size of the shipped Python app (v0.8.140 portable) against the new C# app (Dev build), same machine, clean data, elevated.
-# Time to the first visible main window, then 10 s of idle: working set and CPU time summed over the whole process tree.
-param([int]$Runs = 5)
+# Two packages of the app on the same machine and the same data: size on disk, time to the first window, memory and processor time after 10 s idle. The runs alternate (A B A B …), so a busy host slows both alike.
+# Usage: KVN_PS_ARGS="-A 1.0.2 -B 1.0.4-dev1 -Runs 6" tools/win10_admin_ps1.sh tools/win10_startup_bench.ps1 'C:\Users\privacy\kvn-startup-bench.txt' STARTUPBENCHDONE 600
+param([string]$A = '1.0.2', [string]$B = '1.0.4-dev1', [int]$Runs = 6)
 $out = "C:\Users\privacy\kvn-startup-bench.txt"; "" | Set-Content $out
 function L($m) { "$(Get-Date -Format T) $m" | Add-Content $out }
-$base = "C:\Users\privacy\kvn-bench"
-Get-Process ZapretKVN, python, pythonw -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-if (-not (Test-Path "$base\py\ZapretKVN.exe")) { Remove-Item "$base\py" -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive "$base\py.zip" "$base\py" -Force; $inner = Get-ChildItem "$base\py" -Directory | Where-Object { Test-Path "$($_.FullName)\ZapretKVN.exe" } | Select-Object -First 1; if ($inner) { Move-Item "$($inner.FullName)\*" "$base\py" -Force } }
-function Tree($rootPid) {
-  $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId; $ids = @($rootPid); $grew = $true
-  while ($grew) { $grew = $false; foreach ($p in $all) { if ($ids -contains $p.ParentProcessId -and -not ($ids -contains $p.ProcessId)) { $ids += $p.ProcessId; $grew = $true } } }
-  $ids
-}
-function Measure-App($name, $exe, $workdir, $vars) {
-  $rows = @()
-  for ($i = 1; $i -le $Runs; $i++) {
-    foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }
-    $sw = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process $exe -WorkingDirectory $workdir -PassThru
-    $ready = $null
-    while ($sw.Elapsed.TotalSeconds -lt 60) {
-      $ids = Tree $p.Id; $w = @(Get-Process -Id $ids -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.Length -gt 0 })
-      if ($w.Count -gt 0) { $ready = $sw.ElapsedMilliseconds; break }; Start-Sleep -Milliseconds 25
-    }
-    Start-Sleep -Seconds 10
-    $ids = Tree $p.Id; $procs = @(Get-Process -Id $ids -ErrorAction SilentlyContinue)
-    $ws = [int](($procs | Measure-Object WorkingSet64 -Sum).Sum / 1MB)
-    $cpu = [math]::Round(($procs | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum, 1)
-    $rows += [pscustomobject]@{ Run = $i; ReadyMs = $ready; MB = $ws; Procs = $procs.Count; CpuSec = $cpu }
-    L "$name run ${i}: window at $ready ms; after 10 s idle: $ws MB in $($procs.Count) process(es), CPU $cpu s"
-    Get-Process -Id $ids -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
-  }
-  $ms = ($rows.ReadyMs | Sort-Object); L ("$name MEDIAN: window $($ms[[int]($ms.Count/2)]) ms; memory $((($rows.MB | Sort-Object)[[int]($rows.Count/2)])) MB; CPU $((($rows.CpuSec | Sort-Object)[[int]($rows.Count/2)])) s; processes $($rows[0].Procs)")
-}
-function Size($dir) { $f = Get-ChildItem $dir -Recurse -File; "{0} files, {1} MB" -f $f.Count, [int](($f | Measure-Object Length -Sum).Sum / 1MB) }
+$base = "C:\Users\privacy\kvn-bench"; $rel = "C:\Users\privacy\kvn-releases"
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class BW { delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  public static bool Has(int pid) { bool found = false; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { var sb = new System.Text.StringBuilder(64); GetWindowText(h, sb, 64); if (sb.Length > 0) found = true; } return !found; }, IntPtr.Zero); return found; } }
+"@
+function Median($v) { $s = @($v | Sort-Object); $s[[int][math]::Floor($s.Count / 2)] }
+$rows = @{ $A = @(); $B = @() }
 try {
-  $newRoot = "C:\Users\privacy\kvn-upd-e2e\root"
-  if (-not (Test-Path "$newRoot\app\ZapretKVN.exe")) { $zip = Get-ChildItem "C:\Users\privacy\kvn-releases\0.9.0-dev2\*portable*.zip" | Select-Object -First 1; Remove-Item $newRoot -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive $zip.FullName $newRoot -Force }
-  L "size on disk: Python v0.8.140 = $(Size "$base\py"); new app = $(Size $newRoot)"
-  $dataNew = "$base\data-new"; Remove-Item $dataNew -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $dataNew | Out-Null
-  Measure-App "PYTHON v0.8.140" "$base\py\ZapretKVN.exe" "$base\py" @{}
-  Measure-App "NEW C# Dev" "$newRoot\app\ZapretKVN.exe" "$newRoot\app" @{ KVN_DATA = $dataNew }
-  Measure-App "PYTHON v0.8.140 (second pass)" "$base\py\ZapretKVN.exe" "$base\py" @{}
-  Measure-App "NEW C# Dev (second pass)" "$newRoot\app\ZapretKVN.exe" "$newRoot\app" @{ KVN_DATA = $dataNew }
-} catch { L ("FAILED: " + $_.Exception.GetType().Name + " " + $_.Exception.Message + " at " + ($_.InvocationInfo.PositionMessage -replace "\s+", " ")) }
+  Get-Process ZapretKVN -ErrorAction SilentlyContinue | Stop-Process -Force
+  foreach ($v in $A, $B) {
+    Remove-Item "$base\$v" -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive "$rel\$v\ZapretKVN-$v-portable-win-x64.zip" "$base\$v" -Force
+    $f = Get-ChildItem "$base\$v" -Recurse -File; L ("{0}: {1} files, {2:N1} MB on disk" -f $v, $f.Count, (($f | Measure-Object Length -Sum).Sum / 1MB))
+  }
+  for ($i = 0; $i -le $Runs; $i++) {   # run 0 warms the disk cache and is not counted
+    foreach ($v in $A, $B) {
+      $data = "$base\data-$v"; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse
+      '{"CloseToTray":false,"Tun":false,"AutoConnect":false,"TourDone":true}' | Set-Content "$data\settings.json" -Encoding UTF8; $env:KVN_DATA = $data
+      $sw = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$base\$v\app\ZapretKVN.exe" -WorkingDirectory "$base\$v\app" -PassThru
+      while (-not [BW]::Has($p.Id) -and $sw.Elapsed.TotalSeconds -lt 60 -and -not $p.HasExited) { Start-Sleep -Milliseconds 15 }
+      $ms = $sw.ElapsedMilliseconds; Start-Sleep -Seconds 10; $p.Refresh()
+      $r = [pscustomobject]@{ Ms = $ms; WS = [int]($p.WorkingSet64 / 1MB); Private = [int]($p.PrivateMemorySize64 / 1MB); Cpu = [math]::Round($p.TotalProcessorTime.TotalSeconds, 1) }
+      L "run $i $v window $($r.Ms) ms, working set $($r.WS) MB, private $($r.Private) MB, CPU $($r.Cpu) s$(if ($i -eq 0) { ' (warm-up)' })"; if ($i -gt 0) { $rows[$v] += $r }
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2
+    }
+  }
+  foreach ($v in $A, $B) { L ("MEDIAN {0}: window {1} ms, working set {2} MB, private {3} MB, CPU {4} s" -f $v, (Median $rows[$v].Ms), (Median $rows[$v].WS), (Median $rows[$v].Private), (Median $rows[$v].Cpu)) }
+} catch { L ("FAILED: " + $_.Exception.Message + " at " + ($_.InvocationInfo.PositionMessage -replace "\s+", " ")) }
 L "STARTUPBENCHDONE"

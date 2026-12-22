@@ -14,6 +14,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- Native code: 3 MB instead of 12, and the launcher is in the package twice (the root and app\launcher). Needs the C++ tools of Visual Studio on the build machine. -->
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kvn.Swap\Kvn.Swap.csproj" />
