@@ -23,11 +23,11 @@ public class LinkDevicesTests : IDisposable
     {
         readonly TcpListener _listener = new(IPAddress.Loopback, 0); readonly CancellationTokenSource _stop = new(); readonly System.Security.Cryptography.X509Certificates.X509Certificate2 _cert = ShareCert.MakeSelfSigned(); readonly byte[] _body;
         public readonly ConcurrentDictionary<string, List<(string Product, int Slot, string Path)>> People = new(); public readonly ConcurrentDictionary<string, string> Devices = new(); public readonly ConcurrentQueue<string> Seen = new();
-        public string Origin => $"https://localhost:{((IPEndPoint)_listener.LocalEndpoint).Port}"; public bool AccessLost; public string Header = "zapret-vpn-service: 1\r\n";
+        public string Origin => $"https://localhost:{((IPEndPoint)_listener.LocalEndpoint).Port}"; public bool AccessLost, Full, Forgets; public string Header = "zapret-vpn-service: 1\r\n";
         public Service(byte[] body) { _body = body; _listener.Start(); _ = Task.Run(LoopAsync); }
         public string NewLink(string person, string product = "vless", int slot = 0)
         {
-            var path = $"/{product}/v1/p{person}{slot}00000/{Token()}"; var links = People.GetOrAdd(person, _ => new()); lock (links) { links.RemoveAll(l => l.Product == product && l.Slot == slot); links.Add((product, slot, path)); } return Origin + path;
+            var path = product == "mihomo" ? $"/mihomo/v1/{Token()}/config.yaml" : $"/{product}/v1/p{person}{slot}00000/{Token()}"; var links = People.GetOrAdd(person, _ => new()); lock (links) { links.RemoveAll(l => l.Product == product && l.Slot == slot); links.Add((product, slot, path)); } return Origin + path;
         }
         async Task LoopAsync()
         {
@@ -55,13 +55,13 @@ public class LinkDevicesTests : IDisposable
             if (path == "/devices/v1/bind")
             {
                 var o = JsonNode.Parse(text[(text.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..])!; Assert.Equal(new[] { "link", "platform", "schema" }, o.AsObject().Select(kv => kv.Key).Order());   // nothing else leaves the PC
-                var person = PersonOf(new Uri(o["link"]!.ToString()).AbsolutePath); if (person is null) return Json(401, "{\"reason\":\"link_not_current\"}");
+                Assert.DoesNotContain("#", o["link"]!.ToString()); if (Full) return Json(409, "{\"reason\":\"device_limit\"}"); var person = PersonOf(new Uri(o["link"]!.ToString()).AbsolutePath); if (person is null) return Json(401, "{\"reason\":\"link_not_current\"}");
                 var credential = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_'); Devices[credential] = person; return Json(200, $"{{\"schema\":1,\"credential\":\"{credential}\",\"device\":\"1\"}}");
             }
             if (path == "/devices/v1/links")
             {
-                if (!Devices.TryGetValue(bearer, out var person)) return Json(401, "{\"reason\":\"revoked\"}"); if (AccessLost) return Json(403, "{\"reason\":\"access_lost\"}");
-                var links = People[person]; lock (links) return Json(200, new JsonObject { ["schema"] = 1, ["links"] = new JsonArray(links.Select(l => (JsonNode)new JsonObject { ["product"] = l.Product, ["slot"] = l.Slot, ["url"] = Origin + l.Path }).ToArray()) }.ToJsonString());
+                if (!Devices.TryGetValue(bearer, out var person)) return Json(401, Forgets ? "{\"reason\":\"unknown\"}" : "{\"reason\":\"revoked\"}"); if (AccessLost) return Json(403, "{\"reason\":\"access_lost\"}");
+                var links = People[person]; lock (links) return Json(200, new JsonObject { ["schema"] = 1, ["links"] = new JsonArray(links.Select(l => (JsonNode)new JsonObject { ["product"] = l.Product, ["slot"] = l.Slot, ["url"] = Origin + l.Path + "#%D0%9C%D0%BE%D0%B9%20VPN" }).ToArray()) }.ToJsonString());
             }
             return PersonOf(path) is not null && !AccessLost ? (200, "text/plain", _body) : (404, "text/plain", Encoding.ASCII.GetBytes("bearer_not_found"));
         }
@@ -78,7 +78,7 @@ public class LinkDevicesTests : IDisposable
         Assert.Single(service.Devices); int servers = lib.State.Servers.Count; Assert.True(servers > 0);
         lib.Flush(); var fresh = service.NewLink("A"); lib = NewLibrary(file); sub = lib.State.Subscriptions.Single();   // after a restart too: the credential is in the encrypted state
         Assert.DoesNotContain(service.Devices.Keys.Single(), Encoding.UTF8.GetString(File.ReadAllBytes(file)));
-        var outcome = await lib.UpdateSubscriptionAsync(sub.Id); Assert.True(outcome.Success); Assert.Equal(fresh, sub.Url); Assert.DoesNotContain(old, sub.FallbackUrls); Assert.Equal(servers, lib.State.Servers.Count); Assert.Equal(0, outcome.Removed);
+        var outcome = await lib.UpdateSubscriptionAsync(sub.Id); Assert.True(outcome.Success); Assert.Equal(fresh, LinkDevices.Bare(sub.Url)); Assert.DoesNotContain(old, sub.FallbackUrls); Assert.Equal(servers, lib.State.Servers.Count); Assert.Equal(0, outcome.Removed);
         Assert.Single(service.Devices);   // no second device in the person's list
     }
 
@@ -96,7 +96,7 @@ public class LinkDevicesTests : IDisposable
         using var service = new Service(RealData.Body("vless")); var lib = NewLibrary(StateFile()); var first = await lib.AddSubscriptionAsync("vless", service.NewLink("A")); var second = await lib.AddSubscriptionAsync("naive", service.NewLink("A", "naive"));
         Assert.Single(service.Devices); Assert.Equal(first.DeviceCredential, second.DeviceCredential);
         var family = await lib.AddSubscriptionAsync("семья", service.NewLink("B")); Assert.Equal(2, service.Devices.Count); Assert.NotEqual(first.DeviceCredential, family.DeviceCredential);
-        var fresh = service.NewLink("B"); await lib.UpdateSubscriptionAsync(family.Id); Assert.Equal(fresh, family.Url); var mine = first.Url; await lib.UpdateSubscriptionAsync(first.Id); Assert.Equal(mine, first.Url);
+        var fresh = service.NewLink("B"); await lib.UpdateSubscriptionAsync(family.Id); Assert.Equal(fresh, LinkDevices.Bare(family.Url)); var mine = first.Url; await lib.UpdateSubscriptionAsync(first.Id); Assert.Equal(mine, first.Url);
     }
 
     [RealDataFact]
@@ -105,6 +105,22 @@ public class LinkDevicesTests : IDisposable
         using var service = new Service(RealData.Body("vless")); var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A")); service.Devices.Clear();
         await lib.UpdateSubscriptionAsync(sub.Id); await lib.UpdateSubscriptionAsync(sub.Id); Assert.Empty(service.Devices); Assert.Equal("", sub.DeviceCredential);   // the working link goes on working
         service.NewLink("A"); var error = await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.UpdateSubscriptionAsync(sub.Id)); Assert.Equal(LinkDevices.BindAgain, error.Message); Assert.NotEmpty(lib.State.Servers);
+    }
+
+    [RealDataFact]
+    public async Task A_device_the_service_forgot_binds_itself_again_by_the_link_that_works()
+    {
+        using var service = new Service(RealData.Body("vless")) { Forgets = true }; var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A") + "#VPN"); var before = sub.DeviceCredential; Assert.NotEqual("", before); service.Devices.Clear();
+        await lib.UpdateSubscriptionAsync(sub.Id); Assert.Single(service.Devices); Assert.NotEqual(before, sub.DeviceCredential); Assert.Equal(service.Devices.Keys.Single(), sub.DeviceCredential);
+        var fresh = service.NewLink("A"); await lib.UpdateSubscriptionAsync(sub.Id); Assert.Equal(fresh, LinkDevices.Bare(sub.Url)); Assert.Single(service.Devices);
+    }
+
+    [RealDataFact]
+    public async Task With_thirty_devices_already_the_subscription_works_on_and_the_door_is_not_knocked_at_every_refresh()
+    {
+        using var service = new Service(RealData.Body("vless")) { Full = true }; var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A"));
+        for (int i = 0; i < 3; i++) Assert.True((await lib.UpdateSubscriptionAsync(sub.Id)).Success);
+        Assert.Equal("", sub.DeviceCredential); Assert.Single(service.Seen, s => s.Contains("/devices/v1/bind"));
     }
 
     [RealDataFact]

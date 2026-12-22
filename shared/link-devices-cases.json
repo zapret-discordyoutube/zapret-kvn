@@ -1,5 +1,5 @@
 {
- "about": "The links of our own service (vpnbot, note link-devices 2026-12-21): what is ours, how an answer is read, which link a subscription becomes. The Android and the Windows app are held to this one file.",
+ "about": "The links of our own service (vpnbot, docs/architecture/link-devices.md, final 2026-12-22): what is ours, how an answer is read, which link a subscription becomes. The Android and the Windows app are held to this one file.",
  "links": [
   {
    "name": "ours",
@@ -12,6 +12,26 @@
    "url": "https://links.example:8443/naive/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
    "origin": "https://links.example:8443",
    "product": "naive"
+  },
+  {
+   "name": "ours, Mihomo: no public id, a file name at the end",
+   "url": "https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml",
+   "origin": "https://links.example",
+   "product": "mihomo"
+  },
+  {
+   "name": "ours, the name of the profile after #",
+   "url": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#%D0%9C%D0%BE%D0%B9%20VPN",
+   "origin": "https://links.example",
+   "product": "vless"
+  },
+  {
+   "name": "Mihomo in the shape of the others",
+   "url": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "name": "another product in the shape of Mihomo",
+   "url": "https://links.example/vless/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml"
   },
   {
    "name": "not encrypted",
@@ -42,7 +62,7 @@
   {
    "name": "links",
    "status": 200,
-   "body": "{\"schema\":1,\"links\":[{\"product\":\"vless\",\"slot\":0,\"url\":\"https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"product\":\"mihomo\",\"slot\":2,\"url\":\"https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]}",
+   "body": "{\"schema\":1,\"links\":[{\"product\":\"vless\",\"slot\":0,\"url\":\"https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"product\":\"mihomo\",\"slot\":2,\"url\":\"https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml\"}]}",
    "reply": "Ok",
    "links": [
     "vless 0",
@@ -80,6 +100,27 @@
    "links": []
   },
   {
+   "name": "forgotten by the service",
+   "status": 401,
+   "body": "{\"reason\":\"unknown\"}",
+   "reply": "Unknown",
+   "links": []
+  },
+  {
+   "name": "the link to bind by is not current",
+   "status": 401,
+   "body": "{\"reason\":\"link_not_current\"}",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "a login page on the way",
+   "status": 401,
+   "body": "<html>login</html>",
+   "reply": "Later",
+   "links": []
+  },
+  {
    "name": "the access ended",
    "status": 403,
    "body": "{\"reason\":\"access_lost\"}",
@@ -108,6 +149,20 @@
    "links": []
   },
   {
+   "name": "thirty devices already",
+   "status": 409,
+   "body": "{\"reason\":\"device_limit\"}",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "a request the service does not take",
+   "status": 400,
+   "body": "{\"reason\":\"request_invalid\"}",
+   "reply": "Later",
+   "links": []
+  },
+  {
    "name": "too often",
    "status": 429,
    "body": "",
@@ -132,53 +187,96 @@
  "choices": [
   {
    "name": "the link still works",
-   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "current": "https://links.example/mihomo/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml",
    "slot": 2,
    "links": [
     [
      "mihomo",
      1,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     "https://links.example/mihomo/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml"
     ],
     [
      "mihomo",
      2,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     "https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml"
     ]
    ],
-   "chosen": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   "chosen": "https://links.example/mihomo/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml"
+  },
+  {
+   "name": "the link still works, the answer has the name of the profile after #",
+   "current": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "slot": 0,
+   "links": [
+    [
+     "vless",
+     0,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#VPN"
+    ]
+   ],
+   "chosen": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#VPN"
+  },
+  {
+   "name": "the stored link has the name of the profile after #",
+   "current": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#VPN",
+   "slot": 0,
+   "links": [
+    [
+     "vless",
+     1,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "vless",
+     0,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ],
+   "chosen": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "the known slot is not in the answer: not a removal, the stored link stays",
+   "current": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "slot": 2,
+   "links": [
+    [
+     "vless",
+     1,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
   },
   {
    "name": "changed, the slot is known",
-   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "current": "https://links.example/mihomo/v1/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/config.yaml",
    "slot": 2,
    "links": [
     [
      "mihomo",
      1,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     "https://links.example/mihomo/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml"
     ],
     [
      "mihomo",
      2,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     "https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml"
     ]
    ],
-   "chosen": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   "chosen": "https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml"
   },
   {
    "name": "changed, several and no slot: nothing is guessed",
-   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "current": "https://links.example/mihomo/v1/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/config.yaml",
    "links": [
     [
      "mihomo",
      1,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     "https://links.example/mihomo/v1/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/config.yaml"
     ],
     [
      "mihomo",
      2,
-     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     "https://links.example/mihomo/v1/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/config.yaml"
     ]
    ]
   },

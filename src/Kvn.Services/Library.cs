@@ -253,6 +253,7 @@ public sealed class Library
         lock (_gate)
         {
             if (answer.Reply == DevicesReply.Refused) { foreach (var s in State.Subscriptions.Where(s => s.DeviceCredential == sub.DeviceCredential && s != sub)) Refuse(s); Refuse(sub); return LinkDevices.BindAgain; }
+            if (answer.Reply == DevicesReply.Unknown) { foreach (var s in State.Subscriptions.Where(s => s.DeviceCredential == sub.DeviceCredential && s != sub)) s.DeviceCredential = ""; sub.DeviceCredential = ""; return LinkDevices.BindAgain; }   // forgotten: a link that still works binds this PC again right after the refresh
             if (answer.Reply == DevicesReply.AccessLost) return LinkDevices.AccessEnded;
             if (answer.Reply == DevicesReply.Ok) ApplyLink(sub, answer);
         }
