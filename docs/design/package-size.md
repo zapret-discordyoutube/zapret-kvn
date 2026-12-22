@@ -1,6 +1,6 @@
 # Package size of the Windows app (owner 2026-12-22)
 
-1.0.2: installer 172.5 MB, portable zip 169 MB, 432 MB on disk. The owner chose the first three measures of the proposal (trim the installer's shell, trim the app, drop the debugger files), and the same day the other two: one compressed stream for the installer and a sing-box without the modules nothing uses.
+1.0.2: installer 172.5 MB, portable zip 169 MB, 432 MB on disk. **1.0.5: 79.7, 102.4 and 273 MB** (measured on 1.0.5-dev1; the update from 1.0.4 fetches 34 MB). The owner chose the first three measures of the proposal (trim the installer's shell, trim the app, drop the debugger files), and the same day the other two: one compressed stream for the installer and a sing-box without the modules nothing uses.
 
 ## What is done
 
