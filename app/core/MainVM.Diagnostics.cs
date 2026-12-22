@@ -155,12 +155,12 @@ public sealed partial class MainVM
         catch (Exception) { }
     }
 
-    /// The journal of THIS run (contract v2): the journal files from the start of the process on, compacted (JournalCompactor); what is still queued is written first. Never throws: no journal, no lines.
+    /// The journal of THIS run (contract v2): the journal files from the start of the process on, compacted (JournalCompactor); what is still queued is written first. Runs off the window thread, so it must not touch the lists the window shows (until 1.0.5 it called FlushLogs, which changed them: InvalidOperationException in FlushLogs on 4 PCs). Never throws: no journal, no lines.
     List<string> RunJournal()
     {
         try
         {
-            FlushLogsNow(); Journal.FlushAndWait(TimeSpan.FromSeconds(2)); DateTime started; using (var self = System.Diagnostics.Process.GetCurrentProcess()) started = self.StartTime;
+            Journal.FlushAndWait(TimeSpan.FromSeconds(2)); DateTime started; using (var self = System.Diagnostics.Process.GetCurrentProcess()) started = self.StartTime;
             var lines = new List<string>(); var stamp = started.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
             foreach (var name in new[] { "app.1.log", "app.log" })
             {

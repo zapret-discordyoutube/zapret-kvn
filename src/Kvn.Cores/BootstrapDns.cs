@@ -96,14 +96,16 @@ public sealed class BootstrapDns
         var t = timeout ?? TimeSpan.FromSeconds(3); var targets = new Queue<string>(servers ?? DohServers); int total = targets.Count; if (total == 0) throw new BootstrapDnsException("нет доверенных резолверов");
         var deadline = DateTime.UtcNow + t + TimeSpan.FromSeconds(1); var running = new List<Task<HashSet<string>>>(); int missing = 0; Exception? last = null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Whoever loses the race may still fail after the answer is known; its error is looked at here, or it comes back as «a forgotten task» and is reported as a crash (HttpRequestException in DohLookupAsync, 1.0.2-1.0.4).
+        void Ask() { var asked = _lookup(targets.Dequeue(), host, t, stop.Token); _ = asked.ContinueWith(x => _ = x.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default); running.Add(asked); }
         while (targets.Count > 0 || running.Count > 0)
         {
-            if (targets.Count > 0 && running.Count == 0) running.Add(_lookup(targets.Dequeue(), host, t, stop.Token));
+            if (targets.Count > 0 && running.Count == 0) Ask();
             var remaining = deadline - DateTime.UtcNow; if (remaining <= TimeSpan.Zero) break;
             var wait = targets.Count > 0 ? (remaining < Hedge ? remaining : Hedge) : remaining;
             var done = await Task.WhenAny(running.Cast<Task>().Append(Task.Delay(wait, ct)));
             if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
-            if (done is not Task<HashSet<string>> finished) { if (targets.Count > 0) running.Add(_lookup(targets.Dequeue(), host, t, stop.Token)); continue; }   // silent: the next one joins, the first may still answer
+            if (done is not Task<HashSet<string>> finished) { if (targets.Count > 0) Ask(); continue; }   // silent: the next one joins, the first may still answer
             running.Remove(finished);
             try { var addresses = await finished; if (addresses.Count > 0) { stop.Cancel(); return addresses; } }
             catch (BootstrapNameNotFoundException e) { missing++; last = e; }
