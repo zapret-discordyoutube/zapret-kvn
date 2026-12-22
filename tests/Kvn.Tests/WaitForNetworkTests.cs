@@ -74,7 +74,8 @@ public class WaitForNetworkTests
         r.A.Start(); r.B.Start(); r.NetUp = true;   // the network is back
         Assert.True(await r.Until(() => r.Svc.State == LinkState.On, TimeSpan.FromSeconds(60)), "the app did not connect by itself after the network came back:\n" + r.Journal());
         Assert.Equal(r.SA.Id, r.Svc.Current!.Id);
-        Assert.False(r.Sup.WaitingForNetwork); lock (r.Waiting) Assert.Equal(new[] { true, false }, r.Waiting);
+        // «connected» is set inside the connect, the wait ends right after it: the poll above can land between the two (the gate of 1.0.7 failed on that)
+        Assert.True(await r.Until(() => !r.Sup.WaitingForNetwork && r.Journal().Contains("сеть вернулась"), TimeSpan.FromSeconds(5)), "the app still waits for the network after it connected:\n" + r.Journal()); lock (r.Waiting) Assert.Equal(new[] { true, false }, r.Waiting);
         Assert.Contains("сеть вернулась", r.Journal());
     }
 
