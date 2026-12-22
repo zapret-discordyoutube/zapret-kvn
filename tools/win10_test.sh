@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 sh tools/sync_win10.sh
 FILTER=""; [ -n "$1" ] && FILTER="--filter \"$1\""
 cat <<PS | /root/bin/winps.sh
-Set-Location C:\\Users\\privacy\\kvn-next\\tests\\Kvn.Tests
+Set-Location C:\\Users\\privacy\\${KVN_WIN_DIR:-kvn-next}\\tests\\Kvn.Tests
 foreach (\$kv in "$KVN_WIN_ENV".Split(';')) { if (\$kv -match '=') { \$p = \$kv.Split('=', 2); Set-Item "env:\$(\$p[0])" \$p[1] } }
 \$out = & dotnet test -nologo -v:q $FILTER --logger "console;verbosity=normal" 2>&1 | Out-String
 \$lines = \$out -split "\`r?\`n"
