@@ -28,6 +28,8 @@ try {
   Copy-Item "$Next\core-licenses\*" "$out\stage\app\core"
   # every core the app can ask for must be in the package: a package without naive.exe could never connect to a Naive server (Dev 1-5 shipped without it)
   foreach ($need in 'sing-box.exe', 'xray.exe', 'hysteria.exe', 'zapret-amnezia.exe', 'naive.exe', 'wintun.dll') { if (-not (Test-Path "$out\stage\app\core\$need")) { throw "the core bundle $Core lacks $need" } }
+  # a core folder left from before 1.0.4 has the 99 MB sing-box with modules nothing uses: rebuild it with tools/win10_core_bundle.sh (docs/design/package-size.md)
+  if ((Get-Content "$out\stage\app\core\sing-box.build.json" -Raw) -match 'with_tailscale') { throw "the core bundle $Core is the old large one: run tools/win10_core_bundle.sh" }
   # the Zapret bundle (winws2, WinDivert, strategies, presets, lists): without it the Zapret page says "not installed" and the strategy dialogs list nothing (Dev 1 and Dev 2 shipped without it)
   if (-not (Test-Path "$Zapret\exe\winws2.exe")) { throw "the Zapret bundle is missing: $Zapret" }
   Copy-Item $Zapret "$out\stage\app\zapret" -Recurse
