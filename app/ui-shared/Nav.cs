@@ -18,6 +18,7 @@ public static class Nav
         new("servers", "Серверы", "\uE774", new Tab[] { new("list", "Список"), new("subs", "Подписки"), new("services", "Сервисы") }),
         new("programs", "Программы", "\uE71D"),
         new("share", "Раздать VPN", "\uE88A"),
+        new("devices", "Устройства", "\uE8D7"),
         new("routing", "Маршрутизация", "\uE8AB", new Tab[] { new("rules", "Правила"), new("structure", "Структура"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }),
         new("zapret", "Zapret", "\uE72E", new Tab[] { new("run", "Обход"), new("presets", "Пресеты") }),
         new("masking", "Маскировка", "\uE928"),
@@ -37,6 +38,7 @@ public static class Nav
         new("servers/services", "Сервисы", "\uEA86", "Подключение"),
         new("programs", "Программы", "\uE71D", "Подключение"),
         new("share", "Раздать VPN", "\uE88A", "Подключение"),
+        new("devices", "Устройства", "\uE8D7", "Подключение"),
         new("routing/rules", "Правила", "\uE9D5", "Маршрутизация"),
         new("routing/structure", "Структура", "\uE8A9", "Маршрутизация"),
         new("routing/bypass", "Мимо TUN", "\uE72A", "Маршрутизация"),
@@ -57,7 +59,7 @@ public static class Nav
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
         "dashboard" => new DashboardPage(), "programs" => new ProgramsPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "run" => new ZapretPage(), "presets" => new ZapretPresetsPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
-        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(), "share" => new ShareVpnPage(),
+        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(), "share" => new ShareVpnPage(), "devices" => new DevicesPage(),
         _ => throw new ArgumentException(key),
     };
 }

@@ -742,7 +742,8 @@ public sealed partial class MainWindow : Window
           _vm.HidePhoneQrCmd.Execute(null); _vm.AddPhoneCmd.Execute(null); await Task.Delay(300); _vm.HidePhoneQrCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-phone-list.png"));
           foreach (var kind in new[] { "iphone", "computer", "tv" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-{kind}.png")); }
           _vm.Share.Open = true; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-tv-open.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-share-bottom.png"));
-          _vm.Cfg.SharedPhones = phonesBefore; _vm.Cfg.LanProxy = lanBefore; _vm.Cfg.ShareVpn = shareBefore; _vm.Share.Kind = kindBefore; Open("settings/general"); await Task.Delay(900); }
+          _vm.Cfg.SharedPhones = phonesBefore; _vm.Cfg.LanProxy = lanBefore; _vm.Cfg.ShareVpn = shareBefore; _vm.Share.Kind = kindBefore;
+          await DeviceShots.Take(_vm, Open, name => Save(Path.Combine(dir, $"{theme}-{name}.png")), ScrollPageToEnd); Open("settings/general"); await Task.Delay(900); }
         await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
         /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));

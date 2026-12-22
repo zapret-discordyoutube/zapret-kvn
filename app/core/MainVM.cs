@@ -187,7 +187,7 @@ public sealed partial class MainVM : Obs
         _speed.Percent += (id, p) => _post(() => { if (All.FirstOrDefault(x => x.StoredId == id) is { } row) row.SpeedPercent = p >= 100 ? -1 : p; });
         _speed.Progress += (done, total, finished) => _post(() => OnSpeedProgress(done, total, finished));
         _pinger.Measured += o => _post(() => OnPingMeasured(o));
-        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); if (finished) { if (!_announceEach) ShowSilentTogetherHint(); _announceEach = false; foreach (var r in All) if (r.PingBusy) r.PingBusy = false; } });   // a cancelled pass leaves no «…» behind
+        _pinger.Progress += (done, total, finished) => _post(() => { _pingDone = done; _pingTotal = total; _pinging = !finished; Raise(nameof(PingAllText)); if (finished) { if (!_announceEach) ShowSilentTogetherHint(); _announceEach = false; foreach (var r in All) if (r.PingBusy) r.PingBusy = false; } TellPings(finished); });   // a cancelled pass leaves no «…» behind
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
@@ -203,6 +203,7 @@ public sealed partial class MainVM : Obs
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { _endReason = "lost"; Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => Journal.Enqueue(DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s }); }
+        WireDevices();   // after OnLinkState is subscribed: a phone hears the state the window already shows
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
         ConnectSelectedCmd = Cmd.Async(async () => { if (Selected is { } picked) await ConnectToAsync(picked); });
         ConnectToAsyncImpl = async row =>
@@ -583,7 +584,7 @@ public sealed partial class MainVM : Obs
         try { if (_colsSaveTimerField is not null) Cfg.ServerColumns = Columns.Save(); } catch (Exception) { }   // a layout still waiting for its save goes to disk now
         FlushSettings(); try { _lib.Flush(); } catch (AggregateException) { }   // the list of servers is written off the window's thread: what is still on its way goes to disk now
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); _marks.Dispose(); Stats.Save(true);
+        CloseDevices(); _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); _marks.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         // two independent chains run side by side, each timed in the journal: the tunnel and winws2 one after another (they share the Zapret release), the update sharing apart (its router search is abandoned at once,
@@ -930,7 +931,7 @@ public sealed partial class MainVM : Obs
     public Cmd SendReportCmd => Cmd.Async(async () => { await _reporter.ForceReport(); });
 
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
-    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); } }
+    public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); TellState(); } }
     /// The connection is up and its server answers nothing (`ConnectionSupervisor.SilenceChanged`): the window says so instead of «Подключено» (owner's screenshot 2026-12-22).
     bool _silent; bool SilentShown => _silent && _state == ConnState.On;
     void SetSilent(bool on) { if (_silent == on) return; _silent = on; Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(TrayTitle), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); }
@@ -1238,7 +1239,7 @@ public sealed partial class MainVM : Obs
     void OnTraffic(TrafficSample t)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "OnTraffic (счётчики и график)", detailMs: 10);
         if (_state != ConnState.On) return;
-        _down = t.DownBps / 1e6; _up = t.UpBps / 1e6; _totDown += _down / 8; _totUp += _up / 8;
+        _down = t.DownBps / 1e6; _up = t.UpBps / 1e6; _totDown += _down / 8; _totUp += _up / 8; TellTraffic();
         Stats.Add(new Reading(t.At, _down, _up, _ping)); Array.Copy(DownSeries, 1, DownSeries, 0, 89); DownSeries[89] = _down; Array.Copy(UpSeries, 1, UpSeries, 0, 89); UpSeries[89] = _up;
         if (!WindowVisible) { _trafficStale = true; return; }   // a hidden window gets no numbers (about 240 notifications a minute while minimised, owner 2026-12-07); they come in one go when it is shown
         SeriesChanged?.Invoke(); RaiseSpeeds(); RaiseChanged(nameof(DownValue), nameof(UpValue)); RaiseStats();
@@ -1511,7 +1512,7 @@ public sealed partial class MainVM : Obs
     public Cmd ConnectSelectedCmd { get; } public Cmd PingSelectedCmd { get; } public Cmd FavoriteCmd { get; } public Cmd DeleteCmd { get; } public Cmd EditCmd { get; }
     public Cmd AddServerCmd { get; } public Cmd CopyLinkCmd { get; } public Cmd ImportCmd { get; } public Cmd ExpandAllCmd { get; } public Cmd CollapseAllCmd { get; }
     public IReadOnlyList<ServerItem> Top { get; private set; } = Array.Empty<ServerItem>();
-    void RefreshTop() { Top = All.Where(s => s.Favorite || s.IsCurrent).OrderByDescending(s => s.IsCurrent).ThenBy(s => s.Name).Take(5).ToList(); Raise(nameof(Top)); }
+    void RefreshTop() { Top = All.Where(s => s.Favorite || s.IsCurrent).OrderByDescending(s => s.IsCurrent).ThenBy(s => s.Name).Take(5).ToList(); Raise(nameof(Top)); TellState(); }
 
     /// The list on screen is always rebuilt from the saved library: one source of truth, nothing kept twice.
     public void SyncFromLibrary()

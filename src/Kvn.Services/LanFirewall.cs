@@ -14,13 +14,14 @@ public static class LanFirewall
     public const string RuleName = "ZapretKVN Next LAN proxy";
 
     /// netsh commands: delete the earlier rules and, if enabled, add new ones (one per program). `udp`: phones use this PC (owner 2026-12-17), so UDP of the SOCKS5 associations (calls, games) comes in too, from the local subnet only.
-    public static IReadOnlyList<string[]> RuleCommands(bool enabled, IEnumerable<string> programs, bool udp = false)
+    public static IReadOnlyList<string[]> RuleCommands(bool enabled, IEnumerable<string> programs, bool udp = false, string ruleName = RuleName, int tcpPort = 0, int udpPort = 0)
     {
-        var commands = new List<string[]> { new[] { "advfirewall", "firewall", "delete", "rule", $"name={RuleName}" } };
+        var commands = new List<string[]> { new[] { "advfirewall", "firewall", "delete", "rule", $"name={ruleName}" } };
         if (enabled)
             foreach (var program in programs)
                 foreach (var protocol in udp ? new[] { "TCP", "UDP" } : new[] { "TCP" })
-                    commands.Add(new[] { "advfirewall", "firewall", "add", "rule", $"name={RuleName}", "dir=in", "action=allow", "enable=yes", $"program={program}", $"protocol={protocol}", "remoteip=localsubnet", "profile=any" });
+                    commands.Add(new[] { "advfirewall", "firewall", "add", "rule", $"name={ruleName}", "dir=in", "action=allow", "enable=yes", $"program={program}", $"protocol={protocol}", "remoteip=localsubnet", "profile=any" }
+                        .Concat((protocol == "TCP" ? tcpPort : udpPort) is > 0 and var port ? new[] { $"localport={port}" } : Array.Empty<string>()).ToArray());
         return commands;
     }
 
@@ -103,7 +104,7 @@ public static class LanFirewall
     }
 
     /// Applies the rule; an empty result is success, otherwise netsh's own text. Never throws.
-    public static string Apply(bool enabled, IEnumerable<string> programs, bool udp = false)
+    public static string Apply(bool enabled, IEnumerable<string> programs, bool udp = false, string ruleName = RuleName, int tcpPort = 0, int udpPort = 0)
     {
         var errors = new List<string>(); int index = 0; var list = programs.ToList(); LastBlocksRemoved = 0; LastUntouched = false;
         try
@@ -124,7 +125,7 @@ public static class LanFirewall
                 var (code, output) = PowerShell(RemoveBlockingRulesScript(list));
                 if (code == 0 && int.TryParse(output.Split('\n').LastOrDefault()?.Trim(), out var removed)) LastBlocksRemoved = removed; else errors.Add("запрещающие правила Windows не убраны: " + (output.Length > 0 ? output : $"код {code}"));
             }
-            foreach (var command in RuleCommands(enabled, list, udp))
+            foreach (var command in RuleCommands(enabled, list, udp, ruleName, tcpPort, udpPort))
             {
                 var (code, output) = Netsh(command);
                 if (index++ > 0 && code != 0) errors.Add(output.Length > 0 ? output : $"код {code}");   // deleting a rule that is not there is not an error

@@ -75,12 +75,19 @@ public sealed class ShareVM : Obs
     public string HotspotButton => _busy ? "Подождите…" : _hotspot.On ? "Выключить точку доступа" : "Включить точку доступа";
     public bool HotspotIdle => !_busy;
     public string HotspotNote => _hotspot.On ? (_hotspot.Clients.Count == 0 ? "Точка доступа работает, устройств пока нет" : "Подключены: " + string.Join(", ", _hotspot.Clients)) : "Компьютер раздаст свою сеть Wi-Fi, и всё устройство пойдёт через VPN";
-    public Cmd HotspotCmd => Cmd.Async(async () =>
+    public Cmd HotspotCmd => Cmd.Async(SwitchHotspotAsync);
+    async Task SwitchHotspotAsync()
     {
         if (Hotspot is null || _busy) return; bool on = !_hotspot.On; _busy = true; RaiseHotspot();
-        try { var error = await Hotspot.SwitchAsync(on); _hotspot = await Hotspot.ReadAsync(); _log(error.Length == 0 ? "INFO" : "ERROR", error.Length == 0 ? (on ? "Точка доступа Wi-Fi включена" : "Точка доступа Wi-Fi выключена") : "Точка доступа Wi-Fi: " + error); if (error.Length > 0) _toast(error); }
-        finally { _busy = false; Refresh(); }
-    });
+        try { var error = _hotspotError = await Hotspot.SwitchAsync(on); _hotspot = await Hotspot.ReadAsync(); _log(error.Length == 0 ? "INFO" : "ERROR", error.Length == 0 ? (on ? "Точка доступа Wi-Fi включена" : "Точка доступа Wi-Fi выключена") : "Точка доступа Wi-Fi: " + error); if (error.Length > 0) _toast(error); }
+        finally { _busy = false; Refresh(); HotspotChanged?.Invoke(); }
+    }
+    /// The hotspot for the page «Устройства» and for a paired phone: the same state and the same switch as the button here.
+    public HotspotState HotspotNow => _hotspot;
+    public event Action? HotspotChanged;
+    public async Task<string> SetHotspotAsync(bool on) { if (_busy) return "Windows ещё занята прошлым переключением, попробуйте через несколько секунд"; if (_hotspot.On != on) await SwitchHotspotAsync(); return _hotspot.On == on ? "" : _hotspotError; }
+    public async Task ReadHotspotAsync() { if (Hotspot is null || _busy) return; try { var now = await Hotspot.ReadAsync(); _post(() => { _hotspot = now; Refresh(); HotspotChanged?.Invoke(); }); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("WARN", "Точка доступа Wi-Fi: " + e.Message)); } }
+    string _hotspotError = "";
     void RaiseHotspot() => Raise(nameof(HotspotButton), nameof(HotspotIdle), nameof(HotspotNote), nameof(ShowHotspot), nameof(Missing), nameof(HasMissing), nameof(ShowOpenButton), nameof(ShowNewPassword));
 
     // ---- who is connected ----

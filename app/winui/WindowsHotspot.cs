@@ -10,9 +10,13 @@ sealed class WindowsHotspot : IHotspot
     static NetworkOperatorTetheringManager? Manager(out string why)
     {
         why = "";
-        var profiles = NetworkInformation.GetConnectionProfiles().Where(p => p.NetworkAdapter is not null && p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None).ToList();
-        // IANA interface types: 6 = Ethernet, 71 = Wi-Fi; the TUN adapter is 53 («proprietary virtual») and is never shared
-        var profile = profiles.FirstOrDefault(p => p.NetworkAdapter.IanaInterfaceType == 6) ?? profiles.FirstOrDefault(p => p.NetworkAdapter.IanaInterfaceType == 71);
+        var profiles = NetworkInformation.GetConnectionProfiles().Append(NetworkInformation.GetInternetConnectionProfile()).Where(p => p?.NetworkAdapter is not null && p.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None).ToList();
+        var gateways = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.GetIPProperties().GatewayAddresses.Any(g => !g.Address.Equals(System.Net.IPAddress.Any) && !g.Address.Equals(System.Net.IPAddress.IPv6Any)))
+            .Select(n => n.Id.Trim('{', '}').ToLowerInvariant()).ToHashSet();
+        string Id(ConnectionProfile p) => p.NetworkAdapter.NetworkAdapterId.ToString("D").ToLowerInvariant();
+        // the TUN adapter is never shared: its IANA type is 53 («proprietary virtual»)
+        var chosen = Kvn.Services.Sharing.HotspotUplink.Pick(profiles.Select(p => new Kvn.Services.Sharing.UplinkCandidate(Id(p), p.NetworkAdapter.IanaInterfaceType, gateways.Contains(Id(p)), p.GetNetworkConnectivityLevel() == NetworkConnectivityLevel.InternetAccess)));
+        var profile = chosen is null ? null : profiles.First(p => Id(p) == chosen.Adapter);
         if (profile is null) { why = "Компьютер не подключён к интернету"; return null; }
         var can = NetworkOperatorTetheringManager.GetTetheringCapabilityFromConnectionProfile(profile);
         if (can != TetheringCapability.Enabled) { why = can == TetheringCapability.DisabledByHardwareLimitation ? "У этого компьютера нет Wi-Fi, который умеет раздавать сеть" : "Windows не разрешает точку доступа на этом компьютере"; return null; }

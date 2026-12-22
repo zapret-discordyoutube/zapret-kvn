@@ -1,0 +1,427 @@
+{
+ "about": "Device link (docs/design/device-link.md). The same file in both repositories; the sums were computed with Python hashlib, not with either app.",
+ "codes": [
+  {
+   "caller": "f626f4c35a5f721d37535fa8320010332fd7c6d12150195fe3210f0eec42cec2",
+   "listener": "60d25c60a4865476ca27a8feb7882dead7b4822a2d1246e756a64be48826d52a",
+   "caller_nonce": "a4135bf60620ff93558dece0c9219b8f",
+   "listener_nonce": "bf4fcefa28a949ecda52ddff8cd987f1",
+   "commit": "44803851457d65f0d2c8b036769a646a5984291cc5bfa8b82a121a234b0110c1",
+   "digits": "032 463"
+  },
+  {
+   "caller": "98a9fd21aeb017da0b667b97f2972a5ad3b7a28f58e13f53ab2b48713c808256",
+   "listener": "c9277fd8647186adeedaf76649f75360ff8e95a4f6f48f8999647c11913b506d",
+   "caller_nonce": "b9609e481cf3cb1820e368ba0de40041",
+   "listener_nonce": "206bd8726698d42d88ef9c3a1fa14f10",
+   "commit": "9f079d447db6a630495a05d27f7b5be060298ff5800db4fb404cb870589240e6",
+   "digits": "620 241"
+  },
+  {
+   "caller": "9243f90553a1e4792defda40c0c4e00a6c5010753bcd0d4baa7f77c2ce7c879a",
+   "listener": "4faf24b66cf5e754980b3ca574f3885ba309813821909514777bdbd37e967b01",
+   "caller_nonce": "ae8cbf5405f3994ce42a46132090979f",
+   "listener_nonce": "ac092fa19a986f989d5ae948a40e3c2f",
+   "commit": "764ba0b77717c2aae8640488a305000b5261741d6b05ee8e8904560d38e596d4",
+   "digits": "922 909"
+  },
+  {
+   "caller": "6954fe607e5fd12dd4f9320a914a69ccd36601a6ffc6265686d0d59158e4397b",
+   "listener": "ffb71befc3df23cc0994393f61580318f26abd2098f75126715ce35e87054ab3",
+   "caller_nonce": "f31b95f9b9e72c080cfd554dcefd4cb9",
+   "listener_nonce": "6bc54092237843d986c2deabc7da34ec",
+   "commit": "f319860acc8027dd1dc797ffaad394709a358c47c7cb787cc45a7485912ef5ac",
+   "digits": "891 577"
+  },
+  {
+   "caller": "f438d7db480451d03a9c3d8b7bca776674765ca21555970ed3d376f4c0f60d15",
+   "listener": "c9e2dca78a96d78714818baea3457313f04750be0d04a7252c5ef193432768b0",
+   "caller_nonce": "3184e7f93e1b782102224ad6022ba113",
+   "listener_nonce": "b58260970fe6da7b7dfdf12afa02c519",
+   "commit": "def2ad55df2d858157db5164a46f9c32e02bc0cac2017bc82ce8be038d47539a",
+   "digits": "059 483"
+  },
+  {
+   "caller": "b0b1605fcadd56343c386915634b241cb1d87cdb6de8d6df60352f0a6a612521",
+   "listener": "9ac2bc11b3c26322c7538036c56dbef6e9037983a892b61d5f11a0473ce4bfe8",
+   "caller_nonce": "37d2202cee3296508b329c2ddde9ad7d",
+   "listener_nonce": "7e7b8157c813063d4dd28ff924d8aea9",
+   "commit": "35f4866db13c514b8312e6c342c6cfb45e2b51a919d5ea67c35c4e3d8c2017b0",
+   "digits": "455 348"
+  },
+  {
+   "caller": "e99aa20de184ae90b5e702dedee10c0b75cfec24b33aed000c111b40820b7bac",
+   "listener": "f5c13c9a4f3e0f246f3321cbd2b34d3005b75088fd87d4bd7d3a7d8e5b285bc6",
+   "caller_nonce": "1b19a24b3a7c1c80c1c2487e34cf1909",
+   "listener_nonce": "27087dcfd09b90753b8c22de5e064cda",
+   "commit": "b9c5e1f6ae0e1cc964237b4631fe5ecb0a7312fe2ad1fc4281f8c18d0f2479f5",
+   "digits": "222 859"
+  },
+  {
+   "caller": "f52697afca6ef0d5643d7bc00d1a0aa508fa2a9924442ca52f9eb940d9672e02",
+   "listener": "95bbe13c50b5ca132dbee01be2aba9e317de90e907d7012bee5a5c4a8360d561",
+   "caller_nonce": "6856e3bb17c4151be5c7be5539283ad6",
+   "listener_nonce": "3375f20396981f2442d0832d26e41299",
+   "commit": "9302de0d4a9ec183338b0b4baa95225725fb69d624e714ecbc2000322c9ebaec",
+   "digits": "592 934"
+  },
+  {
+   "caller": "716d3b2450cb14ee1e78dd1e27a00040e7cc7ca1c0fb656946445ee35e8389e0",
+   "listener": "c44e813d532d34e7ce81b82d3d142732e7440821b1dbdb99d948155ea54b1783",
+   "caller_nonce": "1bf75b1d81a64071fe7e957511c839be",
+   "listener_nonce": "8a49eb75f8b04e7c22477faafe5af13c",
+   "commit": "9a8860119c27a7264eed0d64a09d17e6ca2605ca134753f0320341b3062e7715",
+   "digits": "143 069"
+  },
+  {
+   "caller": "ddb287b72e1ca4aef7c7ca24dbe6c89d2aacfa77ad39c1b945447ad05912ea95",
+   "listener": "1c1c03da5f3bced170fd08f24bb2af4fbac114c86c56243f2d0043e5a1fcdfd3",
+   "caller_nonce": "9af1c232f19a3a245d94bfe9d1bdc575",
+   "listener_nonce": "62e2c9be92222d11617aa05a8a2b2ddb",
+   "commit": "f48be31da85e0c4805fdde05af090aa638e3fc41da59fe93a9a1cb687ba9b0d4",
+   "digits": "133 978"
+  },
+  {
+   "caller": "ca72876ffc6124711c7c4586f692d1877158d065cc2ab5249a601373754dc2c4",
+   "listener": "cddc183f9c716f917475766cc6c3d3ab66fa609ba43e927f14101f45c19d19a0",
+   "caller_nonce": "e77d0b627f9922b4143b572c94f4aa03",
+   "listener_nonce": "a2de0b8f2523856ef6ce72b7ef5b748d",
+   "commit": "e7fe649a99fde1ced4b609e2156fce20e347d2453b6ddb5829e70c2e1aeb3500",
+   "digits": "191 043"
+  },
+  {
+   "caller": "639d1ac34e2d205445db1c06e9dbf604b6ea062b99b7a5369ec1d54a1e1d8d99",
+   "listener": "2c1753099aadfdd82e59010755b3ec7a8fcd5fde6bc75e43c34a88397efaea4a",
+   "caller_nonce": "ee9c2d91e1e68c5426c319d40ea6fc02",
+   "listener_nonce": "b33f49a78187ee153ff9da4cdf1185a1",
+   "commit": "ddec91e0300f5f791807f934c2eb1c2dac28d89706410863540ab870f9b423ea",
+   "digits": "670 447"
+  }
+ ],
+ "proofs": [
+  {
+   "secret": "9124755dad7a4c8f79ee08170793b080",
+   "caller": "612fb6afc1d3fae2ffe5fefac396493a143bb01ec236afd08901241ddd111a7f",
+   "listener": "bae0e5e4b13ebc24a04c3a96c252e9c4122718125dd2ad98f58bb7364e5bc7b9",
+   "proof": "3002a4e791ee294ace16b7000b0f4fdc3fd5ee1a433b528db9acea1fb5d61622"
+  },
+  {
+   "secret": "6adcc28f2b6fb09c18b3f69cc700d768",
+   "caller": "7c759f22b7b98f14189c5429fc4446f75ea6f21f802e089f597336707d0d3a2a",
+   "listener": "8aeb72064269769440150edb5f8ab563b07641bb0fa663bac5e353f225bd0309",
+   "proof": "e814320b2abea706a9e0ddf2543619962f8db0a2f5d37be17204d8bcb6cc47a4"
+  },
+  {
+   "secret": "40e3b214da6ee418bdb049792287d4ce",
+   "caller": "a77c4c45f0050f62c3e049b86cb60a736fdaa0b6c93fe84dc65f84a79ee218cd",
+   "listener": "1a08163e1b8e2f9edd447f3eefd7bdbdd1aa0b61f28fae059e42577a11553277",
+   "proof": "12d64fe07b1a5a2920bb7a881df86ceeb7205a1b5e5e5a425eb701c583681604"
+  },
+  {
+   "secret": "887f516745fb41559a2f373298c2406a",
+   "caller": "49ad2d544ade28c79ea44718698255c846c2d02c59362a427ac67cc987f3ca9f",
+   "listener": "0e0a1b8e0f7badbb976424040b56016d461c6d83c0d3b023f6ff5d00256ef0dc",
+   "proof": "15145b793052311075f8b92ca8c26be356ae8c81f9a6362e60c3300ec2475845"
+  }
+ ],
+ "rights": [
+  {
+   "method": "state.get",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "state.get",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "state.get",
+   "paired": true,
+   "allow": false,
+   "refusal": null
+  },
+  {
+   "method": "state.watch",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "state.watch",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "state.watch",
+   "paired": true,
+   "allow": false,
+   "refusal": null
+  },
+  {
+   "method": "servers.list",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "servers.list",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "servers.list",
+   "paired": true,
+   "allow": false,
+   "refusal": null
+  },
+  {
+   "method": "vpn.on",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "vpn.on",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "vpn.on",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "vpn.off",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "vpn.off",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "vpn.off",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "server.select",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "server.select",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "server.select",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "ping.start",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "ping.start",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "ping.start",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "share.set",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "share.set",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "share.set",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "share.login",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "share.login",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "share.login",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "hotspot.set",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "hotspot.set",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "hotspot.set",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "hotspot.get",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "hotspot.get",
+   "paired": true,
+   "allow": true,
+   "refusal": null
+  },
+  {
+   "method": "hotspot.get",
+   "paired": true,
+   "allow": false,
+   "refusal": "denied"
+  },
+  {
+   "method": "settings.set",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "settings.set",
+   "paired": true,
+   "allow": true,
+   "refusal": "unknown"
+  },
+  {
+   "method": "settings.set",
+   "paired": true,
+   "allow": false,
+   "refusal": "unknown"
+  },
+  {
+   "method": "",
+   "paired": false,
+   "allow": true,
+   "refusal": "unpaired"
+  },
+  {
+   "method": "",
+   "paired": true,
+   "allow": true,
+   "refusal": "unknown"
+  },
+  {
+   "method": "",
+   "paired": true,
+   "allow": false,
+   "refusal": "unknown"
+  }
+ ],
+ "home": [
+  {
+   "address": "192.168.1.3",
+   "home": true
+  },
+  {
+   "address": "10.0.0.5",
+   "home": true
+  },
+  {
+   "address": "172.16.4.4",
+   "home": true
+  },
+  {
+   "address": "172.32.0.1",
+   "home": false
+  },
+  {
+   "address": "192.168.137.1",
+   "home": true
+  },
+  {
+   "address": "169.254.7.7",
+   "home": true
+  },
+  {
+   "address": "100.64.0.1",
+   "home": false
+  },
+  {
+   "address": "8.8.8.8",
+   "home": false
+  },
+  {
+   "address": "fe80::1",
+   "home": true
+  },
+  {
+   "address": "fd00::5",
+   "home": true
+  },
+  {
+   "address": "2a03:6f00::1",
+   "home": false
+  }
+ ],
+ "names": [
+  {
+   "given": "  Pixel 9  ",
+   "shown": "Pixel 9"
+  },
+  {
+   "given": "",
+   "shown": "Устройство"
+  },
+  {
+   "given": "a\nb\tc",
+   "shown": "abc"
+  },
+  {
+   "given": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "shown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  }
+ ]
+}

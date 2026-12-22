@@ -10,5 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kvn.Services\Kvn.Services.csproj" />
+    <ProjectReference Include="..\..\src\Kvn.Link\Kvn.Link.csproj" />
   </ItemGroup>
 </Project>

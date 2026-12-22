@@ -340,6 +340,8 @@ public sealed class Settings : Obs
     public int DevicesPort { get => _devicesPort; set => Set(ref _devicesPort, Math.Clamp(value, 1024, 65535)); }
     /// The kind of device last chosen on the page.
     public string ShareKind { get => _shareKind; set => Set(ref _shareKind, value ?? "phone"); }
+    // «Устройства» (owner 2026-12-22): paired devices may command this PC. The devices themselves and the key are in the protected file `devices.dat`.
+    bool _allowControl = true; public bool AllowControl { get => _allowControl; set => Set(ref _allowControl, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
     public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
     /// Which family of address the server is reached over: "auto" (IPv6 first when the network has it, IPv4 as the fallback), "v4" (only IPv4) or "v6" (only IPv6): the strict ones never fall back, so a failure is the failure of THAT path.
