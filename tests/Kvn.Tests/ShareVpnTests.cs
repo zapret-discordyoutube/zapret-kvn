@@ -12,7 +12,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class ShareVpnTests
 {
-    static PlanNode RealVless() => PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "share-vless");
+    static PlanNode RealVless() => PlanNode.From(RealLine.Vless(), "share-vless");
     static string Work() => Path.Combine(Path.GetTempPath(), "kvn-share-" + Guid.NewGuid().ToString("N")[..8]);
 
     static async Task<int> ThroughAsync(string scheme, int port, NetworkCredential? login, CancellationToken ct)

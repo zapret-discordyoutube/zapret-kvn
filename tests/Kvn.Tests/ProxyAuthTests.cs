@@ -9,7 +9,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class ProxyAuthTests
 {
-    static PlanNode RealVless() => PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "auth-vless");
+    static PlanNode RealVless() => PlanNode.From(RealLine.Vless(), "auth-vless");
 
     [RealCoreFact]
     public void Without_a_password_the_plan_has_no_users_and_no_internal_ports_and_with_one_the_two_ports_ask_for_it()

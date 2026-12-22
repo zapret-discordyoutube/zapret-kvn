@@ -12,7 +12,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class PhoneShareTests
 {
-    static PlanNode RealVless() => PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "phones-vless");
+    static PlanNode RealVless() => PlanNode.From(RealLine.Vless(), "phones-vless");
     static string Work() => Path.Combine(Path.GetTempPath(), "kvn-phones-" + Guid.NewGuid().ToString("N")[..8]);
 
     [RealCoreFact]
@@ -192,7 +192,7 @@ public class ZeroDownTests
     {
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Path.Combine(Path.GetTempPath(), "kvn-zd-" + Guid.NewGuid().ToString("N")[..8]);
         var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
-        var node = PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "zd-vless");
+        var node = PlanNode.From(RealLine.Vless(), "zd-vless");
         var plan = RuntimePlanner.PlanProxy(doc, node, new SystemPlanEnvironment(bundle, work), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token); await RealLine.AnswersAsync(session, cts.Token);
         var silent = new List<System.Net.Sockets.TcpClient>();

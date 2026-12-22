@@ -10,7 +10,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class DnsProbeTests
 {
-    static PlanNode Vless() => PlanNode.From(RealData.ImportAll().First(x => x.source == "vless").node, "dnsprobe-vless");
+    static PlanNode Vless() => PlanNode.From(RealLine.Vless(), "dnsprobe-vless");
 
     static async Task<string?> ProbeOnce(Action<JsonObject> edit, bool probeDns = true)
     {
