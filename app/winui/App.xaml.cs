@@ -1,3 +1,4 @@
+using Kvn.Ui;
 using Microsoft.UI.Xaml;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,7 +7,17 @@ public partial class App : Application
 {
     public static Window? Main;
     static Mutex? _single; static EventWaitHandle? _show;
-    public App() { InitializeComponent(); UnhandledException += (_, e) => { try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.txt"), CrashHeader() + (e.Exception?.ToString() ?? e.Message)); } catch { } e.Handled = true; Environment.Exit(1); }; }
+    public App() { InitializeComponent(); UnhandledException += (_, e) => { e.Handled = true; OnError(e.Exception ?? new InvalidOperationException(e.Message)); }; Kvn.Ui.UiQueue.Fault = OnError; }
+
+    /// An exception of the window: one the framework caught in a XAML handler or a binding (UnhandledException), or one caught at the door of the window's queue (UiQueue: timers, posted work, the rest of an `async void` handler), which the framework would not catch. Until 1.0.3 each one closed the program, with no trace outside crash.txt; now it is written to the journal and to the reports and the
+    /// program goes on (MainVM.NoteWindowError). It ends only when there is no window yet or the errors come in a flood.
+    static void OnError(Exception error)
+    {
+        try { if (Main is MainWindow window && window.NoteError(error)) return; } catch (Exception) { }
+        foreach (var dir in new[] { AppContext.BaseDirectory, System.IO.Path.GetTempPath() })   // Program Files is closed to a program without administrator rights
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(dir, dir == AppContext.BaseDirectory ? "crash.txt" : "ZapretKVN-crash.txt"), CrashHeader() + error); break; } catch (Exception) { }
+        System.Diagnostics.Process.GetCurrentProcess().Kill();   // not Environment.Exit: on the window thread it fails inside CoreMessaging.dll, and Windows then writes down that failure instead of the real one
+    }
 
     /// The first line of crash.txt: the version, the time and the Windows build. A user's crash file once carried only the stack, and the build had to be
     /// guessed from it (2026-12-13: a 0.9.2-0.9.9 start crash fixed long before); owner: put the version in the file.
@@ -35,11 +46,12 @@ public partial class App : Application
     {
         var argv = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (!BecomePrimary(argv)) { Environment.Exit(0); return; }
+        Kvn.Ui.UiQueue.InstallContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread());
         Main = new MainWindow(); Main.Activate();
         if (_show is not null)
         {
             var wait = _show; var window = (MainWindow)Main;
-            new Thread(() => { while (true) { try { wait.WaitOne(); } catch { return; } window.DispatcherQueue.TryEnqueue(window.ShowFromSecondLaunch); } }) { IsBackground = true, Name = "show-signal" }.Start();
+            new Thread(() => { while (true) { try { wait.WaitOne(); } catch { return; } window.DispatcherQueue.Post(window.ShowFromSecondLaunch); } }) { IsBackground = true, Name = "show-signal" }.Start();
         }
     }
 }

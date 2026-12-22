@@ -278,7 +278,7 @@ public sealed class Settings : Obs
     bool _detailedLog = Kvn.Services.Updates.UpdateSettings.Channel == "dev";
     public bool DetailedLog { get => _detailedLog; set { if (Set(ref _detailedLog, value)) Kvn.Domain.Tracing.Detailed = value; } }
     /// The window the person left: where it was and how big (physical pixels, 0 = never saved), whether it was maximized, and the side menu (open or closed, how wide). All come back at the next start.
-    int _winX, _winY, _winW, _winH; bool _winMax, _navOpen = true; double _navW = 248;
+    int _winX, _winY, _winW, _winH; bool _winMax, _navOpen = true; double _navW = WindowPlacement.NavDefault;
     public int WinX { get => _winX; set => Set(ref _winX, value); } public int WinY { get => _winY; set => Set(ref _winY, value); }
     public int WinW { get => _winW; set => Set(ref _winW, value); } public int WinH { get => _winH; set => Set(ref _winH, value); }
     public bool WinMaximized { get => _winMax; set => Set(ref _winMax, value); }

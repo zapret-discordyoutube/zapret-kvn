@@ -19,12 +19,18 @@ public sealed class SlideHost : Grid
     static readonly HashSet<FrameworkElement> Kept = new(ReferenceEqualityComparer.Instance);
     public static void Keep(FrameworkElement page) => Kept.Add(page);
 
-    /// A page built ahead (PageCache.WarmUp): it joins the host unseen for one layout pass and stays collapsed, so its first open is a return.
+    /// A page built ahead (PageCache.WarmUp): it joins the host unseen, takes part in the window's own next layout pass and is collapsed after it, so its first open is a return.
+    /// Never `UpdateLayout()` here (until 1.0.3): a layout forced from inside a queue item, over a page that is sliding in or animating, is work the framework does not expect at that moment, and an error in it ends the program.
     public void Prepare(FrameworkElement page)
     {
         if (Children.Contains(page) || ReferenceEquals(page, _current)) return;
         page.Opacity = 0; page.IsHitTestVisible = false; Children.Insert(0, page);
-        page.UpdateLayout(); page.Visibility = Visibility.Collapsed; page.Opacity = 1; page.IsHitTestVisible = true;
+        void Settled(object? s, object e)
+        {
+            page.LayoutUpdated -= Settled;
+            DispatcherQueue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { page.IsHitTestVisible = true; page.Opacity = 1; if (!ReferenceEquals(page, _current) && Children.Contains(page)) page.Visibility = Visibility.Collapsed; });
+        }
+        page.LayoutUpdated += Settled;
     }
 
     void Show(FrameworkElement page) { Reset(page); page.Visibility = Visibility.Visible; if (!Children.Contains(page)) Children.Add(page); }

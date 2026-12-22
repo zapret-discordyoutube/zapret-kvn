@@ -136,7 +136,7 @@ public partial class ServersPage : UserControl, IPage
             RowHandlerTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         };
         bool applyQueued = false;   // one drag step sets many widths: the table is written once per turn of the dispatcher
-        cols.Changed += () => { if (applyQueued) return; applyQueued = true; DispatcherQueue.TryEnqueue(() => { applyQueued = false; ApplyAll(cols); }); };
+        cols.Changed += () => { if (applyQueued) return; applyQueued = true; DispatcherQueue.Post(() => { applyQueued = false; ApplyAll(cols); }); };
         HeaderGrid.RightTapped += (_, e) => { ShowColumnsMenu(vm, e.GetPosition(HeaderGrid)); e.Handled = true; };
         Table.SelectionChanged += (_, _) => vm.SetSelectedRows(Table.SelectedItems.OfType<ServerRow>());
         // a click anywhere on a group row (owner 2026-12-05: «clicking on a row should expand or collapse the subscription») folds or unfolds it, like its chevron; the chevron's own button keeps its click

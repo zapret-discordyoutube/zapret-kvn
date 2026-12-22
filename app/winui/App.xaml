@@ -4,11 +4,36 @@
       <ResourceDictionary.MergedDictionaries><XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls"/></ResourceDictionary.MergedDictionaries>
     <!-- Card plates (owner 2026-12-01: in the light theme they were almost the page colour, 244 against 243, so cards could not be seen): the light theme gets a white plate with a thin grey border, the dark theme keeps its look (a faint lift, no visible border). -->
     <ResourceDictionary.ThemeDictionaries>
-      <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="KvnCardFill" Color="#FFFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#FFDCDCDC"/></ResourceDictionary>
-      <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="KvnCardFill" Color="#0DFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#00FFFFFF"/></ResourceDictionary>
+      <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="KvnCardFill" Color="#FFFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#FFDCDCDC"/><SolidColorBrush x:Key="KvnMenu1" Color="#FF0A78C2"/><SolidColorBrush x:Key="KvnMenu2" Color="#FF7A4FD0"/><SolidColorBrush x:Key="KvnMenu3" Color="#FF11865A"/><SolidColorBrush x:Key="KvnMenu4" Color="#FFA9690A"/><SolidColorBrush x:Key="KvnMenu5" Color="#FF5B6875"/></ResourceDictionary>
+      <ResourceDictionary x:Key="Dark"><SolidColorBrush x:Key="KvnCardFill" Color="#0DFFFFFF"/><SolidColorBrush x:Key="KvnCardStroke" Color="#00FFFFFF"/><SolidColorBrush x:Key="KvnMenu1" Color="#FF5CB8FF"/><SolidColorBrush x:Key="KvnMenu2" Color="#FFB795FF"/><SolidColorBrush x:Key="KvnMenu3" Color="#FF4FD09A"/><SolidColorBrush x:Key="KvnMenu4" Color="#FFF2B65A"/><SolidColorBrush x:Key="KvnMenu5" Color="#FFA9B6C4"/></ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <CornerRadius x:Key="NavigationViewContentGridCornerRadius">0</CornerRadius>
-    <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
+    <!-- The side menu (Controls/SidePane) -->
+    <Style x:Key="MenuMarkFill" TargetType="Border"><Setter Property="CornerRadius" Value="6"/><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/><Setter Property="Opacity" Value="0.16"/></Style>
+    <Style x:Key="MenuMarkPill" TargetType="Border"><Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/></Style>
+    <Style x:Key="MenuIcon" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/></Style>
+    <Style x:Key="MenuIcon1" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource KvnMenu1}"/></Style>
+    <Style x:Key="MenuIcon2" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource KvnMenu2}"/></Style>
+    <Style x:Key="MenuIcon3" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource KvnMenu3}"/></Style>
+    <Style x:Key="MenuIcon4" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource KvnMenu4}"/></Style>
+    <Style x:Key="MenuIcon5" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource KvnMenu5}"/></Style>
+    <Style x:Key="MenuIconOn" TargetType="FontIcon"><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
+    <Style x:Key="MenuText" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/></Style>
+    <Style x:Key="MenuTextOn" TargetType="TextBlock" BasedOn="{StaticResource MenuText}"><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style x:Key="MenuHead" TargetType="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+    <Style x:Key="MenuRule" TargetType="Rectangle"><Setter Property="Fill" Value="{ThemeResource DividerStrokeColorDefaultBrush}"/></Style>
+    <Style x:Key="MenuLine" TargetType="Button">
+      <Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="UseSystemFocusVisuals" Value="True"/><Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Grid Background="Transparent"><Border x:Name="Hover" CornerRadius="6" Background="#1C808080" Opacity="0"/>
+          <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+          <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+            <VisualState x:Name="Normal"/>
+            <VisualState x:Name="PointerOver"><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.08"/></Storyboard></VisualState>
+            <VisualState x:Name="Pressed"><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.6" Duration="0:0:0.05"/></Storyboard></VisualState>
+            <VisualState x:Name="Disabled"/>
+          </VisualStateGroup></VisualStateManager.VisualStateGroups></Grid>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="{ThemeResource KvnCardFill}"/><Setter Property="BorderBrush" Value="{ThemeResource KvnCardStroke}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/></Style>
     <Style x:Key="RowCard" TargetType="Border" BasedOn="{StaticResource Card}"><Setter Property="Padding" Value="16,12"/><Setter Property="Margin" Value="0,0,0,4"/><Setter Property="MinHeight" Value="62"/></Style>
     <Style x:Key="PageTitle" TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="SemiBold"/></Style>

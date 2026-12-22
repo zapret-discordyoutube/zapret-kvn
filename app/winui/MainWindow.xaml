@@ -11,9 +11,10 @@
       </DataTemplate>
     </Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <Grid x:Name="TitleBarGrid" Padding="14,0,0,0">
+    <Grid x:Name="TitleBarGrid" Padding="7,0,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+        <Button x:Name="MenuBtn" Style="{StaticResource GhostButton}" Padding="0" MinWidth="34" MinHeight="34" ToolTipService.ToolTip="Свернуть или развернуть меню" AutomationProperties.Name="Меню"><FontIcon Glyph="&#xE700;" FontSize="14"/></Button>
         <Button x:Name="BackBtn" Style="{StaticResource GhostButton}" Padding="0" MinWidth="34" MinHeight="34" IsEnabled="False" ToolTipService.ToolTip="Назад"><FontIcon Glyph="&#xE72B;" FontSize="14"/></Button>
         <Image x:Name="TitleLogo" Width="28" Height="28"/>
         <TextBlock Text="Zapret KVN" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -24,10 +25,10 @@
       </StackPanel>
       <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" MaxWidth="560" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="28,0" PlaceholderText="Найти в разделах, серверах и настройках…   Ctrl+K" QueryIcon="Find" TextMemberPath="Title" ItemTemplate="{StaticResource HitTemplate}" MaxSuggestionListHeight="460"/>
     </Grid>
-    <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" OpenPaneLength="248" IsPaneToggleButtonVisible="True">
-      <!-- denser rows than the default (36 and 40): with the longest section open «Обновления» and «Настройки» still fit into the window of the usual size -->
-      <NavigationView.Resources><x:Double x:Key="NavigationViewItemOnLeftMinHeight">30</x:Double><Thickness x:Key="NavigationViewItemButtonMargin">4,1</Thickness><x:Double x:Key="NavigationViewItemInnerHeaderMinHeight">30</x:Double></NavigationView.Resources>
-      <Grid>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <ctl:SidePane x:Name="MenuPane"/>
+      <Grid Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <ctl:SlideHost x:Name="Host" Grid.Row="1"/>
         <ContentControl x:Name="Overlay" Grid.RowSpan="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
@@ -44,7 +45,7 @@
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
       </Grid>
-    </NavigationView>
+    </Grid>
     <Grid x:Name="PageLayer" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
   </Grid>
 </Window>

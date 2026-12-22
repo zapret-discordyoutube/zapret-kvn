@@ -1,3 +1,4 @@
+using Kvn.Ui;
 using Kvn.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -26,14 +27,14 @@ public sealed partial class MainWindow
     {
         InitWindowVisibility();
         var cfg = _vm.Cfg;
-        NavView.OpenPaneLength = Math.Clamp(cfg.NavPaneWidth, WindowPlacement.NavMin, WindowPlacement.NavMax); NavView.IsPaneOpen = cfg.NavPaneOpen;
+        if (cfg.NavPaneWidth == WindowPlacement.NavOldDefault) cfg.NavPaneWidth = WindowPlacement.NavDefault;   // never dragged by the person: takes the narrower menu of 1.0.4
+        MenuPane.OpenPaneLength = Math.Clamp(cfg.NavPaneWidth, WindowPlacement.NavMin, WindowPlacement.NavMax); MenuPane.IsPaneOpen = cfg.NavPaneOpen;
         if (persist) RestorePlacement(cfg);
         AddNavGrip(cfg);
-        if (persist) _vm.Log("INFO", "окно", $"Меню: {(NavView.IsPaneOpen ? "открыто" : "закрыто")}, ширина {NavView.OpenPaneLength:0}; окно {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}{(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } ? ", развёрнуто" : "")} (восстановлено из настроек)");
+        if (persist) _vm.Log("INFO", "окно", $"Меню: {(MenuPane.IsPaneOpen ? "открыто" : "закрыто")}, ширина {MenuPane.OpenPaneLength:0}; окно {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}{(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } ? ", развёрнуто" : "")} (восстановлено из настроек)");
+        MenuPane.PaneToggled += () => { _navGrip!.Visibility = MenuPane.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed; if (persist) cfg.NavPaneOpen = MenuPane.IsPaneOpen; };
         if (!persist) return;   // the screenshot runs and tests neither read nor write the person's window
-        NavView.PaneOpened += (_, _) => { cfg.NavPaneOpen = true; _navGrip!.Visibility = Visibility.Visible; };
-        NavView.PaneClosed += (_, _) => { cfg.NavPaneOpen = false; _navGrip!.Visibility = Visibility.Collapsed; };
-        _saveTimer = DispatcherQueue.CreateTimer(); _saveTimer.Interval = TimeSpan.FromMilliseconds(700); _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => SavePlacement();
+        _saveTimer = DispatcherQueue.Timer(TimeSpan.FromMilliseconds(700), false, _ => SavePlacement());
         AppWindow.Changed += (_, e) => { if (e.DidSizeChange || e.DidPositionChange || e.DidPresenterChange) { _saveTimer!.Stop(); _saveTimer.Start(); } };
         AppWindow.Closing += (_, _) => SavePlacement();
     }
@@ -69,16 +70,16 @@ public sealed partial class MainWindow
     /// A thin handle on the right edge of the open side menu: drag it to widen or narrow the menu; the width is kept.
     void AddNavGrip(Settings cfg)
     {
-        _navGrip = new NavGrip { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(NavView.OpenPaneLength - 4, 0, 0, 0), Visibility = NavView.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed };
+        _navGrip = new NavGrip { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(MenuPane.OpenPaneLength - 4, 0, 0, 0), Visibility = MenuPane.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed };
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(_navGrip, "Потяните, чтобы изменить ширину меню");
         Grid.SetRow(_navGrip, 1); Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(_navGrip, 50); bool drag = false;
         _navGrip.PointerPressed += (_, e) => { drag = true; _navGrip.CapturePointer(e.Pointer); e.Handled = true; };
         _navGrip.PointerMoved += (_, e) =>
         {
             if (!drag) return; double w = Math.Clamp(e.GetCurrentPoint(Root).Position.X, WindowPlacement.NavMin, WindowPlacement.NavMax);
-            NavView.OpenPaneLength = w; _navGrip.Margin = new Thickness(w - 4, 0, 0, 0); e.Handled = true;
+            MenuPane.OpenPaneLength = w; _navGrip.Margin = new Thickness(w - 4, 0, 0, 0); e.Handled = true;
         };
-        _navGrip.PointerReleased += (_, e) => { if (!drag) return; drag = false; _navGrip.ReleasePointerCapture(e.Pointer); cfg.NavPaneWidth = NavView.OpenPaneLength; e.Handled = true; };
+        _navGrip.PointerReleased += (_, e) => { if (!drag) return; drag = false; _navGrip.ReleasePointerCapture(e.Pointer); cfg.NavPaneWidth = MenuPane.OpenPaneLength; e.Handled = true; };
         _navGrip.PointerCanceled += (_, _) => { drag = false; };
         Root.Children.Add(_navGrip);
     }

@@ -16,8 +16,12 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent(); Title = "Zapret KVN";
         SessionEndHook.Attach(WinRT.Interop.WindowNative.GetWindowHandle(this), () => _vm?.OnWindowsSessionEnd()); try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
-        _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
-        BuildMenu();
+        _vm = new MainVM(a => DispatcherQueue.Post(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); _vm.ExitRequested += () => DispatcherQueue.Post(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        // the side menu (Controls/SidePane): a press opens the page, the mark follows the page that is open (ShowMenu), the title bar's first button folds it to its icons
+        _vm.BeginStart(); Kvn.Ui.Anim.Off = _vm.SimpleStart;   // before the first page is made
+        MenuPane.Chosen += Open; MenuBtn.Click += (_, _) => MenuPane.IsPaneOpen = !MenuPane.IsPaneOpen;
+        void Badge() => MenuPane.SetBadge("updates", _vm.Updates.HasOffer || _vm.Updates.Staged);   // a dot on «Обновления» while a new version is offered or waits to be applied
+        _vm.Updates.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Kvn.Core.UpdateVM.HasOffer) or nameof(Kvn.Core.UpdateVM.Staged)) DispatcherQueue.Post(Badge); }; Badge();
         SetupSearch();
         ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bool win11 = Environment.OSVersion.Version.Build >= 22000;
@@ -27,7 +31,7 @@ public sealed partial class MainWindow : Window
         if (!_vm.Cfg.AccentFollowsSystem) Root.Loaded += (_, _) => ApplyAccent();
         _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
-        _vm.Navigate += key => DispatcherQueue.TryEnqueue(() => Open(key));
+        _vm.Navigate += key => DispatcherQueue.Post(() => Open(key));
         _vm.Services.PickExe = async () =>
         {
             try
@@ -39,18 +43,18 @@ public sealed partial class MainWindow : Window
         };
         _vm.CopyRequested += t2 => { var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(t2); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp); };
         _vm.Notify += t3 => { if (_vm.Cfg.Notifications && !AppWindow.IsVisible) _tray.Balloon(t3); };
-        _tray.Open += () => DispatcherQueue.TryEnqueue(ToggleFromTray);   // a left click on the icon: hide a window that is shown, bring back one that is hidden or minimized (owner 2026-12-02)
+        _tray.Open += () => DispatcherQueue.Post(ToggleFromTray);   // a left click on the icon: hide a window that is shown, bring back one that is hidden or minimized (owner 2026-12-02)
         Kvn.Ui.TrayMenuWindow? trayMenu = null;
-        _tray.RightClick += pt => DispatcherQueue.TryEnqueue(() => { trayMenu ??= new Kvn.Ui.TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
+        _tray.RightClick += pt => DispatcherQueue.Post(() => { trayMenu ??= new Kvn.Ui.TrayMenuWindow(_vm, () => { AppWindow.Show(); Activate(); }, () => { _exiting = true; Close(); }); trayMenu.ShowAt(pt); });
         if (Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST") == "1")
         {   /* proof for the toggle on a real window (tools/win10_tray_toggle.ps1): the icon is really held by Explorer, and its own message (what Explorer sends for a click) goes four times to the tray window; the real visibility after each */
             _ = Task.Run(async () =>
             {
                 await Task.Delay(9000); var log = Path.Combine(Environment.GetEnvironmentVariable("KVN_TRAY_SELFTEST_LOG") ?? Path.GetTempPath(), "tray-toggle.log");
                 File.AppendAllText(log, $"icon held by Explorer: {_tray.IsPresent}\n");
-                for (int i = 1; i <= 4; i++) { _tray.PressForTest(); await Task.Delay(1500); var tcs = new TaskCompletionSource<string>(); DispatcherQueue.TryEnqueue(() => tcs.SetResult(AppWindow.IsVisible ? "visible" : "hidden")); File.AppendAllText(log, $"click {i}: {await tcs.Task}\n"); }
+                for (int i = 1; i <= 4; i++) { _tray.PressForTest(); await Task.Delay(1500); var tcs = new TaskCompletionSource<string>(); DispatcherQueue.Post(() => tcs.SetResult(AppWindow.IsVisible ? "visible" : "hidden")); File.AppendAllText(log, $"click {i}: {await tcs.Task}\n"); }
                 var menu = new TaskCompletionSource<bool>(); _tray.RightClick += _ => menu.TrySetResult(true); _tray.PressForTest(right: true); File.AppendAllText(log, $"right button heard: {await Task.WhenAny(menu.Task, Task.Delay(3000)) == menu.Task}\n"); await Task.Delay(1000);
-                DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
+                DispatcherQueue.Post(() => { _exiting = true; Close(); });
             });
         }
         if (Environment.GetEnvironmentVariable("KVN_HIDE_SELFTEST") is { Length: > 0 } hideSpec)
@@ -65,7 +69,7 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(20000);
                 foreach (var m in minutes)
                 {
-                    DispatcherQueue.TryEnqueue(() => { if (minimise && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(); else AppWindow.Hide(); });
+                    DispatcherQueue.Post(() => { if (minimise && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p) p.Minimize(); else AppWindow.Hide(); });
                     File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} {(minimise ? "minimised" : "hidden")} for {m} min\n");
                     await Task.Delay(TimeSpan.FromMinutes(m));
                     string trimmed = "";
@@ -77,55 +81,74 @@ public sealed partial class MainWindow : Window
                     }
                     long faults0 = Kvn.Core.UiWatchdog.PageFaults();
                     var sw = System.Diagnostics.Stopwatch.StartNew(); var frame = new TaskCompletionSource<double>(); var answered = new TaskCompletionSource<double>(); double showMs = 0;
-                    DispatcherQueue.TryEnqueue(() =>
+                    DispatcherQueue.Post(() =>
                     {
                         EventHandler<object>? h = null; h = (_, _) => { CompositionTarget.Rendering -= h; frame.TrySetResult(sw.Elapsed.TotalMilliseconds); }; CompositionTarget.Rendering += h;
                         ToggleFromTray(); showMs = sw.Elapsed.TotalMilliseconds;
-                        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => answered.TrySetResult(sw.Elapsed.TotalMilliseconds));
+                        DispatcherQueue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => answered.TrySetResult(sw.Elapsed.TotalMilliseconds));
                     });
                     var done = await Task.WhenAny(Task.WhenAll(frame.Task, answered.Task), Task.Delay(30000));
                     File.AppendAllText(log, $"{DateTime.Now:HH:mm:ss} shown after {m} min: Show() returned at {showMs:0} ms, window thread free at {(answered.Task.IsCompleted ? answered.Task.Result.ToString("0") : ">30000")} ms, first frame at {(frame.Task.IsCompleted ? frame.Task.Result.ToString("0") : ">30000")} ms, page faults {Kvn.Core.UiWatchdog.PageFaults() - faults0}{trimmed}\n");
                     await Task.Delay(15000);
                 }
-                File.AppendAllText(log, "HIDEDONE\n"); DispatcherQueue.TryEnqueue(() => { _exiting = true; Close(); });
+                File.AppendAllText(log, "HIDEDONE\n"); DispatcherQueue.Post(() => { _exiting = true; Close(); });
             });
         }
         if (int.TryParse(Environment.GetEnvironmentVariable("KVN_RECONNECT_SELFTEST"), out var reconnects) && reconnects > 0)
         {   /* proof for what the window does around a connect (tools/win10_connect_trace.ps1): after the start's auto-connect, the power button's own command off and on again, N times */
             _ = Task.Run(async () =>
             {
-                for (int i = 0; i < reconnects; i++) { await Task.Delay(12000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); await Task.Delay(4000); DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }
+                for (int i = 0; i < reconnects; i++) { await Task.Delay(12000); DispatcherQueue.Post(() => _vm.ConnectCmd.Execute(null)); await Task.Delay(4000); DispatcherQueue.Post(() => _vm.ConnectCmd.Execute(null)); }
             });
         }
         AppWindow.Closing += (_, e) => { if (_vm.Cfg.CloseToTray && !_exiting && Arg("--shot") == null) { e.Cancel = true; AppWindow.Hide(); } };
         Closed += (_, _) => { _vm.Shutdown(); _tray.Dispose(); if (Arg("--shot") == null) EndProcess(); };
         SetupToasts(); 
-        if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
+        if (Environment.GetEnvironmentVariable("KVN_TEST_FAULT") is { Length: > 0 } fault)   // a test hook: a real error in a handler of the window («window», «flood») or a real end inside native code («native»), to see what the program does with it
+        {
+            async void Late() { await Task.Delay(50); throw new InvalidOperationException("KVN_TEST_FAULT async"); }
+            int n = 0; _testFault = DispatcherQueue.Timer(TimeSpan.FromSeconds(fault == "flood" ? 0.2 : 4), true, t =>
+            {
+                n++; if (fault == "native") Environment.FailFast("KVN_TEST_FAULT"); if (fault == "window" && n >= 3) t.Stop();
+                if (fault == "window" && n == 2) { Late(); return; }                                                                    // the rest of an async void handler
+                if (fault == "window" && n == 3) { DispatcherQueue.Post(() => throw new InvalidOperationException("KVN_TEST_FAULT post")); return; }   // an item of the queue
+                throw new InvalidOperationException("KVN_TEST_FAULT timer");
+            }); _testFault.Start();
+        }
+        if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.Post(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
-        InitWindowMemory(Arg("--shot") == null); Go("dashboard"); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); WarmPages(); }; 
+        InitWindowMemory(Arg("--shot") == null); Go("dashboard"); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); if (!_vm.SimpleStart) WarmPages(); }; 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
-        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
+        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.Post(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.Post(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
     }
 
     /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in
     /// CoreMessagingXP.dll (stowed exception 0xC000027B, seen on Windows 10 with Windows App SDK 2.7), which can raise the "stopped working" dialog on exit. Ending the
     /// process ourselves, after the cleanup, avoids that.
+    /// False: the program has to end (App.OnWindowError).
+    internal bool NoteError(Exception e) => _vm?.NoteWindowError(e) ?? false;
     static void EndProcess() { try { System.Diagnostics.Process.GetCurrentProcess().Kill(); } catch (InvalidOperationException) { } }
 
     TourLayer? _tour;
 
     /// Where on the window the target of a tour step is: an item of the side menu (`nav:key`), a named element of the open page (`el:Name`) or the whole page (null). Null = not found (the tour then lights nothing).
+    /// The pages keep their scroll position, so a target out of view is scrolled to first (asked for once: a target taller than the window never fits) and measured at the next attempt of the tour.
+    string? _sought; Microsoft.UI.Dispatching.DispatcherQueueTimer? _testFault;
     Rect? LocateTarget(string? spec)
     {
         FrameworkElement? element = spec switch
         {
             null => Host,
-            _ when spec.StartsWith("nav:") => _rows.GetValueOrDefault(spec[4..]),
+            _ when spec.StartsWith("nav:") => MenuPane.Row(spec[4..]),
             _ when spec.StartsWith("el:") => FindByName(Host.Content as DependencyObject, spec[3..]),
             _ => null,
         };
         if (element is null || element.ActualWidth < 2) return null;
-        try { var box = element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight)); return box; } catch (ArgumentException) { return null; }
+        try { var box = element.TransformToVisual(Root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+            double top = Host.TransformToVisual(Root).TransformPoint(new Point(0, 0)).Y; bool hidden = spec is not null && spec.StartsWith("el:") && (box.Y < top - 2 || box.Bottom > Root.ActualHeight + 2);
+            if (hidden && _sought != spec) { _sought = spec; element.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false }); return null; }
+            if (!hidden) _sought = null;
+            return box; } catch (ArgumentException) { return null; }
     }
 
     static FrameworkElement? FindByName(DependencyObject? parent, string name)
@@ -182,6 +205,8 @@ public sealed partial class MainWindow : Window
         CompositionTarget.Rendering += onFrame;   // later item: the page comes from the right; earlier: from the left
     }
     /// Jump to "group" or "group/tab" (from the global search, other pages, the tray).
+    string? CurrentTab(string key) => _pages.TryGetValue(key, out var p) && p is Kvn.Ui.Controls.TabHost { CurrentTab: { Length: > 0 } tab } ? tab : null;
+    void ShowMenu() { if (_key.Length > 0) MenuPane.Mark(Kvn.Core.SideMenu.Marked(_key, CurrentTab(_key))); }
     void Open(string path)
     {
         var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
@@ -235,7 +260,7 @@ public sealed partial class MainWindow : Window
         TitleLogo.Tapped += (_, _) => Anim.Spin(TitleLogo);
         // the version in the title bar: opens «Обновления» and starts the check at once
         VersionChip.Tapped += (_, e) => { e.Handled = true; Open("updates"); if (_vm.Updates.CheckCmd.CanExecute(null)) _vm.Updates.CheckCmd.Execute(null); };
-        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
+        foreach (FrameworkElement el in new FrameworkElement[] { TitleBarGrid, TitleLogo, MenuBtn, BackBtn, StatusBtn, SearchBox, VersionChip }) el.SizeChanged += (_, _) => UpdateTitleBarPassthrough();
         BackBtn.Click += (_, _) => GoBack(); StatusBtn.Click += (_, _) => { _vm.Log("INFO", "ui", "Нажатие на статус в заголовке: " + (_vm.StateKey == "off" ? "подключение" : "отключение")); if (_vm.ConnectCmd.CanExecute(null)) _vm.ConnectCmd.Execute(null); };
         // the shortcut hints of the accelerators of the window (they showed «Alt+Left» in a pop-up over whatever the pointer rested on) are off: the controls carry normal Russian tooltips instead
         Root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden; Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(BackBtn, "Назад (Alt + ←)");
@@ -262,7 +287,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (Root.XamlRoot is not { } xr) return; double scale = xr.RasterizationScale; var rects = new List<Windows.Graphics.RectInt32>();
-            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, BackBtn, StatusBtn, SearchBox, VersionChip })
+            foreach (FrameworkElement el in new FrameworkElement[] { TitleLogo, MenuBtn, BackBtn, StatusBtn, SearchBox, VersionChip })
             {
                 if (el.ActualWidth <= 0) continue; var b = el.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, el.ActualWidth, el.ActualHeight));
                 rects.Add(new Windows.Graphics.RectInt32((int)(b.X * scale), (int)(b.Y * scale), (int)Math.Ceiling(b.Width * scale), (int)Math.Ceiling(b.Height * scale)));
@@ -400,10 +425,9 @@ public sealed partial class MainWindow : Window
         if (!_vm.Persist) return; _uiThread = GetCurrentThreadId();
         using (var p0 = System.Diagnostics.Process.GetCurrentProcess()) _perfCpu = p0.TotalProcessorTime; _perfAt = System.Diagnostics.Stopwatch.GetTimestamp();
         _vm.Log("INFO", "perf", "отрисовка: " + GpuInfo.Summary);
-        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.TryEnqueue(() => a()), Environment.CurrentManagedThreadId, GetCurrentThreadId()); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
-        _perfTimer = DispatcherQueue.CreateTimer(); _perfTimer.Interval = TimeSpan.FromMinutes(1);
-        // The summary is gathered off the window thread: reading the threads and the other processes of the machine took about 0.3 s, and the watchdog caught it as a freeze of the window once a minute. Only what belongs to the window is read here.
-        _perfTimer.Tick += (_, _) =>
+        _watchdog = new Kvn.Core.UiWatchdog(a => DispatcherQueue.Post(() => a()), Environment.CurrentManagedThreadId, GetCurrentThreadId()); _perfGc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
+                // The summary is gathered off the window thread: reading the threads and the other processes of the machine took about 0.3 s, and the watchdog caught it as a freeze of the window once a minute. Only what belongs to the window is read here.
+        _perfTimer = DispatcherQueue.Timer(TimeSpan.FromMinutes(1), true, tick =>
         {
             string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
             string stateKey = _vm.StateKey, pageKey = _key; long drawnNow = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
@@ -422,7 +446,7 @@ public sealed partial class MainWindow : Window
                 var gc = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration()); var w = _watchdog?.Take() ?? default;
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"работа: сборки мусора {gc.Item1 - _perfGc.Item1}/{gc.Item2 - _perfGc.Item2}/{gc.Item3 - _perfGc.Item3} (пауза {(gc.Item4 - _perfGc.Item4).TotalMilliseconds:0} мс); память {p.WorkingSet64 / 1048576} МБ (частная {p.PrivateMemorySize64 / 1048576} МБ); потоков {p.Threads.Count}, дескрипторов {p.HandleCount}; окно отвечало: самый долгий ответ {w.MaxLatencyMs:0} мс, зависаний {w.Stalls}" + (w.Stalls > 0 ? $" (худшее {w.WorstStallMs:0} мс)" : ""));
                 _perfGc = gc;
-                { p.Refresh(); int privMb = (int)(p.PrivateMemorySize64 / 1048576); DispatcherQueue.TryEnqueue(() => _vm.NoteMemory(privMb)); }   // the automatic memory trigger of the diagnostics (far over normal: one cleaned summary a day)
+                { p.Refresh(); int privMb = (int)(p.PrivateMemorySize64 / 1048576); DispatcherQueue.Post(() => _vm.NoteMemory(privMb)); }   // the automatic memory trigger of the diagnostics (far over normal: one cleaned summary a day)
                 // Where the private bytes are (owner 2026-12-05: «memory leak»): the .NET heap against the rest of the process. A leak of managed objects shows as «after the last full collection» growing; a leak outside the heap shows as «вне кучи» growing while that stays flat. Read from the collector's own record, so nothing is forced.
                 {
                     const double Mb = 1048576.0; var info = GC.GetGCMemoryInfo(); var full = GC.GetGCMemoryInfo(GCKind.FullBlocking); double Gen(GCMemoryInfo i, int g) => i.GenerationInfo.Length > g ? i.GenerationInfo[g].SizeAfterBytes / Mb : 0; double committed = info.TotalCommittedBytes / Mb;
@@ -442,7 +466,7 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception) { }
             });
-        };
+        });
         _perfTimer.Start();
     }
 
@@ -496,7 +520,7 @@ public sealed partial class MainWindow : Window
             async Task<double> UntilIdle(Action act)
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew(); var idle = new TaskCompletionSource(); act();
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()); await idle.Task; return clock.Elapsed.TotalMilliseconds;
+                DispatcherQueue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => idle.TrySetResult()); await idle.Task; return clock.Elapsed.TotalMilliseconds;
             }
             void Note(string what, double ms) => File.AppendAllText(log, $"{bigCount} servers, {what}: {ms:0} ms\n");
             // memory of THIS process at a phase boundary (owner 2026-12-02: «Windows memory with a big subscription»): private bytes as the system counts them, then the managed heap after a forced full collection
@@ -703,7 +727,7 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); } await ShootMenu(dir, theme);   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = MenuPane.IsPaneOpen; MenuPane.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); MenuPane.IsPaneOpen = open; await Task.Delay(500); } await ShootMenu(dir, theme);   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
@@ -875,42 +899,32 @@ public sealed partial class MainWindow : Window
     /// The menu itself: every page of `Nav` must be an item of it (1.0.2 went out with thirteen pages missing), every section unfolded, and the folded menu with the list of a section open and a choice made.
     async Task ShootMenu(string dir, string theme)
     {
-        var lost = Kvn.Ui.Nav.Items.SelectMany(n => n.Tabs is null ? new[] { n.Key } : n.Tabs.Select(t => n.Key + "/" + t.Key)).Where(k => !_rows.ContainsKey(k) || !NavView.MenuItems.Contains(_rows[k])).ToList();
-        if (lost.Count > 0) throw new InvalidOperationException("pages missing in the side menu: " + string.Join(", ", lost));
-        var log = new List<string>(); bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = true; await Task.Delay(700); await Shot("start");
+        var pages = Kvn.Ui.Nav.Items.SelectMany(n => n.Tabs is null ? new[] { n.Key } : n.Tabs.Select(t => n.Key + "/" + t.Key)).ToList(); var menu = Kvn.Ui.Nav.Menu.Select(x => x.Path).ToList();
+        if (pages.Except(menu).Concat(menu.Except(pages)).ToList() is { Count: > 0 } wrong) throw new InvalidOperationException("the side menu and the pages differ: " + string.Join(", ", wrong));
+        var log = new List<string>(); bool open = MenuPane.IsPaneOpen; MenuPane.IsPaneOpen = true; await Task.Delay(700); await Shot("start");
         string Now() => _key + (CurrentTab(_key) is { } t ? "/" + t : "");
         Task Shot(string name) => Save(Path.Combine(dir, $"{theme}-nav-{name}.png"));
-        // every line of the menu clicked with the real mouse, in the unfolded menu: a section's name opens it, then each of its pages
+        double TopOf(string path) => MenuPane.Row(path)!.TransformToVisual(Root).TransformPoint(new Point(0, 0)).Y; var stand = menu.ToDictionary(x => x, TopOf);
         var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea; log.Add($"screen {area.Width}x{area.Height}, window {AppWindow.Size.Width}x{AppWindow.Size.Height} at {AppWindow.Position.X},{AppWindow.Position.Y}");
         string hit = ""; var top = AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter; if (top is not null) top.IsAlwaysOnTop = true;   // another program of the test machine must not take the clicks
+        // every line is clicked with the real mouse; a choice set from code hides lost clicks
         async Task Click(FrameworkElement it)
         {
             // a small screen cuts the lower lines of the window off, and the mouse cannot go there: the window is moved up until the line is on the screen
-            if (it.XamlRoot == Root.XamlRoot && NavView.MenuItems.Contains(it)) { int y = (int)(it.TransformToVisual(null).TransformPoint(new Point(0, 0)).Y * Root.XamlRoot.RasterizationScale); AppWindow.Move(new PointInt32(area.X, area.Y + Math.Min(0, area.Height / 2 - y))); await Task.Delay(80); }
-            var at = it.TransformToVisual(null).TransformPoint(new Point(Math.Min(60, it.ActualWidth / 2), it.ActualHeight / 2)); double k = Root.XamlRoot.RasterizationScale; var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); var zero = new PointInt32(0, 0);
-            SetForegroundWindow(hwnd); ClientToScreen(hwnd, ref zero); SetCursorPos(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k)); await Task.Delay(120); var over = GetAncestor(WindowFromPoint(new PointInt32(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k))), 2); if (over == hwnd || it is MenuFlyoutItem) hit = ""; else { var cls = new char[128]; int n = GetClassNameW(over, cls, 128); hit = ", ANOTHER WINDOW under the pointer: " + new string(cls, 0, n); } mouse_event(2, 0, 0, 0, 0); await Task.Delay(60); mouse_event(4, 0, 0, 0, 0); await Task.Delay(1100);
+            int y = (int)(it.TransformToVisual(null).TransformPoint(new Point(0, 0)).Y * Root.XamlRoot.RasterizationScale); AppWindow.Move(new PointInt32(area.X, area.Y + Math.Min(0, area.Height / 2 - y))); await Task.Delay(80);
+            var at = it.TransformToVisual(null).TransformPoint(new Point(Math.Min(60, it.ActualWidth / 2), it.ActualHeight / 2)); double k = Root.XamlRoot.RasterizationScale; var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); var p = new PointInt32(0, 0);
+            SetForegroundWindow(hwnd); ClientToScreen(hwnd, ref p); p.X += (int)(at.X * k); p.Y += (int)(at.Y * k); SetCursorPos(p.X, p.Y); await Task.Delay(120); var over = GetAncestor(WindowFromPoint(p), 2); hit = ""; if (over != hwnd) { var cls = new char[128]; int n = GetClassNameW(over, cls, 128); hit = ", ANOTHER WINDOW under the pointer: " + new string(cls, 0, n); }
+            mouse_event(2, 0, 0, 0, 0); await Task.Delay(60); mouse_event(4, 0, 0, 0, 0); await Task.Delay(700);
         }
-        void Check(string clicked, string expected) { bool marked = (NavView.SelectedItem as NavigationViewItem)?.Tag as string == _marked && _rows[_marked].Visibility == Visibility.Visible; log.Add($"{(Now() == expected && marked ? "ok  " : "BAD ")} {clicked} -> {Now()}, mark {_marked}, open {_openSection}{hit}"); }
+        void Check(string how, string path) { var moved = menu.Where(x => Math.Abs(TopOf(x) - stand[x]) > 0.5).ToList(); bool ok = Now() == path && MenuPane.Marked == path && moved.Count == 0; log.Add($"{(ok ? "ok  " : "BAD ")} {how} {path} -> {Now()}, mark {MenuPane.Marked}, moved lines {moved.Count}{hit}"); }
         int rounds = int.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_MENU"), out var r) ? r : 1;   // a click that is lost only sometimes needs more than one round
-        for (int round = 0; round < rounds; round++) foreach (var n in Kvn.Ui.Nav.Items)
-        {
-            if (round > 0 && n.Tabs is not null) { Go(n.Key, n.Tabs[0].Key); await Task.Delay(500); /* the lines have moved */ } await Click(_rows[n.Key]); Check(n.Key, n.Tabs is null ? n.Key : n.Key + "/" + n.Tabs[0].Key);
-            if (n.Tabs is not null) { foreach (var t in n.Tabs) { await Click(_rows[n.Key + "/" + t.Key]); Check(n.Key + "/" + t.Key, n.Key + "/" + t.Key); } await Shot("in-" + n.Key); }
-            var last = _rows["settings/aboutus"].Visibility == Visibility.Visible ? _rows["settings/aboutus"] : _rows["settings"]; double bottom = last.TransformToVisual(Root).TransformPoint(new Point(0, last.ActualHeight)).Y; if (bottom > Root.ActualHeight) log.Add($"BAD  {n.Key}: the menu ends at {bottom:0} of {Root.ActualHeight:0}");
-        }
-        // back to a section: the page it was on; then folded to icons: a section shows the list of its pages, a choice opens the page, unfolding shows where the person is
-        await Click(_rows["servers"]); Check("servers again", "servers/services");
-        NavView.IsPaneOpen = false; await Task.Delay(900); await Shot("folded"); await Click(_rows["history"]); Check("folded history", "history");
-        await Click(_rows["routing"]); var item = _sectionList?.Items.FirstOrDefault(x => (string)x.Tag == "routing/check"); log.Add($"{(item is { IsLoaded: true } ? "ok  " : "BAD ")} folded routing: list of {_sectionList?.Items.Count ?? 0}");
-        if (item is { IsLoaded: true })
-        {   // a popup is not in the picture of the window: its own picture is laid over the page where it stands
-            var popup = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).First(p => p.Child is MenuFlyoutPresenter); var list = (FrameworkElement)popup.Child; var bmp = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await bmp.RenderAsync(list); if (bmp.PixelWidth == 0) await bmp.RenderAsync((UIElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(list, 0));
-            var at = list.TransformToVisual(Host).TransformPoint(new Point(0, 0)); double wide = list.ActualWidth, high = list.ActualHeight; await Click(item); Check("folded routing/check", "routing/check");
-            var pic = new Image { Source = bmp, Width = wide, Height = high, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(Math.Max(0, at.X), Math.Max(0, at.Y), 0, 0) };
-            var under = Host.Content; Host.Content = null; var layer = new Grid(); if (under is UIElement u) layer.Children.Add(u); layer.Children.Add(pic); Host.Content = layer; await Task.Delay(700); await Shot("folded-list"); layer.Children.Clear(); Host.Content = under;
-        }
-        NavView.IsPaneOpen = true; await Task.Delay(900); Check("unfolded", "routing/check"); await Shot("unfolded");
-        File.WriteAllLines(Path.Combine(dir, "menu.log"), log); NavView.IsPaneOpen = open; Open("dashboard"); if (top is not null) top.IsAlwaysOnTop = false; await Task.Delay(900);
+        for (int round = 0; round < rounds; round++) foreach (var path in menu) { await Click(MenuPane.Row(path)!); Check("open", path); if (round == 0 && path is "servers/subs" or "routing/bypass" or "settings/aboutus") await Shot("in-" + path.Replace('/', '-')); }
+        double bottom = TopOf(menu[^1]) + MenuPane.Row(menu[^1])!.ActualHeight; log.Add($"{(bottom <= Root.ActualHeight ? "ok  " : "BAD ")} the menu ends at {bottom:0} of {Root.ActualHeight:0}");
+        await Click(MenuBtn); log.Add($"{(!MenuPane.IsPaneOpen ? "ok  " : "BAD ")} the button folds the menu"); foreach (var path in menu) { await Click(MenuPane.Row(path)!); Check("folded", path); if (path == "servers/subs") await Shot("folded"); }
+        await Click(MenuBtn); log.Add($"{(MenuPane.IsPaneOpen ? "ok  " : "BAD ")} the button unfolds the menu"); Check("unfolded", menu[^1]);
+        // a low window: the lines get denser, then the menu scrolls, and the open page's line is in sight
+        var size = AppWindow.Size; AppWindow.Resize(new SizeInt32(size.Width, (int)(560 * Root.XamlRoot.RasterizationScale))); await Task.Delay(700); Open("dashboard"); await Task.Delay(500); Open("settings/about"); await Task.Delay(900); double low = TopOf("settings/about"); log.Add($"{(low > 40 && low < Root.ActualHeight - 20 ? "ok  " : "BAD ")} low window: the open line stands at {low:0} of {Root.ActualHeight:0}"); await Shot("low");
+        AppWindow.Resize(size); await Task.Delay(700); File.WriteAllLines(Path.Combine(dir, "menu.log"), log); MenuPane.IsPaneOpen = open; Open("dashboard"); if (top is not null) top.IsAlwaysOnTop = false; await Task.Delay(900);
         if (log.Any(l => l.StartsWith("BAD"))) File.WriteAllLines(Path.Combine(dir, "MENU-FAILED.txt"), log);
     }
     async Task Save(string path)

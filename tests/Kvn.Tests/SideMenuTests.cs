@@ -2,29 +2,25 @@ using Kvn.Core;
 using Xunit;
 namespace Kvn.Tests;
 
-/// The rules of the side menu (owner 2026-11-29 and 2026-12-22: every page has its own line). The names are the real ones of `Nav`; the whole menu is clicked through by the picture run (`ShootMenu`).
+/// The measures of the side menu: 22 pages under 5 headings (the numbers of `Nav.Menu`); the picture run (`ShootMenu`) clicks the real one through and checks that no line moves.
 public class SideMenuTests
 {
+    /// 763 is what the window of the first start leaves below its title bar (measured on win10): everything is seen there without scrolling.
     [Theory]
-    [InlineData("servers", "servers", true, true)] [InlineData("servers/subs", "servers", true, true)] [InlineData("servers/services", "servers", true, true)]
-    [InlineData("routing", "servers", true, true)] [InlineData("routing/bypass", "servers", true, false)] [InlineData("routing/bypass", "routing", true, true)]
-    [InlineData("servers", "servers", false, true)] [InlineData("servers/subs", "servers", false, false)] [InlineData("updates", "zapret", true, true)]
-    public void Sections_are_always_seen_and_pages_only_in_the_open_section(string line, string open, bool unfolded, bool seen) => Assert.Equal(seen, SideMenu.Shown(line, open, unfolded));
+    [InlineData(763, 27)] [InlineData(700, 25)] [InlineData(820, 29)] [InlineData(1000, 32)] [InlineData(500, 25)] [InlineData(0, 25)]
+    public void Lines_take_the_height_the_window_has_between_two_limits(double height, double row) => Assert.Equal(row, SideMenu.Fit(height, 22, 5).Row);
 
-    [Theory]
-    [InlineData("servers", "subs", true, "servers/subs")] [InlineData("servers", "subs", false, "servers")] [InlineData("history", null, true, "history")] [InlineData("history", null, false, "history")]
-    public void The_mark_is_on_the_page_or_on_its_section_when_the_page_has_no_line(string section, string? page, bool unfolded, string marked) => Assert.Equal(marked, SideMenu.Marked(section, page, unfolded));
-
-    [Theory]
-    [InlineData("servers", "routing", true, "routing")] [InlineData("routing", "history", false, "routing")] [InlineData("servers", "servers", true, "servers")]
-    public void A_page_without_pages_of_its_own_leaves_the_open_section(string open, string entered, bool hasPages, string expected) => Assert.Equal(expected, SideMenu.OpenSection(open, entered, hasPages));
-
-    /// Whatever page is open, folded or not, the line with the mark is a line that is seen: a mark on a hidden line looks like no mark at all.
     [Fact]
-    public void The_marked_line_is_always_seen()
+    public void The_whole_menu_fits_whenever_the_lines_are_not_at_the_dense_limit()
     {
-        foreach (var (section, page) in new[] { ("servers", "list"), ("servers", "subs"), ("servers", "services"), ("routing", "rules"), ("routing", "config"), ("zapret", "presets"), ("settings", "about"), ("history", null), ("updates", (string?)null) })
-            foreach (var was in new[] { "servers", "routing", "zapret", "settings" }) foreach (var unfolded in new[] { true, false })
-                Assert.True(SideMenu.Shown(SideMenu.Marked(section, page, unfolded), SideMenu.OpenSection(was, section, page != null), unfolded), $"{section}/{page} after {was}, unfolded {unfolded}");
+        for (int h = 500; h <= 1400; h++) { var (row, head) = SideMenu.Fit(h, 22, 5); Assert.Equal(row, Math.Floor(row)); if (row > SideMenu.MinRow) Assert.True(22 * row + 5 * head + 2 * SideMenu.Edge <= h, $"{h}: {row}/{head}"); }
     }
+
+    /// The spare pixels go above the headings, so a group is set apart from the one before it.
+    [Fact]
+    public void A_heading_is_never_lower_than_a_line_and_takes_the_spare_height() { Assert.Equal((27d, 31d), SideMenu.Fit(763, 22, 5)); Assert.Equal((32d, 41d), SideMenu.Fit(1200, 22, 5)); Assert.Equal((25d, 25d), SideMenu.Fit(500, 22, 5)); }
+
+    [Theory]
+    [InlineData("servers", "subs", "servers/subs")] [InlineData("history", null, "history")] [InlineData("history", "", "history")]
+    public void The_mark_stands_on_the_open_page(string section, string? page, string line) => Assert.Equal(line, SideMenu.Marked(section, page));
 }

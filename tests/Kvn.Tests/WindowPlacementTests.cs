@@ -37,7 +37,7 @@ public class WindowPlacementTests
         var cfg = new Settings { WinX = 40, WinY = 30, WinW = 1400, WinH = 900, WinMaximized = true, NavPaneOpen = false, NavPaneWidth = 300 };
         var back = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(cfg))!;
         Assert.Equal((40, 30, 1400, 900, true, false, 300d), (back.WinX, back.WinY, back.WinW, back.WinH, back.WinMaximized, back.NavPaneOpen, back.NavPaneWidth));
-        var old = JsonSerializer.Deserialize<Settings>("{\"ThemeIndex\":1}")!; Assert.Equal((0, true, 248d), (old.WinW, old.NavPaneOpen, old.NavPaneWidth));
+        var old = JsonSerializer.Deserialize<Settings>("{\"ThemeIndex\":1}")!; Assert.Equal((0, true, WindowPlacement.NavDefault), (old.WinW, old.NavPaneOpen, old.NavPaneWidth));
         Assert.Equal(WindowPlacement.NavMax, new Settings { NavPaneWidth = 9999 }.NavPaneWidth); Assert.Equal(WindowPlacement.NavMin, new Settings { NavPaneWidth = 10 }.NavPaneWidth);   // a hand-edited width cannot break the layout
     }
 }
