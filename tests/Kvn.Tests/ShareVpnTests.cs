@@ -19,7 +19,9 @@ public class ShareVpnTests
     {
         using var handler = new SocketsHttpHandler { Proxy = new WebProxy($"{scheme}://127.0.0.1:{port}") { Credentials = login }, UseProxy = true, ConnectTimeout = TimeSpan.FromSeconds(10) };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-        try { using var r = await client.GetAsync("https://www.google.com/generate_204", ct); return (int)r.StatusCode; } catch (HttpRequestException e) { return e.Message.Contains("407") ? 407 : -1; }
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try { using var r = await client.GetAsync("https://www.google.com/generate_204", ct); return (int)r.StatusCode; }
+        catch (HttpRequestException e) { if (e.Message.Contains("407")) return 407; Console.WriteLine($"[share-vpn] {scheme}, {(login is null ? "no login" : login.Password == "wrong" ? "wrong login" : "login")}: {e.HttpRequestError}, {e.GetBaseException().Message} after {clock.ElapsedMilliseconds} ms"); return -1; }   // the real server answers through a real network: a failure must say what it was
     }
 
     [RealCoreFact]
