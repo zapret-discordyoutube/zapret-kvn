@@ -12,6 +12,14 @@ public sealed class TrayMenuWindow : Window
     readonly MainVM _vm; readonly Action _open, _exit; readonly StackPanel _list = new() { Spacing = 6, Margin = new Thickness(8) };
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [StructLayout(LayoutKind.Sequential)] struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(NativePoint p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint what);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     public TrayMenuWindow(MainVM vm, Action open, Action exit)
     {
@@ -47,7 +55,20 @@ public sealed class TrayMenuWindow : Window
 
     public void Hide() { try { AppWindow.Hide(); } catch (Exception) { } }
 
-    /// Show the menu next to the icon: above the point when the taskbar is at the bottom, below it otherwise, always inside the screen.
+    /// The window that holds the icon: the panel of hidden icons or the taskbar. Asked by the point and not by a class name (the panel is another window on Windows 10 and on 11); our own windows do not count.
+    static PopupPlacement.Box? HolderAt(System.Drawing.Point p, PopupPlacement.Box work)
+    {
+        try
+        {
+            var top = GetAncestor(WindowFromPoint(new NativePoint { X = p.X, Y = p.Y }), 2 /* GA_ROOT */); if (top == IntPtr.Zero) return null;
+            GetWindowThreadProcessId(top, out var pid); if (pid == Environment.ProcessId || !GetWindowRect(top, out var r)) return null;
+            var box = new PopupPlacement.Box(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top); bool topmost = (GetWindowLongPtr(top, -20 /* GWL_EXSTYLE */).ToInt64() & 8 /* WS_EX_TOPMOST */) != 0;
+            return PopupPlacement.IsHolder(box, work, topmost) ? box : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// Show the menu next to the icon, always inside the screen and beside the panel of hidden icons, never under it: PopupPlacement decides.
     public void ShowAt(System.Drawing.Point cursor)
     {
         Build();
@@ -55,9 +76,11 @@ public sealed class TrayMenuWindow : Window
         _list.Measure(new Windows.Foundation.Size(WidthDip, double.PositiveInfinity)); int w = (int)(WidthDip * scale), h = (int)((_list.DesiredSize.Height + 16) * scale);
         var work = DisplayArea.GetFromPoint(new PointInt32(cursor.X, cursor.Y), DisplayAreaFallback.Nearest).WorkArea;
         // The work area is the screen WITHOUT the taskbar: the menu is always placed inside it, so it can never slide under the taskbar (the icon is IN the taskbar, so «above the cursor» alone put the bottom edge behind it).
-        (int X, int Y) Where(int height) => (Math.Clamp(cursor.X - w / 2, work.X + 8, Math.Max(work.X + 8, work.X + work.Width - w - 8)), Math.Clamp(cursor.Y - height - 10, work.Y + 8, Math.Max(work.Y + 8, work.Y + work.Height - height - 8)));
+        var area = new PopupPlacement.Box(work.X, work.Y, work.Width, work.Height); var holder = HolderAt(cursor, area);   // asked before the menu is shown: afterwards the menu itself may be under the point
+        (int X, int Y) Where(int height) => PopupPlacement.Where(cursor.X, cursor.Y, w, Math.Min(height, work.Height - 16), area, holder);
         var (x, y) = Where(h);
         AppWindow.MoveAndResize(new RectInt32(x, y, w, Math.Min(h, work.Height - 16))); AppWindow.Show(); Activate(); SetForegroundWindow(hwnd);
+        SetWindowPos(hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 1 | 2 | 16 /* keep the size and the place, do not activate */);   // for a screen with no free side: then at least over the panel
         // The first measure above is only a guess (the buttons have no template before they are shown): once the real layout exists, fit the window to it, keeping it inside the screen.
         void Fit(object? _, object __)
         {
