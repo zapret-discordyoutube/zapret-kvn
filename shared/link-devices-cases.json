@@ -1,0 +1,226 @@
+{
+ "about": "The links of our own service (vpnbot, note link-devices 2026-12-21): what is ours, how an answer is read, which link a subscription becomes. The Android and the Windows app are held to this one file.",
+ "links": [
+  {
+   "name": "ours",
+   "url": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "origin": "https://links.example",
+   "product": "vless"
+  },
+  {
+   "name": "ours, naive, a port and a slash at the end",
+   "url": "https://links.example:8443/naive/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
+   "origin": "https://links.example:8443",
+   "product": "naive"
+  },
+  {
+   "name": "not encrypted",
+   "url": "http://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "another service",
+   "url": "https://other.example/sub/AbCdEfGhIjKlMnOpQrStUv"
+  },
+  {
+   "name": "an unknown product",
+   "url": "https://links.example/wireguard/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "a user name in the address",
+   "url": "https://user@links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "more path after the token",
+   "url": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/more"
+  },
+  {
+   "name": "empty",
+   "url": ""
+  }
+ ],
+ "answers": [
+  {
+   "name": "links",
+   "status": 200,
+   "body": "{\"schema\":1,\"links\":[{\"product\":\"vless\",\"slot\":0,\"url\":\"https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"product\":\"mihomo\",\"slot\":2,\"url\":\"https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]}",
+   "reply": "Ok",
+   "links": [
+    "vless 0",
+    "mihomo 2"
+   ]
+  },
+  {
+   "name": "a binding",
+   "status": 200,
+   "body": "{\"schema\":1,\"credential\":\"ccccccccccccccccccccccccccccccccccccccccccc\",\"device\":\"7\"}",
+   "reply": "Ok",
+   "links": [],
+   "credential": "ccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  {
+   "name": "a binding with a credential of another shape",
+   "status": 200,
+   "body": "{\"schema\":1,\"credential\":\"short\",\"device\":\"7\"}",
+   "reply": "Ok",
+   "links": [],
+   "credential": ""
+  },
+  {
+   "name": "links that are not ours are dropped",
+   "status": 200,
+   "body": "{\"schema\":1,\"links\":[{\"product\":\"vless\",\"slot\":0,\"url\":\"http://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"product\":\"vless\",\"slot\":0,\"url\":\"https://x.example/other\"},{\"product\":\"naive\",\"slot\":0,\"url\":\"https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}",
+   "reply": "Ok",
+   "links": []
+  },
+  {
+   "name": "taken off in the bot",
+   "status": 401,
+   "body": "{\"reason\":\"revoked\"}",
+   "reply": "Refused",
+   "links": []
+  },
+  {
+   "name": "the access ended",
+   "status": 403,
+   "body": "{\"reason\":\"access_lost\"}",
+   "reply": "AccessLost",
+   "links": []
+  },
+  {
+   "name": "a filter on the way",
+   "status": 403,
+   "body": "<html>blocked</html>",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "a newer schema",
+   "status": 200,
+   "body": "{\"schema\":2,\"links\":[]}",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "not JSON",
+   "status": 200,
+   "body": "<html>",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "too often",
+   "status": 429,
+   "body": "",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "out of order",
+   "status": 503,
+   "body": "",
+   "reply": "Later",
+   "links": []
+  },
+  {
+   "name": "no such door",
+   "status": 404,
+   "body": "bearer_not_found",
+   "reply": "Later",
+   "links": []
+  }
+ ],
+ "choices": [
+  {
+   "name": "the link still works",
+   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "slot": 2,
+   "links": [
+    [
+     "mihomo",
+     1,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "mihomo",
+     2,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "chosen": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "changed, the slot is known",
+   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "slot": 2,
+   "links": [
+    [
+     "mihomo",
+     1,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "mihomo",
+     2,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "chosen": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "name": "changed, several and no slot: nothing is guessed",
+   "current": "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "links": [
+    [
+     "mihomo",
+     1,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "mihomo",
+     2,
+     "https://links.example/mihomo/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ]
+  },
+  {
+   "name": "changed, the only link of the product",
+   "current": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "links": [
+    [
+     "vless",
+     0,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "naive",
+     0,
+     "https://links.example/naive/v1/AbCdEfGhIjKlMnOpQrStUv/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "chosen": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "name": "the product is no longer there",
+   "current": "https://links.example/hysteria2/v1/AbCdEfGhIjKlMnOpQrStUv/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "slot": 0,
+   "links": [
+    [
+     "vless",
+     0,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  },
+  {
+   "name": "a foreign subscription",
+   "current": "https://other.example/sub/1",
+   "links": [
+    [
+     "vless",
+     0,
+     "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   ]
+  }
+ ]
+}

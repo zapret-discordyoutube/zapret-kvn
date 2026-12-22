@@ -87,6 +87,11 @@ public sealed class StoredSubscription
     public bool Service { get; set; }
     /// `zapret-devices` of the last reply: the devices the tariff allows, the PC included (null = the header did not come: no cap on the phones that use this PC).
     public int? Devices { get; set; }
+    /// `LinkDevices`: the credential of this device for the links of the person this subscription belongs to (the state file is encrypted), and the slot of the link among the person's links of the same product.
+    public string DeviceCredential { get; set; } = "";
+    public int? LinkSlot { get; set; }
+    /// The link by which the service refused this device (`LinkDevices.MarkOf`): no new binding by the same link.
+    public string DeviceRefusedLink { get; set; } = "";
     public int EffectiveIntervalHours => Math.Max(1, UserIntervalHours > 0 ? UserIntervalHours : UpdateHours > 0 ? UpdateHours : 24);
 }
 
@@ -164,7 +169,7 @@ public sealed class Library
             if (sub.Name.Length == 0) sub.Name = UniqueName(result.Title.Length > 0 ? result.Title : SubscriptionLabels.DefaultName(result.Nodes.Select(n => n.Scheme)));
             State.Subscriptions.Add(sub); Reconcile(sub, result);
         }
-        Save(); return sub;
+        Save(); await BindLinkAsync(sub, proxyPort, ct); return sub;
     }
 
     void NoteFetched(StoredSubscription sub, FetchResult r) => Fetched?.Invoke(new SubscriptionFetched(sub.Name.Length > 0 ? sub.Name : "новая подписка", r.Route, r.Elapsed, r.Nodes.Count, r.NotModified));
@@ -222,17 +227,56 @@ public sealed class Library
     /// Refreshes one subscription. `proxyPort` > 0 = a VPN is connected and its HTTP port can carry the request (the second route).
     public async Task<UpdateOutcome> UpdateSubscriptionAsync(string id, int proxyPort = 0, FetchMode mode = FetchMode.Auto, bool force = false, CancellationToken ct = default)
     {
-        StoredSubscription sub; SubscriptionRequest request; lock (_gate) { sub = State.Subscriptions.First(s => s.Id == id); request = RequestOf(sub, force); }
+        StoredSubscription sub; SubscriptionRequest request; lock (_gate) sub = State.Subscriptions.First(s => s.Id == id);
+        var refusal = await FollowLinkAsync(sub, proxyPort, ct); lock (_gate) request = RequestOf(sub, force);
         FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
         try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await FetchWithFallbacks(sub, request, mode, proxyPort, ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
-            lock (_gate) MarkFailure(sub, e.Message, retry); Save(); throw;
+            lock (_gate) MarkFailure(sub, refusal.Length > 0 && !retry ? refusal : e.Message, retry); Save(); if (refusal.Length > 0 && !retry) throw new SubscriptionFetchException(refusal); throw;
         }
         UpdateOutcome outcome;
         using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
-        using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save(); return outcome;
+        using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save();
+        await BindLinkAsync(sub, proxyPort, ct); return outcome;
+    }
+
+    LinkDevicesClient? _devices; LinkDevicesClient Devices => _devices ??= new LinkDevicesClient(_fetch.Http);
+
+    /// Before a refresh of a subscription of our service: the working link of the same person, if this one was changed in the bot. Returns what to tell the person should the stored link fail too (empty = nothing special). Never throws for the network's sake.
+    async Task<string> FollowLinkAsync(StoredSubscription sub, int proxyPort, CancellationToken ct)
+    {
+        if (!LinkDevices.Live || !sub.Service || OurLink.Of(sub.Url) is not { } our) return "";
+        if (sub.DeviceCredential.Length == 0) return sub.DeviceRefusedLink == LinkDevices.MarkOf(sub.Url) ? LinkDevices.BindAgain : "";
+        var answer = await Devices.LinksAsync(our.Origin, sub.DeviceCredential, proxyPort, ct);
+        lock (_gate)
+        {
+            if (answer.Reply == DevicesReply.Refused) { foreach (var s in State.Subscriptions.Where(s => s.DeviceCredential == sub.DeviceCredential && s != sub)) Refuse(s); Refuse(sub); return LinkDevices.BindAgain; }
+            if (answer.Reply == DevicesReply.AccessLost) return LinkDevices.AccessEnded;
+            if (answer.Reply == DevicesReply.Ok) ApplyLink(sub, answer);
+        }
+        return "";
+        static void Refuse(StoredSubscription s) { s.DeviceCredential = ""; s.DeviceRefusedLink = LinkDevices.MarkOf(s.Url); }
+    }
+
+    static bool ApplyLink(StoredSubscription sub, DevicesAnswer answer)
+    {
+        if (LinkDevices.Choose(sub.Url, sub.LinkSlot, answer.Links) is not { } link) return false;
+        sub.LinkSlot = link.Slot; if (LinkDevices.SameLink(link.Url, sub.Url)) return true;
+        sub.FallbackUrls = sub.FallbackUrls.Where(u => u != sub.Url).ToList(); sub.Url = link.Url; sub.Etag = ""; sub.LastModified = "";   // the old link is dead by the person's own will: it is no backup
+        Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: ссылку сменили в боте, программа взяла новую сама"); return true;
+    }
+
+    /// After a refresh that worked: binds this device to the person, once. A credential another subscription already has is tried first (two subscriptions of one person are one device); a family's subscriptions get one each.
+    async Task BindLinkAsync(StoredSubscription sub, int proxyPort, CancellationToken ct)
+    {
+        if (!LinkDevices.Live || !sub.Service || sub.DeviceCredential.Length > 0 || OurLink.Of(sub.Url) is not { } our || sub.DeviceRefusedLink == LinkDevices.MarkOf(sub.Url)) return;
+        List<string> known; lock (_gate) known = State.Subscriptions.Where(s => s.DeviceCredential.Length > 0 && OurLink.Of(s.Url)?.Origin == our.Origin).Select(s => s.DeviceCredential).Distinct().ToList();
+        foreach (var credential in known)
+            if (await Devices.LinksAsync(our.Origin, credential, proxyPort, ct) is { Reply: DevicesReply.Ok } mine && mine.Links.Any(l => LinkDevices.SameLink(l.Url, sub.Url))) { lock (_gate) { sub.DeviceCredential = credential; ApplyLink(sub, mine); } Save(); return; }
+        var bound = await Devices.BindAsync(sub.Url, proxyPort, ct); if (bound.Reply != DevicesReply.Ok || bound.Credential.Length == 0) return;
+        lock (_gate) { sub.DeviceCredential = bound.Credential; sub.DeviceRefusedLink = ""; } Save(); Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: если ссылку сменят в боте, программа возьмёт новую сама");
     }
 
     /// The link itself first; when it fails, the provider's backup links in order (like Happ's `fallback-url`). A backup that answers serves this

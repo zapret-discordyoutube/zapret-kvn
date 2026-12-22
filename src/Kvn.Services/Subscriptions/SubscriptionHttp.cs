@@ -175,6 +175,32 @@ public sealed class SubscriptionHttp(string appVersion)
         return await FetchOnceAsync(request, url, false, 0, AttemptTimeout, MaxBytes, request.Force, limit - BypassHeadStart, ct, bypass: true);
     }
 
+    /// A small request to a door of our own service (`LinkDevices`): through the VPN first when it is up, then directly, then the bypass route; the first route that brings any HTTP answer ends it. Null = no route answered. A redirect is never followed:
+    /// the credential goes only to the host it was given by.
+    public async Task<(int Status, string Body, TimeSpan? RetryAfter)?> OwnServiceAsync(HttpMethod method, string url, string credential, string? json, int proxyPort, CancellationToken ct)
+    {
+        if (!url.StartsWith("https://", StringComparison.Ordinal)) return null;
+        foreach (var route in proxyPort > 0 ? new[] { "tunnel", "direct", "bypass" } : new[] { "direct", "bypass" })
+        {
+            using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5), UseProxy = route == "tunnel", Proxy = route == "tunnel" ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
+            if (route == "bypass") handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
+            if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
+            using var client = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan }; using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct); attempt.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                using var request = new HttpRequestMessage(method, url); request.Headers.TryAddWithoutValidation("User-Agent", DefaultUserAgent);
+                if (credential.Length > 0) request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + credential);
+                if (json is not null) request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                using var reply = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+                using var body = await reply.Content.ReadAsStreamAsync(attempt.Token); using var text = new MemoryStream(); var buffer = new byte[8192]; int n;
+                while ((n = await body.ReadAsync(buffer, attempt.Token)) > 0) { text.Write(buffer, 0, n); if (text.Length > 256 * 1024) return null; }
+                var after = reply.Headers.RetryAfter; return ((int)reply.StatusCode, Encoding.UTF8.GetString(text.ToArray()), after?.Delta ?? (after?.Date is { } date ? date - DateTimeOffset.UtcNow : null));
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException or SocketException or TimeoutException or System.Security.Authentication.AuthenticationException || e is OperationCanceledException && !ct.IsCancellationRequested) { }
+        }
+        return null;
+    }
+
     /// The connection of the bypass route: addresses from trusted DoH (system DNS first, then DoH at the resolvers' literal IPs), each tried in turn with the ClientHello split.
     /// A handler whose connections take the bypass route (addresses from trusted DoH, ClientHello split): the updater reaches the release host through it when the network blocks that host by its name.
     public SocketsHttpHandler NewBypassHandler() => new() { ConnectTimeout = TimeSpan.FromSeconds(10), ConnectCallback = (context, token) => BypassConnectAsync(context, token) };

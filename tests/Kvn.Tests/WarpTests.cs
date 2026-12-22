@@ -26,7 +26,7 @@ public class WarpTests
             string? failure = null; JsonObject? plan = null;
             try
             {
-                plan = tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool);
+                plan = tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, shareLan: true);   // the old app always listened on all addresses in proxy mode (see CorpusPlanTests)
                 WarpPlan.Apply(plan, profile, tun, env);
             }
             catch (Exception e) when (e is ArgumentException or NotPortedException) { failure = e.Message; }
