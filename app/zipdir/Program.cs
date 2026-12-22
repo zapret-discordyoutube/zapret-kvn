@@ -1,6 +1,5 @@
 // zipdir <folder> <zip>: zip a folder's contents with forward-slash entry names (Windows PowerShell 5.1 writes backslashes) — the portable build.
 // zipdir --pack <folder> <out.kvnp>: the installer's payload (Kvn.Swap.PayloadPack: the file list, then all the files as one .xz stream made by 7-Zip); the portable `data` folder is left out.
-using System.IO.Compression;
 if (args.Length == 3 && args[0] == "--pack")
 {
     if (File.Exists(args[2])) File.Delete(args[2]);
@@ -10,5 +9,7 @@ if (args.Length == 3 && args[0] == "--pack")
 }
 if (args.Length != 2) { Console.Error.WriteLine("usage: zipdir <folder> <zip> | zipdir --pack <folder> <out.kvnp>"); return 2; }
 if (File.Exists(args[1])) File.Delete(args[1]);
-ZipFile.CreateFromDirectory(args[0], args[1], CompressionLevel.Optimal, includeBaseDirectory: false);
+// by 7-Zip at its strongest Deflate: 4 MB less than .NET makes, and still a plain zip Windows opens by itself (entry names with forward slashes, non-Latin ones in UTF-8)
+var start = new System.Diagnostics.ProcessStartInfo(Kvn.Swap.PayloadPack.SevenZip, ["a", "-tzip", "-mm=Deflate", "-mx=9", "-mcu=on", "-bso0", "-bsp0", Path.GetFullPath(args[1]), "."]) { WorkingDirectory = Path.GetFullPath(args[0]), UseShellExecute = false };
+using (var p = System.Diagnostics.Process.Start(start)!) { p.WaitForExit(); if (p.ExitCode != 0) { Console.Error.WriteLine($"7-Zip ended with {p.ExitCode}"); return 1; } }
 return 0;

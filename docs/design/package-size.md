@@ -18,7 +18,7 @@
 - **Trimming exists only in a published build.** `dotnet build`, the unit tests and the pictures of `bin\` do not see it. Before a release: `KVN_PS_ARGS="-App <package>\app\ZapretKVN.exe"` with `win10_app_shots.ps1` and `win10_app_tun.ps1`, then `win10_install_e2e.ps1` from the released version and `win10_startup_bench.ps1`.
 - A new library that finds types by name needs either a `TrimmerRootAssembly` line or generated code.
 
-The update pack stays per-file Brotli: clients fetch single changed files from it. The portable build stays a plain .zip, which Windows opens by itself.
+The update pack stays per-file Brotli: clients fetch single changed files from it. The portable build stays a plain .zip, which Windows opens by itself; 7-Zip makes it at its strongest Deflate (103 MB where .NET made 107).
 
 ## What is left
 
