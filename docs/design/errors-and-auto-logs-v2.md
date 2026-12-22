@@ -19,7 +19,10 @@ This changes contract v1 (`next/docs/design/diagnostics-upload.md`) in two place
 
 ## 2. New: error signatures (app_error schema 2 inside `POST /v1/reports`)
 
-Agreed with the intake 2026-12-21 18:40–18:53 (c_m0ioo1n8ee): no new endpoint; the records go in the usual `/v1/reports` batch as `kind: "app_error"`, `schema: 2`, the error's own kind in `error_kind`, the rest of the envelope as schema 1 (`report_id`, `occurred_at` = last, `sent_via`, `count`, `network_token`, `app`, `install_id`); new fields `sig`, `error_kind`, `source`, `level`, `type`, `where`, `text`, `first`, `sample`; no `step`/`code`. Live on the server 24.12; automatic journals (part 1) 22.12. Admin: `python -m status_admin.client_reports_command --app-errors` with `--platform/--version/--days/--new-since/--sig/--install`.
+Agreed with the intake 2026-12-21 18:40–18:53 (c_m0ioo1n8ee): no new endpoint; the records go in the usual `/v1/reports` batch as `kind: "app_error"`, `schema: 2`, the error's own kind in `error_kind`, the rest of the envelope as schema 1 (`report_id`, `occurred_at` = last, `sent_via`, `count`, `network_token`, `app`, `install_id`); new fields `sig`, `error_kind`, `source`, `level`, `type`, `where`, `text`, `first`, `sample`; no `step`/`code`. LIVE on the server since 2026-12-22 09:56 MSK (vpnbot e1debf1227), compressed batches included; automatic journals (part 1) since 2026-12-21 19:25. Both apps send by default from the first release after 2026-12-22 (Windows 1.0.3, Android 0.7.1).
+
+**Size of a request**: the body goes with `Content-Encoding: gzip` and stays under 8 KB COMPRESSED (`IngestHosts`), at most 40 signatures: the Russian filter freezes a connection to a foreign network after about 16 KB. Proof on the live intake 2026-12-22 10:25 MSK: 18 signatures of the real Windows journal in 2 939 B and 37 of the phone's in 3 654 B, both 202 with nothing refused.
+ Admin: `python -m status_admin.client_reports_command --app-errors` with `--platform/--version/--days/--new-since/--sig/--install`.
 
 The draft below was the first proposal (a separate `/v1/errors`); its fields are the ones used.
 

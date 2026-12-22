@@ -40,6 +40,56 @@ public class ErrorSignaturesTests
         var longest = records.Max(o => System.Text.Encoding.UTF8.GetByteCount(Kvn.Services.Reports.PyJson.Dumps(o, false))); Assert.InRange((longest + 1) * ErrorSignatures.PerBatch, 1, 128 * 1024);   // the serializer of the real request
     }
 
+    sealed class Intake : IReportTransport
+    {
+        public readonly List<(int Bytes, List<string> Sigs)> Got = new();
+        public Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((400, null, null));   // a plain body is not how signatures go
+        public Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct)
+        {
+            using var gz = new System.IO.Compression.GZipStream(new MemoryStream(gzipBody), System.IO.Compression.CompressionMode.Decompress); var o = JsonNode.Parse(gz)!;
+            lock (Got) Got.Add((gzipBody.Length, ((JsonArray)o["reports"]!).Select(r => (string)r!["sig"]!).ToList())); return Task.FromResult<(int?, byte[]?, string?)>((202, null, null));
+        }
+        public Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+    }
+
+    static List<ErrorGroup> Groups(Func<long> now)
+    {
+        var c = new ErrorCollector(now); foreach (var l in Real()) { var (level, source, text) = Split(l); var (kind, signed) = ErrorSignatures.Classify(source, text); c.Note(kind, source, level, "", null, signed, l); } return c.Take();
+    }
+
+    /// The filter freezes a connection after about 16 KB: every request of the real journal's signatures stays under 8 KB compressed, and each signature arrives once.
+    [Fact]
+    public async Task Signatures_go_compressed_in_requests_the_filter_lets_through()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kvn-sig-" + Guid.NewGuid().ToString("N")[..8]); var intake = new Intake(); var log = new List<string>(); var groups = Groups(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        try
+        {
+            var reporter = new ClientReporter(root, "1.0.3", () => null, transport: intake, enabled: true, log: s => { lock (log) log.Add(s); });
+            var windows = 6; for (int i = 0; i < windows; i++) reporter.OnErrorGroups(groups);   // six windows waiting, as after a night without a network
+            var store = new ErrorGroupStore(Path.Combine(root, "error-groups.json"), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            for (int i = 0; i < 200 && store.Size() > 0; i++) await Task.Delay(50);
+            Assert.True(store.Size() == 0, string.Join("\n", log)); Assert.All(intake.Got, g => Assert.InRange(g.Bytes, 1, IngestHosts.MaxBodyBytes)); Assert.True(intake.Got.Count > 1);
+            Assert.Equal(groups.Count * windows, intake.Got.Sum(g => g.Sigs.Count)); Assert.Equal(groups.Select(g => g.Sig).OrderBy(x => x), intake.Got.SelectMany(g => g.Sigs).Distinct().OrderBy(x => x));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    /// The live intake (KVN_LIVE_APP_ERRORS=1, run on win10 by hand): the signatures of the real journal (placeholders for addresses) through the app's own reporter must be taken (202).
+    [Fact]
+    public async Task Live_error_signatures_are_taken_by_the_intake()
+    {
+        if (Environment.GetEnvironmentVariable("KVN_LIVE_APP_ERRORS") != "1") return;
+        var root = Path.Combine(Path.GetTempPath(), "kvn-live-sig-" + Guid.NewGuid().ToString("N")[..8]); var log = new List<string>();
+        try
+        {
+            var reporter = new ClientReporter(root, "1.0.1", () => null, enabled: true, log: s => { lock (log) log.Add(s); }); reporter.OnErrorGroups(Groups(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            var store = new ErrorGroupStore(Path.Combine(root, "error-groups.json"), () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); for (int i = 0; i < 600 && store.Size() > 0; i++) await Task.Delay(100);
+            string all; lock (log) all = string.Join(Environment.NewLine, log); File.WriteAllText(Path.Combine(Path.GetTempPath(), "kvn-live-sig.log"), all + Environment.NewLine + "waiting " + store.Size());
+            Assert.Equal(0, store.Size()); Assert.Contains("HTTP 202", all); Assert.DoesNotContain("refused", all);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
     [Fact]
     public void The_record_has_the_agreed_fields_and_survives_the_disk()
     {

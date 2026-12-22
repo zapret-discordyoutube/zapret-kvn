@@ -14,8 +14,8 @@ public static class ErrorSignatures
     public const int Schema = 2, MaxGroups = 200, MaxSampleBytes = 1024, MaxTextChars = 300, MaxWhere = 3;
     public static readonly string[] Kinds = { "exception", "log", "core", "stall", "cpu" };
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
-    /// Sending on: the intake takes schema 2 from 2026-12-24 (c_m0ioo1n8ee). Until the first 202 on the live server it stays off (groups are kept, nothing goes); KVN_APP_ERROR_V2=1 turns it on for a proof run.
-    public static bool Live { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V2") == "1";
+    /// Sending on: the intake takes schema 2 and compressed batches since 2026-12-22 09:56 MSK (c_m0ioo1n8ee, e1debf1227); the proof is ErrorSignaturesTests.Live_…. KVN_APP_ERROR_V2=0 turns it off (groups are kept, nothing goes).
+    public static bool Live { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V2") != "0";
 
     static readonly Regex Url = new(@"(?i)[a-z][a-z0-9+.-]*://\S+", RegexOptions.Compiled);
     static readonly Regex Ipv6 = new(@"(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])", RegexOptions.Compiled);
@@ -87,8 +87,15 @@ public static class ErrorSignatures
     }
 
     // What the intake takes (its rules of 2026-12-22): one sign outside them refuses the whole record.
-    /// Signatures in one request: the body goes uncompressed and the intake takes 128 KB; a full record is about 2 KB.
+    /// Signatures in one request at most: the intake takes 128 KB of JSON and a full record is about 2 KB. The real limit is the compressed body (IngestHosts.MaxBodyBytes).
     public const int PerBatch = 40;
+    /// The gzip body of one /v1/reports request.
+    public static byte[] Body(IReadOnlyList<ErrorGroupStore.Pending> batch, string installId, string appName, string platform, string sentVia, string networkToken, long clockOffsetMs)
+    {
+        var items = new JsonArray(batch.Select(p => (JsonNode)RecordJson(installId, appName, platform, p.Version, p.Group, sentVia, networkToken, clockOffsetMs, p.ReportId)).ToArray());
+        using var ms = new MemoryStream(); using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.SmallestSize, leaveOpen: true)) gz.Write(Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false)));
+        return ms.ToArray();
+    }
     public static string CleanSource(string source) { var s = Regex.Replace(source, "[^A-Za-z0-9_.:/ -]", "_").Trim(); s = s.Length <= 64 ? s : s[..64]; return s.Length == 0 ? "app" : s; }
     /// An exception's type or a frame: no spaces and no slashes, at most 200 signs.
     public static string CleanName(string name) { var s = Regex.Replace(Printable(name), @"[\s/\\]+", ""); return s.Length <= 200 ? s : s[..200]; }

@@ -18,6 +18,8 @@ public interface IReportTransport
     /// POST /v1/reports: the status (null when nothing answered), the answer of an accepted batch and the `Date` header of the reply.
     Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct);
     Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct);
+    /// POST /v1/reports with a gzip body (error signatures; the intake takes compressed batches since 2026-12-22). A transport that does not know it answers nothing.
+    Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((null, null, null));
     /// POST /v1/diagnostics with a gzip body (docs/design/diagnostics-upload.md): the status, the reply and the Retry-After seconds of a 429. A transport that does not know the path answers nothing.
     Task<(int? Status, byte[]? Body, int? RetryAfter)> PostDiagnosticsAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, int?)>((null, null, null));
 }
@@ -28,11 +30,14 @@ public sealed class HttpReportTransport : IReportTransport
     static HttpClient Client(int? proxyPort) => new(new SocketsHttpHandler { UseProxy = proxyPort is > 0, Proxy = proxyPort is > 0 ? new System.Net.WebProxy($"http://127.0.0.1:{proxyPort}") : null, PooledConnectionLifetime = TimeSpan.Zero, ConnectTimeout = Timeout, AllowAutoRedirect = false }) { Timeout = Timeout };
 
     /// One short connection per request (`Connection: close`).
-    public async Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct)
+    public Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct) => PostReportsAsync(host, body, false, proxyPort, ct);
+    public Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => PostReportsAsync(host, gzipBody, true, proxyPort, ct);
+
+    static async Task<(int? Status, byte[]? Body, string? Date)> PostReportsAsync(string host, byte[] body, bool gzip, int? proxyPort, CancellationToken ct)
     {
         try
         {
-            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/reports") { Content = new ByteArrayContent(body) }; request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); request.Headers.ConnectionClose = true;
+            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/reports") { Content = new ByteArrayContent(body) }; request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); if (gzip) request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = true;
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); var date = response.Headers.TryGetValues("Date", out var d) ? d.FirstOrDefault() : null; int status = (int)response.StatusCode; byte[]? reply = null;
             if (status is 200 or 202) { try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length < MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.ToArray(); } catch (IOException) { } }
             return (status, reply, date);
@@ -359,7 +364,8 @@ public sealed class ClientReporter
         if (!ErrorSignatures.Live) return;
         while (true)
         {
-            var due = _errorGroups.Due(ErrorSignatures.PerBatch); if (due.Count == 0) return;
+            // one connection stays under the freeze of the filter (IngestHosts.MaxBodyBytes): a batch is as many signatures as fit it compressed
+            var installId = InstallId(); var due = ReportContract.TakeBatch(_errorGroups.Due(ErrorSignatures.PerBatch), ErrorSignatures.PerBatch, IngestHosts.MaxBodyBytes, part => ErrorSignatures.Body(part, installId, AppName, Platform, "direct", "", 0).Length); if (due.Count == 0) return;
             var stopped = await DeliverAsync<ErrorGroupStore.Pending>(due, part => SendCorrectedAsync(part, SendErrorGroupsOnceAsync), (part, action) => { _errorGroups.Sent(part); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} error signature(s), removed"); });
             if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
@@ -371,10 +377,10 @@ public sealed class ClientReporter
         foreach (var (via, proxyPort) in Routes())
         {
             long offset = _clock.Applied(); var token = _tokens.Current(_now());
-            var items = new JsonArray(batch.Select(p => (JsonNode)ErrorSignatures.RecordJson(installId, AppName, Platform, p.Version, p.Group, via, token, offset, p.ReportId)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
+            var body = ErrorSignatures.Body(batch, installId, AppName, Platform, via, token, offset);
             foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
             {
-                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
+                var (status, _, date) = await _transport.PostGzipAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
                 if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
                 _log($"[client-report] error signatures {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
             }
