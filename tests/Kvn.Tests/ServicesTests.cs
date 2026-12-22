@@ -911,6 +911,22 @@ public class LanFirewallTests
         finally { Netsh("advfirewall", "firewall", "delete", "rule", "name=" + block); LanFirewall.Apply(false, Array.Empty<string>()); }
     }
 
+    /// The devices of the home have a rule of their own, with ports, beside the rule of the LAN proxy: each one is judged by its own name, so neither makes the other be written again at every start.
+    [AdminFact]
+    public void The_rule_of_the_devices_and_the_rule_of_the_proxy_do_not_disturb_each_other()
+    {
+        var one = new[] { Path.Combine(AppContext.BaseDirectory, "Kvn.Tests.exe") }; const string devices = "KVN test devices";
+        try
+        {
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true));
+            Assert.Equal("", LanFirewall.Apply(true, one, true, devices, 47814, 47815)); Assert.False(LanFirewall.LastUntouched);
+            Assert.Equal("", LanFirewall.Apply(true, one, true, devices, 47814, 47815)); Assert.True(LanFirewall.LastUntouched);
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.True(LanFirewall.LastUntouched);
+            Assert.False(LanFirewall.Judge(LanFirewall.StoredRules()!, one, true, devices, 47816, 47815).Open);   // another port is another rule
+        }
+        finally { LanFirewall.Apply(false, one, ruleName: devices); LanFirewall.Apply(false, Array.Empty<string>()); }
+    }
+
     [AdminFact]
     public void The_real_firewall_gets_the_rule_and_loses_it()
     {

@@ -73,16 +73,17 @@ public static class LanFirewall
 
     /// Pure. The settings used to be applied at EVERY start (PowerShell over all rules, delete, four additions). On the owner's PC that took 7 to 28 s and ended together with the connect in each of five starts (2026-12-22/23); on win10 the same work takes 1.4 s and
     /// holds no connection, so it is one more thing that waited there, not the proven cause. Rules that are right already are left alone.
-    public static RulesState Judge(IEnumerable<(string Id, string Text)> stored, IReadOnlyCollection<string> programs, bool udp)
+    public static RulesState Judge(IEnumerable<(string Id, string Text)> stored, IReadOnlyCollection<string> programs, bool udp, string ruleName = RuleName, int tcpPort = 0, int udpPort = 0)
     {
         var wanted = programs.SelectMany(p => (udp ? new[] { "6", "17" } : new[] { "6" }).Select(proto => (p.ToLowerInvariant(), proto))).ToHashSet(); var have = new HashSet<(string, string)>(); var blocks = new List<string>(); bool exact = true;
         foreach (var (id, text) in stored)
         {
-            if (!text.Contains("App=", StringComparison.OrdinalIgnoreCase) && !text.Contains(RuleName, StringComparison.Ordinal)) continue;   // hundreds of rules of Windows and of store apps
+            if (!text.Contains("App=", StringComparison.OrdinalIgnoreCase) && !text.Contains(ruleName, StringComparison.Ordinal)) continue;   // hundreds of rules of Windows and of store apps
             var r = Fields(text); string One(string k) => r[k].FirstOrDefault() ?? ""; bool Is(string k, string v) => One(k).Equals(v, StringComparison.OrdinalIgnoreCase); var app = Environment.ExpandEnvironmentVariables(One("App")).ToLowerInvariant();
-            if (One("Name") == RuleName)
+            if (One("Name") == ruleName)
             {
-                bool good = Is("Action", "Allow") && Is("Active", "TRUE") && Is("Dir", "In") && Is("RA4", "LocalSubnet") && !r.Contains("LPort") && !r.Contains("Profile") && wanted.Contains((app, One("Protocol")));
+                int port = Is("Protocol", "17") ? udpPort : tcpPort; bool portGood = port > 0 ? r["LPort"].SequenceEqual(new[] { port.ToString() }) : !r.Contains("LPort");
+                bool good = Is("Action", "Allow") && Is("Active", "TRUE") && Is("Dir", "In") && Is("RA4", "LocalSubnet") && portGood && !r.Contains("Profile") && wanted.Contains((app, One("Protocol")));
                 if (!good || !have.Add((app, One("Protocol")))) exact = false;
             }
             else if (Is("Action", "Block") && Is("Active", "TRUE") && Is("Dir", "In") && programs.Any(p => p.Equals(app, StringComparison.OrdinalIgnoreCase))) blocks.Add(id);
@@ -112,10 +113,10 @@ public static class LanFirewall
             bool known = false;
             if (enabled && list.Count > 0 && StoredRules() is { } stored)
             {
-                var state = Judge(stored, list, udp); known = state.Blocks.Count == 0;
+                var state = Judge(stored, list, udp, ruleName, tcpPort, udpPort); known = state.Blocks.Count == 0;
                 if (!known)
                 {
-                    int count = state.Blocks.Count; PowerShell(RemoveRulesScript(state.Blocks)); var after = StoredRules() is { } again ? Judge(again, list, udp) : state;   // what is left is judged by the rules themselves
+                    int count = state.Blocks.Count; PowerShell(RemoveRulesScript(state.Blocks)); var after = StoredRules() is { } again ? Judge(again, list, udp, ruleName, tcpPort, udpPort) : state;   // what is left is judged by the rules themselves
                     if (after.Blocks.Count == 0) { known = true; LastBlocksRemoved = count; }
                 }
                 if (known && state.Open) { LastUntouched = LastBlocksRemoved == 0; return ""; }
