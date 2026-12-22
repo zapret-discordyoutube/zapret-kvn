@@ -31,7 +31,7 @@ static class Program
     public static string CommonDesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), LinkName);
     static string UserDesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), LinkName);
     public static long PayloadBytes() { using var res = Payload(); return res is null ? 0 : PayloadPack.Peek(res).Bytes; }
-    /// The program: its file list, then every file Brotli-compressed (PayloadPack; owner 2026-12-21 «размер пакета жирный»).
+    /// The program: its file list, then all the files as one compressed stream (PayloadPack; owner 2026-12-21 «размер пакета жирный»).
     static Stream? Payload() => Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.kvnp");
 
     [STAThread]

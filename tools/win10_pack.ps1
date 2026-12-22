@@ -23,11 +23,11 @@ try {
   Get-ChildItem "$out\stage\app" -Recurse -Include *.pdb | Remove-Item -Force
   # the native cores (the pinned bundle) go to app\core, with their licenses
   New-Item -ItemType Directory "$out\stage\app\core" | Out-Null
-  # without Xray's geodata (111 MB) and tun2socks (owner 2026-12-21 «размер пакета жирный»): the app builds every Xray config itself and routes only by inbound tag (XrayGeodataTests), the rule sets of sing-box are the small .srs files; tun2socks was the Python app's
-  Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db, geosite.dat, geoip.dat, tun2socks.exe
+  # without Xray's geodata (111 MB) and tun2socks (owner 2026-12-21 «размер пакета жирный»): the app builds every Xray config itself and routes only by inbound tag (XrayGeodataTests), the rule sets of sing-box are the small .srs files; tun2socks was the Python app's; libcronet.dll served sing-box's own naive outbound, which is not built any more (Naive is naive.exe)
+  Copy-Item "$Core\*" "$out\stage\app\core" -Recurse -Exclude cache.db, geosite.dat, geoip.dat, tun2socks.exe, libcronet.dll
   Copy-Item "$Next\core-licenses\*" "$out\stage\app\core"
   # every core the app can ask for must be in the package: a package without naive.exe could never connect to a Naive server (Dev 1-5 shipped without it)
-  foreach ($need in 'sing-box.exe', 'xray.exe', 'hysteria.exe', 'zapret-amnezia.exe', 'naive.exe', 'libcronet.dll', 'wintun.dll') { if (-not (Test-Path "$out\stage\app\core\$need")) { throw "the core bundle $Core lacks $need" } }
+  foreach ($need in 'sing-box.exe', 'xray.exe', 'hysteria.exe', 'zapret-amnezia.exe', 'naive.exe', 'wintun.dll') { if (-not (Test-Path "$out\stage\app\core\$need")) { throw "the core bundle $Core lacks $need" } }
   # the Zapret bundle (winws2, WinDivert, strategies, presets, lists): without it the Zapret page says "not installed" and the strategy dialogs list nothing (Dev 1 and Dev 2 shipped without it)
   if (-not (Test-Path "$Zapret\exe\winws2.exe")) { throw "the Zapret bundle is missing: $Zapret" }
   Copy-Item $Zapret "$out\stage\app\zapret" -Recurse
@@ -41,8 +41,7 @@ try {
   # the launcher also rides inside the signed pack: the app refreshes the launcher at the package root from this copy (AppSwap.RefreshLauncher), so an update brings a new icon and launcher fixes
   New-Item -ItemType Directory "$out\stage\app\launcher" -Force | Out-Null; Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\app\launcher\ZapretKVN.exe"
   L ("launcher: {0:N1} MB" -f ((Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB))
-  # the installer's payload (Kvn.Swap.PayloadPack; owner 2026-12-21 «размер пакета жирный»): every file Brotli-compressed at the smallest setting, from the same cache as the update pack (only changed files are compressed again)
-  $env:KVN_PACK_CACHE = 'C:\Users\privacy\kvn-pack-cache'
+  # the installer's payload (Kvn.Swap.PayloadPack; owner 2026-12-21 «размер пакета жирный»): all the files as one stream, made by 7-Zip (2-3 minutes)
   if (-not $Light) { L 'pack the installer payload'; & dotnet run --project "$Root\zipdir" -c Release -- --pack "$out\stage" "$out\payload.kvnp" 2>&1 | ForEach-Object { L ([string]$_) }; if (-not (Test-Path "$out\payload.kvnp")) { throw 'the installer payload was not made' } }
   if (-not $Light) {
   New-Item -ItemType Directory "$out\stage\data" | Out-Null; "Здесь хранятся настройки, подписки и журнал портативной версии Zapret KVN." | Set-Content "$out\stage\data\README.txt" -Encoding UTF8

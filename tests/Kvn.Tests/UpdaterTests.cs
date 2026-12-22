@@ -400,7 +400,7 @@ public class OwnFilesTests : IDisposable
         foreach (var f in mine) { Assert.True(File.Exists(f), "the person's file must stay: " + f); Assert.Equal(hashes[f], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))); }
     }
 
-    /// The installer's own payload since 2026-12-21 (owner «размер пакета жирный»): PayloadPack of a real package root (the file list, then every file Brotli-compressed). A fresh install gives every file byte for byte; an install of the next
+    /// The installer's own payload since 2026-12-21 (owner «размер пакета жирный»): PayloadPack of a real package root (the file list, then all the files as one .xz stream). A fresh install gives every file byte for byte; an install of the next
     /// real version over it writes only what changed and removes what the new one lacks; the packed stream is far smaller than the zip of the same files.
     [RealPackagesFact]
     public void The_packed_payload_installs_byte_for_byte_and_over_an_older_version_writes_only_what_changed()
@@ -604,7 +604,7 @@ public class PackagedCoresTests
             checkedFiles++;
         }
         Assert.True(checkedFiles >= 7, $"only {checkedFiles} core files were checked against the manifest");
-        Assert.True(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll (the Naive network stack named by the manifest) is not in the package");
+        Assert.False(File.Exists(Path.Combine(core, "libcronet.dll")), "libcronet.dll served only sing-box's own naive outbound, which is not built since 1.0.4 (Naive runs on naive.exe): 9 MB of dead weight");
     }
 }
 

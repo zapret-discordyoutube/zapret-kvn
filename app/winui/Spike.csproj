@@ -40,16 +40,16 @@
     <!-- Kept whole. The WinRT projections find their helper types by name while the app runs: trimmed, the server list was empty and the structure page crashed (GetInterfaceTableEntries). Collections and JSON are reached by reflection from bindings and from the settings files. -->
     <TrimmerRootAssembly Include="Microsoft.WinUI;WinRT.Runtime;Microsoft.InteractiveExperiences.Projection;System.ObjectModel;System.Collections;System.Text.Json" />
   </ItemGroup>
-  <!-- Debugger parts of the self-contained runtime (2 MB packed): nothing loads them outside a debugger. Removed before the list of the app's files (deps.json) is written, so the host does not look for them. -->
+  <!-- Debugger parts of the self-contained runtime (2 MB packed): nothing loads them outside a debugger; and the two spare garbage collectors (0.5 MB), which the runtime loads only when a GCName setting asks (the app has none: the collector it uses is inside coreclr.dll). Removed before the list of the app's files (deps.json) is written, so the host does not look for them. -->
   <Target Name="KvnNoDebuggerFiles" AfterTargets="ResolveRuntimePackAssets">
     <ItemGroup>
-      <KvnDebuggerFile Include="@(RuntimePackAsset)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump'" />
+      <KvnDebuggerFile Include="@(RuntimePackAsset)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump' Or '%(Filename)' == 'clrgc' Or '%(Filename)' == 'clrgcexp'" />
       <RuntimePackAsset Remove="@(KvnDebuggerFile)" />
     </ItemGroup>
   </Target>
   <Target Name="KvnNoDebuggerFilesPublished" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
-      <KvnDebuggerPublished Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump'" />
+      <KvnDebuggerPublished Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('mscordaccore')) Or '%(Filename)' == 'mscordbi' Or $([System.String]::Copy('%(Filename)').StartsWith('Microsoft.DiaSymReader.Native')) Or '%(Filename)' == 'createdump' Or '%(Filename)' == 'clrgc' Or '%(Filename)' == 'clrgcexp'" />
       <ResolvedFileToPublish Remove="@(KvnDebuggerPublished)" />
     </ItemGroup>
   </Target>

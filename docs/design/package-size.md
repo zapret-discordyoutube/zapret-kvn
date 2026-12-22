@@ -1,13 +1,15 @@
 # Package size of the Windows app (owner 2026-12-22)
 
-1.0.2: installer 172.5 MB, portable zip 169 MB, 432 MB on disk. The owner chose the first three measures of the proposal: trim the installer's shell, trim the app, drop the debugger files. Taking unused modules out of sing-box and one LZMA stream for the installer are separate later steps.
+1.0.2: installer 172.5 MB, portable zip 169 MB, 432 MB on disk. The owner chose the first three measures of the proposal (trim the installer's shell, trim the app, drop the debugger files), and the same day the other two: one compressed stream for the installer and a sing-box without the modules nothing uses.
 
 ## What is done
 
 - **The app is trimmed** (`Spike.csproj`: `PublishTrimmed`, `TrimMode=partial`). Only assemblies that declare themselves trimmable are cut: the .NET libraries and the Windows SDK projection (55 MB down to 1.4). The app's own assemblies stay whole, because `{Binding}` reads the view models by reflection.
 - **The launcher is native code** (`PublishAot`): 2.9 MB instead of 12, and it is in the package twice (the root and `app\launcher`).
 - **The installer's shell is trimmed**: 15 MB instead of 50. The list of the payload is read by generated JSON code (`PayloadJson`) and shortcuts are written through `IShellLinkW` directly (`ShellLink.cs`): `dynamic` over WScript.Shell needs reflection the trimmer cuts.
-- **Debugger parts of the runtime** (mscordaccore, mscordbi, DiaSymReader, createdump) are not shipped.
+- **Debugger parts of the runtime** (mscordaccore, mscordbi, DiaSymReader, createdump) and the two spare garbage collectors (clrgc, clrgcexp: loaded only when a GCName setting asks) are not shipped.
+- **The installer's payload is one .xz stream** (`PayloadPack`, `XzReader`): x86 filter + LZMA2 with a 128 MB dictionary, files ordered by kind. Measured on the package with the small sing-box: 95 MB as a file-by-file Brotli pack before, 71.2 / 69.4 / 68.2 MB with a 64 / 128 / 256 MB dictionary. 7-Zip makes it on the build machine (`KVN_7Z` names another place); the installer unpacks it with its own small reader, because .NET has no LZMA and SharpCompress 1.0.0 gave wrong bytes behind the x86 filter without an error. Unpacking: about 5 s of processor time for 315 MB, and the memory of the dictionary. Every file is checked against its SHA-256 as before.
+- **sing-box is built without modules the app can never ask for**: tailscale, cloudflared, ccm, ocm, acme, usbip and the naive outbound (`UNUSED_BUILD_TAGS` in `tools/cores/scripts/build_singbox_front.py`): the exe is 71 MB instead of 99. Naive servers run on `naive.exe`, the official build, so `libcronet.dll` (9 MB) went with it; `tools browser-fetch` was the old Python app's and its patch is dropped. The core version, the lock and the freeze do not change. Modules that a server of a subscription can need stay (call, mtproxy, trusttunnel, sudoku, openvpn, openconnect, masque), and so does dhcp (DNS of the local network).
 
 ## What trimming breaks silently, and the guards
 
@@ -16,4 +18,8 @@
 - **Trimming exists only in a published build.** `dotnet build`, the unit tests and the pictures of `bin\` do not see it. Before a release: `KVN_PS_ARGS="-App <package>\app\ZapretKVN.exe"` with `win10_app_shots.ps1` and `win10_app_tun.ps1`, then `win10_install_e2e.ps1` from the released version and `win10_startup_bench.ps1`.
 - A new library that finds types by name needs either a `TrimmerRootAssembly` line or generated code.
 
-The update pack stays per-file Brotli: clients fetch single changed files from it.
+The update pack stays per-file Brotli: clients fetch single changed files from it. The portable build stays a plain .zip, which Windows opens by itself.
+
+## What is left
+
+By weight: sing-box, Xray, Hysteria, naive and Amnezia are half of the package (official builds, or built from the pinned source), WinUI with .NET is most of the rest. The next step down would be one download instead of two: a portable mode inside the installer.

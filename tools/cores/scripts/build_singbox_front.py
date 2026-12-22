@@ -16,9 +16,11 @@ from prepare_sing_udp_patch import extract_module, prepare, sha256
 
 
 PROCESS_LOOKUP_PATCH = "singbox-process-lookup-cache.patch"
-# Прямые HTTPS-запросы приложения сетевым стеком Chromium (`tools browser-fetch`):
-# только новые файлы, общий патч с Android (там — 0007 в series).
-BROWSER_FETCH_PATCH = "browser-fetch.patch"
+# Modules of the upstream release that the app can never ask for (owner 2026-12-22: a smaller package; docs/design/package-size.md):
+# no config the app builds names them, and each is only weight (28 MB of the exe together). Naive runs on its own naive.exe, so the
+# Chromium stack inside sing-box and the 9 MB libcronet.dll beside it go too (with_purego only serves that stack). What a server of
+# a subscription can use stays: with_call, with_mtproxy, with_trusttunnel, with_sudoku, with_openvpn, with_openconnect, with_masque.
+UNUSED_BUILD_TAGS = ("with_tailscale", "with_cloudflared", "with_ccm", "with_ocm", "with_acme", "with_naive_outbound", "with_usbip")
 # «Маскировка», пакеты-обманки: движок common/kvndesync (тот же, что Android 0017) и опция
 # маршрута `kvn_desync` для сокета VPN-сервера (беспорядок, разрез); обманка — штатный tls_spoof.
 KVN_DESYNC_PATCH = "kvn-desync.patch"
@@ -180,9 +182,6 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     process_patch = manifest.parent / PROCESS_LOOKUP_PATCH
     apply_process_lookup_patch(source, process_patch)
     shutil.copyfile(manifest.parent / 'singbox_process_lookup_test.go', source / 'common/process/zapret_pid_table_cache_test.go')
-    browser_patch = manifest.parent / BROWSER_FETCH_PATCH
-    subprocess.run(['git', 'apply', '--check', str(browser_patch)], cwd=source, check=True)
-    subprocess.run(['git', 'apply', str(browser_patch)], cwd=source, check=True)
     desync_patch = manifest.parent / KVN_DESYNC_PATCH
     apply_exact_patch(source, desync_patch, what="маршрутные опции", port_hint=(
         f"перенесите патч {desync_patch.name} на новую версию sing-box"))
@@ -239,10 +238,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     subprocess.run([go, "mod", "edit", f"-replace=github.com/sagernet/sing={replacement}"], cwd=source, check=True)
     subprocess.run([go, 'test', '-mod=readonly', './dns/transport/fallback', '-run', '^TestZapret', '-count=1'], cwd=source, check=True)
     subprocess.run([go, 'test', '-mod=readonly', './common/process', '-run', '^TestZapret', '-count=1'], cwd=source, check=True)
-    tags = (source / "release/DEFAULT_BUILD_TAGS").read_text().strip() + ",with_purego"
-    # Без libcronet рядом тест ClientHello пропускается, остальные идут всегда.
-    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, './common/browserfetch', '-run', '^TestZapret', '-count=1'],
-                   cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
+    tags = own_build_tags((source / "release/DEFAULT_BUILD_TAGS").read_text())
     # route/rule links tfo-go, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0',
                     './common/kvndesync', './route/rule', '-count=1'],
@@ -271,14 +267,12 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                     "-ldflags", flags, "-o", str(output.resolve()), "./cmd/sing-box"],
                    cwd=source, check=True, env=reproducible_env)
     assert_no_build_paths(output, stage, work)
-    assert_browser_fetch_command(output)
     provenance = {**pin, "go": subprocess.check_output([go, "env", "GOVERSION"], text=True).strip(),
                   "goos": os.environ.get("GOOS", ""), "goarch": os.environ.get("GOARCH", ""),
                   "build_tags": tags, "binary_sha256": sha256(output),
                   "udp_patch": json.loads((dependency.parent / "provenance.json").read_text()),
                   "dns_warning_patch_sha256": sha256(dns_patch),
                   "process_lookup_patch_sha256": sha256(process_patch),
-                  "browser_fetch_patch_sha256": sha256(browser_patch),
                   "kvn_desync_patch_sha256": sha256(desync_patch),
                   "address_family_patch_sha256": sha256(family_patch),
                   "warp_entry_patch_sha256": sha256(warp_patch),
@@ -298,14 +292,13 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     return provenance
 
 
-def assert_browser_fetch_command(binary: Path) -> None:
-    """В собранном ядре есть `tools browser-fetch` (проверка без сети и без libcronet)."""
-    if os.name != "nt":
-        return  # сборка релиза идёт на win10; чужой exe здесь не запустить
-    reply = subprocess.run([str(binary), "tools", "browser-fetch"], input='{"url":"http://example.com/"}',
-                           capture_output=True, text=True, timeout=60)
-    if "only https" not in reply.stdout:
-        raise RuntimeError(f"sing-box без browser-fetch: {reply.stdout.strip()[:200]} {reply.stderr.strip()[:200]}")
+def own_build_tags(upstream: str) -> str:
+    """The upstream release's build tags without the modules the app has no use for."""
+    tags = [tag.strip() for tag in upstream.strip().split(",") if tag.strip()]
+    unknown = [tag for tag in UNUSED_BUILD_TAGS if tag not in tags]
+    if unknown:
+        raise ValueError(f"upstream no longer has the build tags {unknown}: look at release/DEFAULT_BUILD_TAGS and correct UNUSED_BUILD_TAGS")
+    return ",".join(tag for tag in tags if tag not in UNUSED_BUILD_TAGS)
 
 
 if __name__ == "__main__":
