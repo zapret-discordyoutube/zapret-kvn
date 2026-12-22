@@ -26,6 +26,14 @@ public class NativeCrashesTests
         var c = NativeCrashes.Parse(Xml, Exe, Before)[0]; Assert.Equal("crash:native_c0000602_CoreMessaging.dll_72e16", c.Code); Assert.True(AppErrors.IsValid(new AppError(AppErrors.StepCrash, c.Code)));
     }
 
+    /// The longest module name of the package (Windows App SDK): the code fits the contract and keeps the offset.
+    [Fact]
+    public void A_long_module_name_is_cut_and_the_place_stays()
+    {
+        var c = NativeCrashes.Parse(Xml, Exe, Before)[0] with { Module = "Microsoft.WindowsAppRuntime.Bootstrap.dll", Exception = "c0000005", Offset = "1a2b3c4d" };
+        Assert.Equal("crash:native_c0000005_Microsoft.WindowsAppRuntime.Bootstrap.d_1a2b3c4d", c.Code); Assert.Equal("crash:".Length + 64, c.Code.Length); Assert.True(AppErrors.IsValid(new AppError(AppErrors.StepCrash, c.Code)));
+    }
+
     /// A real event of a process that ended outside any module: Windows names it «unknown» and gives a bare address, another one at each start.
     [Fact]
     public void A_crash_outside_any_module_has_one_code()
