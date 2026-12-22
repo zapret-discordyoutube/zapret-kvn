@@ -772,10 +772,10 @@ public sealed partial class MainWindow : Window
             var broken = System.Text.RegularExpressions.Regex.Replace(original, "(\"level\"\\s*:\\s*)\"[a-z]+\"", "$1\"loud\"", System.Text.RegularExpressions.RegexOptions.None); broken = broken.Replace("\"log\": {", "\"log\": {\n    \"colour\": \"red\",", StringComparison.Ordinal);
             _vm.Routing.ConfigText = broken; await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-config-errors.png"));
             _vm.Routing.ConfigText = original; await Task.Delay(900);
-            if (Kvn.Ui.Controls.CodeView.Last is { } cv2) { int line = Enumerable.Range(0, cv2.Model.Buffer.LineCount).First(i => cv2.Model.Buffer.Line(i).Contains("\"log\"")); cv2.Model.MoveTo(new Kvn.Services.Editor.TextPos(line, cv2.Model.Buffer.Line(line).Length), false); cv2.Model.Type("\n    \"ou"); cv2.ShowCompletionNow(); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-config-completion.png")); }
+            if (EditorOf("singbox") is { } cv2) { int line = Enumerable.Range(0, cv2.Model.Buffer.LineCount).First(i => cv2.Model.Buffer.Line(i).Contains("\"log\"")); cv2.Model.MoveTo(new Kvn.Services.Editor.TextPos(line, cv2.Model.Buffer.Line(line).Length), false); cv2.Model.Type("\n    \"ou"); cv2.ShowCompletionNow(); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-config-completion.png")); }
             _vm.Routing.ConfigText = original; await Task.Delay(500);
             // the same real template with two blocks folded and the word under the caret taken at several places at once (Ctrl+D), the minimap at the right edge
-            if (Kvn.Ui.Controls.CodeView.Last is { } cv3)
+            if (EditorOf("singbox") is { } cv3)
             {
                 cv3.FoldAtLineContaining("\"dns\""); cv3.FoldAtLineContaining("\"inbounds\"");
                 int outbounds = Enumerable.Range(0, cv3.Model.Buffer.LineCount).First(i => cv3.Model.Buffer.Line(i).Contains("\"outbounds\""));   // a word that is not inside the folded blocks (a caret that enters a fold opens it)
@@ -854,6 +854,8 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// The editor of the open page by its language, not the one built last: pages stay alive, and the menu check opens them in an order of its own.
+    Kvn.Ui.Controls.CodeView EditorOf(string language) => Descendants<Kvn.Ui.Controls.CodeView>((DependencyObject)Host.Content).FirstOrDefault(c => c.LanguageName == language) ?? throw new InvalidOperationException($"no «{language}» editor on the open page");
     static IEnumerable<T> Descendants<T>(DependencyObject o) where T : DependencyObject
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t) yield return t; foreach (var d in Descendants<T>(c)) yield return d; }
@@ -868,6 +870,7 @@ public sealed partial class MainWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint WindowFromPoint(PointInt32 p);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetAncestor(nint h, uint kind);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassNameW(nint h, char[] name, int size);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, nuint extra);
     /// The menu itself: every page of `Nav` must be an item of it (1.0.2 went out with thirteen pages missing), every section unfolded, and the folded menu with the list of a section open and a choice made.
     async Task ShootMenu(string dir, string theme)
@@ -879,13 +882,13 @@ public sealed partial class MainWindow : Window
         Task Shot(string name) => Save(Path.Combine(dir, $"{theme}-nav-{name}.png"));
         // every line of the menu clicked with the real mouse, in the unfolded menu: a section's name opens it, then each of its pages
         var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea; log.Add($"screen {area.Width}x{area.Height}, window {AppWindow.Size.Width}x{AppWindow.Size.Height} at {AppWindow.Position.X},{AppWindow.Position.Y}");
-        string hit = "";
+        string hit = ""; var top = AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter; if (top is not null) top.IsAlwaysOnTop = true;   // another program of the test machine must not take the clicks
         async Task Click(FrameworkElement it)
         {
             // a small screen cuts the lower lines of the window off, and the mouse cannot go there: the window is moved up until the line is on the screen
             if (it.XamlRoot == Root.XamlRoot && NavView.MenuItems.Contains(it)) { int y = (int)(it.TransformToVisual(null).TransformPoint(new Point(0, 0)).Y * Root.XamlRoot.RasterizationScale); AppWindow.Move(new PointInt32(area.X, area.Y + Math.Min(0, area.Height / 2 - y))); await Task.Delay(80); }
             var at = it.TransformToVisual(null).TransformPoint(new Point(Math.Min(60, it.ActualWidth / 2), it.ActualHeight / 2)); double k = Root.XamlRoot.RasterizationScale; var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); var zero = new PointInt32(0, 0);
-            SetForegroundWindow(hwnd); ClientToScreen(hwnd, ref zero); SetCursorPos(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k)); await Task.Delay(120); hit = GetAncestor(WindowFromPoint(new PointInt32(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k))), 2) == hwnd || it is MenuFlyoutItem ? "" : ", ANOTHER WINDOW under the pointer"; mouse_event(2, 0, 0, 0, 0); await Task.Delay(60); mouse_event(4, 0, 0, 0, 0); await Task.Delay(1100);
+            SetForegroundWindow(hwnd); ClientToScreen(hwnd, ref zero); SetCursorPos(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k)); await Task.Delay(120); var over = GetAncestor(WindowFromPoint(new PointInt32(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k))), 2); if (over == hwnd || it is MenuFlyoutItem) hit = ""; else { var cls = new char[128]; int n = GetClassNameW(over, cls, 128); hit = ", ANOTHER WINDOW under the pointer: " + new string(cls, 0, n); } mouse_event(2, 0, 0, 0, 0); await Task.Delay(60); mouse_event(4, 0, 0, 0, 0); await Task.Delay(1100);
         }
         void Check(string clicked, string expected) { bool marked = (NavView.SelectedItem as NavigationViewItem)?.Tag as string == _marked && _rows[_marked].Visibility == Visibility.Visible; log.Add($"{(Now() == expected && marked ? "ok  " : "BAD ")} {clicked} -> {Now()}, mark {_marked}, open {_openSection}{hit}"); }
         int rounds = int.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_MENU"), out var r) ? r : 1;   // a click that is lost only sometimes needs more than one round
@@ -907,7 +910,7 @@ public sealed partial class MainWindow : Window
             var under = Host.Content; Host.Content = null; var layer = new Grid(); if (under is UIElement u) layer.Children.Add(u); layer.Children.Add(pic); Host.Content = layer; await Task.Delay(700); await Shot("folded-list"); layer.Children.Clear(); Host.Content = under;
         }
         NavView.IsPaneOpen = true; await Task.Delay(900); Check("unfolded", "routing/check"); await Shot("unfolded");
-        File.WriteAllLines(Path.Combine(dir, "menu.log"), log); NavView.IsPaneOpen = open; Open("dashboard"); await Task.Delay(900);
+        File.WriteAllLines(Path.Combine(dir, "menu.log"), log); NavView.IsPaneOpen = open; Open("dashboard"); if (top is not null) top.IsAlwaysOnTop = false; await Task.Delay(900);
         if (log.Any(l => l.StartsWith("BAD"))) File.WriteAllLines(Path.Combine(dir, "MENU-FAILED.txt"), log);
     }
     async Task Save(string path)
