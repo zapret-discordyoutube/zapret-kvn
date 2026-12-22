@@ -17,33 +17,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent(); Title = "Zapret KVN";
         SessionEndHook.Attach(WinRT.Interop.WindowNative.GetWindowHandle(this), () => _vm?.OnWindowsSessionEnd()); try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
         _vm = new MainVM(a => DispatcherQueue.TryEnqueue(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); _vm.ExitRequested += () => DispatcherQueue.TryEnqueue(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
-        // The side menu (owner 2026-12-21: «группы с заголовками», «можно свернуть до иконок», «иконки обязательно»): every item has its icon, items sit under small group headings, Обновления and Настройки
-        // below a separator; no nested items (a section's tabs are a row on top of its page, TabHost); the ☰ button folds the menu to its icons (the headings hide then).
-        string group = ""; bool footer = false;
-        foreach (var n in Kvn.Ui.Nav.Items)
-        {
-            if (n.Footer && !footer) { footer = true; NavView.MenuItems.Add(new NavigationViewItemSeparator()); }
-            else if (n.Group.Length > 0 && n.Group != group) { group = n.Group; NavView.MenuItems.Add(new NavigationViewItemHeader { Content = n.Group }); }
-            var item = new NavigationViewItem { Content = n.Title, Tag = n.Key, Icon = new FontIcon { Glyph = n.Glyph } };
-            ToolTipService.SetToolTip(item, n.Title);   // folded to icons, the name is still one hover away
-            NavView.MenuItems.Add(item);   // one list for every section: the footer area of the NavigationView is a small scroll box of its own, and «Настройки» opened there showed two of its items behind a scrollbar although the pane had plenty of room
-        }
-        { // a dot on «Обновления» while a new version is offered or waits to be applied
-            var upd = NavView.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == "updates");
-            void Badge() => upd.InfoBadge = _vm.Updates.HasOffer || _vm.Updates.Staged ? new InfoBadge() : null;
-            _vm.Updates.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Kvn.Core.UpdateVM.HasOffer) or nameof(Kvn.Core.UpdateVM.Staged)) DispatcherQueue.TryEnqueue(Badge); }; Badge();
-        }
-        NavView.SelectionChanged += (_, e) =>
-        {
-            if (e.SelectedItem is not NavigationViewItem i) return; var t = _pendingTab; _pendingTab = null;
-            Go((string)i.Tag, t);   // a section with tabs opens on the tab it was on; its tab row is on top of the page
-        };
-        // A section with sub-pages is OPEN whenever the person is inside it, and a click on its name opens it (it never closes it): the sub-pages must always be one click away (owner, 2026-11-29).
-        NavigationViewItem? SectionOf(object? sel) => sel is not NavigationViewItem it ? null : NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(x => ReferenceEquals(x, it) || x.MenuItems.Contains(it));
-        void KeepSectionOpen() { if (SectionOf(NavView.SelectedItem) is { } sec && sec.MenuItems.Count > 0 && !sec.IsExpanded) sec.IsExpanded = true; }
-        NavView.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(KeepSectionOpen);
-        NavView.ItemInvoked += (_, e) => { if (e.InvokedItemContainer is NavigationViewItem inv && inv.MenuItems.Count > 0 && !((string)inv.Tag).Contains('/')) { inv.IsExpanded = true; DispatcherQueue.TryEnqueue(() => inv.IsExpanded = true); } };
-        NavView.Collapsed += (_, e) => { if (e.CollapsedItemContainer is NavigationViewItem closed && ReferenceEquals(SectionOf(NavView.SelectedItem), closed)) DispatcherQueue.TryEnqueue(() => closed.IsExpanded = true); };
+        BuildMenu();
         SetupSearch();
         ExtendsContentIntoTitleBar = true; SetTitleBar(TitleBarGrid); AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent; AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bool win11 = Environment.OSVersion.Version.Build >= 22000;
@@ -128,7 +102,7 @@ public sealed partial class MainWindow : Window
         SetupToasts(); 
         if (Environment.GetEnvironmentVariable("KVN_START_PAGE") is { Length: > 0 } startPage) DispatcherQueue.TryEnqueue(() => Open(startPage));   // a developer/test hook: open this page ("routing/config") at start
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
-        NavView.SelectedItem = NavView.MenuItems[0]; InitWindowMemory(Arg("--shot") == null); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); WarmPages(); }; 
+        InitWindowMemory(Arg("--shot") == null); Go("dashboard"); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); WarmPages(); }; 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
         else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.TryEnqueue(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.TryEnqueue(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
     }
@@ -146,7 +120,7 @@ public sealed partial class MainWindow : Window
         FrameworkElement? element = spec switch
         {
             null => Host,
-            _ when spec.StartsWith("nav:") => NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().FirstOrDefault(i => (string)i.Tag == spec[4..]),
+            _ when spec.StartsWith("nav:") => _rows.GetValueOrDefault(spec[4..]),
             _ when spec.StartsWith("el:") => FindByName(Host.Content as DependencyObject, spec[3..]),
             _ => null,
         };
@@ -201,7 +175,7 @@ public sealed partial class MainWindow : Window
         }
         if (first) buildMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (tab != null && p is Kvn.Ui.Controls.TabHost th) th.Select(tab);
-        Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));
+        ShowMenu(); Host.SlideTo(p, before < 0 ? 0 : Math.Sign(after - before));
         // how long a page takes to open (owner 2026-12-21: «открывается так будто питон»): built (only the first time) and first frame drawn after the click
         var shownKey = tab is null ? key : key + "/" + tab; EventHandler<object>? onFrame = null;
         onFrame = (_, _) => { CompositionTarget.Rendering -= onFrame; var total = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; PageTimings.Add((shownKey, first, buildMs, total)); Kvn.Domain.Tracing.Write(total >= 100 ? "WARN" : "INFO", "окно", $"страница «{shownKey}»: {(first ? $"построена за {buildMs:0} мс, " : "")}первый кадр через {total:0} мс{(first ? " (первое открытие)" : "")}"); };
@@ -211,10 +185,8 @@ public sealed partial class MainWindow : Window
     void Open(string path)
     {
         var parts = path.Split('/'); var it = Kvn.Ui.Nav.Items.FirstOrDefault(i => i.Key == parts[0]); if (it == null) return;
-        var top = NavView.MenuItems.Concat(NavView.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == it.Key);
-        if (NavView.SelectedItem == top) Go(it.Key, parts.Length > 1 ? parts[1] : null); else { _pendingTab = parts.Length > 1 ? parts[1] : null; NavView.SelectedItem = top; }
+        Go(it.Key, parts.Length > 1 ? parts[1] : null);
     }
-    string? _pendingTab;
 
     // ---- global search in the title bar (Ctrl+K): pages, tabs, servers; quick-jump list when empty ----
     List<SearchHit> Pages(string q)
@@ -698,6 +670,7 @@ public sealed partial class MainWindow : Window
             if (_vm.Programs.Items.FirstOrDefault() is { } top) { top.Expanded = true; await Task.Delay(2500); await Save(Path.Combine(dir, $"{theme}-programs-details.png")); top.Expanded = false; }
             Environment.Exit(0);
         }
+        if (int.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_MENU"), out _)) { await Task.Delay(1500); await ShootMenu(dir, theme); EndProcess(); }   // only the side menu
         if (Environment.GetEnvironmentVariable("KVN_SHOT_PAGES") == "1")
         {   // how fast every page opens (owner 2026-12-21): each section and tab twice (the first build, then a return), the times of the window's own measure in pages.log
             var keys = new List<string>(); foreach (var it in Kvn.Ui.Nav.Items) { if (it.Tabs is null) keys.Add(it.Key); else foreach (var t in it.Tabs) keys.Add(it.Key + "/" + t.Key); }
@@ -730,7 +703,7 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); }   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); { bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); NavView.IsPaneOpen = open; await Task.Delay(500); } await ShootMenu(dir, theme);   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
@@ -889,6 +862,53 @@ public sealed partial class MainWindow : Window
     {
         TextBlock? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is TextBlock tb && tb.Text == text) return tb; if (Find(c) is { } r) return r; } return null; }
         if (Host.Content is DependencyObject root && Find(root) is { } t) { t.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.35, AnimationDesired = false }); await Task.Delay(600); }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(nint h);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ClientToScreen(nint h, ref PointInt32 p);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint WindowFromPoint(PointInt32 p);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetAncestor(nint h, uint kind);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, nuint extra);
+    /// The menu itself: every page of `Nav` must be an item of it (1.0.2 went out with thirteen pages missing), every section unfolded, and the folded menu with the list of a section open and a choice made.
+    async Task ShootMenu(string dir, string theme)
+    {
+        var lost = Kvn.Ui.Nav.Items.SelectMany(n => n.Tabs is null ? new[] { n.Key } : n.Tabs.Select(t => n.Key + "/" + t.Key)).Where(k => !_rows.ContainsKey(k) || !NavView.MenuItems.Contains(_rows[k])).ToList();
+        if (lost.Count > 0) throw new InvalidOperationException("pages missing in the side menu: " + string.Join(", ", lost));
+        var log = new List<string>(); bool open = NavView.IsPaneOpen; NavView.IsPaneOpen = true; await Task.Delay(700); await Shot("start");
+        string Now() => _key + (CurrentTab(_key) is { } t ? "/" + t : "");
+        Task Shot(string name) => Save(Path.Combine(dir, $"{theme}-nav-{name}.png"));
+        // every line of the menu clicked with the real mouse, in the unfolded menu: a section's name opens it, then each of its pages
+        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea; log.Add($"screen {area.Width}x{area.Height}, window {AppWindow.Size.Width}x{AppWindow.Size.Height} at {AppWindow.Position.X},{AppWindow.Position.Y}");
+        string hit = "";
+        async Task Click(FrameworkElement it)
+        {
+            // a small screen cuts the lower lines of the window off, and the mouse cannot go there: the window is moved up until the line is on the screen
+            if (it.XamlRoot == Root.XamlRoot && NavView.MenuItems.Contains(it)) { int y = (int)(it.TransformToVisual(null).TransformPoint(new Point(0, 0)).Y * Root.XamlRoot.RasterizationScale); AppWindow.Move(new PointInt32(area.X, area.Y + Math.Min(0, area.Height / 2 - y))); await Task.Delay(80); }
+            var at = it.TransformToVisual(null).TransformPoint(new Point(Math.Min(60, it.ActualWidth / 2), it.ActualHeight / 2)); double k = Root.XamlRoot.RasterizationScale; var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); var zero = new PointInt32(0, 0);
+            SetForegroundWindow(hwnd); ClientToScreen(hwnd, ref zero); SetCursorPos(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k)); await Task.Delay(120); hit = GetAncestor(WindowFromPoint(new PointInt32(zero.X + (int)(at.X * k), zero.Y + (int)(at.Y * k))), 2) == hwnd || it is MenuFlyoutItem ? "" : ", ANOTHER WINDOW under the pointer"; mouse_event(2, 0, 0, 0, 0); await Task.Delay(60); mouse_event(4, 0, 0, 0, 0); await Task.Delay(1100);
+        }
+        void Check(string clicked, string expected) { bool marked = (NavView.SelectedItem as NavigationViewItem)?.Tag as string == _marked && _rows[_marked].Visibility == Visibility.Visible; log.Add($"{(Now() == expected && marked ? "ok  " : "BAD ")} {clicked} -> {Now()}, mark {_marked}, open {_openSection}{hit}"); }
+        int rounds = int.TryParse(Environment.GetEnvironmentVariable("KVN_SHOT_MENU"), out var r) ? r : 1;   // a click that is lost only sometimes needs more than one round
+        for (int round = 0; round < rounds; round++) foreach (var n in Kvn.Ui.Nav.Items)
+        {
+            if (round > 0 && n.Tabs is not null) { Go(n.Key, n.Tabs[0].Key); await Task.Delay(500); /* the lines have moved */ } await Click(_rows[n.Key]); Check(n.Key, n.Tabs is null ? n.Key : n.Key + "/" + n.Tabs[0].Key);
+            if (n.Tabs is not null) { foreach (var t in n.Tabs) { await Click(_rows[n.Key + "/" + t.Key]); Check(n.Key + "/" + t.Key, n.Key + "/" + t.Key); } await Shot("in-" + n.Key); }
+            var last = _rows["settings/aboutus"].Visibility == Visibility.Visible ? _rows["settings/aboutus"] : _rows["settings"]; double bottom = last.TransformToVisual(Root).TransformPoint(new Point(0, last.ActualHeight)).Y; if (bottom > Root.ActualHeight) log.Add($"BAD  {n.Key}: the menu ends at {bottom:0} of {Root.ActualHeight:0}");
+        }
+        // back to a section: the page it was on; then folded to icons: a section shows the list of its pages, a choice opens the page, unfolding shows where the person is
+        await Click(_rows["servers"]); Check("servers again", "servers/services");
+        NavView.IsPaneOpen = false; await Task.Delay(900); await Shot("folded"); await Click(_rows["history"]); Check("folded history", "history");
+        await Click(_rows["routing"]); var item = _sectionList?.Items.FirstOrDefault(x => (string)x.Tag == "routing/check"); log.Add($"{(item is { IsLoaded: true } ? "ok  " : "BAD ")} folded routing: list of {_sectionList?.Items.Count ?? 0}");
+        if (item is { IsLoaded: true })
+        {   // a popup is not in the picture of the window: its own picture is laid over the page where it stands
+            var popup = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).First(p => p.Child is MenuFlyoutPresenter); var list = (FrameworkElement)popup.Child; var bmp = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await bmp.RenderAsync(list); if (bmp.PixelWidth == 0) await bmp.RenderAsync((UIElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(list, 0));
+            var at = list.TransformToVisual(Host).TransformPoint(new Point(0, 0)); double wide = list.ActualWidth, high = list.ActualHeight; await Click(item); Check("folded routing/check", "routing/check");
+            var pic = new Image { Source = bmp, Width = wide, Height = high, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(Math.Max(0, at.X), Math.Max(0, at.Y), 0, 0) };
+            var under = Host.Content; Host.Content = null; var layer = new Grid(); if (under is UIElement u) layer.Children.Add(u); layer.Children.Add(pic); Host.Content = layer; await Task.Delay(700); await Shot("folded-list"); layer.Children.Clear(); Host.Content = under;
+        }
+        NavView.IsPaneOpen = true; await Task.Delay(900); Check("unfolded", "routing/check"); await Shot("unfolded");
+        File.WriteAllLines(Path.Combine(dir, "menu.log"), log); NavView.IsPaneOpen = open; Open("dashboard"); await Task.Delay(900);
+        if (log.Any(l => l.StartsWith("BAD"))) File.WriteAllLines(Path.Combine(dir, "MENU-FAILED.txt"), log);
     }
     async Task Save(string path)
     {

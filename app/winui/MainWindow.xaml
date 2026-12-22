@@ -25,6 +25,8 @@
       <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" MaxWidth="560" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="28,0" PlaceholderText="Найти в разделах, серверах и настройках…   Ctrl+K" QueryIcon="Find" TextMemberPath="Title" ItemTemplate="{StaticResource HitTemplate}" MaxSuggestionListHeight="460"/>
     </Grid>
     <NavigationView x:Name="NavView" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" OpenPaneLength="248" IsPaneToggleButtonVisible="True">
+      <!-- denser rows than the default (36 and 40): with the longest section open «Обновления» and «Настройки» still fit into the window of the usual size -->
+      <NavigationView.Resources><x:Double x:Key="NavigationViewItemOnLeftMinHeight">30</x:Double><Thickness x:Key="NavigationViewItemButtonMargin">4,1</Thickness><x:Double x:Key="NavigationViewItemInnerHeaderMinHeight">30</x:Double></NavigationView.Resources>
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <ctl:SlideHost x:Name="Host" Grid.Row="1"/>
