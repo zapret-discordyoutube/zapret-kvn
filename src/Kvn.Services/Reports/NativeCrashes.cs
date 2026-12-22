@@ -7,7 +7,16 @@ namespace Kvn.Services.Reports;
 public sealed record NativeCrash(DateTimeOffset At, string Version, string Module, string ModuleVersion, string Exception, string Offset)
 {
     /// `crash:native_c000027b_Microsoft.UI.Xaml.dll_1a2b3c`: the same crash has the same code on every PC with the same Windows App SDK. Outside any module Windows gives a bare address, another one at each start, so it is left out.
-    public string Code => AppErrors.Code("crash", Module == "unknown" ? $"native_{Exception}_unknown" : $"native_{Exception}_{Module}_{Offset}") ?? "crash:native";
+    /// The contract takes 64 characters after the colon: a long module name is cut, the place in the module stays whole.
+    public string Code
+    {
+        get
+        {
+            if (Module == "unknown") return AppErrors.Code("crash", $"native_{Exception}_unknown") ?? "crash:native";
+            string head = $"native_{Exception}_", tail = $"_{Offset}"; int room = Math.Max(0, 64 - head.Length - tail.Length);
+            return AppErrors.Code("crash", head + (Module.Length > room ? Module[..room] : Module) + tail) ?? "crash:native";
+        }
+    }
 }
 
 /// A crash inside native code (the window framework, a video driver) ends the process past every handler of the app, so the app itself can tell nothing about it (2026-12-22: 1.0.3 died on a user's dashboard and the
