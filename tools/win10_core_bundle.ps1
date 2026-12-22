@@ -1,11 +1,13 @@
-param([string]$Stamp)
+param([string]$Stamp, [string]$Tree = 'kvn-next', [string]$Targets = 'kvn-next-core-min,kvn-next-core')
 $root = 'C:\Users\privacy'; $log = "$root\kvn-core-bundle.log"
-$p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$root\kvn-next\tools\cores\scripts\build_core_bundle.ps1" -WorkingDirectory "$root\kvn-next\tools\cores" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -Wait -WindowStyle Hidden
+$p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$root\$Tree\tools\cores\scripts\build_core_bundle.ps1" -WorkingDirectory "$root\$Tree\tools\cores" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -Wait -WindowStyle Hidden
 Select-String -Path $log -Pattern '^ok |FAIL|panic|error' | Select-Object -First 30 | ForEach-Object { $_.Line }
 if ($p.ExitCode -ne 0) { Get-Content $log -Tail 15; Get-Content "$log.err" -Tail 25; "BUNDLE FAILED $($p.ExitCode)"; exit 1 }
 $x = "$root\kvn-core-bundle-x"; Remove-Item -Recurse -Force $x -ErrorAction SilentlyContinue
-& 'C:\Program Files\7-Zip\7z.exe' x -y "-o$x" "$root\kvn-next\tools\cores\.cache\core-bundle\core-windows-x64.7z" | Out-Null
-foreach ($t in 'kvn-next-core-min', 'kvn-next-core') {
+& 'C:\Program Files\7-Zip\7z.exe' x -y "-o$x" "$root\$Tree\tools\cores\.cache\core-bundle\core-windows-x64.7z" | Out-Null
+$dirs = $Targets -split ','
+foreach ($t in $dirs) {
+  if (-not (Test-Path "$root\$t")) { Copy-Item "$root\kvn-next-core-min" "$root\$t" -Recurse }
   Get-ChildItem -Recurse -File $x | ForEach-Object {
     $rel = $_.FullName.Substring($x.Length + 1); $old = "$root\$t\$rel"
     # a file that is absent was left out of the slim folder on purpose
@@ -16,6 +18,6 @@ foreach ($t in 'kvn-next-core-min', 'kvn-next-core') {
     if ((Get-FileHash $_.FullName).Hash -eq (Get-FileHash $old).Hash) { "replaced $t\$rel" } else { "MISMATCH $t\$rel"; $bad = 1 }
   }
 }
-& "$root\kvn-next-core-min\sing-box.exe" version | Select-Object -First 1
+& "$root\$($dirs[0])\sing-box.exe" version | Select-Object -First 1
 if ($bad) { exit 1 }
 "BUNDLE OK"

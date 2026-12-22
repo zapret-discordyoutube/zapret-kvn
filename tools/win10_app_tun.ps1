@@ -10,7 +10,7 @@ function TunUp { @(Get-NetAdapter -Name 'xftun*' -ErrorAction SilentlyContinue |
 $exe = if ($App) { $App } else { (Get-ChildItem "$root\app\winui\bin" -Recurse -Filter ZapretKVN.exe | Select-Object -First 1).FullName }
 $data = "C:\Users\privacy\kvn-run-data3"; Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue; Copy-Item C:\Users\privacy\kvn-run-data $data -Recurse
 '{"CloseToTray":false,"Tun":true,"AutoConnect":true}' | Set-Content "$data\settings.json" -Encoding UTF8
-$env:KVN_DATA = $data; $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core-min"
+$env:KVN_DATA = $data; if (-not $App) { $env:KVN_CORE_DIR = "C:\Users\privacy\kvn-next-core-min" }   # a package runs on its own cores
 $before = PublicIp; L "public address before: $(if ($before -ne 'none') { 'obtained' } else { 'NONE' }), tun adapters up: $(TunUp)"
 $p = Start-Process $exe -PassThru; Start-Sleep -Seconds 15
 L "app alive: $(-not $p.HasExited), tun adapters up: $(TunUp)"
