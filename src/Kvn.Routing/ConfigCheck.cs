@@ -23,6 +23,7 @@ public static class ConfigCheck
     {
         var text = StripAnsi(output ?? "").Trim(); if (text.Length == 0) return "Ядро не приняло конфигурацию и не объяснило причину.";
         var first = Kvn.Import.LinkParser.SplitLines(text).First().Trim(); var body = DecodePrefix.Replace(first, "", 1).Trim(); if (body.Length == 0) body = first;
+        if (Kvn.Domain.MissingCoreModule.Detect(Kvn.Import.LinkParser.SplitLines(text)) is { } missing) return missing;
         var m = UnknownField.Match(body);
         if (m.Success)
         {
