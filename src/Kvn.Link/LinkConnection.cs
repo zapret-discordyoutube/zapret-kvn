@@ -17,6 +17,8 @@ public sealed class LinkRefusedException(string code) : Exception(code) { public
 public sealed class LinkConnection : IAsyncDisposable
 {
     public static readonly TimeSpan HandshakeLimit = TimeSpan.FromSeconds(8), AnswerLimit = TimeSpan.FromSeconds(20), Silence = TimeSpan.FromMinutes(6);
+    /// Windows needs 15-20 s for its hotspot (measured on a real PC on 2026-12-22): that answer is waited for longer.
+    public static readonly TimeSpan HotspotLimit = TimeSpan.FromSeconds(60);
     readonly TcpClient _tcp; readonly SslStream _tls; readonly SemaphoreSlim _write = new(1, 1); readonly ConcurrentDictionary<long, TaskCompletionSource<JsonObject>> _waiting = new(); readonly CancellationTokenSource _cts = new(); long _next; int _closed;
 
     public string PeerId { get; } public bool Caller { get; } public LinkHello Peer { get; } public IPAddress Address { get; }
@@ -101,14 +103,14 @@ public sealed class LinkConnection : IAsyncDisposable
     public Task<bool> TellAsync(string what, JsonObject news) => SendAsync(new JsonObject { ["t"] = "ev", ["m"] = what, ["p"] = news });
     public Task<bool> PingAsync() => SendAsync(new JsonObject { ["t"] = "ping" });
 
-    /// Asks the other side. `LinkRefusedException` = it said no, `TimeoutException` = no answer in 20 s, `IOException` = the connection is gone.
+    /// Asks the other side. `LinkRefusedException` = it said no, `TimeoutException` = no answer in time, `IOException` = the connection is gone.
     public async Task<JsonNode?> AskAsync(string method, JsonObject? args = null, CancellationToken ct = default)
     {
         long id = Interlocked.Increment(ref _next); var wait = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously); _waiting[id] = wait;
         try
         {
             if (!await SendAsync(new JsonObject { ["t"] = "req", ["id"] = id, ["m"] = method, ["p"] = args ?? new JsonObject() }).ConfigureAwait(false)) throw new IOException("нет связи с устройством");
-            var m = await wait.Task.WaitAsync(AnswerLimit, ct).ConfigureAwait(false); if (!m.Flag("ok")) throw new LinkRefusedException(m.Text("err") ?? "failed"); var r = m["r"]; m.Remove("r"); return r;
+            var m = await wait.Task.WaitAsync(method == "hotspot.set" ? HotspotLimit : AnswerLimit, ct).ConfigureAwait(false); if (!m.Flag("ok")) throw new LinkRefusedException(m.Text("err") ?? "failed"); var r = m["r"]; m.Remove("r"); return r;
         }
         finally { _waiting.TryRemove(id, out _); }
     }

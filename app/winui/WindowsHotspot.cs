@@ -35,7 +35,9 @@ sealed class WindowsHotspot : IHotspot
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return HotspotState.None with { Why = "Windows не отвечает о точке доступа: " + e.Message }; }
     });
 
-    public async Task<string> SwitchAsync(bool on)
+    /// Off the window's thread, as the reading: the objects of WinRT belong to the thread that made them, and on the window's thread the rest after the `await` touched them from another one
+    /// («marshalled for a different thread», found on the owner's PC on 2026-12-22).
+    public Task<string> SwitchAsync(bool on) => Task.Run(async () =>
     {
         try
         {
@@ -49,5 +51,5 @@ sealed class WindowsHotspot : IHotspot
             };
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return "Windows не смогла переключить точку доступа: " + e.Message; }
-    }
+    });
 }

@@ -75,6 +75,8 @@ At most one pairing at a time, 2 minutes each, and after 5 failures in 10 minute
 
 The state: `vpn` (on, connecting, stopping, off), `control`, `share`, `servers` (their number), `since`, `server` {`id`, `name`, `country`, `proto`}, on the PC also `hotspot` {`possible`, `on`, `vpn`} without the name and the password. The id of a server is a word of the device that owns it: the phone uses «profile|tag», the PC its stored id; the other side only hands it back.
 
+An answer is waited for 20 s, the one to `hotspot.set` 60 s: Windows needs 15-20 s to raise its hotspot (measured on the owner's PC on 2026-12-22).
+
 News: `state`, `servers` (the list or a ping has changed: ask again), `live` {`down`, `up` in Mbit/s}, sent only while somebody watches.
 
 Refusals: `unpaired`, `denied` («Разрешить управлять этим устройством» is off), `unknown` (an older version), `failed`, `no-server`, `consent` (Android has not been allowed to start the VPN, only the person can do it on the phone), `vpn-off`, `limit`, `hotspot`.
