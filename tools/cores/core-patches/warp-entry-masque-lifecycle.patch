@@ -1,0 +1,273 @@
+diff --git a/protocol/masque/outbound.go b/protocol/masque/outbound.go
+index 744e0d09bd083b3b67593cac2ec3b02a6b07a73f..2b754e4f37185038dea374bad30d9e4fd14a5a6b 100644
+--- a/protocol/masque/outbound.go
++++ b/protocol/masque/outbound.go
+@@ -254,16 +254,39 @@ func (w *Outbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 	if stage != adapter.StartStatePostStart {
+ 		return nil
+ 	}
+-	scope.Add(func() error {
+-		if err := w.isTunnelInitialized(w.ctx); err != nil {
+-			return err
+-		}
+-		return w.client.Close()
+-	})
++	scope.Add(w.closeTunnel)
+ 	go w.startHandler()
+ 	return nil
+ }
+ 
++// closeTunnel closes the tunnel whatever state it is in. The context is usually cancelled by then, and a select over a
++// cancelled context and a finished start picks either one: half of the abandoned tunnels kept their connection and device.
++func (w *Outbound) closeTunnel() error {
++	select {
++	case <-w.await:
++		return w.closeClient()
++	default:
++	}
++	select {
++	case <-w.await:
++		return w.closeClient()
++	case <-w.ctx.Done():
++		// still registering or connecting: the caller does not wait for that, the tunnel is closed as soon as it exists
++		go func() {
++			<-w.await
++			_ = w.closeClient()
++		}()
++		return nil
++	}
++}
++
++func (w *Outbound) closeClient() error {
++	if w.client == nil {
++		return nil
++	}
++	return w.client.Close()
++}
++
+ func (w *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+ 	if err := w.isTunnelInitialized(ctx); err != nil {
+ 		return nil, err
+diff --git a/protocol/masque/outbound_close_test.go b/protocol/masque/outbound_close_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c797e09b99466d3368b5a26bf58c82307be980c7
+--- /dev/null
++++ b/protocol/masque/outbound_close_test.go
+@@ -0,0 +1,69 @@
++package masque
++
++import (
++	"context"
++	"net"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++type countingClient struct{ closed atomic.Int32 }
++
++func (c *countingClient) DialContext(context.Context, string, M.Socksaddr) (net.Conn, error) {
++	return nil, net.ErrClosed
++}
++
++func (c *countingClient) ListenPacket(context.Context, M.Socksaddr) (net.PacketConn, error) {
++	return nil, net.ErrClosed
++}
++
++func (c *countingClient) Close() error {
++	c.closed.Add(1)
++	return nil
++}
++
++func TestAnAbandonedTunnelIsAlwaysClosed(t *testing.T) {
++	for range 200 {
++		ctx, cancel := context.WithCancel(context.Background())
++		client := &countingClient{}
++		tunnel := &Outbound{ctx: ctx, client: client, await: make(chan struct{})}
++		close(tunnel.await)
++		cancel()
++		if err := tunnel.closeTunnel(); err != nil {
++			t.Fatal(err)
++		}
++		if client.closed.Load() != 1 {
++			t.Fatal("a cancelled context must not leave the tunnel open")
++		}
++	}
++}
++
++func TestATunnelAbandonedWhileItStartsIsClosedOnceItExists(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	client := &countingClient{}
++	tunnel := &Outbound{ctx: ctx, await: make(chan struct{})}
++	cancel()
++	if err := tunnel.closeTunnel(); err != nil {
++		t.Fatal(err)
++	}
++	tunnel.client = client
++	close(tunnel.await)
++	deadline := time.Now().Add(5 * time.Second)
++	for client.closed.Load() != 1 {
++		if time.Now().After(deadline) {
++			t.Fatal("the tunnel that came up late was not closed")
++		}
++		time.Sleep(time.Millisecond)
++	}
++}
++
++func TestATunnelThatNeverStartedClosesWithoutAnError(t *testing.T) {
++	tunnel := &Outbound{ctx: context.Background(), await: make(chan struct{})}
++	close(tunnel.await)
++	if err := tunnel.closeTunnel(); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/protocol/warp/masque_build_test.go b/protocol/warp/masque_build_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4274b2f4711b73c58a66a64c644bfea573d6a95
+--- /dev/null
++++ b/protocol/warp/masque_build_test.go
+@@ -0,0 +1,63 @@
++package warp
++
++import (
++	"context"
++	"errors"
++	"path/filepath"
++	"testing"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/log"
++)
++
++// Every MASQUE candidate of the real list must build into something the hop can hold: from the port to the 1.14 core until
++// 2026-12-22 none did ("the MASQUE outbound has no lifecycle"), and only journals from the field showed it.
++func TestEveryMasqueCandidateBuilds(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	hop := &Endpoint{ctx: ctx, logger: log.NewNOPFactory().Logger()}
++	hop.options.Profile.CachePath = filepath.Join(t.TempDir(), "warp-entry-profile.json")
++	count := 0
++	for _, current := range withMasque(peerCandidates(accountPeer(), "", 0)) {
++		if current.transport == transportWireGuard {
++			continue
++		}
++		count++
++		inner, err := hop.buildMasque(nil, "kvn-warp-entry", current)
++		if err != nil {
++			t.Fatalf("%s: %v", current.describe(), err)
++		}
++		if _, isMasque := inner.(*masqueTunnel); !isMasque {
++			t.Fatalf("%s: discard must know the tunnel as MASQUE, got %T", current.describe(), inner)
++		}
++		if err = hop.discard(adapter.NewScope(ctx, hop.logger), inner); err != nil {
++			t.Fatalf("%s: %v", current.describe(), err)
++		}
++	}
++	if count == 0 {
++		t.Fatal("no MASQUE candidate in the list")
++	}
++}
++
++// A candidate that cannot be built must not end the walk: the edges after it were never tried and the hop stayed dead.
++func TestTheStartWalkGoesOnPastACandidateThatDoesNotBuild(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	hop := &Endpoint{ctx: ctx, logger: log.NewNOPFactory().Logger()}
++	alive := &fakeTunnel{name: "wireguard"}
++	alive.alive.Store(true)
++	list := []candidate{{transport: transportMasqueHTTP2}, {transport: transportMasqueQUIC}, wireGuardCandidate("198.51.100.1", 2408), wireGuardCandidate("198.51.100.2", 2408)}
++	build := func(current candidate) (adapter.Endpoint, error) {
++		if current.transport != transportWireGuard {
++			return nil, errors.New("does not build")
++		}
++		return alive, nil
++	}
++	inner, position, _, err := hop.startVerified(adapter.NewScope(ctx, hop.logger), list, build, nil, nil)
++	if err != nil || inner != adapter.Endpoint(alive) || position != 2 {
++		t.Fatalf("got %v at %d: %v", inner, position, err)
++	}
++	if _, _, _, err = hop.startVerified(adapter.NewScope(ctx, hop.logger), list[:2], build, nil, nil); err == nil {
++		t.Fatal("a list where nothing builds is an error")
++	}
++}
+diff --git a/protocol/warp/recovery.go b/protocol/warp/recovery.go
+index 5389903ba3626a81e33a4ed8a6efcb8457ca00eb..8411984ce8041fe4e8081f90545af26618836570 100644
+--- a/protocol/warp/recovery.go
++++ b/protocol/warp/recovery.go
+@@ -154,7 +154,13 @@ func (w *Endpoint) startVerified(
+ 		last := index == len(candidates)-1
+ 		inner, err := build(current)
+ 		if err != nil {
+-			return nil, 0, candidates, err
++			// One candidate that cannot be built says nothing about the others: returning here left the whole hop dead
++			// ("endpoint not initialized" for every connection) with most of the list untried (field 2026-12-22).
++			if last {
++				return nil, 0, candidates, err
++			}
++			w.logger.WarnContext(w.ctx, "WARP candidate ", current.describe(), " did not build: ", err)
++			continue
+ 		}
+ 		if err = w.startStages(scope, inner); err != nil {
+ 			_ = w.discard(scope, inner)
+diff --git a/protocol/warp/transport.go b/protocol/warp/transport.go
+index 452b0f1e68a7d43246b435440ec768f806682887..ae1fab32b6897844567710f35e85506f6dc0ea46 100644
+--- a/protocol/warp/transport.go
++++ b/protocol/warp/transport.go
+@@ -137,21 +137,37 @@ func (w *Endpoint) buildMasque(router adapter.Router, tag string, current candid
+ 		cancel()
+ 		return nil, err
+ 	}
+-	tunnel, isEndpoint := built.(adapter.Endpoint)
+-	if !isEndpoint {
++	tunnel, isStarted := built.(startedOutbound)
++	if !isStarted {
+ 		cancel()
+ 		return nil, E.New("the MASQUE outbound has no lifecycle")
+ 	}
+-	return &masqueTunnel{Endpoint: tunnel, stop: cancel}, nil
++	return &masqueTunnel{startedOutbound: tunnel, stop: cancel}, nil
+ }
+ 
++// startedOutbound is an outbound with start stages: everything a tunnel of the hop needs. MASQUE is an outbound in the core,
++// not an endpoint, and adapter.Endpoint carries a marker method outbounds do not have: asking for adapter.Endpoint here refused
++// every MASQUE candidate, so the fallback never ran. The two checks below make the next such change of the core a build error.
++type startedOutbound interface {
++	adapter.Lifecycle
++	adapter.Outbound
++}
++
++var (
++	_ startedOutbound  = (*masque.Outbound)(nil)
++	_ adapter.Endpoint = (*masqueTunnel)(nil)
++)
++
+ // masqueTunnel is a MASQUE tunnel that can be abandoned: its context is cancelled so that closing it does not wait for
+ // a connection attempt that will never finish.
+ type masqueTunnel struct {
+-	adapter.Endpoint
++	startedOutbound
+ 	stop context.CancelFunc
+ }
+ 
++// IsEndpoint marks the tunnel as what the hop holds: a WireGuard endpoint or this.
++func (t *masqueTunnel) IsEndpoint() {}
++
+ func (t *masqueTunnel) abandon() { t.stop() }
+ 
+ // discard removes a candidate from the scope; a MASQUE tunnel is abandoned first so that the removal returns at once.
+diff --git a/transport/masque/tunnel.go b/transport/masque/tunnel.go
+index 933c7dfee3a522c4ba87a8de231e8704196cfb51..6b1609c9bf0037e64ca3d84614e794356ad98a15 100644
+--- a/transport/masque/tunnel.go
++++ b/transport/masque/tunnel.go
+@@ -98,6 +98,9 @@ func (e *Tunnel) maintainTunnel() {
+ 		for e.ctx.Err() == nil {
+ 			_, err := e.device.Read(bufs, sizes, 0)
+ 			if err != nil {
++				if e.ctx.Err() != nil {
++					return // the tunnel was closed on purpose, not a problem to report
++				}
+ 				e.logger.ErrorContext(e.ctx, fmt.Errorf("failed to read from TUN device: %v", err))
+ 				continue
+ 			}
