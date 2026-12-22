@@ -12,7 +12,7 @@ namespace Kvn.Tests;
 /// The package folders are REAL: the app folder of the published Dev 1 build and the app folder of a fresh build (`tools/win10_pack.ps1`). Nothing here is an invented file tree; where the two folders are not on this machine the tests are skipped, an honest "unproven".
 public sealed class RealPackagesFactAttribute : FactAttribute
 {
-    public static string Old => Environment.GetEnvironmentVariable("KVN_UPD_OLD") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-updater-data\dev1\app";
+    public static string Old => Environment.GetEnvironmentVariable("KVN_UPD_OLD") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-updater-data\1.0.4\app"   /* a release people really update from; Dev 1 of 2026-12-01 shares almost nothing with the smaller 1.0.5, so «the whole pack travelled» was true for it */;
     public static string New => Environment.GetEnvironmentVariable("KVN_UPD_NEW") is { Length: > 0 } d ? d : @"C:\Users\privacy\kvn-next\dist\stage\app";
     public RealPackagesFactAttribute() { if (!File.Exists(Path.Combine(Old, "ZapretKVN.exe")) || !File.Exists(Path.Combine(New, "ZapretKVN.exe"))) Skip = "no real package folders here (KVN_UPD_OLD, KVN_UPD_NEW)"; }
 }
