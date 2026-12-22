@@ -23,6 +23,13 @@ sealed class WindowsHotspot : IHotspot
         return NetworkOperatorTetheringManager.CreateFromConnectionProfile(profile);
     }
 
+    /// Windows refused with an exception. Its text may be empty (seen on win10, a machine with no Wi-Fi at all), so the cause is looked up: no wireless adapter, otherwise the text or at least the code.
+    static string Refusal(string what, Exception e)
+    {
+        if (!System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)) return "На этом компьютере нет Wi-Fi или он отключён, раздать сеть нельзя";
+        return what + (string.IsNullOrWhiteSpace(e.Message) ? $" (код 0x{e.HResult:X8})" : ": " + e.Message.Trim());
+    }
+
     public Task<HotspotState> ReadAsync() => Task.Run(() =>
     {
         try
@@ -32,7 +39,7 @@ sealed class WindowsHotspot : IHotspot
             var clients = on ? m.GetTetheringClients().Select(t => t.HostNames.Select(h => h.DisplayName).FirstOrDefault(n => !System.Net.IPAddress.TryParse(n, out _)) ?? t.HostNames.FirstOrDefault()?.DisplayName ?? t.MacAddress).ToList() : new List<string>();
             return new HotspotState(true, "", on, c.Ssid, c.Passphrase, clients);
         }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return HotspotState.None with { Why = "Windows не отвечает о точке доступа: " + e.Message }; }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return HotspotState.None with { Why = Refusal("Windows не отвечает о точке доступа", e) }; }
     });
 
     /// Off the window's thread, as the reading: the objects of WinRT belong to the thread that made them, and on the window's thread the rest after the `await` touched them from another one
@@ -50,6 +57,6 @@ sealed class WindowsHotspot : IHotspot
                 _ => "Windows не смогла переключить точку доступа" + (string.IsNullOrWhiteSpace(r.AdditionalErrorMessage) ? "" : ": " + r.AdditionalErrorMessage),
             };
         }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return "Windows не смогла переключить точку доступа: " + e.Message; }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or InvalidOperationException) { return Refusal("Windows не смогла переключить точку доступа", e); }
     });
 }
