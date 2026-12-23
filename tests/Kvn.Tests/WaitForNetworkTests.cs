@@ -36,7 +36,7 @@ public class WaitForNetworkTests
             Thread.Sleep(1500); Assert.False(_p.HasExited, "the real Hysteria server did not start");
         }
         public void Kill() { try { if (_p is { HasExited: false }) _p.Kill(true); } catch (InvalidOperationException) { } }
-        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
+        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     sealed class Rig : IAsyncDisposable

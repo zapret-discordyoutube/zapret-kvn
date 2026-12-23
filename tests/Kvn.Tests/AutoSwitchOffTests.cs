@@ -35,7 +35,7 @@ public class AutoSwitchOffTests
             }
         }
         public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
-        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
+        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     /// Returns what the supervisor did after the active line died: the switches it announced, whether the selected server changed, and the link state at the end.
@@ -130,7 +130,7 @@ public class AutoSwitchOffTests
             }
         }
         public void Kill() { try { if (!_p.HasExited) _p.Kill(true); } catch (InvalidOperationException) { } }
-        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } }
+        public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     static async Task<List<string>> SettledAsync(SupervisorSettings settings, TimeSpan watch)
