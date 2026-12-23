@@ -43,6 +43,25 @@ public class XraySettingsTests
         Assert.True(bodies >= 2 && servers >= 4, $"the corpus must hold Xray subscriptions (bodies {bodies}, servers {servers})");
     }
 
+    /// The same recorded subscription with the names Xray gave the fields later (`method`, `rawSettings`, REALITY `password`) and as a list of whole configs with `remarks`, one server in each: the form Happ and v2rayN take.
+    [Fact]
+    public void A_list_of_whole_configs_with_the_newer_field_names_gives_the_same_servers_under_their_own_names()
+    {
+        var bytes = Convert.FromBase64String(Bodies().First(b => b!["label"]!.ToString() == "xray-array")!["body_b64"]!.ToString()); var before = SubscriptionPayload.Parse(bytes); var docs = new JsonArray(); int renamed = 0;
+        foreach (var o in JsonNode.Parse(bytes)!.AsArray().OfType<JsonObject>())
+        {
+            var c = (JsonObject)o.DeepClone(); Flatten(c); var title = "Сервер " + c["tag"]; c["tag"] = "proxy";
+            if (c["streamSettings"] is JsonObject stream) renamed += Rename(stream, "network", "method") + Rename(stream, "tcpSettings", "rawSettings") + (stream["realitySettings"] is JsonObject reality ? Rename(reality, "publicKey", "password") : 0);
+            docs.Add(new JsonObject { ["remarks"] = title, ["outbounds"] = new JsonArray(c, new JsonObject { ["protocol"] = "freedom", ["tag"] = "direct" }) });
+        }
+        var after = SubscriptionPayload.Parse(Encoding.UTF8.GetBytes(docs.ToJsonString())); Assert.True(renamed >= 5, $"the corpus must use the renamed fields ({renamed})"); Assert.Equal(before.nodes.Count, after.nodes.Count);
+        foreach (var (a, b) in before.nodes.Zip(after.nodes))
+        {
+            Assert.Equal(("Сервер " + a.Name, a.Scheme, a.Server, a.Port), (b.Name, b.Scheme, b.Server, b.Port)); if (a.Scheme != "hysteria2") Assert.Empty(JsonDiff.Paths(a.Outbound, b.Outbound).Where(p => !p.StartsWith("$.tag")));
+        }
+        static int Rename(JsonObject at, string from, string to) { if (!at.TryGetPropertyValue(from, out var v) || v is null) return 0; at.Remove(from); at[to] = v; return 1; }
+    }
+
     [Fact]
     public void Every_corpus_server_survives_the_way_to_the_core_and_back_and_the_stored_one_is_not_touched()
     {

@@ -3,7 +3,7 @@ namespace Kvn.Domain;
 
 /// The two ways to write one server in an Xray outbound: nested (`vnext` / `servers`, one entry with one user) and flat (address, port and the credential right in `settings`).
 /// The app keeps every server in the NESTED form: masking, validation, reports and the sing-box translation read it. Xray 26.12.22 removed the nested form, 26.11.9 reads both,
-/// so the change of form lives at the two borders only: `ToNested` when a JSON server is imported, `ToFlat` right before the core gets it. Stored servers are never rewritten.
+/// so the change of form lives at the two borders only: `ToStored` when a JSON server is imported, `ToFlat` right before the core gets it. Stored servers are never rewritten.
 public static class XraySettings
 {
     static readonly string[] Endpoint = { "address", "port" };
@@ -17,6 +17,19 @@ public static class XraySettings
         _ => null,
     };
     static JsonObject? Only(JsonNode? list) => list is JsonArray { Count: 1 } a ? a[0] as JsonObject : null;
+
+    /// The names Xray gave some fields later, and the ones the app reads (Xray still takes both). A server written with the new ones was refused («для REALITY обязателен publicKey») or shown as plain TCP.
+    static readonly (string? Section, string New, string Old)[] Renamed = { (null, "method", "network"), (null, "rawSettings", "tcpSettings"), (null, "splithttpSettings", "xhttpSettings"), ("realitySettings", "password", "publicKey") };
+
+    /// In place: an outbound of a subscription in the form and with the names the app keeps.
+    public static JsonObject ToStored(JsonObject outbound)
+    {
+        if (outbound["protocol"] is null) return outbound;
+        if (outbound["streamSettings"] is JsonObject stream)
+            foreach (var (section, name, old) in Renamed)
+                if ((section is null ? stream : stream[section] as JsonObject) is { } at && at[name] is not null) { at.Remove(old); Move(at, at, name, old); }   // with both present Xray takes the new one
+        return ToNested(outbound);
+    }
 
     /// In place. An outbound that is already nested, has no address, or is of another protocol is left as it is.
     public static JsonObject ToNested(JsonObject outbound)
@@ -45,5 +58,5 @@ public static class XraySettings
         return outbound;
     }
 
-    static void Move(JsonObject from, JsonObject to, string key) { if (!from.TryGetPropertyValue(key, out var value)) return; from.Remove(key); to[key] = value; }
+    static void Move(JsonObject from, JsonObject to, string key, string? name = null) { if (!from.TryGetPropertyValue(key, out var value)) return; from.Remove(key); to[name ?? key] = value; }
 }

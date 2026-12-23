@@ -29,6 +29,13 @@ public static partial class SubscriptionPayload
         return item.ContainsKey("protocol") || item.ContainsKey("type") || NaiveKey.IsClientConfig(item) ? new() { (JsonObject)item.DeepClone() } : result;
     }
 
+    /// The servers of one document with their names. A subscription of whole configs (one config for each server) calls the server in `remarks`, every outbound there has the tag «proxy»; several servers in one config are told apart by the tag.
+    static IEnumerable<(JsonObject, string)> Named(JsonObject item)
+    {
+        var all = Candidates(item); var title = item["outbounds"] is JsonArray ? Text(item["remarks"]) : ""; int servers = title.Length == 0 ? 0 : all.Count(c => SkipReason(c).Length == 0);
+        return all.Select(c => { var tag = Text(c["tag"]); return (c, title.Length == 0 ? tag : servers == 1 || tag.Length == 0 ? title : $"{title} · {tag}"); });
+    }
+
     static string SkipReason(JsonObject c)
     {
         var protocol = Low(c["protocol"]); var nativeType = Low(c["type"]);
@@ -107,23 +114,23 @@ public static partial class SubscriptionPayload
 
     static (List<ImportedNode> nodes, List<string> warnings, int skipped) ParseJsonNodes(JsonNode payload)
     {
-        var candidates = new List<JsonObject>();
-        if (payload is JsonArray array) { foreach (var item in array.OfType<JsonObject>()) candidates.AddRange(Candidates(item)); }
-        else if (payload is JsonObject obj) candidates.AddRange(Candidates(obj));
+        var candidates = new List<(JsonObject Outbound, string Name)>();
+        if (payload is JsonArray array) { foreach (var item in array.OfType<JsonObject>()) candidates.AddRange(Named(item)); }
+        else if (payload is JsonObject obj) candidates.AddRange(Named(obj));
         else return (new(), new() { "Корень JSON должен быть объектом или массивом" }, 1);
         var nodes = new List<ImportedNode>(); var warnings = new List<string>(); int skipped = 0, index = 0;
-        foreach (var candidate in candidates)
+        foreach (var (candidate, name) in candidates)
         {
             index++; var reason = SkipReason(candidate);
             if (reason.Length > 0) { skipped++; if (reason != "служебный outbound") warnings.Add($"JSON #{index}: {reason}"); continue; }
-            XraySettings.ToNested(candidate);   // before the stored text is taken: a provider that changes the form does not turn a known server into a new one
+            XraySettings.ToStored(candidate);   // before the stored text is taken: a provider that changes the form does not turn a known server into a new one
             var structural = StructuralProblem(candidate);
             if (structural.Length > 0) { skipped++; warnings.Add($"JSON #{index}: {structural}"); continue; }
             try
             {
                 var raw = candidate.ToJsonString(Compact); var node = LinkParser.ParseSingle(raw);
                 var problem = NodeValidation.Problem(node); if (problem != null) throw new SubscriptionParseException(problem);
-                var tag = Text(candidate["tag"]); if (tag.Length > 0) node = node with { Name = tag };
+                if (name.Length > 0) node = node with { Name = name };
                 if (node.Scheme != "naive" && !(node.Scheme == "hysteria2" && Low(candidate["protocol"]) == "hysteria")) node = node with { Link = raw };   // a converted Xray hysteria keeps its hy2:// link: the Hysteria core starts only from it (and naive from its own key line)
                 if (JsonEndpoint(candidate) is var (server, port)) node = node with { Server = server, Port = port };
                 nodes.Add(node);
