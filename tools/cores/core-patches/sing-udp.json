@@ -30,6 +30,13 @@
       "zip_sha256": "797184d8a51f1514816c9031a949358bf9de76b6677c3ee80d5b3dd1167f2096",
       "patch": "sing-udp-v9.patch",
       "patch_sha256": "e061e10f97928565e4b09f3bfe98c80eacc72fae00c8faa15b92fabe59046dd8"
+    },
+    "v0.9.7-extended-1.2.4": {
+      "commit": "3191af67c7d409ce445415a4f94272aeef02193f",
+      "module_sum": "h1:XQje+uCX26oHSFWQga5BFtzNcVScyzqlgqHpav9ajAM=",
+      "zip_sha256": "3213681be9056d09c529467d597ce007fa478de71184c883e619c13eaff3f281",
+      "patch": "sing-udp-v9.patch",
+      "patch_sha256": "e061e10f97928565e4b09f3bfe98c80eacc72fae00c8faa15b92fabe59046dd8"
     }
   }
 }

@@ -1185,7 +1185,7 @@ index 0000000000000000000000000000000000000000..e5f6639fd68c23eb4bb343bff78eb488
 +	}
 +}
 diff --git a/option/rule_action.go b/option/rule_action.go
-index 30ffb8b47b6ac1fde219e0f5b6955574501f3fff..a3d13f25231dbe992ea7d9dc030e74364ece4ad9 100644
+index 2b89ba9a9e5dfc172487e98f2371124ecb7539dd..dc530f446381cd8ab92d16903fa2aea14f33887e 100644
 --- a/option/rule_action.go
 +++ b/option/rule_action.go
 @@ -182,6 +182,8 @@ type RawRouteOptionsActionOptions struct {

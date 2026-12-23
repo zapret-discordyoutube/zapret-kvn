@@ -20,7 +20,7 @@ PROCESS_LOOKUP_PATCH = "singbox-process-lookup-cache.patch"
 # no config the app builds names them, and each is only weight (28 MB of the exe together). Naive runs on its own naive.exe, so the
 # Chromium stack inside sing-box and the 9 MB libcronet.dll beside it go too (with_purego only serves that stack). What a server of
 # a subscription can use stays: with_call, with_mtproxy, with_trusttunnel, with_sudoku, with_openvpn, with_openconnect, with_masque.
-UNUSED_BUILD_TAGS = ("with_tailscale", "with_cloudflared", "with_ccm", "with_ocm", "with_acme", "with_naive_outbound", "with_usbip")
+UNUSED_BUILD_TAGS = ("with_tailscale", "with_cloudflared", "with_acme", "with_naive_outbound", "with_usbip")
 # «Маскировка», пакеты-обманки: движок common/kvndesync (тот же, что Android 0017) и опция
 # маршрута `kvn_desync` для сокета VPN-сервера (беспорядок, разрез); обманка — штатный tls_spoof.
 KVN_DESYNC_PATCH = "kvn-desync.patch"
