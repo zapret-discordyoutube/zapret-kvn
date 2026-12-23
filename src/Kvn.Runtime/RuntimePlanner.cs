@@ -266,7 +266,7 @@ public static class RuntimePlanner
             sockopt["dialerProxy"] = ProtectOutboundTag;
         }
         var outbounds = new JsonArray(); foreach (var po in proxyOutbounds) outbounds.Add(po);
-        outbounds.Add(new JsonObject { ["tag"] = ProtectOutboundTag, ["protocol"] = "shadowsocks", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = ProxyHost, ["port"] = protectPort, ["method"] = SsProtectMethod, ["password"] = protectPassword }) } });
+        outbounds.Add(new JsonObject { ["tag"] = ProtectOutboundTag, ["protocol"] = "shadowsocks", ["settings"] = new JsonObject { ["address"] = ProxyHost, ["port"] = protectPort, ["method"] = SsProtectMethod, ["password"] = protectPassword } });
         outbounds.Add(new JsonObject { ["tag"] = "__app_sidecar_api", ["protocol"] = "freedom", ["settings"] = new JsonObject() });
         var config = new JsonObject
         {

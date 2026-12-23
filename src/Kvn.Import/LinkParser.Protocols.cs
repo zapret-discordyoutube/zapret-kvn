@@ -246,6 +246,7 @@ public static partial class LinkParser
         else if (payload["outbounds"] is JsonArray obs && obs.Count > 0) outbound = PickProxy(obs, "outbounds");
         else if (payload["endpoints"] is JsonArray eps && eps.Count > 0) outbound = PickProxy(eps, "endpoints");
         else throw new LinkParseException("JSON must contain `protocol`, `type`, `outbounds`, or `endpoints`");
+        XraySettings.ToNested(outbound);
         string protocol = StrOr(outbound["protocol"], StrOr(outbound["type"], "custom")); string tag = StrOr(outbound["tag"], protocol);
         if (protocol == "hysteria" && XrayHysteria.ToLink(outbound, StrOr(outbound["tag"]), out _) is { } hy2) return ParseHysteria2(hy2);   // official Hysteria core, see XrayHysteria
         if (!Truthy(outbound["protocol"]) && protocol.Trim().Equals("naive", StringComparison.OrdinalIgnoreCase)) { var key = NaiveKey.FromSingBox(outbound); return NaiveNode(key, key.ToLink()); }   // the stock naive client, never sing-box

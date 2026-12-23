@@ -103,6 +103,9 @@ public static class XrayOutbound
         return (host, port, tls?["serverName"]?.ToString() is { Length: > 0 } name ? name : host);
     }
 
+    /// The copy of a stored outbound that the core gets.
+    public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.ToFlat(Normalize((JsonObject)stored.DeepClone())));
+
     /// Puts `fingerprint: chrome` into an Xray outbound that has none (call on a copy).
     public static JsonObject ApplyBrowserFingerprint(JsonObject outbound)
     {
@@ -143,7 +146,7 @@ public sealed class XrayOutboundPool
     public List<JsonObject> Outbounds()
     {
         var result = new List<JsonObject>();
-        foreach (var n in Nodes) { var o = XrayOutbound.ApplyBrowserFingerprint(XrayOutbound.Normalize((JsonObject)n.Outbound.DeepClone())); o["tag"] = Tags[n.Id]; result.Add(o); }
+        foreach (var n in Nodes) { var o = XrayOutbound.ForCore(n.Outbound); o["tag"] = Tags[n.Id]; result.Add(o); }
         return result;
     }
 
@@ -172,8 +175,10 @@ public static class Desync
     public static List<string> ServerHosts(JsonObject outbound)
     {
         var hosts = new List<string>(); var settings = outbound["settings"] as JsonObject; if (settings is null) return hosts;
-        foreach (var key in new[] { "vnext", "servers" }) if (settings[key] is JsonArray a) foreach (var s in a) if (s is JsonObject so) { var h = (so["address"]?.ToString() ?? "").Trim().Trim('[', ']').ToLowerInvariant(); if (h.Length > 0 && !hosts.Contains(h)) hosts.Add(h); }
+        foreach (var key in new[] { "vnext", "servers" }) if (settings[key] is JsonArray a) foreach (var s in a) if (s is JsonObject so) Add(so);
+        Add(settings);   // the flat form
         return hosts;
+        void Add(JsonObject at) { var h = (at["address"]?.ToString() ?? "").Trim().Trim('[', ']').ToLowerInvariant(); if (h.Length > 0 && !hosts.Contains(h)) hosts.Add(h); }
     }
 
     static JsonObject RouteOptions(JsonObject plan)

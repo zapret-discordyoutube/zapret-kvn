@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Kvn.Domain;
 namespace Kvn.Import;
 
 /// JSON subscriptions: a document (or an array of documents) holding Xray outbounds or sing-box outbounds/endpoints. Service outbounds are
@@ -115,6 +116,7 @@ public static partial class SubscriptionPayload
         {
             index++; var reason = SkipReason(candidate);
             if (reason.Length > 0) { skipped++; if (reason != "служебный outbound") warnings.Add($"JSON #{index}: {reason}"); continue; }
+            XraySettings.ToNested(candidate);   // before the stored text is taken: a provider that changes the form does not turn a known server into a new one
             var structural = StructuralProblem(candidate);
             if (structural.Length > 0) { skipped++; warnings.Add($"JSON #{index}: {structural}"); continue; }
             try
