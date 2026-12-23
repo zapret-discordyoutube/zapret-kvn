@@ -88,7 +88,15 @@ public static class Autostart
     public static string? RegisteredCommand()
     {
         var (code, output) = Schtasks("/Query", "/TN", TaskName, "/XML"); if (code != 0) return null;
-        try { var x = XDocument.Parse(output.Substring(output.IndexOf('<'))); return x.Descendants().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value; } catch (System.Xml.XmlException) { return null; }
+        return CommandOf(output);
+    }
+
+    /// The text of <Command> in a task description. Read by hand on purpose: the launcher asks this too, and `XDocument.Parse` put the whole XML library into its native exe (1.0.8: 6.5 MB instead of 2.7, twice in the package).
+    public static string? CommandOf(string xml)
+    {
+        const string open = "<Command>"; int i = xml.IndexOf(open, StringComparison.Ordinal); if (i < 0) return null;
+        int j = xml.IndexOf("</Command>", i += open.Length, StringComparison.Ordinal); if (j < 0) return null;
+        return xml[i..j].Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Replace("&apos;", "'").Replace("&amp;", "&");
     }
 
     /// At start: bring the task in line with the setting and the current path (a portable folder may have been moved). A task of another living copy is left alone: only the person's choice takes it over. Never throws.

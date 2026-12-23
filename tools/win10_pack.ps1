@@ -44,7 +44,9 @@ try {
   Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\ZapretKVN.exe"
   # the launcher also rides inside the signed pack: the app refreshes the launcher at the package root from this copy (AppSwap.RefreshLauncher), so an update brings a new icon and launcher fixes
   New-Item -ItemType Directory "$out\stage\app\launcher" -Force | Out-Null; Copy-Item "$out\launcher\ZapretKVN.exe" "$out\stage\app\launcher\ZapretKVN.exe"
-  L ("launcher: {0:N1} MB" -f ((Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB))
+  $launcherMb = (Get-Item "$out\stage\ZapretKVN.exe").Length / 1MB; L ("launcher: {0:N1} MB" -f $launcherMb)
+  # one new call can pull a whole library into the native exe, and nothing warns about it (1.0.8: XDocument.Parse, 2.7 -> 6.5 MB, twice in the package)
+  if ($launcherMb -gt 3.5) { throw ("the launcher grew to {0:N1} MB (2.7 in 1.0.7): find what the new code pulls in" -f $launcherMb) }
   # the installer's payload (Kvn.Swap.PayloadPack; owner 2026-12-21 «размер пакета жирный»): all the files as one stream, made by 7-Zip (2-3 minutes)
   if (-not $Light) { L 'pack the installer payload'; & dotnet run --project "$Root\zipdir" -c Release -- --pack "$out\stage" "$out\payload.kvnp" 2>&1 | ForEach-Object { L ([string]$_) }; if (-not (Test-Path "$out\payload.kvnp")) { throw 'the installer payload was not made' } }
   if (-not $Light) {

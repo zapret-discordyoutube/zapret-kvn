@@ -511,6 +511,7 @@ public class AutostartTests
         var xml = Autostart.BuildTaskXml(new Autostart.Target(@"C:\Apps\Zapret KVN\ZapretKVN.exe", "--tray", @"C:\Apps\Zapret KVN"), @"PC\privacy & co");
         var doc = System.Xml.Linq.XDocument.Parse(xml); string V(string n) => doc.Descendants().First(e => e.Name.LocalName == n).Value;
         Assert.Equal("HighestAvailable", V("RunLevel")); Assert.Equal(@"PC\privacy & co", V("UserId")); Assert.Equal(@"C:\Apps\Zapret KVN\ZapretKVN.exe", V("Command")); Assert.Equal("--tray", V("Arguments")); Assert.Equal("PT0S", V("ExecutionTimeLimit"));
+        Assert.Equal(@"C:\R&D <x>\ZapretKVN.exe", Autostart.CommandOf(Autostart.BuildTaskXml(new Autostart.Target(@"C:\R&D <x>\ZapretKVN.exe", "--tray", @"C:\R&D <x>"), "u"))); Assert.Null(Autostart.CommandOf("<Task />"));
         Assert.DoesNotContain("ZapretKVN Autostart<", xml);   // the Python app's own task is never touched: this one has its own name
         Assert.NotEqual("ZapretKVN Autostart", Autostart.TaskName);
     }

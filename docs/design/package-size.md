@@ -25,3 +25,5 @@ Start and memory against 1.0.4 (win10, 20 alternating pairs, 1.0.5-dev1): first 
 ## What is left
 
 By weight: sing-box, Xray, Hysteria, naive and Amnezia are half of the package (official builds, or built from the pinned source), WinUI with .NET is most of the rest.
+
+The launcher must stay small: it is native code and lies in the package twice. 1.0.8 shipped it as 6.5 MB instead of 2.7 (setup 82.2 MB instead of 79.8), because the uninstall of a portable copy asked for the registered sign-in task and `XDocument.Parse` pulled the XML library in. Fixed after 1.0.8 (`Autostart.CommandOf`); `tools/win10_pack.ps1` refuses a launcher above 3.5 MB.
