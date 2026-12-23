@@ -75,7 +75,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
 
     /// The loopback HTTP proxy of the live tunnel as a dialer: the temporary core connects to the server THROUGH it, so the provider sees the tunnel only and never a connection to the server being checked.
     const string ViaTag = "via-tunnel";
-    static JsonObject ViaXrayOutbound(int viaPort) => new() { ["tag"] = ViaTag, ["protocol"] = "http", ["settings"] = new JsonObject { ["servers"] = new JsonArray(new JsonObject { ["address"] = "127.0.0.1", ["port"] = viaPort }) } };
+    static JsonObject ViaXrayOutbound(int viaPort) => new() { ["tag"] = ViaTag, ["protocol"] = "http", ["settings"] = new JsonObject { ["address"] = "127.0.0.1", ["port"] = viaPort } };
     static JsonObject ViaSingboxOutbound(int viaPort) => new() { ["type"] = "http", ["tag"] = ViaTag, ["server"] = "127.0.0.1", ["server_port"] = viaPort };
 
     static NaiveKey? NaiveKeyOf(PlanNode node) { try { return NaiveKey.Parse((node.Link ?? "").Trim()); } catch (NaiveKeyException) { return null; } }
@@ -87,7 +87,7 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
     // ---- a core's own config for one server ----
     public static JsonObject XrayConfig(PlanNode node, int port, string host, IReadOnlyList<string> addresses, bool ipv6First = false, int viaPort = 0)
     {
-        var outbound = XrayOutbound.ApplyBrowserFingerprint(XrayOutbound.Normalize((JsonObject)node.Outbound.DeepClone())); outbound["tag"] = "proxy";
+        var outbound = XrayOutbound.ForCore(node.Outbound); outbound["tag"] = "proxy";
         var config = new JsonObject
         {
             ["log"] = new JsonObject { ["loglevel"] = "none" },
