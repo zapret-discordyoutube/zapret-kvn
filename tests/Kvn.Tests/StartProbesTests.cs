@@ -21,9 +21,13 @@ public class StartProbesTests
     [Fact]
     public async Task A_silent_first_site_no_longer_holds_a_line_that_answers()
     {
-        var clock = Stopwatch.StartNew(); var end = await Run(OwnersLine, 25000);
-        Assert.Equal((StartProbes.End.Answered, "connectivitycheck.gstatic.com", 2), (end.End, end.Host, end.Number));
-        Assert.InRange(clock.Elapsed, Ms(2400), Ms(10000));   // 1.5 s + 1.04 s in the journal's time, before the silent site gave up; one after another it was 10.3 + 1 + 1.04
+        // The silent site says nothing until it is stopped, so an answer at all proves that nobody waited for it (one after another there would be none). No clock: a loaded PC took 2.83 s where 2.5 were allowed (gate of 1.0.11).
+        bool silentStopped = false; var end = await Run(async (host, stop) =>
+        {
+            if (host != "www.google.com") return await OwnersLine(host, stop);
+            try { await Task.Delay(Timeout.Infinite, stop); } catch (OperationCanceledException) { silentStopped = true; throw; } return default!;
+        }, 100000);
+        Assert.Equal((StartProbes.End.Answered, "connectivitycheck.gstatic.com", 2), (end.End, end.Host, end.Number)); Assert.True(silentStopped, "the silent request was left running");
     }
 
     [Fact]
@@ -54,7 +58,7 @@ public class StartProbesTests
     [Fact]
     public async Task A_core_that_dies_and_a_pressed_stop_end_the_wait_at_once()
     {
-        var gone = await Run(async (_, stop) => { await Task.Delay(Ms(4000), stop); return new("x", false, -1); }, 25000, exited: Task.Delay(Ms(500))); Assert.Equal(StartProbes.End.CoreExited, gone.End); Assert.InRange(gone.Ms, 0, 950);
+        var gone = await Run(async (_, stop) => { await Task.Delay(Timeout.Infinite, stop); return new("x", false, -1); }, 100000, exited: Task.Delay(Ms(500))); Assert.Equal(StartProbes.End.CoreExited, gone.End);   // the request itself never ends: only the end of the core can
         using var stop = new CancellationTokenSource(Ms(500)); await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Run(async (_, s) => { await Task.Delay(Ms(40000), s); return new("x", false, -1); }, 250000, ct: stop.Token));
     }
 }
