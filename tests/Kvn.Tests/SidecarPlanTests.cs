@@ -4,6 +4,24 @@ using Kvn.Runtime;
 using Xunit;
 namespace Kvn.Tests;
 
+/// The recorded Python plans hold the nested Xray settings; the planner writes the flat ones since 1.0.12 (Xray 26.12.22 removed the nested form). The recording is brought to the flat form here, by code of its own and not by `XraySettings`, so the test compares two implementations.
+/// The corpora in the repository were rewritten once by tools/golden_xray_flat.py; this recording is private data on the test PC.
+static class FlatXrayDivergence
+{
+    public static JsonNode? Expected(JsonNode? plan)
+    {
+        var copy = plan?.DeepClone(); if (copy?["xray_sidecar"]?["config"]?["outbounds"] is not JsonArray outbounds) return copy;
+        foreach (var settings in outbounds.Select(o => o!["settings"]).OfType<JsonObject>())
+        {
+            var name = settings.ContainsKey("vnext") ? "vnext" : "servers"; if (settings[name] is not JsonArray list) continue;
+            var server = list.Single()!.DeepClone().AsObject(); settings.Remove(name);
+            var user = (server["users"] as JsonArray)?.Single()!.DeepClone().AsObject(); server.Remove("users");
+            foreach (var part in new[] { server, user }) if (part is not null) foreach (var (key, value) in part) settings[key] = value?.DeepClone();
+        }
+        return copy;
+    }
+}
+
 /// Core-specific runtime plans against the plans the Python planner recorded for the real nodes (deterministic ports and credentials).
 public class SidecarPlanTests
 {
@@ -22,7 +40,7 @@ public class SidecarPlanTests
         {
             int i = rec!["i"]!.GetValue<int>(); var mode = rec["mode"]!.ToString(); var env = Env(env0); var node = PlanNode.From(imported[i].node, $"real-{i}");
             var plan = mode == "tun" ? RuntimePlanner.PlanTun(doc, node, env, env0["template_path"]!.ToString()) : RuntimePlanner.PlanProxy(doc, node, env, env0["template_path"]!.ToString(), shareLan: true);
-            problems.AddRange(JsonDiff.Paths(NaiveDivergence.Expected(rec["plan"]), plan, $"#{i}[{mode}]")); checkedCount++;   // the documented IPv6 refusal (CorpusPlanTests)
+            problems.AddRange(JsonDiff.Paths(FlatXrayDivergence.Expected(NaiveDivergence.Expected(rec["plan"])), plan, $"#{i}[{mode}]")); checkedCount++;   // the documented IPv6 refusal (CorpusPlanTests)
             var tcp = rec["alloc"]!["tcp"]!.AsArray().Select(x => (x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList();
             if (!tcp.SequenceEqual(env.TcpCalls)) problems.Add($"#{i}[{mode}] port allocation calls");
             if (rec["alloc"]!["creds"]!.GetValue<int>() != env.CredentialCount || rec["alloc"]!["udp"]!.GetValue<int>() != env.UdpCount) problems.Add($"#{i}[{mode}] credential/udp allocation count");
