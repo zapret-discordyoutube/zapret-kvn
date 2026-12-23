@@ -33,7 +33,13 @@ def android_pin_changes(android: Path, pin: dict) -> dict[Path, str]:
         raise ValueError("Update and validate both toolchains before release")
     module, version = pin["module"], pin["version"]
     previous = properties["ANDROID_AMNEZIAWG_GO"].split("@", 1)[1]
-    patch_path = android / "core-patches/0005-official-amnezia-wg-unified.patch"
+    # The patch that adds the module to go.mod: 0005 in the old series, the one go.mod patch (0037-go-mod-for-...) since the port of
+    # 2026-12-02. Looked up by content, so the next renumbering does not stop the preparation.
+    listed = [android / line.split()[1] for line in (android / "core-patches/series.sha256").read_text(encoding="utf-8").splitlines() if line.strip()]
+    owners = [path for path in listed if re.search(rf'(?m)^\+\s*{re.escape(module)} {re.escape(previous)}$', path.read_text(encoding="utf-8"))]
+    if len(owners) != 1:
+        raise ValueError(f"Expected one Android patch that requires {module} {previous}, found {len(owners)}")
+    patch_path = owners[0]
     patch = patch_path.read_text(encoding="utf-8")
     if previous != version:
         # Only retarget existing added module lines. An upstream transitive/API

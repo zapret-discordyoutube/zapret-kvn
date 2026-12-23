@@ -3,26 +3,26 @@
   "platform": "windows-x64",
   "singbox_build": {
     "module": "github.com/shtorm-7/sing-box-extended",
-    "version": "v1.14.9-extended-2.7.5",
-    "commit": "4a77e8f9c54d303e0f88693b582fde8c882e3d51",
-    "module_sum": "h1:3jB0QQ/+KDX4F4eMdK40blxbub3L9mJgTO2ZPu5U51s=",
-    "module_go_mod_sum": "h1:98TBt1tu3zrKIhxAWWVxfMoARPnC68hezBIzYwm54r0=",
-    "zip_sha256": "9986ed2bdc03d84fa69f00e501859eb6e43cd4216435a571371e4951f9f9cf54",
-    "udp_manifest_sha256": "5d7a7fce636adae84f0ec6f0a0f32b9c89c5462c1f81ffe9b830135532499142"
+    "version": "v1.14.10-extended-2.7.6",
+    "commit": "e9c1af7515507aaed92385553fc7add38fbe5d2f",
+    "module_sum": "h1:OeMbdzHrz27rI56N2nYKhcRD+TlGRBHuuJr1G21s7yI=",
+    "module_go_mod_sum": "h1:29bORNhjlil12a+7UCbLMkkdqdgSvPfIdnvtCYfkwZU=",
+    "zip_sha256": "22296c6f10b6622f5485c85de21ba72bc29b5b0489c79614f5bb5dbe893e061f",
+    "udp_manifest_sha256": "59e93c9fa970316e3fbcae3d45092c1ab00de1dbe8c9d865cbf12afbcf116774"
   },
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
     "channel": "official-tags",
-    "version": "v3.1.20261116",
-    "commit": "08fe3d33bbb116be09a6183d02609311b8b0c9e8",
+    "version": "v3.1.20261221",
+    "commit": "1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11",
     "module": "github.com/amnezia-vpn/amneziawg-go/v3",
-    "module_sum": "h1:/LZYudfChLgd1qmfKR9gaNg1z4xBW9hyS+Ij0MJNVzo=",
+    "module_sum": "h1:ygP3etAi7dkBKa12PG3Ih4YPxG+BQOoMBFWB5629u+4=",
     "module_go_mod_sum": "h1:YoPc6qcOZqD7TXZ1xpedD8Sx3aSKsxN05ZqEFmXDNHk=",
-    "sha256": "5bbd6c0e52a7a6030921efd7b194c581f205f2a6fc331b9b5a3b8e768edf5548",
-    "asset_size": 198712,
+    "sha256": "9b848af3e00da7df225220f767e45332a65ad6575aea29fd5cdb2c6eaab6e1d7",
+    "asset_size": 201693,
     "release_prerelease": false,
-    "url": "https://github.com/amnezia-vpn/amneziawg-go/tree/08fe3d33bbb116be09a6183d02609311b8b0c9e8",
+    "url": "https://github.com/amnezia-vpn/amneziawg-go/tree/1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11",
     "toolchain": {
       "version": "go1.27.3",
       "archive": "go1.27.3.windows-amd64.zip",
@@ -33,20 +33,20 @@
   "sources": [
     {
       "id": "sing-box-extended",
-      "version": "v1.14.9-extended-2.7.5",
-      "archive": "sing-box-1.14.9-extended-2.7.5-windows-amd64-purego.zip",
-      "url": "https://github.com/shtorm-7/sing-box-extended/releases/download/v1.14.9-extended-2.7.5/sing-box-1.14.9-extended-2.7.5-windows-amd64-purego.zip",
-      "sha256": "a7913f0d139ce8e275e99a2514f7ae3c88817b451f7e8a51a307836b3f87a2d6",
+      "version": "v1.14.10-extended-2.7.6",
+      "archive": "sing-box-1.14.10-extended-2.7.6-windows-amd64-purego.zip",
+      "url": "https://github.com/shtorm-7/sing-box-extended/releases/download/v1.14.10-extended-2.7.6/sing-box-1.14.10-extended-2.7.6-windows-amd64-purego.zip",
+      "sha256": "942cef44ce68bcebfa1f9474d41e0af28d328b15bf68ad692dbf918cbd6e1e6d",
       "files": [
         { "match": "(^|/)libcronet\\.dll$", "target": "libcronet.dll" },
         { "match": "(^|/)LICENSE$", "target": "LICENSE-sing-box-extended.txt" }
       ],
       "repository": "shtorm-7/sing-box-extended",
       "channel": "stable",
-      "release_tag": "v1.14.9-extended-2.7.5",
+      "release_tag": "v1.14.10-extended-2.7.6",
       "release_prerelease": false,
-      "asset_name": "sing-box-1.14.9-extended-2.7.5-windows-amd64-purego.zip",
-      "asset_size": 43355761
+      "asset_name": "sing-box-1.14.10-extended-2.7.6-windows-amd64-purego.zip",
+      "asset_size": 41594432
     },
     {
       "id": "xray-core",
@@ -69,27 +69,27 @@
     },
     {
       "id": "hysteria",
-      "version": "app/v2.14.0",
+      "version": "app/v2.14.1",
       "kind": "file",
       "archive": "hysteria-windows-amd64.exe",
-      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.0/hysteria-windows-amd64.exe",
-      "sha256": "6ee18e99f826670a249ad20400c536900cb6fb5369237e30768df9032ac92d80",
+      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-windows-amd64.exe",
+      "sha256": "e7548e893a8af8e50126595795641201433ba820907ba63e8fd931899b39b84a",
       "files": [
         { "match": "^hysteria-windows-amd64\\.exe$", "target": "hysteria.exe" }
       ],
       "repository": "HyNetworks/hysteria",
       "channel": "stable",
-      "release_tag": "app/v2.14.0",
+      "release_tag": "app/v2.14.1",
       "release_prerelease": false,
       "asset_name": "hysteria-windows-amd64.exe",
-      "asset_size": 25683968
+      "asset_size": 25834496
     },
     {
       "id": "hysteria-license",
-      "version": "app/v2.14.0",
-      "archive": "hysteria-app-v2.14.0.zip",
-      "url": "https://github.com/HyNetworks/hysteria/archive/refs/tags/app/v2.14.0.zip",
-      "sha256": "a347b3ba44f80da9b942bbe1f7590e35d5e7462c38c2b576253a97b35840e314",
+      "version": "app/v2.14.1",
+      "archive": "hysteria-app-v2.14.1.zip",
+      "url": "https://github.com/HyNetworks/hysteria/archive/refs/tags/app/v2.14.1.zip",
+      "sha256": "b9e9da9ea28a8a79527606b973ec4f5f13f0fa71b62690ef721a2a956c627b05",
       "files": [
         { "match": "(^|/)app/LICENSE\\.md$", "target": "LICENSE-Hysteria.md" }
       ]
@@ -113,10 +113,10 @@
     },
     {
       "id": "runetfreedom-routing-data",
-      "version": "f2e550c4eebd6c0eee23f52cc0866282790937fc",
-      "archive": "russia-v2ray-rules-dat-f2e550c4eebd6c0eee23f52cc0866282790937fc.zip",
-      "url": "https://github.com/runetfreedom/russia-v2ray-rules-dat/archive/f2e550c4eebd6c0eee23f52cc0866282790937fc.zip",
-      "sha256": "98461c03b09029337ea1e582a81becdad23747180fec78eae5b492efa82e0071",
+      "version": "77515d0cb860d5f6127ebcf37b20f5834dfe72e5",
+      "archive": "russia-v2ray-rules-dat-77515d0cb860d5f6127ebcf37b20f5834dfe72e5.zip",
+      "url": "https://github.com/runetfreedom/russia-v2ray-rules-dat/archive/77515d0cb860d5f6127ebcf37b20f5834dfe72e5.zip",
+      "sha256": "a6d51834341c9c2530faffb309cfedb015fe23cc7c1c1e536d3b7fa117cd7911",
       "files": [
         { "match": "(^|/)geoip\\.dat$", "target": "geoip.dat" },
         { "match": "(^|/)geosite\\.dat$", "target": "geosite.dat" },
@@ -128,7 +128,7 @@
       "repository": "runetfreedom/russia-v2ray-rules-dat",
       "channel": "release",
       "branch": "release",
-      "asset_size": 59914848
+      "asset_size": 61062383
     },
     {
       "id": "tun2socks",
