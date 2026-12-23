@@ -267,7 +267,7 @@ public sealed partial class MainVM : Obs
         _timer = new Timer(_ => { if (_state == ConnState.On && WindowVisible) _post(Tick); }, null, 1000, 1000);   // the uptime counter is only drawn for a visible window; it catches up when the window is shown
         if (persist)
         {
-            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Share.On) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall();
+            using (Tracing.Begin("запуск", "планировщик подписок")) _sched.Start(); using (Tracing.Begin("запуск", "автозапуск (проверка записи)")) ApplyAutostart(repairOnly: true); if (Share.On) using (Tracing.Begin("запуск", "правило брандмауэра для LAN")) ApplyLanFirewall(changed: false);
             _ = Task.Run(() => _zapret.Manager.KillOrphans());   // winws2 left over by a crashed run of this installation
             if (Cfg.ZapretAutostart && _zapret.Available && Cfg.ZapretPreset.Length > 0) _ = Task.Run(async () => { try { await _zapret.StartSitesAsync(Cfg.ZapretPreset); } catch (ZapretException e) { _post(() => Log("ERROR", "zapret", e.Message)); } });
         }   // the path of the cores may have changed (a moved folder): the rule is by program
@@ -317,13 +317,13 @@ public sealed partial class MainVM : Obs
     }
 
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.
-    void ApplyLanFirewall()
+    void ApplyLanFirewall(bool changed = true)
     {
         bool on = Cfg.LanProxy || (Cfg.ShareVpn ?? false); var dir = _paths.CoreDirectory; var programs = new[] { Path.Combine(dir, "sing-box.exe"), Path.Combine(dir, "xray.exe") };
         _ = Task.Run(() =>
         {
-            var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved;   // UDP for the phones that use this PC (their calls and games), local subnet only
-            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" + (removed > 0 ? $"; сняты запреты Windows для ядер: {removed} (их ставит отменённый вопрос «разрешить доступ»)" : "") : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (_conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
+            var clock = System.Diagnostics.Stopwatch.StartNew(); var error = LanFirewall.Apply(on, programs, udp: on); int removed = LanFirewall.LastBlocksRemoved; var how = (LanFirewall.LastUntouched ? "; правила Windows уже были верны, ничего не менялось" : "; правила Windows обновлены") + $" ({clock.ElapsedMilliseconds} мс)";   // UDP for the phones that use this PC (their calls and games), local subnet only
+            _post(() => { Log(error.Length == 0 ? "INFO" : "ERROR", "lan", error.Length == 0 ? (on ? "Прокси для локальной сети открыт" + (removed > 0 ? $"; сняты запреты Windows для ядер: {removed} (их ставит отменённый вопрос «разрешить доступ»)" : "") + how : "Прокси для локальной сети закрыт") : "Правило брандмауэра не применено: " + error); if (error.Length > 0) ShowToast("Не удалось изменить правило брандмауэра: " + error); else if (changed && _conn.State == LinkState.On) ShowToast("Применится при следующем подключении"); });
         });
     }
 
@@ -814,7 +814,7 @@ public sealed partial class MainVM : Obs
     async Task AddServersFlow(AddServerVM vm, string title)
     {
         if (!await Dialogs!.Edit(title, vm, "Добавить") || !vm.Valid) return;
-        var lines = Kvn.Import.LinkParser.LooksLikeWireGuardConf(vm.Link) ? new[] { vm.Link } : Kvn.Import.LinkParser.SplitLines(vm.Link).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        var lines = Kvn.Import.LinkParser.LooksLikeWireGuardConf(vm.Link) || vm.Link.TrimStart().StartsWith('{') ? new[] { vm.Link } : Kvn.Import.LinkParser.SplitLines(vm.Link).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
         int added = 0; string? lastName = null, problem = null; StoredServer? last = null;
         foreach (var line in lines)
         {
@@ -1435,14 +1435,14 @@ public sealed partial class MainVM : Obs
     public IReadOnlyList<string> SourceOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CountryOptions { get; private set; } = Array.Empty<string>(); public IReadOnlyList<string> CoreOptions { get; private set; } = Array.Empty<string>();
     void RefreshFilterOptions() { SourceOptions = All.Select(x => x.Group).Distinct().OrderBy(x => x).ToList(); CountryOptions = All.Select(x => x.Country).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); CoreOptions = All.Select(x => x.Core).Where(x => x.Length > 0).Distinct().OrderBy(x => x).ToList(); Raise(nameof(SourceOptions), nameof(CountryOptions), nameof(CoreOptions)); }
     public bool FavOnly { get => _favOnly; set { if (Set(ref _favOnly, value)) { Rebuild(); Raise(nameof(HasFilter)); } } }
-    public string[] ProtoNames { get; } = { "Все протоколы", "VLESS", "Hysteria2", "VMess / Trojan", "WireGuard", "Прочие" };
+    public string[] ProtoNames => ProtocolFilter.Names;
     public string[] SortNames { get; } = { "По пингу", "По имени", "По провайдеру" };
         public ServerItem? Selected { get => _sel; private set { if (Set(ref _sel, value)) Raise(nameof(HasSelected), nameof(NoSelected), nameof(SelectedDetails)); } }
     public bool HasSelected => _sel != null; public bool NoSelected => _sel == null; public IReadOnlyList<KV> SelectedDetails => _sel?.Details ?? Array.Empty<KV>();
     public ServerRow? SelectedRow { get => _selRow; set { if (Set(ref _selRow, value)) Selected = value?.Server; } }
     ServerFacts FactsOf(ServerItem s) => new(s.Name, s.Group, s.Country.Length > 0 ? s.Country : "—", s.Proto, s.Core, s.ProviderServer, s.Address, s.Favorite, s.Ping, s.Speed);
     GroupNode<ServerItem>? _lastRoot;
-    bool ProtoMatch(ServerItem s) => _protoFilter switch { 0 => true, 1 => s.Proto.StartsWith("VLESS"), 2 => s.Proto.StartsWith("Hysteria2"), 3 => s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan"), 4 => s.Proto is "WireGuard" or "AmneziaWG", _ => !(s.Proto.StartsWith("VLESS") || s.Proto.StartsWith("VMess") || s.Proto.StartsWith("Trojan") || s.Proto is "Hysteria2" or "WireGuard" or "AmneziaWG") };
+    bool ProtoMatch(ServerItem s) => ProtocolFilter.Matches(_protoFilter, s.Proto);
     public void Rebuild()
     {
         var facts = All.ToDictionary(x => x, FactsOf); var filter = new ServerFilter(Text: _search, Source: _srcFilter, Country: _countryFilter, Core: _coreFilter, FavoritesOnly: _favOnly, Status: _statusFilter);

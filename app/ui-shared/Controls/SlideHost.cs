@@ -34,7 +34,9 @@ public sealed class SlideHost : Grid
     }
 
     void Show(FrameworkElement page) { Reset(page); page.Visibility = Visibility.Visible; if (!Children.Contains(page)) Children.Add(page); }
-    void Leave(FrameworkElement gone) { Reset(gone); if (Kept.Contains(gone)) gone.Visibility = Visibility.Collapsed; else Children.Remove(gone); }
+    void Leave(FrameworkElement gone) { Reset(gone); if (Kept.Contains(gone)) gone.Visibility = Visibility.Collapsed; else Children.Remove(gone); PagesMoved(); }
+    /// What moves without an end goes by what can be seen: asked now and once more when the new page is laid out (Anim.PagesChanged).
+    void PagesMoved() { Anim.PagesChanged(); DispatcherQueue.Post(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Anim.PagesChanged); }
 
     public SlideHost() { SizeChanged += (_, e) => Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) }; HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch; }
 
@@ -42,7 +44,7 @@ public sealed class SlideHost : Grid
     public FrameworkElement? Content
     {
         get => _current;
-        set { Finish(); Children.Clear(); _current = value; if (value is not null) Show(value); }   // a hard swap (first page, screenshots, overlays that move the page elsewhere) lets go of the kept pages too
+        set { Finish(); Children.Clear(); _current = value; if (value is not null) Show(value); PagesMoved(); }   // a hard swap (first page, screenshots, overlays that move the page elsewhere) lets go of the kept pages too
     }
 
     /// `direction` < 0: the new page comes from the left; > 0: from the right; 0: no move, only the swap.

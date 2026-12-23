@@ -23,11 +23,15 @@ public class SystemProxyLiveTests
         {
             var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
             using (var srv = new RealBodyServer(RealData.Body("vless"))) await lib.AddSubscriptionAsync("t", srv.Url);
-            var server = lib.State.Servers.First(x => Kvn.Domain.ProtocolOwner.Of(x.ToImported().Info) == Kvn.Domain.ProtocolCore.Xray);
+            var live = RealLine.Vless(); var server = lib.State.Servers.Where(x => Kvn.Domain.ProtocolOwner.Of(x.ToImported().Info) == Kvn.Domain.ProtocolCore.Xray && x.Server == live.Server && x.Port == live.Port).OrderByDescending(x => x.Name == live.Name).First();   // the one that answers now, not the first
             await using var svc = new ConnectionService(paths) { ApplySystemProxy = true, SystemProxyEnabled = true, PoolProvider = () => lib.State.Servers };
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); Assert.Equal(LinkState.On, svc.State);
             var on = SystemProxy.Read(); Assert.Equal(1, on.ProxyEnable); Assert.StartsWith("127.0.0.1:", on.ProxyServer);
+
+            // the line answers BEFORE the switch, so a failure after it is the switch's (a first connection to the test servers is silent now and then, see RealLine)
+            bool answers = false; for (int i = 0; i < 4 && !answers; i++) using (var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(12) }) answers = await XrayPoolTests.Fetch(http, "before-off" + i, 12);
+            Assert.True(answers, "the test server did not answer 4 times: this says nothing about what the test checks");
 
             svc.SystemProxyEnabled = false; await svc.ApplySystemProxyLiveAsync(false);
             var off = SystemProxy.Read(); Assert.Equal((original.ProxyEnable, original.ProxyServer), (off.ProxyEnable, off.ProxyServer));   // Windows is back to the person's own values, now

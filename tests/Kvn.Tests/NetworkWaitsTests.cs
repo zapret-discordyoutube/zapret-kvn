@@ -62,7 +62,8 @@ public class NetworkWaitsTests
 
             using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(400)); clock.Restart();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Socks5Probe.HttpsAsync(port, "u", "p", "www.google.com", "/generate_204", TimeSpan.FromSeconds(30), stop.Token));
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"a cancelled probe still took {clock.Elapsed.TotalSeconds:0.0} s");
+            // cancelled at 0.4 s with a limit of its own of 30 s: the check tells the two apart, a loaded test PC once needed 2.2 s to get its turn (gate of 1.0.7)
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"a cancelled probe still took {clock.Elapsed.TotalSeconds:0.0} s");
         }
         finally { listener.Stop(); lock (held) foreach (var c in held) c.Dispose(); }
     }

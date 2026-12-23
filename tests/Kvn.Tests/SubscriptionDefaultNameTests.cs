@@ -14,7 +14,7 @@ public class SubscriptionDefaultNameTests
     {
         Assert.Equal("Hysteria2", SubscriptionLabels.DefaultName(new[] { "hy2", "hysteria2" }));
         Assert.Equal("VLESS · Hysteria2", SubscriptionLabels.DefaultName(new[] { "vless", "hy2", "vless" }));
-        Assert.Equal("VLESS · Trojan · Naive · +1", SubscriptionLabels.DefaultName(new[] { "vless", "vless", "trojan", "trojan", "naive", "ss" }));
+        Assert.Equal("VLESS · Trojan · NaiveProxy · +1", SubscriptionLabels.DefaultName(new[] { "vless", "vless", "trojan", "trojan", "naive", "ss" }));
         Assert.Equal("Подписка", SubscriptionLabels.DefaultName(Array.Empty<string>()));
     }
 

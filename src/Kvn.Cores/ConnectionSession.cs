@@ -329,23 +329,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var proc = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
             await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null && StrictFamily is null ? other : null;
-            var errors = new Dictionary<string, string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); int turn = 0; bool retry = false, accepted = false; var hyStarted = DateTime.UtcNow; var hyDeadline = hyStarted + HysteriaReadyWait;
-            while (DateTime.UtcNow < hyDeadline)
+            var outcome = await FirstAnswerAsync("hysteria", relayPort, user, pass, HysteriaReadyWait, proc, fallback is null ? null : Ipv6FamilyWindow, ct); var errors = outcome.Errors; bool retry = outcome.End == StartProbes.End.OtherFamily;
+            if (outcome.End == StartProbes.End.CoreExited) throw new CoreExitedException("Hysteria", proc.Exited.Result);
+            if (outcome.End == StartProbes.End.Answered)
             {
-                if (proc.Exited.IsCompleted) throw new CoreExitedException("Hysteria", proc.Exited.Result);
-                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
-                var staged = await Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, ct); var outcome = staged.Error;
-                if (staged.Accepted && !accepted) { accepted = true; hyDeadline = Rescue(hyDeadline, hyStarted, "hysteria", staged.AcceptedMs); }
-                if (outcome is null)
-                {
-                    // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
-                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
-                    Emit("log", $"[hysteria][stage=functional_ready] первый запрос через сервер прошёл за {clock.ElapsedMilliseconds} мс");
-                    return;
-                }
-                errors[host] = outcome;
-                if (fallback is not null && !accepted && clock.Elapsed + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
-                await Task.Delay(1000, ct);
+                // The family that carried the first request is remembered; an IPv6 that failed only now, once IPv4 proved the server (and the password) fine.
+                if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
+                Emit("log", $"[hysteria][stage=functional_ready] первый запрос через сервер прошёл за {outcome.Ms} мс" + (outcome.Number > 1 ? $" ({outcome.Host}, запрос {outcome.Number})" : ""));
+                return;
             }
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {HysteriaReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер Hysteria: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
             failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
@@ -359,12 +350,17 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// answers keeps the short window. Off = the start check as before 0.9.22.
     public static bool AcceptedRescue { get; set; } = true;
     public static readonly TimeSpan AcceptedProbeWait = TimeSpan.FromSeconds(8), AcceptedLineWait = TimeSpan.FromSeconds(25);
-    DateTime Rescue(DateTime deadline, DateTime started, string core, long acceptedMs)
+    TimeSpan Rescue(TimeSpan deadline, string core, long acceptedMs)
     {
-        var longer = started + AcceptedLineWait; if (!AcceptedRescue || longer <= deadline) return deadline;
-        Emit("log", $"[{core}][stage=accepted] сервер принял соединение за {acceptedMs} мс, сайт пока не ответил: линия жива, жду ответа до {AcceptedLineWait.TotalSeconds:0} с вместо {(deadline - started).TotalSeconds:0} с");
-        return longer;
+        if (!AcceptedRescue || AcceptedLineWait <= deadline) return deadline;
+        Emit("log", $"[{core}][stage=accepted] сервер принял соединение за {acceptedMs} мс, сайт пока не ответил: линия жива, жду ответа до {AcceptedLineWait.TotalSeconds:0} с вместо {deadline.TotalSeconds:0} с");
+        return AcceptedLineWait;
     }
+
+    /// The start check of a helper core: real HTTPS requests through its loopback relay, overlapping (StartProbes). Every request that did not answer is a line in the journal: the wait of 2026-12-23 had none and looked like a hang.
+    Task<StartProbes.Outcome> FirstAnswerAsync(string core, int relayPort, string user, string pass, TimeSpan wait, ManagedProcess proc, TimeSpan? familyWindow, CancellationToken ct) =>
+        StartProbes.RunAsync(HttpsEndpoints, (host, path, stop) => Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, stop), wait, proc.Exited,
+            accepted: (deadline, ms) => Rescue(deadline, core, ms), familyWindow: familyWindow, failed: line => Emit("log", $"[{core}][stage=probe] {line}"), ct: ct);
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
     /// expired key must not hold a connect for over a minute with no word).
@@ -409,24 +405,15 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             }
             finally { try { File.Delete(cfg); } catch (IOException) { } }
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
-            var errors = new Dictionary<string, string>(); var started = DateTime.UtcNow; var deadline = started + NaiveReadyWait; int turn = 0; bool retry = false, accepted = false;
-            while (DateTime.UtcNow < deadline)
+            var outcome = await FirstAnswerAsync("naive", relayPort, user, pass, NaiveReadyWait, proc, fallback is null ? null : Ipv6FamilyWindow, ct); var errors = outcome.Errors; bool retry = outcome.End == StartProbes.End.OtherFamily;
+            if (outcome.End == StartProbes.End.CoreExited) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
+            if (outcome.End == StartProbes.End.Answered)
             {
-                if (proc.Exited.IsCompleted) throw new CoreExitedException("NaiveProxy", proc.Exited.Result);
-                var (host, path) = HttpsEndpoints[turn++ % HttpsEndpoints.Length];
-                var staged = await Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, ct); var outcome = staged.Error;
-                if (staged.Accepted && !accepted) { accepted = true; deadline = Rescue(deadline, started, "naive", staged.AcceptedMs); }
-                if (outcome is null)
-                {
-                    // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
-                    // so a wrong key never marks IPv6 as dead.
-                    if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
-                    return;
-                }
-                errors[host] = outcome;
-                // The next probe would start after the 1 s pause: give up on this family when that is past the window (not when this family's server already took a stream: it is alive, only slow).
-                if (fallback is not null && !accepted && DateTime.UtcNow - started + TimeSpan.FromSeconds(1) >= Ipv6FamilyWindow) { retry = true; break; }
-                await Task.Delay(1000, ct);
+                // The family that carried the first request is remembered; an IPv6 that failed is remembered only now, once IPv4 proved the server (and the key) fine,
+                // so a wrong key never marks IPv6 as dead.
+                if (pin is not null) { if (StrictFamily is null && Ipv6First) { if (failedFamily is { } f) ServerFamily.Memory.Failed(f.Host, f.Address); ServerFamily.Memory.Succeeded(pin.Host, pin.IsV6 ? 6 : 4); }   /* only a result of an IPv6-first attempt is worth remembering: with the switch off IPv4 was not a finding, and it must not make a later switch-on try IPv4 first */ PinnedFamily = pin.IsV6 ? 6 : 4; }
+                Emit("log", $"[naive][stage=functional_ready] первый запрос через сервер прошёл за {outcome.Ms} мс" + (outcome.Number > 1 ? $" ({outcome.Host}, запрос {outcome.Number})" : ""));
+                return;
             }
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
             failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;

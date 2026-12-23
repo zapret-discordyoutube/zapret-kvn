@@ -72,7 +72,8 @@ public static class Endpoints
     {
         host = Host(JsonValue.Create(host)); if (host.Length == 0) return new();
         if (IPAddress.TryParse(host, out var literal)) return new() { literal.ToString() };
-        return new((await dns.ResolveAsync(host, ct: ct)).Addresses);
+        try { return new((await dns.ResolveAsync(host, ct: ct)).Addresses); }
+        catch (System.Net.Sockets.SocketException e) { throw new IOException(e.Message, e); }   // the system resolver's refusal: the callers know «no address» as an IOException, a bare SocketException went past them as a crash report (1.0.4)
     }
 
     public static async Task<ResolvedEndpoint> ResolveAsync(ServerEndpoint endpoint, BootstrapDns dns, CancellationToken ct = default)

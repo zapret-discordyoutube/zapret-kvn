@@ -82,7 +82,7 @@ public static class ServerMapper
             case "hy2" or "hysteria2": return HysteriaLabel(o);
             case "hysteria": return "Hysteria";
             case "wireguard" or "awg" or "amneziawg": return o["amnezia"] != null || o["jc"] != null ? "AmneziaWG" : "WireGuard";
-            case "ss" or "shadowsocks": return "Shadowsocks"; case "tuic": return "TUIC"; case "naive" or "naive+https": return "Naive";
+            case "ss" or "shadowsocks": return "Shadowsocks"; case "tuic": return "TUIC"; case "naive" or "naive+https": return "NaiveProxy";
             case "socks": return "SOCKS"; case "http" or "https": return "HTTP";
             case "anytls": return "AnyTLS";
             default: return s.Scheme;

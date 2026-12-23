@@ -1,7 +1,7 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <StackPanel MaxWidth="900">
     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-    <ProgressBar IsIndeterminate="True" Visibility="{Vis Running}" Margin="0,0,0,10"/>
+    <ProgressBar IsIndeterminate="{Binding Running}" Visibility="{Vis Running}" Margin="0,0,0,10"/>
     <ItemsControl ItemsSource="{Binding Rows}">
       <ItemsControl.ItemTemplate><DataTemplate>
         <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

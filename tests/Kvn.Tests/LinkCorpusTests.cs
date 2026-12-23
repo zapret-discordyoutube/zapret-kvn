@@ -22,6 +22,8 @@ public class LinkCorpusTests
             try { n = LinkParser.ParseSingle(input); } catch (LinkParseException e) { failure = "link:" + e.Message; } catch (Exception e) { failure = "other:" + e.GetType().Name; }
             if (!expectOk)
             {
+                // Since 2026-12-22 (owner: «полноценная поддержка naive») the NaiveProxy grammar is wider than the Python one, which knew only the bot's keys: what is refused now is `NaiveKeyTests`. The keys Python accepted are still compared below.
+                if (input.StartsWith("naive+", StringComparison.OrdinalIgnoreCase) || (n?.Scheme == "naive")) continue;
                 rejected++;
                 if (n is not null) problems.Add($"#{i}: python rejects, c# imports ({n.Scheme})");
                 else if (g["error"]!.GetValue<string>() == "link" && failure != "link:" + g["message"]!.GetValue<string>()) problems.Add($"#{i}: rejected with another message: python '{g["message"]}' c# '{failure}'");

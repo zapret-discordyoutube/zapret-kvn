@@ -78,6 +78,11 @@ DIAL_RACE_PATCH = "dial-race.patch"
 # selector while the chosen server is silent, new connections are refused at once (the same code as Android 0045, plus
 # PUT /proxies/{name}/hold of the Clash API, which is how the Windows app reaches it).
 SELECTOR_HOLD_PATCH = "selector-hold.patch"
+# 2026-12-22 (journals from the field: «the MASQUE outbound has no lifecycle»): since the port to the 1.14 core no MASQUE
+# candidate of the WARP entry could be built, and the first one ended the walk, so a network that cuts WireGuard left the
+# entry dead. The tunnel is built again, a candidate that does not build is skipped, an abandoned tunnel is always closed
+# (the same code as Android 0048).
+WARP_MASQUE_LIFECYCLE_PATCH = "warp-entry-masque-lifecycle.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -227,6 +232,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     selector_hold_patch = manifest.parent / SELECTOR_HOLD_PATCH
     apply_exact_patch(source, selector_hold_patch, what="пауза selector", port_hint=(
         f"перенесите патч {selector_hold_patch.name} на новую версию sing-box"))
+    masque_lifecycle_patch = manifest.parent / WARP_MASQUE_LIFECYCLE_PATCH
+    apply_exact_patch(source, masque_lifecycle_patch, what="запуск туннеля MASQUE", port_hint=(
+        f"перенесите патч {masque_lifecycle_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -246,7 +254,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', '-count=1'],
                    cwd=source, check=True)
     # protocol/warp links tfo-go on Windows, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
-    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './protocol/warp', '-count=1'],
+    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './protocol/warp', './protocol/masque', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     # A real core on the real network: a dial hanging on a silent host must end at the switch (skips behind a proxy;
     # the naive-helper case runs only with NAIVE_EXECUTABLE and a real key, by hand).
@@ -287,7 +295,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "warp_scan_patch_sha256": sha256(scan_patch),
                   "selector_switch_patch_sha256": sha256(selector_patch),
                   "dial_race_patch_sha256": sha256(dial_race_patch),
-                  "selector_hold_patch_sha256": sha256(selector_hold_patch)}
+                  "selector_hold_patch_sha256": sha256(selector_hold_patch),
+                  "warp_masque_lifecycle_patch_sha256": sha256(masque_lifecycle_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

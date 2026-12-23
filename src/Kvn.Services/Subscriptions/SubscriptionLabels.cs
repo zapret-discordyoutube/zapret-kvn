@@ -23,7 +23,7 @@ public static class SubscriptionLabels
     {
         "" => "", "vless" => "VLESS", "vmess" => "VMess", "trojan" => "Trojan", "hy2" or "hysteria2" => "Hysteria2", "hysteria" => "Hysteria",
         "wireguard" or "wg" => "WireGuard", "awg" or "amneziawg" => "AmneziaWG", "ss" or "shadowsocks" => "Shadowsocks", "tuic" => "TUIC",
-        "naive" or "naive+https" => "Naive", "socks" or "socks5" => "SOCKS", "http" or "https" => "HTTP", "anytls" => "AnyTLS", var s => s,
+        "naive" or "naive+https" => "NaiveProxy", "socks" or "socks5" => "SOCKS", "http" or "https" => "HTTP", "anytls" => "AnyTLS", var s => s,
     };
 
     public static IReadOnlyDictionary<string, string> Unique(IEnumerable<(string Id, string Name)> subscriptions)

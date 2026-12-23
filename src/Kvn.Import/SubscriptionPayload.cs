@@ -9,7 +9,7 @@ public sealed class SubscriptionParseException(string message) : Exception(messa
 /// Port of `importer/subscription_parser.py` for a raw HTTP body: decode, then parse every line, the single WireGuard config, or a JSON document of outbounds.
 public static partial class SubscriptionPayload
 {
-    static readonly string[] KnownSchemes = { "vless://", "vmess://", "trojan://", "ss://", "hysteria://", "hysteria2://", "hy2://", "tuic://", "naive+https://", "socks://", "socks5://", "http://", "https://" };
+    static readonly string[] KnownSchemes = { "vless://", "vmess://", "trojan://", "ss://", "hysteria://", "hysteria2://", "hy2://", "tuic://", "naive+https://", "naive+quic://", "socks://", "socks5://", "http://", "https://" };
     static readonly Regex Base64Alphabet = new(@"^[A-Za-z0-9_+/=-]+$", RegexOptions.Compiled);
     public const int MaxNodes = 10_000;
 

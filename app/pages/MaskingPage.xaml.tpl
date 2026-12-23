@@ -19,7 +19,7 @@
     <Row Icon="E71C" Title="Пакеты-обманки, эксперимент" Desc="Обманка уходит через драйвер WinDivert, и Zapret тогда не трогает пакеты этого сервера. Беспорядок теряет начало первого пакета по пути"><ComboBox ItemsSource="{Binding Masking.DesyncChoices}" DisplayMemberPath="Title" SelectedValuePath="Id" SelectedValue="{Binding Masking.DesyncChoice, Mode=TwoWay}" Width="220"/></Row>
     <TextBlock Text="Остальные протоколы (sing-box)" Style="{StaticResource Section}"/>
     <Row Icon="E8C6" Title="Фрагментация TLS (AnyTLS, HTTP, ShadowTLS), эксперимент" Desc="Для протоколов sing-box; на REALITY не действует. Для VLESS, VMess и Trojan есть фрагментация Xray"><Toggle Bind="Masking.SingboxFragment"/></Row>
-    <TextBlock Text="Hysteria2: маскировка задаётся в самой ссылке (obfs salamander)." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,14"/>
+    <TextBlock Text="Hysteria2: маскировка задаётся в самой ссылке (obfs salamander). NaiveProxy: настраивать нечего, соединение и так выглядит как обычный Chrome." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,14"/>
     <TextBlock Text="Все числа" Style="{StaticResource Section}"/>
     <Row Icon="E70F" Title="Свои значения" Desc="Все числа общего набора в формате приложения для Android. Для отдельного сервера выбор делается в списке серверов или подбором"><Button Content="Изменить" Command="{Binding Masking.EditCustomCmd}" Padding="16,6"/></Row>
   </StackPanel></ScrollViewer>

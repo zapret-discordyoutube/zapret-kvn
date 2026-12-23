@@ -705,6 +705,24 @@ public class PingTests
     /// The owner's PC 2026-12-21: 185 of 230 pings «не ответил через туннель» while connected through NaiveProxy. Were the (free) servers dead, or does the chained path lose live ones? Every server of the real subscription is asked twice, directly and through a
     /// REAL NaiveProxy connection: a server that answers directly must answer through the tunnel too. The counts go to the timings log.
     [RealNaiveFact]
+    public async Task One_real_NaiveProxy_key_works_in_every_form_the_import_reads()
+    {
+        var paths = Paths(); var probe = Probe(paths, out _); var link = File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim(); var key = NaiveKey.Parse(link);
+        static string Every(string s) => string.Concat(System.Text.Encoding.UTF8.GetBytes(s).Select(b => $"%{b:X2}"));   // the worst case of a password with special characters: every byte percent-encoded
+        var forms = new (string Name, string Text)[]
+        {
+            ("the key itself", link), ("percent-encoded, no name", $"naive+https://{Every(key.ClientId)}:{Every(key.Secret)}@{key.Host}:{key.Port}"),
+            ("config.json", new System.Text.Json.Nodes.JsonObject { ["listen"] = "socks://127.0.0.1:1080", ["proxy"] = key.ProxyUrl }.ToJsonString()),
+            ("sing-box outbound", new System.Text.Json.Nodes.JsonObject { ["type"] = "naive", ["tag"] = "n", ["server"] = key.Host, ["server_port"] = key.Port, ["username"] = key.ClientId, ["password"] = key.Secret, ["tls"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = true, ["server_name"] = key.Host } }.ToJsonString()),
+        };
+        var report = new List<string>();
+        foreach (var (name, text) in forms) { using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); var r = await probe.ProbeNodeAsync(PlanNode.From(LinkParser.ParseSingle(text), name), ct: cts.Token); report.Add($"{name}: {r.State} {r.PingMs} ms {r.Reason}"); }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), "naive key forms: " + string.Join(" | ", report) + Environment.NewLine);
+        Assert.All(report, l => Assert.Contains($": {ProbeResult.Ok} ", l));
+        var wrong = await probe.ProbeNodeAsync(PlanNode.From(LinkParser.ParseSingle($"naive+https://{key.ClientId}:wrong%40password@{key.Host}:{key.Port}"), "wrong")); Assert.NotEqual(ProbeResult.Ok, wrong.State);   // the check can tell a bad key
+    }
+
+    [RealNaiveFact]
     public async Task Servers_that_answer_directly_answer_through_a_NaiveProxy_connection_too()
     {
         var paths = Paths(); var lib = await LibAsync(paths); var probe = Probe(paths, out _); var naive = PlanNode.From(LinkParser.ParseSingle(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()), "naive");
@@ -870,6 +888,26 @@ public class LanFirewallTests
     {
         Assert.True(UplinkIpv6.IsNativeGlobal("2a03:6f00:14:1::1a0")); Assert.True(UplinkIpv6.IsNativeGlobal("2001:db8::1"));
         Assert.False(UplinkIpv6.IsNativeGlobal("fe80::1%12")); Assert.False(UplinkIpv6.IsNativeGlobal("fd00::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2002:c000:204::1")); Assert.False(UplinkIpv6.IsNativeGlobal("2001:0:4136:e378::1")); Assert.False(UplinkIpv6.IsNativeGlobal("192.168.1.2"));
+    }
+
+    /// The rules of the real Windows: once they are right the next start leaves them alone and is done at once (the owner's PC spent 6 to 27 s here at every start, 2026-12-22/23); a block rule Windows made for a core is removed by its name.
+    [AdminFact]
+    public void Rules_that_are_right_already_are_left_alone_and_a_block_rule_goes_by_its_name()
+    {
+        var program = Path.Combine(AppContext.BaseDirectory, "Kvn.Tests.exe"); var one = new[] { program }; const string block = "KVN test block";
+        void Netsh(params string[] args) { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh.exe", args) { UseShellExecute = false, CreateNoWindow = true })!; p.WaitForExit(); }
+        try
+        {
+            LanFirewall.Apply(false, one); Assert.False(LanFirewall.Judge(LanFirewall.StoredRules()!, one, true).Open);
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.False(LanFirewall.LastUntouched);
+            var state = LanFirewall.Judge(LanFirewall.StoredRules()!, one, true); Assert.True(state.Open, string.Join("\n", LanFirewall.StoredRules()!.Where(r => r.Text.Contains(LanFirewall.RuleName)).Select(r => r.Text))); Assert.Empty(state.Blocks);
+            var clock = System.Diagnostics.Stopwatch.StartNew(); Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.True(LanFirewall.LastUntouched); Assert.InRange(clock.ElapsedMilliseconds, 0, 1000);
+            Assert.False(LanFirewall.Judge(LanFirewall.StoredRules()!, one, false).Open);   // a UDP rule too many is not «right»
+            Netsh("advfirewall", "firewall", "add", "rule", "name=" + block, "dir=in", "action=block", "program=" + program, "protocol=TCP");
+            Assert.Single(LanFirewall.Judge(LanFirewall.StoredRules()!, one, true).Blocks);
+            Assert.Equal("", LanFirewall.Apply(true, one, udp: true)); Assert.Equal(1, LanFirewall.LastBlocksRemoved); state = LanFirewall.Judge(LanFirewall.StoredRules()!, one, true); Assert.True(state.Open); Assert.Empty(state.Blocks);
+        }
+        finally { Netsh("advfirewall", "firewall", "delete", "rule", "name=" + block); LanFirewall.Apply(false, Array.Empty<string>()); }
     }
 
     [AdminFact]

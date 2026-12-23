@@ -12,7 +12,7 @@
         <Grid Padding="18,14" MinWidth="720"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="200"/><ColumnDefinition Width="160"/></Grid.ColumnDefinitions>
           <Border Width="52" Height="52" CornerRadius="14" Background="#22808080" VerticalAlignment="Center" Margin="0,0,16,0">
             <Grid><FontIcon Glyph="&#xE774;" FontSize="24" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NotBusy, Converter={StaticResource Vis}}"/>
-              <ProgressRing IsActive="True" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}"/></Grid></Border>
+              <ProgressRing IsActive="{Binding IsBusy}" Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsBusy, Converter={StaticResource Vis}}"/></Grid></Border>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
               <Border Style="{StaticResource Pill}" Margin="10,0,0,0" Visibility="{Binding Auto, Converter={StaticResource Vis}}"><StackPanel Orientation="Horizontal"><FontIcon Glyph="&#xE72C;" FontSize="10" Margin="0,1,5,0" VerticalAlignment="Center"/><TextBlock Text="авто" Style="{StaticResource Muted}"/></StackPanel></Border></StackPanel>

@@ -20,6 +20,8 @@ public static class ClipboardImport
         var text = (clipboard ?? "").Trim(); if (text.Length == 0 || text.Length > MaxChars) return None;
         // a WireGuard / AmneziaWG config is several lines and one server
         if (LinkParser.LooksLikeWireGuardConf(text)) return Valid(text) ? new ClipboardOffer(ClipboardKind.Servers, text, 1, "конфиг WireGuard / AmneziaWG") : None;
+        // one JSON document (a raw outbound, naive's own config.json) is one server, however many lines it takes
+        if (text.StartsWith('{')) return Valid(text) ? new ClipboardOffer(ClipboardKind.Servers, text, 1, "конфиг сервера (JSON)") : None;
         var lines = LinkParser.SplitLines(text).Select(l => l.Trim()).Where(l => l.Length > 0).Take(MaxLines + 1).ToList(); if (lines.Count == 0 || lines.Count > MaxLines) return None;
         // one line that is an address: a subscription
         if (lines.Count == 1 && IsSubscriptionAddress(lines[0])) return new ClipboardOffer(ClipboardKind.Subscription, lines[0], 0, HostOf(lines[0]));

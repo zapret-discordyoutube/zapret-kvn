@@ -34,6 +34,25 @@ public class BootstrapDnsTests
     }
 
     [Fact]
+    public async Task A_resolver_that_fails_after_another_one_answered_is_not_a_forgotten_error()
+    {
+        var forgotten = new List<string>(); EventHandler<UnobservedTaskExceptionEventArgs> note = (_, e) => { lock (forgotten) forgotten.Add(e.Exception.ToString()); };
+        TaskScheduler.UnobservedTaskException += note;
+        try
+        {
+            async Task Race()
+            {
+                var dns = new BootstrapDns(null, async (server, _, _, _) => { await Task.Delay(server == "8.8.8.8" ? 1200 : 100); return server == "8.8.8.8" ? throw new HttpRequestException("marker: the slow one was cut off") : new HashSet<string> { "192.0.2.7" }; });
+                Assert.Equal("192.0.2.7", Assert.Single(await dns.ResolveDohAsync("example.org", TimeSpan.FromSeconds(3), new[] { "8.8.8.8", "1.1.1.1" })));
+            }
+            await Race(); await Task.Delay(700);
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            lock (forgotten) Assert.DoesNotContain(forgotten, f => f.Contains("marker: the slow one"));
+        }
+        finally { TaskScheduler.UnobservedTaskException -= note; }
+    }
+
+    [Fact]
     public void The_wire_format_round_trips_names_with_international_labels()
     {
         var q = BootstrapDns.BuildQuery("Пример.рф.", 1); Assert.Equal(12 + 1 + "xn--e1afmkfd".Length + 1 + "xn--p1ai".Length + 1 + 4, q.Length); Assert.Equal(new byte[] { 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0 }, q[..12]);

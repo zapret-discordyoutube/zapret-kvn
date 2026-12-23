@@ -73,14 +73,17 @@ public sealed class TrafficChart : UserControl
         }
         if (n < 2) { Label("Нет данных: подключитесь, чтобы увидеть график", L + pw / 2, T + ph / 2 - 8, Muted, 13, center: true); return; }
         int stride = Math.Max(1, (int)Math.Ceiling(n / Math.Max(1.0, pw)));
-        PointCollection Pts(Func<Reading, double> v) { var p = new PointCollection(); for (int i = first; i < all.Count; i += stride) p.Add(new Point(X(all[i].At), Y(v(all[i])))); var last = all[^1]; p.Add(new Point(X(last.At), Y(v(last)))); return p; }
+        // The points are counted in a plain list and handed to the framework once. The area used to be read back point by point from the native collection, and a user's 1.0.3 ended with an access violation in that very statement, five times
+        // (Windows journal: ZapretKVN.dll +933d2 = the point that closes the area; why only on that PC is not known).
+        List<Point> Pts(Func<Reading, double> v) { var p = new List<Point>(n / stride + 4); for (int i = first; i < all.Count; i += stride) p.Add(new Point(X(all[i].At), Y(v(all[i])))); var last = all[^1]; p.Add(new Point(X(last.At), Y(v(last)))); return p; }
+        static PointCollection Drawn(List<Point> points) { var c = new PointCollection(); foreach (var p in points) c.Add(p); return c; }
         if (showD)
         {
-            var pd = Pts(s => s.Down); var area = new PointCollection(); foreach (var p in pd) area.Add(p); area.Add(new Point(pd[^1].X, T + ph)); area.Add(new Point(pd[0].X, T + ph));
-            _c.Children.Add(new Polygon { Points = area, Fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1), GradientStops = { new GradientStop { Color = A(DownC, 100), Offset = 0 }, new GradientStop { Color = A(DownC, 0), Offset = 1 } } } });
-            _c.Children.Add(new Polyline { Points = pd, Stroke = new SolidColorBrush(DownC), StrokeThickness = _full ? 2 : 2.5, StrokeLineJoin = PenLineJoin.Round });
+            var pd = Pts(s => s.Down); double floor = T + ph; var area = new List<Point>(pd) { new(pd[^1].X, floor), new(pd[0].X, floor) };
+            _c.Children.Add(new Polygon { Points = Drawn(area), Fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1), GradientStops = { new GradientStop { Color = A(DownC, 100), Offset = 0 }, new GradientStop { Color = A(DownC, 0), Offset = 1 } } } });
+            _c.Children.Add(new Polyline { Points = Drawn(pd), Stroke = new SolidColorBrush(DownC), StrokeThickness = _full ? 2 : 2.5, StrokeLineJoin = PenLineJoin.Round });
         }
-        if (showU) _c.Children.Add(new Polyline { Points = Pts(s => s.Up), Stroke = new SolidColorBrush(UpC), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round });
+        if (showU) _c.Children.Add(new Polyline { Points = Drawn(Pts(s => s.Up)), Stroke = new SolidColorBrush(UpC), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round });
         if (_full) PeakMarker(all, first, showD, showU, X, Y, L, pw, T);
         if (_hover is { } h && h.X >= L && h.X <= L + pw && h.Y >= T - 4 && h.Y <= T + ph + 4) Hover(all, first, h, from, range, L, pw, T, ph, showD, showU, X, Y, W);
     }

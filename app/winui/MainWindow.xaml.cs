@@ -430,7 +430,7 @@ public sealed partial class MainWindow : Window
         _perfTimer = DispatcherQueue.Timer(TimeSpan.FromMinutes(1), true, tick =>
         {
             string state = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? "свёрнуто" : AppWindow.IsVisible ? (_vm.WindowActive ? "открыто, в фокусе" : "открыто, не в фокусе") : "скрыто в трей";
-            string stateKey = _vm.StateKey, pageKey = _key; long drawnNow = Kvn.Ui.Controls.ConnectionScene.FramesDrawn;
+            string stateKey = _vm.StateKey, pageKey = _key; long drawnNow = Kvn.Ui.Controls.ConnectionScene.FramesDrawn; string loops = Anim.RunningLoops;
             _ = Task.Run(() =>
             {
             try
@@ -462,7 +462,7 @@ public sealed partial class MainWindow : Window
                 if (Kvn.Services.ProcessTrafficMonitor.TakeSummary() is { } polls) Kvn.Domain.Tracing.Write("INFO", "perf", polls);
                 if (Kvn.Ui.Controls.ConnectionScene.TakeFrameSummary(_perfSceneFrames, out var framesNow) is { } sceneLine) Kvn.Domain.Tracing.Write("INFO", "perf", sceneLine); _perfSceneFrames = framesNow;
                 Kvn.Domain.Tracing.Write("INFO", "perf", $"потоки: интерфейс {uiPct:0.#} %, самый занятый другой {topPct:0.#} % (№{topId}, приоритет {topPrio}), остальные {restPct:0.#} %"); _vm.NoteBusiestThread(Math.Max(uiPct, topPct), uiPct >= topPct ? (int)_uiThread : topId, topPrio, pageKey);
-                Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}"); _perfFrames = drawnNow;
+                Kvn.Domain.Tracing.Write("INFO", "perf", $"процессор: приложение {pct:0.#} % одного ядра за минуту; окно: {state}; соединение: {stateKey}; страница: {pageKey}; кадров анимации подключения за минуту: {drawnNow - _perfFrames}; бесконечных анимаций: {(loops.Length > 0 ? loops : "нет")}"); _perfFrames = drawnNow;
             }
             catch (Exception) { }
             });
@@ -765,6 +765,7 @@ public sealed partial class MainWindow : Window
         _vm.Cfg.GroupBy = "country+type"; _vm.Cfg.GroupSmart = true; _vm.Cfg.ListMode = "pages"; await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-folders.png"));
         if (_vm.Cards.Count > 0) { _vm.OpenGroupCmd.Execute(_vm.Cards[0]); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-folders-open.png")); }
         _vm.CountryFilter = _vm.All.Count > 0 ? _vm.All[0].Country : ""; _vm.Cfg.ListMode = "tree"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-servers-chips.png")); _vm.ClearFiltersCmd.Execute(null);
+        _vm.ProtoFilter = Array.IndexOf(_vm.ProtoNames, "NaiveProxy"); await Task.Delay(700); await ShotOverlay(new Border { Style = (Style)Application.Current.Resources["Card"], Width = 172, Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 96, 16, 0), Child = new ListView { ItemsSource = _vm.ProtoNames, SelectedIndex = _vm.ProtoFilter } }, Path.Combine(dir, $"{theme}-servers-protocols.png")); _vm.ProtoFilter = 0;   // the open list of the protocols (a real drop-down is not captured by RenderTargetBitmap)
         // the columns the person can choose: a narrower Protocol, Port / Transport / SNI shown, Address hidden
         Open("servers/list"); await Task.Delay(500); _vm.Columns.Load("{\"proto\":{\"w\":96,\"v\":true},\"port\":{\"w\":70,\"v\":true},\"transport\":{\"w\":100,\"v\":true},\"sni\":{\"w\":190,\"v\":true},\"address\":{\"w\":150,\"v\":false}}"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-columns.png")); _vm.Columns.Reset();
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
