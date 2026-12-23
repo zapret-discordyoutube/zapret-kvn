@@ -54,7 +54,9 @@ function Get-VerifiedArchive($Source, [string]$CacheDirectory) {
                         $curlArguments = @(
                             "--fail", "--location",
                             "--connect-timeout", "30",
-                            "--max-time", "120",
+                            # stop a download that has stalled, not one that is only slow (2026-12-23: a routing data archive at 250 KB/s was cut at 120 s, twice)
+                            "--speed-limit", "10000", "--speed-time", "30",
+                            "--max-time", "900",
                             "--output", $partialPath,
                             $sourceUrl
                         )

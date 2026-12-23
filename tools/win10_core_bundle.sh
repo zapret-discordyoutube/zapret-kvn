@@ -8,4 +8,7 @@ cd "$(dirname "$0")/.."
 sh tools/sync_win10.sh
 STAMP=$(date +%Y%m%d-%H%M)
 scp -q tools/win10_core_bundle.ps1 "win10:C:/Users/privacy/kvn-core-bundle.ps1"
-ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-core-bundle.ps1 -Stamp $STAMP -Tree ${KVN_WIN_DIR:-kvn-next} -Targets ${KVN_CORE_DIRS:-kvn-next-core-min,kvn-next-core}" | tr -d '\r'
+# the exit code of a pipe is that of `tr`: the last line of the script decides
+OUT=$(mktemp)
+ssh win10 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\privacy\\kvn-core-bundle.ps1 -Stamp $STAMP -Tree ${KVN_WIN_DIR:-kvn-next} -Targets ${KVN_CORE_DIRS:-kvn-next-core-min,kvn-next-core}" | tr -d '\r' | tee "$OUT"
+if grep -q "^BUNDLE OK" "$OUT"; then rm -f "$OUT"; else rm -f "$OUT"; exit 1; fi
