@@ -18,7 +18,7 @@ public static class ReportChecks
     /// Client-reports schema 5 (`shared_devices`, the phones that use this PC; agreed with the intake 2026-12-17): the intake took it live 17.12 18:20 MSK (0cb263779953) and a real run turns this on with V4Live. A report with the field before
     /// that is refused whole, so the field is never built while this is false.
     public static bool SharedDevicesLive { get; set; }
-    /// Client-reports schema 6 = 5 plus the optional `phase` (`LineFacts.Phase`), agreed with the intake 2026-12-23. Off until the intake says it takes them: schemas 3 to 5 go on refusing the field, and one refused record refuses the whole batch.
+    /// Client-reports schema 6 = 5 plus the optional `phase` (`LineFacts.Phase`), agreed with the intake 2026-12-23; it took them live the same day 19:20 MSK (5bbe12e4eeaa) and a real run turns this on with V4Live. Schemas 3 to 5 go on refusing the field, and one refused record refuses the whole batch.
     public static bool PhaseLive { get; set; }
     /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): the intake took them live 18.12 00:46 MSK (656c0d43); a real run turns this on with V4Live. An unknown kind refuses the whole batch.
     public static bool ZeroDownLive { get; set; }
