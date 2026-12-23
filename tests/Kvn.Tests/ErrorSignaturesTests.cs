@@ -95,6 +95,15 @@ public class ErrorSignaturesTests
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 
+    /// The line of the owner's PC was no crash: Windows was closing. The same exit code is now described as that, and any other code stays a crash.
+    [Fact]
+    public void A_core_ended_by_the_closing_of_Windows_is_no_crash()
+    {
+        var (_, _, text) = Split(Real().First(l => l.Contains("неожиданно завершился"))); var m = System.Text.RegularExpressions.Regex.Match(text, @"^(\S+) неожиданно завершился \(код (-?\d+)\)$"); Assert.True(m.Success, text);
+        int code = int.Parse(m.Groups[2].Value); Assert.Equal(Kvn.Domain.SessionEnd.ExitCode, code); var now = Kvn.Domain.SessionEnd.Describe(m.Groups[1].Value, code); Assert.True(Kvn.Domain.SessionEnd.Is(now)); Assert.DoesNotContain("неожиданно", now);
+        Assert.False(Kvn.Domain.SessionEnd.Is(text)); Assert.Equal(text.Replace(m.Groups[2].Value, "1"), Kvn.Domain.SessionEnd.Describe(m.Groups[1].Value, 1));
+    }
+
     [Fact]
     public void The_record_has_the_agreed_fields_and_survives_the_disk()
     {

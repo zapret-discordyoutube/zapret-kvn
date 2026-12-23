@@ -339,6 +339,7 @@ public class UpdaterTests : IDisposable
         using (new FileStream(busy, FileMode.Open, FileAccess.Read, FileShare.Read))   // what a running program holds
         {
             Assert.Equal(SwapOutcome.StillRunning, AppSwap.Resolve(root)); Assert.True(Same(before, app), "nothing may move while it runs"); Assert.Equal("staged", AppSwap.Read(root)!.Phase);
+            Assert.Equal(busy, AppSwap.Held); Assert.Contains("(" + Environment.ProcessId + ")", FileHolders.Of(AppSwap.Held));   // the launcher can say who it waits for
         }
         Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(app, manifest));
     }
@@ -352,8 +353,10 @@ public class UpdaterTests : IDisposable
         using (new FileStream(heldPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Assert.Equal(SwapOutcome.StillRunning, AppSwap.Resolve(root)); Assert.True(Same(before, app), "a half-done apply must be undone"); Assert.Equal("staged", AppSwap.Read(root)!.Phase);
+            Assert.Equal(heldPath, AppSwap.Held); AppSwap.NoteWait(root, 34_500, AppSwap.Held, FileHolders.Of(AppSwap.Held));
         }
         Assert.Equal(SwapOutcome.Swapped, AppSwap.Resolve(root)); Assert.True(Matches(app, manifest));
+        var wait = AppSwap.TakeWait(root); Assert.StartsWith("34500 мс, файл " + Path.GetFileName(heldPath), wait); Assert.Contains("(" + Environment.ProcessId + ")", wait); Assert.Equal("", AppSwap.TakeWait(root));   // said once, by the new version
     }
 }
 

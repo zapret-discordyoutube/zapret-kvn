@@ -31,12 +31,14 @@ static class Program
 
     static void ApplyUpdate(string root, bool waitForApp, bool loginStart)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(waitForApp ? 45 : 0);
+        var deadline = DateTime.UtcNow.AddSeconds(waitForApp ? 45 : 0); var clock = Stopwatch.StartNew(); string held = "", holders = "";
+        void Note() { if (held.Length > 0 && clock.ElapsedMilliseconds >= 3000) Kvn.Swap.AppSwap.NoteWait(root, clock.ElapsedMilliseconds, held, holders); }   // an app that closes in its usual second is not worth a line
         while (true)
         {
             var outcome = Kvn.Swap.AppSwap.Resolve(root, loginStart);
-            if (outcome != Kvn.Swap.SwapOutcome.StillRunning) { Kvn.Swap.AppSwap.CleanLeftovers(root); try { Kvn.Swap.AppSwap.EnsureLedger(root); } catch (Exception) { } return; }   // nothing of the app is loaded yet: leftovers can go, file by file
-            if (DateTime.UtcNow >= deadline) return;
+            if (outcome != Kvn.Swap.SwapOutcome.StillRunning) { Note(); Kvn.Swap.AppSwap.CleanLeftovers(root); try { Kvn.Swap.AppSwap.EnsureLedger(root); } catch (Exception) { } return; }   // nothing of the app is loaded yet: leftovers can go, file by file
+            held = Kvn.Swap.AppSwap.Held; if (held.Length > 0 && clock.ElapsedMilliseconds >= 2000 && Kvn.Swap.FileHolders.Of(held) is { Length: > 0 } now) holders = now;
+            if (DateTime.UtcNow >= deadline) { Note(); return; }
             Thread.Sleep(500);
         }
     }

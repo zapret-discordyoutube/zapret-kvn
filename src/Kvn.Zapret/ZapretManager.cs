@@ -123,7 +123,7 @@ public sealed class ZapretManager : IAsyncDisposable
         _process = null; _processPlan = null; var args = _args; _args = new();
         ExitHints.TryGetValue(code, out var hint);
         if (code != 0) { if (hint is not null) LogLine?.Invoke($"[zapret] Код {code}: {hint}"); LogLine?.Invoke($"[zapret] Пресет: {plan.Preset}"); if (args.Count > 0) LogLine?.Invoke($"[zapret] Команда: winws2.exe {string.Join(" ", args.Take(6))}{(args.Count > 6 ? $" ... (+{args.Count - 6} аргументов)" : "")}"); bool silent; lock (tail) silent = tail.Count == 0; if (silent) LogLine?.Invoke("[zapret] Процесс не вывел ничего в stdout/stderr"); }
-        var message = code != 0 ? $"winws2 завершился с кодом {code}" : "";
+        var message = code != 0 && code != Kvn.Domain.SessionEnd.ExitCode ? $"winws2 завершился с кодом {code}" : "";
         _plan = null; if (message.Length > 0) Error?.Invoke(hint is not null ? $"{message} — {hint}" : message);
         PlanChanged?.Invoke(null); Stopped?.Invoke();
     }

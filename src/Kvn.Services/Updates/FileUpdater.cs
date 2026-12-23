@@ -71,6 +71,9 @@ public sealed class FileUpdater(string appDirectory, string dataDirectory)
     /// The running build confirms itself. The version it knows is the four-part assembly version («0.9.1.0») while the signed list of a STABLE release carries three parts («0.9.1»): they are the same version, so they are compared as numbers (`CompareVersions` pads to four) and the marker holds the JOURNAL's own spelling, which is what the launcher compares it with. With a plain string compare the first stable-to-stable update would never confirm and the launcher would roll it back (found 2026-12-01 before the first stable release; Dev versions are four-part and never showed it).
     public void Confirm(string version) { if (Root is not null && AppSwap.Read(Root) is { Phase: "swapped" } j && ReleaseManifest.CompareVersions(j.Version, version) == 0) AppSwap.WriteOk(Root, j.Version); }
 
+    /// How long the launcher waited for the files at the last swap and who held them; empty when it did not wait. Once.
+    public string TakeSwapWait() => Root is null ? "" : AppSwap.TakeWait(Root);
+
     public bool IsBad(string version) => Root is not null && AppSwap.IsBad(Root, version);
 
     /// What the installer's «Запускать вместе с Windows» said (`update\autostart.txt`, «on» or «off»), once: the file is deleted when read. Null when there is none.

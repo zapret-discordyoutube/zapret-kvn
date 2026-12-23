@@ -156,6 +156,15 @@ public static class AppSwap
         return false;
     }
 
+    /// The file the last `StillRunning` was about (a full path): the program itself, or a file that could not be moved.
+    public static string Held { get; private set; } = "";
+    static string WaitPath(string root) => Path.Combine(root, UpdateDir, "wait.txt");
+    /// The launcher waited for the files of the program: how long, for which file, who held it. The new version writes it into its journal (`TakeWait`); on the owner's PC the swap of 2026-12-23 took 35 s and nothing said why.
+    public static void NoteWait(string root, long milliseconds, string file, string holders)
+    { try { File.WriteAllText(WaitPath(root), $"{milliseconds} мс, файл {Path.GetFileName(file)}, держал: {(holders.Length > 0 ? holders : "неизвестно")}"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    public static string TakeWait(string root)
+    { try { var p = WaitPath(root); if (!File.Exists(p)) return ""; var t = File.ReadAllText(p).Trim(); File.Delete(p); return t; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; } }
+
     /// Called by the launcher before it starts the app. Never throws for a busy folder: that is `StillRunning` (the caller may wait and ask again).
     public static SwapOutcome Resolve(string root, bool loginStart = true)
     {
@@ -191,7 +200,7 @@ public static class AppSwap
         // only a complete set of new files may go in: every added or replaced file is there, and the new version has its program
         if (plan.Ops.Any(o => o.Op != "remove" && !File.Exists(Path.Combine(FilesPath(root), Native(o.Path)))) || !plan.Files.Any(f => f.Equals(AppExe, StringComparison.OrdinalIgnoreCase)))
         { Write(root, j with { Phase = "failed" }); TryDeleteFile(CompletePath(root)); return SwapOutcome.Failed; }
-        if (IsRunning(root)) return SwapOutcome.StillRunning;   // a running program cannot be replaced: that is the check
+        if (IsRunning(root)) { Held = Path.Combine(AppPath(root), AppExe); return SwapOutcome.StillRunning; }   // a running program cannot be replaced: that is the check
         // the ledger first, naming both versions: a crash in the middle leaves a list that names MORE than is there, never less. The list before is kept for a rollback.
         var before = OwnFiles.ReadLedger(root); if (before.Count == 0) before = Ledger(plan.Previous).ToList();
         File.WriteAllLines(LedgerBeforePath(root), before);
@@ -213,7 +222,7 @@ public static class AppSwap
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                Undo(root, done); OwnFiles.WriteLedger(root, before); return SwapOutcome.StillRunning;
+                Held = target; Undo(root, done); OwnFiles.WriteLedger(root, before); return SwapOutcome.StillRunning;
             }
         }
         WritePlan(root, plan with { Ops = done });   // what was really done is what a rollback undoes

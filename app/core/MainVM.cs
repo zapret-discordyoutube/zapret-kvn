@@ -153,7 +153,7 @@ public sealed partial class MainVM : Obs
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
         _sharing = persist ? SharingSetup.Create(_paths, () => Cfg.ShareUpdatesLan, () => Cfg.ShareUpdatesInternet, t => _post(() => Log("INFO", "share", t))) : null;   // the service speaks from the thread pool: the log is bound to the UI, so it goes through the UI queue
         // After an update by files: the new version adopts its signed list for the sharing, and after 20 s of life it confirms itself to the launcher (a build that never gets here is rolled back at the next starts).
-        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); PruneLegacyStores(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
+        if (persist) { var files = Updates.Files; var version = Kvn.Services.Updates.UpdateSettings.InstalledVersion(); files.AfterStart(version, SharingSetup.ListPath(_paths)); if (files.TakeSwapWait() is { Length: > 0 } wait) Log("WARN", "update", "замена файлов при обновлении ждала " + wait); Kvn.Services.Updates.UpdateReports.OnStart(_paths.DataDirectory, version, v => files.IsBad(v)); StartReleaseWatcher(version); PruneLegacyStores(); _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); files.Confirm(version); }); }
         Updates.ProxyPort = () => _conn.State == LinkState.On ? _conn.HttpPort : 0; Updates.AutoEnabled = () => Cfg.AutoUpdate; Updates.Mode = () => Cfg.UpdateMode; if (persist) { Updates.StartAuto(); StartSilentUpdates(); }
         Sharing = new SharingVM(() => _sharing?.Status() ?? ShareStatus.None, () => _sharing?.Activity.Clear());
         if (persist) ApplySharing();
@@ -464,7 +464,7 @@ public sealed partial class MainVM : Obs
         _watch = new Kvn.Services.Updates.ReleaseWatcher(Kvn.Services.Updates.UpdateSettings.Channel, version, Ask, () => true, () => Kvn.Services.Updates.ScreenState.FullscreenActive(),
             () => new Kvn.Services.Updates.WatchActivity(Kvn.Services.Updates.ScreenState.FullscreenActive() ? "fullscreen" : WindowShown ? "window" : "tray", _conn.State == LinkState.On, Kvn.Services.Updates.ScreenState.CurrentCode()),
             () => Kvn.Services.Updates.UpdateReports.Pending(dir), _ => Kvn.Services.Updates.UpdateReports.Delivered(dir),
-            v => _post(() => { if (Cfg.AutoUpdate) Updates.CheckCmd.Execute(null); }), v => { }, m => Log("INFO", "update", m));
+            v => _post(() => Updates.OnReleaseSignal(v)), v => { }, m => Log("INFO", "update", m));
         _ = Task.Run(() => Kvn.Services.Updates.ReleaseWatcher.Supervise(c => _watch.RunAsync(c), m => _post(() => Log("INFO", "update", m)), TimeSpan.FromSeconds(30), _watchCts.Token));
     }
 
@@ -1203,7 +1203,7 @@ public sealed partial class MainVM : Obs
     void OnSessionLog(SessionEvent e)
     {
         if (e.Kind == "log") { var t = e.Text; int i = t.IndexOf(']'); var src = t.StartsWith('[') && i > 0 ? t[1..i] : "core"; var (level, text) = CoreLogLine.Parse(i > 0 ? t[(i + 1)..] : t); bool pass = _repeats.Pass(level, src, text, DateTime.UtcNow, out var over); foreach (var o in over) Log(o.Level, o.Source, o.Text); if (pass) Log(level, src, text); }
-        else Log(e.Kind is "failed" ? "ERROR" : e.Kind is "warn" ? "WARN" : "INFO", "core", e.Text);
+        else Log(e.Kind is "failed" && !Kvn.Domain.SessionEnd.Is(e.Text) ? "ERROR" : e.Kind is "warn" ? "WARN" : "INFO", "core", e.Text);
     }
 
     // The latency of the connected server is NOT measured the moment the tunnel comes up: «a tunnel opened, then at once an extra request to a Google address» is a pattern a filter can learn. The first figure comes after a random

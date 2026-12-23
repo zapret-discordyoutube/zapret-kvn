@@ -81,7 +81,7 @@ public sealed class UpdateVM : Obs
         _failed = true; RaiseState(); Status = text; _log(text); if (!_auto) _toast(text);
     }
 
-    Task CheckAsync() => CheckCoreAsync();
+    async Task CheckAsync() { try { await CheckCoreAsync(); } finally { _post(TakeSignal); } }
 
     /// The check itself, shared by the button and the automatic run. Returns what it found so a caller never waits on the posted state.
     async Task<(UpdateOffer? Offer, UpdatePlan? Plan)> CheckCoreAsync()
@@ -134,8 +134,9 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     {
         if (_offer is not { } offer) return Task.CompletedTask;
         if (_staged && _stagedVersion == offer.Version) { _files.RequestRestart(); _exit(); return Task.CompletedTask; }   // already downloaded and checked: nothing to stage again, only restart into it
-        return InstallCoreAsync(offer, _plan, true);
+        return InstallNowAsync(offer);
     }
+    async Task InstallNowAsync(UpdateOffer offer) { try { await InstallCoreAsync(offer, _plan, true); } finally { _post(TakeSignal); } }
 
     /// By files: fetch what changed, verify, stage; `restart` also restarts into it now, otherwise the launcher swaps it at the next start of the program. Otherwise the installer.
     bool _installing;
@@ -150,6 +151,7 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
         Busy = true; _failed = false;
         if (plan is { UseInstaller: false } && offer.Signed is { } signed)
         {
+            if (_staged) { _staged = false; _stagedVersion = ""; StagedAt = null; Raise(nameof(Staged), nameof(ShowInstall)); }   // a newer version replaces the one that waits: nothing is ready to restart into until it is complete
             Status = "Скачиваю изменившиеся файлы…"; Progress = 0;
             var near = await Task.Run(() => _neighbours(offer.Version));   // the neighbours that already run the new version
             // A download that makes no progress for 75 s is a dead one (a blocked host looks exactly like that): it is cut and, with a tunnel up, tried again through it.
@@ -198,7 +200,19 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
     /// The silent update (owner 2026-12-07: «update the app silently, even if traffic is coming through»): restart into the downloaded version hidden in the tray, connecting again when the VPN was on.
     public void RestartSilently(bool reconnect) { if (!_staged) return; _files.RequestRestart(silent: true, reconnect: reconnect); _exit(); }
 
-    public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }
+    public void StartAuto() { _autoTimer ??= new Timer(_ => _post(() => { _autoRan = true; if (AutoEnabled() && !_busy && !_staged) _ = AutoAsync(); }), null, TimeSpan.FromSeconds(60), TimeSpan.FromHours(6)); }
+
+    /// The server's word that this install may take `version` (`ReleaseWatcher`; it is said ONCE per version). Until 1.0.10 it only pressed «Проверить»: the version was found and never downloaded, and the next try of the program itself was up to six hours away
+    /// (the owner's PC, 2026-12-23: 1.0.7 was allowed at 02:35:50, its files were compared at 02:35:56 and nothing more happened until the PC was switched off). In the first minute the check of `StartAuto` is still to come and does the same.
+    public void OnReleaseSignal(string version)
+    {
+        if (!AutoEnabled() || _autoTimer is not null && !_autoRan) return;
+        if (_busy || _auto) { _signal = version; return; }   // taken up when the running check or download ends
+        if (_staged && ReleaseManifest.CompareVersions(_stagedVersion, version) >= 0) return;
+        _log($"update: v{version} is allowed: it is taken now"); _ = AutoAsync();
+    }
+    string _signal = ""; bool _autoRan;
+    void TakeSignal() { if (_signal is not { Length: > 0 } v) return; _signal = ""; OnReleaseSignal(v); }
 
     async Task AutoAsync()
     {
@@ -211,8 +225,8 @@ PlanLine = plan is null ? (offer is null ? "" : "Обновление устан
             else if (plan is { UseInstaller: false }) await InstallCoreAsync(offer, plan, mode == "now");
             else _post(() => _toast($"Доступна версия {offer.Version}: откройте «Обновления»"));   // a whole installer is not downloaded behind the person's back
         }
-        catch (Exception e) { _post(() => { _log("update (background): " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); Fail(e); }); }
-        finally { _auto = false; }
+        catch (Exception e) { _autoTimer?.Change(TimeSpan.FromMinutes(30), TimeSpan.FromHours(6)); _post(() => { _log("update (background): " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); Fail(e); }); }
+        finally { _post(() => { _auto = false; TakeSignal(); }); }
     }
 
     Task<T> NetAsync<T>(TimeSpan timeout, Func<HttpClient, Task<T>> work) => ReleaseRoutes.RunAsync(timeout, "ZapretKVN-Next/" + CurrentVersion, ProxyPort(), work, _log, _bypass);

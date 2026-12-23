@@ -753,7 +753,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             lock (_cores) dead = cores.FirstOrDefault(c => c.Exited.IsCompleted && _cores.Contains(c));   // a relay the app itself stopped has left the list: the watch goes on with the others
             if (dead is null && !changed.IsCompleted) await Task.WhenAny(changed, Task.Delay(200, CancellationToken.None));
         }
-        State = SessionState.Failed; Emit("failed", $"{dead.Name} неожиданно завершился (код {dead.Exited.Result})");
+        State = SessionState.Failed; Emit("failed", Kvn.Domain.SessionEnd.Describe(dead.Name, dead.Exited.Result));
     }
 
     async Task TearDownAsync()
