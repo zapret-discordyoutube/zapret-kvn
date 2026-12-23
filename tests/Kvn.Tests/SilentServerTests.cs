@@ -59,10 +59,13 @@ public class SilentServerTests
         using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings { AutoSwitch = false }) { NetworkPoll = TimeSpan.FromMinutes(5) };   // the owner's own switches: «Менять мёртвый сервер» off
         var clock = System.Diagnostics.Stopwatch.StartNew(); var log = new List<string>(); void Note(string l) { lock (log) log.Add($"{clock.Elapsed.TotalSeconds,6:0.0} {l}"); } string Lines() { lock (log) return string.Join(Environment.NewLine, log); }
         sup.Log += Note; svc.StateChanged += s => Note("state " + s); var silences = new List<ConnectionSupervisor.ServerSilence?>(); sup.SilenceChanged += s => { lock (silences) silences.Add(s); Note(s is null ? "silence over" : $"silence: {s.Check}, {s.Down.TotalSeconds:0} s"); };
+        int answered = 0; sup.LineAnswered += _ => { Interlocked.Increment(ref answered); Note("answered"); };
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         await sup.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);        async Task<bool> Page() { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(15) }; try { return (await http.GetStringAsync("http://example.com/", cts.Token)).Contains("Example Domain"); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; } }
         Assert.True(await Page(), "no page before the cut\n" + Lines());
         Assert.True(way.Accepted > 0, "the page did not come through the cuttable way");   // Xray opens its first connection with the first request
+        // a request of the app itself has to come back once: only then is the silence «stopped answering» and not «never answered» (report field `phase`)
+        while (clock.Elapsed < TimeSpan.FromSeconds(60) && Volatile.Read(ref answered) == 0) await Task.Delay(200, cts.Token); Assert.True(answered > 0, "the app's own check never passed before the cut\n" + Lines());
         // the programs of a PC: they ask again and again whatever happens
         using var stopPrograms = new CancellationTokenSource(); int asked = 0;
         var programs = Enumerable.Range(0, 12).Select(_ => Task.Run(async () => { while (!stopPrograms.IsCancellationRequested) { Interlocked.Increment(ref asked); await Page(); await Task.Delay(100); } })).ToArray();
@@ -77,7 +80,7 @@ public class SilentServerTests
         while (clock.Elapsed < restored + TimeSpan.FromSeconds(90) && sup.Silence is not null) await Task.Delay(200, cts.Token);
         Assert.True(sup.Silence is null, "the server answers again and the app did not notice\n" + Lines()); Assert.False(svc.ServerDialsPaused); var back = clock.Elapsed - restored;
         stopPrograms.Cancel(); await Task.WhenAll(programs); Assert.True(await Page(), "no page after the return\n" + Lines());
-        lock (silences) { Assert.Equal(2, silences.Count); Assert.False(silences[0]!.Leaving); Assert.Null(silences[1]); }
+        lock (silences) { Assert.Equal(2, silences.Count); Assert.False(silences[0]!.Leaving); Assert.True(silences[0]!.Answered); Assert.Null(silences[1]); }
         lock (log) Assert.Equal(1, log.Count(l => l.EndsWith("state On")));   // the same session all the way: no reconnect
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"silent {server.Scheme} server: {storm} dials before the pause, {quiet} in 45 s of it ({askedQuiet} requests of programs), back {back.TotalSeconds:0} s after the server\n" + Lines() + "\n");
         await sup.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));

@@ -697,19 +697,20 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         }
     }
 
-    /// One real HTTP request through the tunnel (the local HTTP proxy): proves the chain works end to end and measures its latency.
+    TunnelProbe? _probe;
+    /// One real HTTP request through the tunnel (the local HTTP proxy), a second site when the first does not answer (`TunnelProbe`): proves the chain works end to end and measures its latency.
     /// The UI uses it for the "connected" confirmation and as an honest ping through the tunnel.
-    public async Task<TimeSpan> ProbeAsync(string url = "http://cp.cloudflare.com/generate_204", TimeSpan? timeout = null, CancellationToken ct = default)
+    public async Task<TimeSpan> ProbeAsync(TimeSpan? timeout = null, CancellationToken ct = default, IReadOnlyList<string>? sites = null)
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
         // The request below hands its NAME to the server (the exit resolves it), so it never touches the core's own DNS, which every program in TUN mode needs: a line whose DNS is dead looked alive
         // while every new site hung (field report 2026-12-03, owner: such a line is dead, switch). The core's DNS router is asked in parallel through its control API.
         var dnsCheck = ClashApiPort > 0 && ProbeDns ? DnsProbeAsync(ClashApiPort, timeout ?? TimeSpan.FromSeconds(12), ct) : Task.CompletedTask;
         _ = dnsCheck.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // observed even when the request below fails first
-        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = timeout ?? TimeSpan.FromSeconds(20) };
-        var clock = System.Diagnostics.Stopwatch.StartNew(); using var reply = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        if ((int)reply.StatusCode >= 400) throw new SessionException("ProbeFailed", $"Проверка через туннель: HTTP {(int)reply.StatusCode}", Tail());
-        var elapsed = clock.Elapsed; await dnsCheck; return elapsed;
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = Timeout.InfiniteTimeSpan };   // the limit is the probe's own, for both sites together
+        _probe ??= new TunnelProbe(line => Emit("log", "[probe] " + line));
+        var elapsed = await _probe.AskAsync(sites ?? TunnelProbe.Sites, timeout ?? TimeSpan.FromSeconds(20), async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return (int)reply.StatusCode; }, ct: ct);
+        await dnsCheck; return elapsed;
     }
 
     /// The switch (engineering rule 5): off leaves the probe as it was before 0.9.12.

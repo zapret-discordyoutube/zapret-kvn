@@ -91,6 +91,26 @@ public class ReportsV4Tests : IDisposable
         Assert.True(ReportChecks.IsValidCheck("tunnel_c", new Check("answered", 300, 0))); Assert.True(ReportChecks.IsValidCheck("tunnel_dns", new Check("nxdomain", 40))); Assert.False(ReportChecks.IsValidCheck("tunnel_dns", new Check("answered", 40, 5)));
     }
 
+    /// Schema 6 (intake 2026-12-23): the rules the intake wrote down, both ways through the queue; same cases as Android `LineFactsTest`.
+    [Fact]
+    public void The_phase_goes_as_schema_6_only_while_the_intake_takes_it()
+    {
+        bool phase = ReportChecks.PhaseLive;
+        try
+        {
+            ReportChecks.V4Live = true; ReportChecks.PhaseLive = false; var died = Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Running));
+            Assert.False(ReportContract.IsValid(died)); Assert.Equal(ReportContract.SchemaV4, Failed(new LineFacts("2b490e866ec4", "v4")).Schema);
+            ReportChecks.PhaseLive = true; Assert.True(ReportContract.IsValid(died));
+            Assert.False(ReportContract.IsValid(died with { Outcome = Outcome.Connected })); Assert.False(ReportContract.IsValid(died with { Outcome = Outcome.Cancelled }));
+            Assert.True(ReportContract.IsValid(died with { Outcome = Outcome.Connected, Line = died.Line! with { Phase = LineFacts.Start } })); Assert.False(ReportContract.IsValid(Failed(new LineFacts(Phase: "later"))));
+            var queued = ReportContract.QueueLine(died); var back = ReportContract.ParseQueueLine(queued)!; Assert.Equal(LineFacts.Running, back.Line!.Phase);
+            var r = JsonNode.Parse(ReportContract.BatchJson(new string('a', 32), new AppIdentity("zapret-kvn-windows", "1.0.11.0", "windows"), new[] { back }, ReportContract.SentDirect))!["reports"]![0]!;
+            Assert.Equal(6, (int)r["schema"]!); Assert.Equal("running", (string)r["phase"]!);
+            ReportChecks.PhaseLive = false; var older = ReportContract.ParseQueueLine(queued)!; Assert.Equal(new LineFacts("2b490e866ec4", "v4"), older.Line); Assert.Equal(ReportContract.SchemaV4, older.Schema);
+        }
+        finally { ReportChecks.PhaseLive = phase; }
+    }
+
     /// Every report waits in the queue file before it is sent, and the queue line had no place for `shared_devices`: the record read back went out as schema 4 without the field (intake m0ioo
     /// 2026-12-19: 0 schema-5 rows in 39 h; the win10 e2e with a paired phone that really used the PC sent four schema-4 reports). The field must survive the queue, and the batch must say schema 5.
     [Fact]

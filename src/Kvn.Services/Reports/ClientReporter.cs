@@ -99,7 +99,7 @@ public sealed class ClientReporter
     sealed class Pending(int attempt, ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, ProbeTarget? target, string name)
     {
         public readonly int Attempt = attempt; public readonly ServerRef? Ref = reference; public readonly string Scheme = scheme, Name = name; public ReportContract.AttemptFacts Facts = facts; public readonly long ElapsedMs = elapsedMs, AttemptedAtMs = attemptedAtMs; public readonly ProbeTarget? Target = target;
-        public bool Checking, Checked; public Relay? Relay; public Dictionary<string, Check> Checks = new(); public string? ProbedAddress; public object? Warp; public AttemptRecord? Record;
+        public bool Checking, Checked, Running; public Relay? Relay; public Dictionary<string, Check> Checks = new(); public string? ProbedAddress; public object? Warp; public AttemptRecord? Record;
         public string ReportId = ReportContract.NewReportId(), KeyFp = "", StartError = "", PrevReportId = "";
         public SendStatus Status = reference is null && target is null ? SendStatus.NotOurs : SendStatus.Available;
     }
@@ -123,10 +123,10 @@ public sealed class ClientReporter
 
     /// One finished attempt; `relay` asks for the VLESS probe before the verdict. A report is written only for a server of the service; the path check and the notice work for any server.
     public Task OnAttempt(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay = null, ProbeTarget? target = null, int attempt = 0, string name = "", object? warp = null,
-        string keyFp = "", string? startError = null)
+        string keyFp = "", string? startError = null, bool running = false)
     {
         if (reference is null && (facts.Succeeded || facts.Cancelled) && relay is null) { if (facts.Succeeded) ClearFailure(); return Task.CompletedTask; }
-        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp, keyFp, startError ?? ""));
+        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp, keyFp, startError ?? "", running));
     }
 
     static string LineKey(ServerRef? reference, ProbeTarget? target) => reference is not null ? $"{reference.ServerId}|{reference.Via}" : "foreign|" + (target?.Host ?? "");
@@ -146,12 +146,12 @@ public sealed class ClientReporter
     public Func<int?>? SharedDevicesNow { get; set; }
 
     /// The v4 facts of a record (empty while vpnbot does not admit them).
-    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null)
+    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null, bool running = false)
     {
         if (!ReportChecks.V4Live) return new LineFacts(); string? used = null;
         if (target is not null) { used = ReportProbes.LiteralAddress(target.Host); if (used is null) try { used = _serverAddress(target.Host); } catch (Exception) { used = null; } }
         int? shared = ReportChecks.SharedDevicesLive && keyFp.Length > 0 ? SharedDevicesNow?.Invoke() : null;
-        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "", shared is { } n ? Math.Clamp(n, 0, ReportContract.MaxSharedDevices) : null);
+        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "", shared is { } n ? Math.Clamp(n, 0, ReportContract.MaxSharedDevices) : null, ReportChecks.PhaseLive ? (running ? LineFacts.Running : LineFacts.Start) : "");
     }
 
     /// A new connection attempt: the previous failure leaves the notice.
@@ -179,7 +179,7 @@ public sealed class ClientReporter
 
     // ---- work ----
 
-    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp, string keyFp, string startError)
+    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp, string keyFp, string startError, bool running)
     {
         bool udp = ReportChecks.IsUdpScheme(scheme); Relay? noData = null; Check? health = null;
         if (relay is not null)
@@ -197,7 +197,7 @@ public sealed class ClientReporter
                 line: LineOf(target, keyFp, facts.Succeeded ? PrevFor(LineKey(reference, target), attemptedAtMs) : "", ""));
             return;
         }
-        var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp, KeyFp = keyFp, StartError = startError };
+        var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp, KeyFp = keyFp, StartError = startError, Running = running };
         pending.PrevReportId = PrevFor(LineKey(reference, target), attemptedAtMs, pending.ReportId);
         if (health is not null && ReportContract.AttemptCoreCode(facts).Length == 0) pending.Checks[ReportChecks.Health] = health;   // a fact the app already has (vpnbot 2026-11-20): it costs no traffic, so no rarity limit; it goes with the first copy
         await OnFailure(pending);
@@ -240,7 +240,7 @@ public sealed class ClientReporter
         // the core's error class: what it printed from the start of the attempt on (the no-data check's own flow included), the start's error last
         var coreErr = ReportChecks.V4Live ? CoreErrClass.Of(_coreLinesSince(p.AttemptedAtMs).Concat(p.StartError.Length > 0 ? new[] { p.StartError } : Array.Empty<string>())) : "";
         return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete,
-            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr, ReportChecks.V4Live ? NoticeOf(p) : null));
+            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr, ReportChecks.V4Live ? NoticeOf(p) : null, p.Running));
     }
 
     static string CarrierOf(ProbeTarget? target, string scheme) => target is not null ? target.Carrier : ReportChecks.CarrierOf(scheme);

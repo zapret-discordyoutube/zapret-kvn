@@ -89,7 +89,7 @@ public static class ReportBridge
         var reference = ServerRefFor(s.Server, subscriptions); var target = ProbeTargetFor(s.Server);
         var facts = new ReportContract.AttemptFacts(CoreCode: s.Check switch { Kvn.Outage.ServerCheck.NoConnection => "TARGET_NETWORK_TIMEOUT", Kvn.Outage.ServerCheck.NoHandshake => "TARGET_TLS_INTERNAL", _ => null }, TrafficFailed: s.Check is not (Kvn.Outage.ServerCheck.NoConnection or Kvn.Outage.ServerCheck.NoHandshake));
         long down = (long)s.Down.TotalMilliseconds; var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprintOf(s.Server) : "";
-        return reporter.OnAttempt(reference, s.Server.Scheme, facts, down, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - down, null, target, attempt, s.Server.Name, keyFp: keyFp);
+        return reporter.OnAttempt(reference, s.Server.Scheme, facts, down, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - down, null, target, attempt, s.Server.Name, keyFp: keyFp, running: s.Answered);
     }
 
     /// An ended attempt, as the reporter wants it: the core's code from what it said, the carrier and transport from the node.

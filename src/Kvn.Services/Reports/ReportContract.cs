@@ -26,7 +26,7 @@ public sealed record AttemptRecord(string ServerId, string Product, Outcome Outc
     public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails();
     public IReadOnlyList<(string Probe, Check Check)> ChecksOrEmpty => Checks ?? Array.Empty<(string, Check)>();
     /// Schema 4 (vpnbot 2026-12-03) carries the reports v4 fields; a live schema never changes, so every report goes as 4 once they are live.
-    public int Schema => Carrier.Length > 0 ? (ReportChecks.V4Live ? (LineOrEmpty.SharedDevices is not null ? ReportContract.SchemaV5 : ReportContract.SchemaV4) : ReportContract.Schema) : ReportContract.LegacySchema;
+    public int Schema => Carrier.Length > 0 ? (ReportChecks.V4Live ? (LineOrEmpty.Phase.Length > 0 ? ReportContract.SchemaV6 : LineOrEmpty.SharedDevices is not null ? ReportContract.SchemaV5 : ReportContract.SchemaV4) : ReportContract.Schema) : ReportContract.LegacySchema;
 }
 
 public sealed record ServerVerdict(string Detail, string Level, string Confidence, string Text);
@@ -37,7 +37,7 @@ public enum SendAction { Remove, Drop, KeepAndStop, TryOtherPath }
 public static class ReportContract
 {
     public const int MaxSharedDevices = 64;
-    public const int Schema = 3, SchemaV4 = 4, SchemaV5 = 5, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
+    public const int Schema = 3, SchemaV4 = 4, SchemaV5 = 5, SchemaV6 = 6, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
     public const long MaxElapsedMs = 600_000, MaxAgeMs = 7L * 24 * 3600 * 1000;
     const long FreshnessMarginMs = 3600 * 1000, ClockAheadMs = 5 * 60 * 1000;
     /// A catalogue product word as the zapret-server-ids header names it. The app keeps no product list (vpnbot coordinator 2026-12-03, owner rules «one protocol list» and «a new protocol added quickly»): the header's word goes
@@ -119,6 +119,7 @@ public static class ReportContract
         if (r.Via.Length > 0 && (r.Foreign is not null || !Full(RelayKey, r.Via))) return false;
         // reports v4: schema 3 only, and only once vpnbot admits the fields; a link to itself is no link
         if (!r.LineOrEmpty.IsEmpty && (!ReportChecks.V4Live || r.Carrier.Length == 0 || !r.LineOrEmpty.IsValid || (r.LineOrEmpty.PrevReportId.Length > 0 && r.LineOrEmpty.PrevReportId == r.ReportId))) return false;
+        if (r.LineOrEmpty.Phase == LineFacts.Running && r.Outcome != Outcome.Failed) return false;
         if (r.Carrier.Length > 0)
             // schema 3: no app verdict, only facts
             return ReportChecks.Carriers.Contains(r.Carrier) && r.FailedStep.Length == 0 && r.Detail.Length == 0 && r.CoreCode == ReportChecks.CoreCodeOf(r.CoreCode) && r.ChecksOrEmpty.Count <= ReportChecks.Probes.Length && ReportChecks.AreValidChecks(r.ChecksOrEmpty)
@@ -175,7 +176,7 @@ public static class ReportContract
     {
         var o = new JsonObject(); if (l.KeyFp.Length > 0) o["key_fp"] = l.KeyFp; if (l.IpFamily.Length > 0) o["ip_family"] = l.IpFamily; if (l.PrevReportId.Length > 0) o["prev_report_id"] = l.PrevReportId; if (l.CoreErr.Length > 0) o["core_err"] = l.CoreErr;
         if (l.Notice.Length > 0) o["notice"] = l.Notice; if (l.NoticeStage.Length > 0) o["notice_stage"] = l.NoticeStage;
-        if (l.SharedDevices is { } shared) o["shared_devices"] = shared;
+        if (l.SharedDevices is { } shared) o["shared_devices"] = shared; if (l.Phase.Length > 0) o["phase"] = l.Phase;
         return o;
     }
 
@@ -342,7 +343,7 @@ public static class ReportContract
             if (r.ChecksOrEmpty.Count > 0) { var q = new JsonObject(); foreach (var (probe, check) in r.ChecksOrEmpty) q[probe] = CheckJson(check); line["q"] = q; }
             if (r.Complete is not null) line["z"] = r.Complete;
             var l = r.LineOrEmpty;
-            if (!l.IsEmpty) { var lo = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr, ["no"] = l.Notice, ["ns"] = l.NoticeStage }; if (l.SharedDevices is { } sd) lo["sd"] = sd; line["l"] = lo; }   // «sd»: schema 5 lost the field in the queue until 0.9.54 (m0ioo 2026-12-19: every report came as schema 4)
+            if (!l.IsEmpty) { var lo = new JsonObject { ["kf"] = l.KeyFp, ["if"] = l.IpFamily, ["pr"] = l.PrevReportId, ["ce"] = l.CoreErr, ["no"] = l.Notice, ["ns"] = l.NoticeStage }; if (l.SharedDevices is { } sd) lo["sd"] = sd; if (l.Phase.Length > 0) lo["ph"] = l.Phase; line["l"] = lo; }   // «sd»: schema 5 lost the field in the queue until 0.9.54 (m0ioo 2026-12-19: every report came as schema 4)
         }
         return PyJson.Dumps(line, ensureAscii: true);
     }
@@ -372,7 +373,7 @@ public static class ReportContract
     {
         if (node is not JsonObject o) return null; string S(string k) => Plain(o[k]) as string ?? "";
         int? sd = Plain(o["sd"]) is long n && o["sd"]!.GetValueKind() == JsonValueKind.Number && n is >= 0 and <= ReportContract.MaxSharedDevices ? (int)n : null;
-        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce"), S("no"), S("ns"), sd); return l.IsEmpty ? null : l;
+        var l = new LineFacts(S("kf"), S("if"), S("pr"), S("ce"), S("no"), S("ns"), sd, ReportChecks.PhaseLive ? S("ph") : ""); return l.IsEmpty ? null : l;   // a build with the field off keeps the other facts of the line
     }
 
     static string PyStr(JsonObject data, string key)
