@@ -58,5 +58,24 @@ public static class XraySettings
         return outbound;
     }
 
+    /// The floor Xray 26.11.9 gave every `concurrency` from 0 up; 26.12.22 takes the number as it is, so the floor moved here and a saved setting opens as many connections as before.
+    public const int MinInnerConns = 128;
+
+    /// In place, for the core only: the stored `mux` object (Xray up to 26.11.9) becomes `settings.multiplex` of 26.12.22, which ignores the old one with a warning. Below zero meant «not multiplexed» and is left out here.
+    /// Two things have no counterpart: Trojan has no multiplex at all, and TCP inside mux with UDP outside (`xudpConcurrency` -1) puts UDP into the same connection, as 0 does.
+    public static JsonObject MuxToMultiplex(JsonObject outbound)
+    {
+        if (outbound["mux"] is not JsonObject mux) return outbound;
+        outbound.Remove("mux");
+        if (Protocol(outbound) is not ("vless" or "vmess") || outbound["settings"] is not JsonObject settings || settings["multiplex"] is not null || !string.Equals(mux["enabled"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) return outbound;
+        var result = new JsonObject(); int tcp = Number("concurrency"), udp = Number("xudpConcurrency");
+        if (tcp >= 0) result["maxInnerConns"] = Math.Max(tcp, MinInnerConns);
+        if (udp > 0) result["xudpMaxInnerConns"] = udp;
+        if (result.Count == 0) return outbound;
+        if (mux["xudpProxyUDP443"]?.ToString() is { Length: > 0 } quic) result["xudpProxyUDP443"] = quic;
+        settings["multiplex"] = result; return outbound;
+        int Number(string key) => int.TryParse(mux[key]?.ToString(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+    }
+
     static void Move(JsonObject from, JsonObject to, string key, string? name = null) { if (!from.TryGetPropertyValue(key, out var value)) return; from.Remove(key); to[name ?? key] = value; }
 }

@@ -62,6 +62,30 @@ public class XraySettingsTests
         static int Rename(JsonObject at, string from, string to) { if (!at.TryGetPropertyValue(from, out var v) || v is null) return 0; at.Remove(from); at[to] = v; return 1; }
     }
 
+    /// Masking stores `mux`, the core of 26.12.22 reads `settings.multiplex`: every corpus server of the Xray shape with each preset form of mux.
+    [Fact]
+    public void Mux_of_a_stored_server_reaches_the_core_as_multiplex()
+    {
+        var records = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "plans.golden.json")))!["records"]!.AsArray(); int seen = 0, trojan = 0;
+        foreach (var link in records.Select(r => r!["link"]!.ToString()).Distinct())
+        {
+            ImportedNode node; try { node = LinkParser.ParseSingle(link); } catch (LinkParseException) { continue; }
+            if (node.Scheme is not ("vless" or "vmess" or "trojan")) continue;
+            foreach (var (mux, want) in new[]
+            {
+                ("""{"enabled":true,"concurrency":8,"xudpConcurrency":16,"xudpProxyUDP443":"reject"}""", """{"maxInnerConns":128,"xudpMaxInnerConns":16,"xudpProxyUDP443":"reject"}"""),
+                ("""{"enabled":true,"concurrency":-1,"xudpConcurrency":16,"xudpProxyUDP443":"allow"}""", """{"xudpMaxInnerConns":16,"xudpProxyUDP443":"allow"}"""),
+                ("""{"enabled":true,"concurrency":-1,"xudpConcurrency":-1}""", null),
+                ("""{"enabled":false,"concurrency":8}""", (string?)null),
+            })
+            {
+                var stored = (JsonObject)node.Outbound.DeepClone(); stored["mux"] = JsonNode.Parse(mux); var core = XrayOutbound.ForCore(stored); Assert.False(core.ContainsKey("mux")); Assert.True(stored.ContainsKey("mux"));
+                if (node.Scheme == "trojan") { Assert.Null(core["settings"]!["multiplex"]); trojan++; } else { Assert.Equal(want, core["settings"]!["multiplex"]?.ToJsonString()); seen++; }
+            }
+        }
+        Assert.True(seen >= 8 && trojan > 0, $"the corpus must hold VLESS or VMess and Trojan servers ({seen}, {trojan})");
+    }
+
     [Fact]
     public void Every_corpus_server_survives_the_way_to_the_core_and_back_and_the_stored_one_is_not_touched()
     {

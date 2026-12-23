@@ -42,7 +42,8 @@ public static class XrayRules
         var block = new JsonObject();
         if (s.Mux is { Enabled: true } mux)
         {
-            if (shape.IsMultiplexedTransport) notes.Add($"Mux не включён: {shape.Network} уже мультиплексирует потоки, для XHTTP есть xmux.");
+            if (shape.Protocol == "trojan") notes.Add("Mux не включён: в Xray он есть только для VLESS и VMess.");
+            else if (shape.IsMultiplexedTransport) notes.Add($"Mux не включён: {shape.Network} уже мультиплексирует потоки, для XHTTP есть xmux.");
             else block["mux"] = MuxJson(mux, shape, notes);
         }
         if (s.Xmux is { } xmux)
