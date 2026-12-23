@@ -196,7 +196,24 @@ def android_xray_parity(android: Path, lock: dict, resolve_commit=_xray_tag_comm
     return {"version": version, "commit": commit}
 
 
-def prepare(windows: Path, android: Path, windows_version: str, android_tag: str) -> dict:
+def hold_xray(before: dict, lock: dict, hold: dict) -> dict:
+    """Keep the Xray release that is pinned now instead of the newest one, with the owner's word written into the freeze.
+
+    Used when the new release needs a port of its own (v26.12.22 removed the settings our configs used), so that the other cores of the
+    pair can move. Both platforms stay on the same version: the Android pin is still compared with it.
+    """
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", hold["owner_decision"]) or not hold["reason"].strip():
+        raise ValueError("Holding Xray needs the date of the owner's decision and a reason")
+    pinned = next(item for item in before["sources"] if item.get("id") == "xray-core")
+    if pinned["version"] != hold["version"]:
+        raise ValueError(f"Xray {pinned['version']} is pinned, not {hold['version']}: a hold keeps the pinned release")
+    index = next(i for i, item in enumerate(lock["sources"]) if item.get("id") == "xray-core")
+    newest = lock["sources"][index]["version"]
+    lock["sources"][index] = pinned
+    return {"owner_decision": hold["owner_decision"], "reason": hold["reason"].strip(), "newest_upstream": newest}
+
+
+def prepare(windows: Path, android: Path, windows_version: str, android_tag: str, xray_hold: dict | None = None) -> dict:
     if not re.fullmatch(r"\d+\.\d+\.\d+", windows_version) or not re.fullmatch(r"v\d+\.\d+\.\d+", android_tag):
         raise ValueError("Only exact stable versions can be frozen")
     releases = {"windows": windows_version, "android": android_tag}
@@ -217,8 +234,11 @@ def prepare(windows: Path, android: Path, windows_version: str, android_tag: str
             raise ValueError(f"Shared platform contract differs: {left}")
     lock_path = windows / "scripts/core-lock.windows-x64.json"
     lock = resolve_lock(json.loads(lock_path.read_text(encoding="utf-8")))
+    held = hold_xray(json.loads(lock_path.read_text(encoding="utf-8")), lock, xray_hold) if xray_hold else None
     hysteria = {"version": android_hysteria_parity(android, lock)}
     xray = android_xray_parity(android, lock)
+    if held:
+        xray["held"] = held
     changes = android_pin_changes(android, lock["amnezia"])
     singbox = {key: lock["singbox_build"][key] for key in ("version", "commit")}
     android_core_changes(android, lock["singbox_build"], changes)
@@ -254,7 +274,10 @@ if __name__ == "__main__":
     parser.add_argument("--windows-version", required=True)
     parser.add_argument("--android-tag", required=True)
     parser.add_argument("--android-root", type=Path, default=ROOT.parent / "android")
+    parser.add_argument("--hold-xray", nargs=3, metavar=("VERSION", "OWNER_DECISION_DATE", "REASON"),
+                        help="keep the pinned Xray release while the other cores move; needs the owner's word")
     args = parser.parse_args()
-    freeze = prepare(ROOT, args.android_root.resolve(), args.windows_version, args.android_tag)
+    hold = dict(zip(("version", "owner_decision", "reason"), args.hold_xray)) if args.hold_xray else None
+    freeze = prepare(ROOT, args.android_root.resolve(), args.windows_version, args.android_tag, hold)
     print(json.dumps({"releases": freeze["releases"], "amnezia": freeze["amnezia"]["version"],
                       "singbox": freeze["singbox"]["version"], "hysteria": freeze["hysteria"]["version"]}))
