@@ -77,6 +77,9 @@ Settings (one choice, «Обновления»; owner 2026-11-29: «always, or o
 
 Rules shared by all modes:
 
+- **The server's word starts the same run at once** (`ReleaseWatcher` → `UpdateVM.OnReleaseSignal`, 1.0.10): it is given once per version, so it must check, download AND stage, not only check. Until 1.0.10 it only checked and the version waited for the six-hour timer (owner's PC, 2026-12-23). A signal during a running check or download is taken up when that ends; a failed background run is tried again after 30 minutes. Proof on win10: `tools/win10_update_signal.ps1`.
+- **A swap that waits says why:** the launcher writes `update\wait.txt` (how long, which file, who held it) when the files of the program were not free for 3 s, and the new version puts it into its journal.
+
 - A staged update that is overtaken by a newer release is re-staged from the staged copy (only the difference moves).
 - A failed or stalled download resumes from the verified files; a 75 s stall abort and the retry through the VPN stay.
 - **Outcome reports:** every outcome (offered, staged, applied, rolled back, and why) goes into the client report the app already sends, so a bad release is seen within hours; the publisher can then put the version into `withdrawn`.

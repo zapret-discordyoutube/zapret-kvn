@@ -120,10 +120,11 @@ public sealed class DevicesVM : Obs
     public Cmd FindCmd => Cmd.Async(FindAsync);
     async Task FindAsync()
     {
+        // off the window's thread: listing the network cards and opening the sockets held the window for 544 ms on the owner's PC (2026-12-23)
         if (_finding || _hub is not { } hub) return; _finding = true; Found = Array.Empty<FoundRow>(); FindNote = "Ищу устройства в домашней сети…"; RaiseFound();
         try
         {
-            var found = (await hub.FindAsync(TimeSpan.FromSeconds(3))).Where(d => hub.Peers.All(p => p.Id != d.Id)).ToList();
+            var found = (await Task.Run(() => hub.FindAsync(TimeSpan.FromSeconds(3)))).Where(d => hub.Peers.All(p => p.Id != d.Id)).ToList();
             _post(() => { Found = found.Select(d => new FoundRow(d.Name, GlyphOf(d.Kind), d.Address.ToString(), Cmd.Async(() => PairWith(d)))).ToList(); FindNote = Found.Count > 0 ? "" : "Никого не видно. Откройте на другом устройстве Zapret KVN, страницу «Устройства», и проверьте, что оба в одной сети"; });
         }
         catch (Exception e) when (e is not OutOfMemoryException) { _post(() => FindNote = "Поиск не удался: " + e.Message); }
