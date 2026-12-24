@@ -13,11 +13,12 @@ namespace Kvn.Tests;
 public class DnsRuleStrategyTests
 {
     static readonly string[] Services = SlotCatalog.BuiltIn.Select(s => s.Id).ToArray();
-    /// What people have: the template with the services on, as the app wrote it.
+    /// What people have: the template with the services on, as the app wrote it before 1.0.20 (the general word copied into every rule of a service).
     static JsonObject Config(bool appsIpv4Only)
     {
-        var config = SlotConfig.Apply((JsonObject)JsonNode.Parse(RealData.Text("template.json"))!, Services); if (!appsIpv4Only) ((JsonObject)config["dns"]!).Remove("strategy"); return config;
+        var config = SlotConfig.Apply((JsonObject)JsonNode.Parse(RealData.Text("template.json"))!, Services); foreach (var r in OfServices(config)) r["strategy"] = config["dns"]!["strategy"]!.DeepClone(); if (!appsIpv4Only) ((JsonObject)config["dns"]!).Remove("strategy"); return config;
     }
+    static IEnumerable<JsonObject> OfServices(JsonObject config) => Rules(config).Where(r => r["server"]?.ToString().StartsWith(DnsRuleStrategy.ServicePrefix) == true);
     static List<JsonObject> Rules(JsonObject config) => config["dns"]!["rules"]!.AsArray().OfType<JsonObject>().ToList();
 
     [RealCoreFact]
@@ -27,6 +28,49 @@ public class DnsRuleStrategyTests
         var expected = (JsonObject)config.DeepClone(); foreach (var r in Rules(expected)) r.Remove("strategy");
         Assert.Equal(new DnsRuleStrategy.Result(own, 0, 0), DnsRuleStrategy.Apply(config));
         Assert.True(JsonNode.DeepEquals(expected, config), "nothing else changes, no condition is added"); Assert.False(DnsRuleStrategy.Apply(config).Changed);
+    }
+
+    const string OwnRule = """{"domain_suffix":["wikipedia.org"],"action":"route","server":"bootstrap-dns","strategy":"ipv4_only"}""";
+    static JsonObject Started(JsonObject template, bool appsIpv4Only)
+    {
+        var run = (JsonObject)template.DeepClone(); var dns = (JsonObject)run["dns"]!; if (!appsIpv4Only) { DnsRuleStrategy.KeepServicesIpv4Only(dns); dns.Remove("strategy"); } DnsRuleStrategy.Apply(run); return run;
+    }
+
+    [RealDataFact]
+    public void A_saved_template_is_converted_and_the_start_makes_the_same_config_of_it()
+    {
+        var stock = (JsonObject)JsonNode.Parse(RealData.Text("template.json"))!; Assert.Null(DnsRuleStrategy.Saved(stock));
+        var old = Config(true); var saved = DnsRuleStrategy.Saved(old)!; Assert.True(JsonNode.DeepEquals(SlotConfig.Apply(stock, Services), saved), "the same file the services write today");
+        foreach (var v4 in new[] { true, false }) Assert.True(JsonNode.DeepEquals(Started(old, v4), Started(saved, v4)), $"IPv4 only: {v4}");
+        Assert.Null(DnsRuleStrategy.Saved(saved)); Assert.Equal(Services.Order(), SlotConfig.EnabledSlots(saved).Order()); Assert.Empty(OfServices(SlotConfig.Apply(saved, Array.Empty<string>())));
+        // a rule of the person: its own word outlives the general one, so it becomes a pair
+        old["dns"]!["rules"]!.AsArray().Insert(0, JsonNode.Parse(OwnRule)); saved = DnsRuleStrategy.Saved(old)!; Assert.DoesNotContain(Rules(saved), r => r.ContainsKey("strategy")); Assert.Equal(Rules(old).Count + 1, Rules(saved).Count);
+        // no exact form: not touched at all
+        old["dns"]!["rules"]!.AsArray().Add(JsonNode.Parse("""{"rule_set":["geoip-ru"],"action":"route","server":"bootstrap-dns"}""")); Assert.Null(DnsRuleStrategy.Saved(old));
+    }
+
+    [RealDataFact]
+    public void The_file_is_converted_once_with_a_copy_and_only_our_leftovers_go()
+    {
+        var root = Directory.CreateTempSubdirectory("kvn-tpl-").FullName; var paths = new Kvn.Services.AppPaths(Path.Combine(root, "app"), Path.Combine(root, "data")); var dir = Path.GetDirectoryName(paths.TemplateFile)!; Directory.CreateDirectory(dir);
+        try
+        {
+            var before = Kvn.Routing.RouteDocument.Dump(Config(true)); File.WriteAllText(paths.TemplateFile, before);
+            string ours = Path.Combine(dir, $".default.json.{Guid.NewGuid():N}.tmp"), fresh = Path.Combine(dir, $".default.json.{Guid.NewGuid():N}.tmp"), foreign = Path.Combine(dir, ".mine.json.old.tmp");
+            foreach (var f in new[] { ours, fresh, foreign }) File.WriteAllText(f, "{"); foreach (var f in new[] { ours, foreign }) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-3));
+            var first = Kvn.Services.SavedTemplate.Renew(paths); Assert.True(first.Converted); Assert.Equal(1, first.Leftovers); Assert.Equal(before, File.ReadAllText(first.Copy));
+            Assert.True(!File.Exists(ours) && File.Exists(fresh) && File.Exists(foreign)); Assert.DoesNotContain(OfServices((JsonObject)JsonNode.Parse(File.ReadAllText(paths.TemplateFile))!), r => r.ContainsKey("strategy"));
+            File.WriteAllText(paths.TemplateFile, before); Assert.False(Kvn.Services.SavedTemplate.Renew(paths).Converted); Assert.Equal(before, File.ReadAllText(paths.TemplateFile));   // what the person writes later is theirs
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [RealCoreFact]
+    public async Task The_real_core_answers_the_same_from_the_converted_template()
+    {
+        var old = Config(true); old["dns"]!["rules"]!.AsArray().Insert(0, JsonNode.Parse(OwnRule)); var saved = DnsRuleStrategy.Saved(old)!; ((JsonObject)old["dns"]!).Remove("strategy");   // the programs may use IPv6: the case where the words differ
+        var (before, _) = await AskAsync(old); var (after, log) = await AskAsync(Started(saved, false));
+        Assert.Equal(before, after); Assert.Equal((true, false), after["www.wikipedia.org"]); Assert.DoesNotContain("deprecated", log); Assert.DoesNotContain("FATAL", log);
     }
 
     [RealCoreFact]

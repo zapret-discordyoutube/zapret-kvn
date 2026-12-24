@@ -26,6 +26,31 @@ public static class DnsRuleStrategy
         return new(dropped, left.Count, 0);
     }
 
+    /// The DNS servers of the services (`Kvn.Slots.SlotConfig`). Their rules follow the general word; when the start takes `ipv4_only` out for the programs, it gives the word back to these rules (`KeepServicesIpv4Only`):
+    /// the server of a service may have no IPv6.
+    public const string ServicePrefix = "zapret-slot-dns-";
+    static bool OfService(JsonObject rule) => rule["server"]?.ToString().StartsWith(ServicePrefix, StringComparison.Ordinal) == true;
+
+    /// Before the general `ipv4_only` goes out of a RUNTIME copy.
+    public static void KeepServicesIpv4Only(JsonObject dns)
+    {
+        foreach (var rule in (dns["rules"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(OfService)) if (!rule.ContainsKey("strategy")) rule["strategy"] = "ipv4_only";
+    }
+
+    /// The SAVED template in the new form (owner 2026-12-25: convert once, keep a copy). The start gives the same answers with the setting «Адреса для приложений» on either value: a rule of a service loses the general word
+    /// (`KeepServicesIpv4Only` gives it back when needed), a rule the person wrote gets the twin, because its own `ipv4_only` must outlive the general one. All or nothing: a mixture of both forms stops the core.
+    /// Null = nothing to convert, or a rule that has no exact form in the new mode; the start goes on handling such a template as before.
+    public static JsonObject? Saved(JsonObject template)
+    {
+        var config = (JsonObject)template.DeepClone(); if (config["dns"] is not JsonObject dns || dns["rules"] is not JsonArray rules) return null;
+        var with = rules.OfType<JsonObject>().Where(r => r.ContainsKey("strategy")).ToList(); if (with.Count == 0) return null; var general = Strategy(dns["strategy"]);
+        foreach (var rule in with) { var own = Strategy(rule["strategy"]); if (own.Length == 0 || own == general && (own != "ipv4_only" || OfService(rule))) rule.Remove("strategy"); }
+        var left = with.Where(r => r.ContainsKey("strategy")).ToList(); if (left.Count == 0) return config;
+        if (left.Any(OfService) || !left.All(CanPair) || rules.Any(NeedsOldMode) || !DomainSetsOnly(config, rules)) return null;
+        foreach (var rule in left) { rules.Insert(rules.IndexOf(rule), Twin(rule)); rule.Remove("strategy"); }
+        return config;
+    }
+
     /// True when the names of `rule` get IPv4 answers only, however it is written: its own strategy, the general one, or the AAAA twin in front of it.
     public static bool AnswersIpv4Only(JsonObject config, JsonObject rule)
     {

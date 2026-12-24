@@ -38,7 +38,7 @@ public static class RuntimePlanner
     static void ApplyAppsFamily(JsonObject runtime, bool appsIpv4Only)
     {
         if (appsIpv4Only) return;
-        if (runtime["dns"] is JsonObject dns && string.Equals(dns["strategy"]?.ToString(), "ipv4_only", StringComparison.OrdinalIgnoreCase)) dns.Remove("strategy");
+        if (runtime["dns"] is JsonObject dns && string.Equals(dns["strategy"]?.ToString(), "ipv4_only", StringComparison.OrdinalIgnoreCase)) { DnsRuleStrategy.KeepServicesIpv4Only(dns); dns.Remove("strategy"); }
     }
 
     static JsonObject NewPlan(string outcome, SingboxDocument doc, string sourcePath, JsonObject runtime, bool hasProxy, bool used, ProxyPortSelection sel, int clash)

@@ -6,7 +6,7 @@ namespace Kvn.Slots;
 /// `zapret-slot-` tag. At rest a slot selector has only the member `proxy` (it follows the main server), so the file is valid on its own; the runtime adds the server pool at launch.
 public static class SlotConfig
 {
-    public const string SelectorPrefix = "zapret-slot-", DnsPrefix = "zapret-slot-dns-", ProxyTag = "proxy", DirectTag = "direct";
+    public const string SelectorPrefix = "zapret-slot-", DnsPrefix = Kvn.Runtime.DnsRuleStrategy.ServicePrefix, ProxyTag = "proxy", DirectTag = "direct";
     /// A service on the main server or straight past the tunnel (2026-12-18): a selector `zapret-app-<id>` whose only member is `proxy` or `direct`, and the service's route rules pointing at it. The runtime leaves
     /// it as it is (it is not a slot), and the member says the mode, so the config alone shows what the page shows.
     public const string AppPrefix = "zapret-app-";
@@ -193,7 +193,7 @@ public static class SlotConfig
             }
             if (!present.Contains(slot))
                 servers.Add(new JsonObject { ["type"] = "fallback", ["tag"] = slot, ["servers"] = Strings(members), ["strategy"] = race?["strategy"]?.DeepClone() ?? "parallel", ["timeout"] = race?["timeout"]?.DeepClone() ?? "6s" });
-            if (!rules.Any(r => r is JsonObject jr && Str(jr["server"]) == slot)) missingRules.AddRange(DnsRules(spec, dns["strategy"]));
+            if (!rules.Any(r => r is JsonObject jr && Str(jr["server"]) == slot)) missingRules.AddRange(DnsRules(spec));
         }
         if (missingRules.Count == 0) return;
         var nodeTags = plain.Select(s => Str(s["tag"])).ToHashSet(); if (race is not null) nodeTags.Add(Str(race["tag"]));
@@ -201,14 +201,13 @@ public static class SlotConfig
         for (int i = 0; i < missingRules.Count; i++) rules.Insert(at + i, missingRules[i]);
     }
 
-    static List<JsonObject> DnsRules(SlotSpec spec, JsonNode? strategy)
+    static List<JsonObject> DnsRules(SlotSpec spec)
     {
         var rules = new List<JsonObject>();
         foreach (var (field, items) in new[] { ("process_name", spec.ProcessNames), ("domain_suffix", spec.DomainSuffixes) })
         {
             if (items.Count == 0) continue;
             var rule = new JsonObject { [field] = Strings(items), ["action"] = "route", ["server"] = DnsTag(spec.Id), ["disable_cache"] = true };   // the slot's server can change: a cached answer of the previous node would bring the mismatch back
-            if (Truthy(strategy)) rule["strategy"] = strategy!.DeepClone();
             rules.Add(rule);
         }
         return rules;

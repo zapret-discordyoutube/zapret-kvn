@@ -9,6 +9,11 @@ namespace Kvn.Tests;
 public class SlotsTests
 {
     static readonly JsonObject Golden = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "slots.golden.json")))!;
+    /// Python copied the general DNS strategy into every rule of a service; since 1.0.20 the rules follow the general word (`DnsRuleStrategy`).
+    static JsonNode WithoutTheCopiedWord(JsonNode config)
+    {
+        var copy = config.DeepClone(); if (copy["dns"]?["rules"] is JsonArray rules) foreach (var r in rules.OfType<JsonObject>()) if (r["server"]?.ToString().StartsWith(SlotConfig.DnsPrefix) == true) r.Remove("strategy"); return copy;
+    }
     static IEnumerable<JsonObject> Items(string key) => ((JsonArray)Golden[key]!).Cast<JsonObject>();
     static string[] Strings(JsonNode? n) => ((JsonArray)n!).Select(x => x!.ToString()).ToArray();
     static ProtocolCore CoreOf(string name) => name switch { "sing-box" => ProtocolCore.SingBox, "xray" => ProtocolCore.Xray, "hysteria" => ProtocolCore.Hysteria, "amnezia" => ProtocolCore.Amnezia, "naive" => ProtocolCore.Naive, _ => throw new ArgumentException(name) };
@@ -51,7 +56,7 @@ public class SlotsTests
                 var input = fromBlob ? (JsonObject)variants[name]!.DeepClone() : current; var before = input.ToJsonString(); var enabled = Strings(step["enabled"]);
                 var got = SlotConfig.Apply(input, enabled, SlotCatalog.Legacy);
                 Assert.True(before == input.ToJsonString(), $"{name}: the input was changed");
-                Assert.True(JsonNode.DeepEquals(blobs[step["result"]!.ToString()], got), $"{name} {string.Join("+", enabled)}: the config differs from Python");
+                Assert.True(JsonNode.DeepEquals(WithoutTheCopiedWord(blobs[step["result"]!.ToString()]!), WithoutTheCopiedWord(got)), $"{name} {string.Join("+", enabled)}: the config differs from Python");
                 Assert.Equal(Strings(step["enabled_after"]).Order(), SlotConfig.EnabledSlots(got, SlotCatalog.Legacy).Order());
                 current = got; steps++; if (before != got.ToJsonString()) changed++;
             }
