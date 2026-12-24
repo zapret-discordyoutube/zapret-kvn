@@ -6,7 +6,14 @@ public sealed class SecretRedactor
 {
     readonly object _lock = new(); readonly List<string> _secrets = new();
     public void Add(string? secret) { if (string.IsNullOrEmpty(secret) || secret.Length < 4) return; lock (_lock) if (!_secrets.Contains(secret)) _secrets.Add(secret); }
-    public string Redact(string line) { string[] s; lock (_lock) s = _secrets.ToArray(); foreach (var x in s) line = line.Replace(x, "***", StringComparison.Ordinal); return line; }
+    public string Redact(string line) { string[] s; lock (_lock) s = _secrets.ToArray(); foreach (var x in s) line = line.Replace(x, "***", StringComparison.Ordinal); return Refused(line); }
+
+    /// A login the PC does not know is in no list, and sing-box writes it whole: «socks5: authentication failed, username=…, password=…» (the owner's PC, 2026-12-25: a phone with a login of yesterday).
+    static string Refused(string line)
+    {
+        const string word = "password="; int at = line.IndexOf("authentication failed", StringComparison.Ordinal); if (at < 0 || (at = line.IndexOf(word, at, StringComparison.Ordinal)) < 0) return line;
+        return string.Concat(line.AsSpan(0, at + word.Length), "***");
+    }
 }
 
 /// Bounded, thread-safe tail of a core's output (already redacted); kept for error reports.
