@@ -108,7 +108,9 @@ public class AppErrorsTests
         async Task<string> Class(Func<Task> work) { try { await work(); return "none"; } catch (Exception e) { return AppErrors.TransportOf(e); } }
         Assert.Equal("dns", await Class(() => http.GetAsync("http://this-name-does-not-exist.invalid/")));
         var closed = new TcpListener(IPAddress.Loopback, 0); closed.Start(); int port = ((IPEndPoint)closed.LocalEndpoint).Port; closed.Stop();
-        Assert.Equal("refused", await Class(() => http.GetAsync($"http://127.0.0.1:{port}/")));
+        // Windows itself knocks three times on a closed port (about 2 s) before it says «refused»: a loaded PC ran out of the 3 s above (gate of 1.0.17), so this check waits longer. It asks for the class, not for the speed
+        using var patient = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(20) }) { Timeout = TimeSpan.FromSeconds(25) };
+        Assert.Equal("refused", await Class(() => patient.GetAsync($"http://127.0.0.1:{port}/")));
         var silent = new TcpListener(IPAddress.Loopback, 0); silent.Start(); try { Assert.Equal("timeout", await Class(() => http.GetAsync($"http://127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}/"))); } finally { silent.Stop(); }
         var plain = new TcpListener(IPAddress.Loopback, 0); plain.Start(); var serve = Task.Run(async () => { using var c = await plain.AcceptTcpClientAsync(); using var s = c.GetStream(); var buf = new byte[4096]; await s.ReadAsync(buf); await s.WriteAsync("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"u8.ToArray()); });
         try { Assert.Equal("tls", await Class(() => http.GetAsync($"https://127.0.0.1:{((IPEndPoint)plain.LocalEndpoint).Port}/"))); } finally { plain.Stop(); }
