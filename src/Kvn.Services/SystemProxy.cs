@@ -24,11 +24,11 @@ public static class ProxyPlan
     public const string Bypass = "localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2*;172.30.*;172.31.*;192.168.*;<local>";
 
     /// Taking the setting: the marker to keep (the user's values are recorded only the first time; a second take while we own it adds the new value) and the values to write.
-    public static (ProxyMarker Marker, ProxyValues Write) Apply(ProxyMarker? marker, ProxyValues current, string ours)
+    public static (ProxyMarker Marker, ProxyValues Write) Apply(ProxyMarker? marker, ProxyValues current, string ours, string bypass = Bypass)
     {
         var next = marker is null ? new ProxyMarker { Previous = current } : new ProxyMarker { Previous = marker.Previous, Ours = new List<string>(marker.Ours) };
         if (!next.Ours.Contains(ours)) next.Ours.Add(ours);
-        return (next, new ProxyValues(1, ours, Bypass));
+        return (next, new ProxyValues(1, ours, bypass));
     }
 
     /// Giving the setting back: the user's values return when the registry still shows a proxy we wrote; when it shows anything else, the user (or another program) changed it while we
@@ -93,11 +93,11 @@ public sealed class SystemProxy(string markerFile)
     }
 
     /// Sets the system proxy to `host:port`, recording the user's values first.
-    public void Enable(string host, int port)
+    public void Enable(string host, int port, string bypass = ProxyPlan.Bypass)
     {
         lock (_gate)
         {
-            var (marker, write) = ProxyPlan.Apply(LoadMarker(), Read(), $"{host}:{port}");
+            var (marker, write) = ProxyPlan.Apply(LoadMarker(), Read(), $"{host}:{port}", bypass);
             SaveMarker(marker); Write(write);
         }
     }

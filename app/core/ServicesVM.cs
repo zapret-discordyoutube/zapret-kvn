@@ -244,7 +244,7 @@ public sealed class ServicesVM : Obs
         }
         try
         {
-            var env = EnvProxyPlan.ForChild("127.0.0.1", _conn.UserHttpPort);
+            var env = EnvProxyPlan.ForChild("127.0.0.1", _conn.UserHttpPort, PrivateNames.NoProxy(PrivateNames.Domains(PrivateNames.ReadWindows())));
             await Task.Run(() => UnelevatedLauncher.Start(path, "", env));
             if (!paths.TryGetValue(row.Id, out var known) || known != path) { var updated = new Dictionary<string, string>(paths) { [row.Id] = path }; SetLaunchPaths(updated); }
             _log("INFO", "slots", $"[slots] {row.Id}: {Path.GetFileName(path)} запущен через туннель (HTTPS_PROXY=http://127.0.0.1:{_conn.UserHttpPort})");
@@ -260,7 +260,7 @@ public sealed class ServicesVM : Obs
         var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"); int port = _conn.UserHttpPort;
         try
         {
-            UnelevatedLauncher.Start(shell, $"-NoExit -NoLogo -Command \"Write-Host 'Zapret KVN: программы из этого окна идут через VPN (HTTPS_PROXY=http://127.0.0.1:{port}). Например: codex, claude, gemini' -ForegroundColor Green\"", EnvProxyPlan.ForChild("127.0.0.1", port), newConsole: true);
+            UnelevatedLauncher.Start(shell, $"-NoExit -NoLogo -Command \"Write-Host 'Zapret KVN: программы из этого окна идут через VPN (HTTPS_PROXY=http://127.0.0.1:{port}). Например: codex, claude, gemini' -ForegroundColor Green\"", EnvProxyPlan.ForChild("127.0.0.1", port, PrivateNames.NoProxy(PrivateNames.Domains(PrivateNames.ReadWindows()))), newConsole: true);
             _log("INFO", "slots", $"[slots] terminal through the tunnel opened (HTTPS_PROXY=http://127.0.0.1:{port})");
         }
         catch (System.ComponentModel.Win32Exception e) { _toast("Терминал не открылся: " + e.Message); }

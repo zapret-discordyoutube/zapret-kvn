@@ -44,6 +44,9 @@ public sealed class HotspotRoute(IHotspotNetworks networks)
         }
     }
 
+    /// Devices go out through the TUN now. It waits for an `Apply` that is under way.
+    public bool Leads { get { lock (_gate) return _leads; } }
+
     /// A TUN is about to end or to start. To end: Windows is told while the adapter still exists, a way out that vanishes leaves a mark behind and the next sharing is refused (`WindowsSharing`). To start: the card must not forward any more,
     /// else the new TUN is silent until the way out has moved (7 s, measured on 2026-12-24). The devices stay on the access point and wait for the next `Apply`.
     public void LetGo() { lock (_gate) { if (!_leads) return; _leads = false; networks.StopSharing(); CloseCard(); } }
@@ -72,7 +75,11 @@ public sealed class WindowsHotspotNetworks : IHotspotNetworks
     public RouteAdapter? Card() => Adapter(Up().Where(n => (int)n.NetworkInterfaceType is 6 or 71).Where(n => NetworkAdapters.Properties(n)?.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)) == true).OrderBy(n => (int)n.NetworkInterfaceType).FirstOrDefault());
     public Guid? Serving() => Adapter(Up().FirstOrDefault(n => NetworkAdapters.Properties(n)?.UnicastAddresses.Any(a => a.Address.Equals(Served)) == true))?.Id;
     public IReadOnlyList<SharedConnection> Shared() => WindowsSharing.Read();
-    public void Share(Guid way, Guid served) => WindowsSharing.Share(way, served);
+    public void Share(Guid way, Guid served)
+    {
+        WindowsSharing.Share(way, served);
+        if (Up().FirstOrDefault(n => Guid.Parse(n.Id) == way) is { } adapter && NetworkAdapters.IPv4Index(adapter) is { } index) AdapterForwarding.Switch(index, false, true);   // `TailscaleWay` may have switched it off at the TUN
+    }
     public void StopSharing() => WindowsSharing.Off();
     public bool Forwards(int index) => AdapterForwarding.Read(index, false) == true || AdapterForwarding.Read(index, true) == true;
     public bool StopForwarding(int index) => AdapterForwarding.Switch(index, false, false) | AdapterForwarding.Switch(index, true, false);

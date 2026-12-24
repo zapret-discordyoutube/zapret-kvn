@@ -117,9 +117,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 
     void TakeProxy(int port)
     {
-        _proxy.Enable("127.0.0.1", port);
+        var names = PrivateNames.Domains(PrivateNames.ReadWindows());
+        _proxy.Enable("127.0.0.1", port, PrivateNames.ProxyBypass(names));
+        if (names.Count > 0) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Мимо прокси оставлены имена частной сети (Tailscale или рабочая сеть), доменов: {names.Count}"));
         if (!ProxyEnvEnabled) return;
-        try { _env.Enable("127.0.0.1", port); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Переменные прокси для программ: HTTPS_PROXY=http://127.0.0.1:{port} (localhost и локальные сети мимо)")); }
+        try { _env.Enable("127.0.0.1", port, PrivateNames.NoProxy(names)); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Переменные прокси для программ: HTTPS_PROXY=http://127.0.0.1:{port} (localhost и локальные сети мимо)")); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Переменные прокси не записаны: " + e.Message)); }
     }
 
@@ -449,6 +451,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 else _hop = null;
                 session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
                 try { OwnFetchRoute.Apply(plan, SubscriptionHosts?.Invoke() ?? Array.Empty<string>()); } catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }   // never stops a connect
+                if (mode == TunnelMode.Tun) TailscaleBeside.Apply((JsonObject)plan["singbox_config"]!);
                 if (RouteGuard.DropRulesWithoutOutbound((JsonObject)plan["singbox_config"]!) is { Count: > 0 } brokenRules)
                 {   // the core would refuse to start at all; the rest of the person's routing still works
                     foreach (var line in brokenRules) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Маршрутизация: пропущено " + line));
@@ -472,7 +475,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     History?.StartSession(server.Name, mode == TunnelMode.Tun ? "singbox" : "singbox-proxy");
                     var collector = new ProcessTrafficCollector(); if (!Bisect.Contains('P')) _processes = Task.Run(() => ProcessTrafficMonitor.RunAsync(clash, collector, snaps => { History?.UpdateSession(snaps); ProcessStats?.Invoke(snaps); }, () => History?.SavePeriodic(), token, (root, seconds) => ObserveClusters(root, seconds, token)));   // detached from the caller's context: a UI thread that is busy (or closing) must never be needed to stop it
                 }
-                Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server);
+                Stage(1.0, "Подключено"); Set(LinkState.On); Dns.RefreshInBackground(server.Server); if (mode == TunnelMode.Tun) (_tailscale ??= new(() => State == LinkState.On && Mode == TunnelMode.Tun ? TunInterface : null, () => TunIsShared?.Invoke() == true, m => Log?.Invoke(new SessionEvent(DateTime.Now, "log", m)))).Watch();
                 if (Zapret is { BypassRuleActive: true } bypassed) { var verifyToken = _connectCts!.Token; var verified = session; _ = Task.Run(() => VerifyBypassAsync(bypassed, verified, server, verifyToken)); }
                 else if (Zapret is { } tryZapret && tryZapret.CanTryBypass(node)) { var verifyToken = _connectCts!.Token; var verified = session; var tried = node; _ = Task.Run(() => VerifyWithoutBypassAsync(tryZapret, verified, server, tried, verifyToken)); }
                 { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
@@ -598,6 +601,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 
     /// Whoever shares this PC's network (`HotspotRoute`) lets go of it here: before a TUN ends, while the adapter still exists, and before one starts. At most 8 s.
     public Func<Task>? BeforeTunChanges { get; set; }
+    /// The devices of our access point go out through the TUN now (`TailscaleWay` leaves the adapter as it is then).
+    public Func<bool>? TunIsShared { get; set; }
+    Sharing.TailscaleWay? _tailscale;
     async Task LetGoOfTunAsync() { if (BeforeTunChanges is not { } before) return; try { await before().WaitAsync(TimeSpan.FromSeconds(8)); } catch (Exception e) when (e is not OutOfMemoryException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Общий доступ Windows не отпущен: " + e.Message)); } }
 
     /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.

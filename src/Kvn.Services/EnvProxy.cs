@@ -20,11 +20,11 @@ public static class EnvProxyPlan
     public const string NoProxy = "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,.local";
     public static string Url(string host, int port) => $"http://{host}:{port}";
 
-    public static (EnvProxyMarker Marker, Dictionary<string, string?> Write) Apply(EnvProxyMarker? marker, IReadOnlyDictionary<string, string?> current, string url)
+    public static (EnvProxyMarker Marker, Dictionary<string, string?> Write) Apply(EnvProxyMarker? marker, IReadOnlyDictionary<string, string?> current, string url, string noProxy = NoProxy)
     {
         var next = marker is null ? new EnvProxyMarker { Previous = Names.ToDictionary(n => n, n => current.GetValueOrDefault(n)) } : new EnvProxyMarker { Previous = new(marker.Previous), Ours = new(marker.Ours) };
         if (!next.Ours.Contains(url)) next.Ours.Add(url);
-        return (next, new Dictionary<string, string?> { ["HTTP_PROXY"] = url, ["HTTPS_PROXY"] = url, ["ALL_PROXY"] = url, ["NO_PROXY"] = NoProxy });
+        return (next, new Dictionary<string, string?> { ["HTTP_PROXY"] = url, ["HTTPS_PROXY"] = url, ["ALL_PROXY"] = url, ["NO_PROXY"] = noProxy });
     }
 
     /// The user's values come back when `HTTPS_PROXY` still holds an address we wrote; anything else means the user (or another program) set it while we owned it, and theirs stays.
@@ -36,7 +36,7 @@ public static class EnvProxyPlan
     }
 
     /// The variables a program started through the tunnel gets (the launch button of the page «Сервисы»), whatever the user's own variables say.
-    public static Dictionary<string, string> ForChild(string host, int port) { var url = Url(host, port); return new() { ["HTTP_PROXY"] = url, ["HTTPS_PROXY"] = url, ["ALL_PROXY"] = url, ["NO_PROXY"] = NoProxy }; }
+    public static Dictionary<string, string> ForChild(string host, int port, string noProxy = NoProxy) { var url = Url(host, port); return new() { ["HTTP_PROXY"] = url, ["HTTPS_PROXY"] = url, ["ALL_PROXY"] = url, ["NO_PROXY"] = noProxy }; }
 }
 
 /// The registry side of `EnvProxyPlan`: the user's environment (`HKCU\Environment`). The marker is on disk before the registry changes, so a crash or a kill never loses the user's own values; every path
@@ -76,9 +76,9 @@ public sealed class EnvProxy(string markerFile)
         File.Move(tmp, markerFile, true);
     }
 
-    public void Enable(string host, int port)
+    public void Enable(string host, int port, string noProxy = EnvProxyPlan.NoProxy)
     {
-        lock (_gate) { var (marker, write) = EnvProxyPlan.Apply(LoadMarker(), Read(), EnvProxyPlan.Url(host, port)); SaveMarker(marker); Write(write); }
+        lock (_gate) { var (marker, write) = EnvProxyPlan.Apply(LoadMarker(), Read(), EnvProxyPlan.Url(host, port), noProxy); SaveMarker(marker); Write(write); }
     }
 
     public ProxyReleaseOutcome Restore()

@@ -54,7 +54,7 @@ public class HotspotRouteTests
     public void Off_leaves_nothing_behind()
     {
         // found on 2026-12-24: the forwarding of the card stayed on after the sharing, and the next TUN of the PC was silent
-        var pc = new Pc(); var route = new HotspotRoute(pc); route.Apply(Spot.Id, null); Assert.NotEmpty(pc.Forwarding); route.Release(); Assert.Null(pc.Way); Assert.Empty(pc.Forwarding);
+        var pc = new Pc(); var route = new HotspotRoute(pc); Assert.False(route.Leads); route.Apply(Spot.Id, null); Assert.True(route.Leads); Assert.NotEmpty(pc.Forwarding); route.Release(); Assert.False(route.Leads); Assert.Null(pc.Way); Assert.Empty(pc.Forwarding);
         // a PC that forwarded before (somebody's router) goes on doing so
         pc.Forwarding.Add(Card.Index); route.Apply(Spot.Id, null); route.Release(); Assert.NotEmpty(pc.Forwarding);
         // the program was killed while sharing: the next start cleans up
