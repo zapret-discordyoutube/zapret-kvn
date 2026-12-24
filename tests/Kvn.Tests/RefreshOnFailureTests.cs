@@ -27,7 +27,7 @@ public class RefreshOnFailureTests
         string failure = ""; try { await sup.ConnectAsync(deadServer, TunnelMode.Proxy, ct: cts.Token); } catch (Exception e) { failure = e.GetType().Name + ": " + e.Message; }   // the next lines may or may not answer from this machine: the facts under test are the refresh and the removal
         // in proxy mode the dead line comes up first and the dead-line detector leaves it within seconds (that switch refreshes too): wait for the refresh, as the silent-line test waits for its switch
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (clock.Elapsed < TimeSpan.FromSeconds(60) && !(srv.Hits > hitsBefore && !lib.State.Servers.Any(s => s.Link == dead))) await Task.Delay(300, cts.Token);
+        while (clock.Elapsed < TimeSpan.FromSeconds(60) && !(srv.Hits > hitsBefore && !lib.State.Servers.Any(s => s.Link == dead) && svc.Current?.Id != deadServer.Id)) await Task.Delay(300, cts.Token);   // the switch comes AFTER the refresh: a look in between still saw the dead line (gate of 1.0.13)
         string[] lines; lock (log) lines = log.ToArray();
         Assert.True(srv.Hits > hitsBefore, $"the subscription was not fetched again after the failure ({failure}): " + string.Join(" | ", lines));
         Assert.Contains(lines, l => l.Contains("[refresh-on-failure]"));

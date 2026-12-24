@@ -96,7 +96,9 @@ public class UpdaterTests : IDisposable
         Assert.Equal(Wanted(plan).Count, staged.Ops.Count(o => o.Op != "remove")); Assert.Equal(manifest.Files.Count, staged.Files.Count);
         foreach (var op in staged.Ops.Where(o => o.Op == "remove")) Assert.DoesNotContain(manifest.Files, f => f.Path.Equals(op.Path, StringComparison.OrdinalIgnoreCase));   // removed: really gone from the new list
         Assert.True(server.BytesSent <= plan.FetchBytes + server.Ranges.Count * (long)PackFetcher.MaxGap, $"sent {server.BytesSent}, the plan said {plan.FetchBytes}");   // only the changed files travel (plus small gaps inside a range)
-        Assert.True(server.BytesSent < manifest.Pack.Size / 2 || plan.UseInstaller, "the whole pack travelled");
+        // What the old build has already does not travel. A share of the pack is no measure: a release with new cores (1.0.12, 2026-12-23) changes more than half of the bytes and is still right.
+        long kept = plan.Keep.Where(k => !plan.Fetch.Any(f => f.Sha256 == k.Sha256)).GroupBy(k => k.Sha256).Sum(g => g.First().ZSize); Assert.True(kept > 0, "two releases share no file at all");
+        Assert.True(server.BytesSent <= manifest.Pack.Size - kept + server.Ranges.Count * (long)PackFetcher.MaxGap, $"sent {server.BytesSent} of {manifest.Pack.Size}, though {kept} were on the disk already");
     }
 
     /// A message loop like the window's: its context posts to one thread, the way `DispatcherQueueSynchronizationContext` does.

@@ -48,8 +48,8 @@ public class StartProbesTests
     [Fact]
     public async Task A_server_that_took_a_stream_gets_the_longer_wait_and_one_silent_over_IPv6_is_left_for_IPv4()
     {
-        // The first request ends at 4 s accepted but unanswered with a wait of 5 s: the wait grows and a later request answers.
-        int n = 0; var slow = await Run(async (_, stop) => { int k = Interlocked.Increment(ref n); await Task.Delay(Ms(4000), stop); return k < 5 ? new("no answer in 4 s", true, 900) : new(null, true, 900); }, 5000, accepted: (_, _) => Ms(25000));
+        // The first request ends at 4 s accepted but unanswered with a wait of 5 s: the wait grows and a later request answers (without it the end would be Silent after the first four).
+        int n = 0; var slow = await Run(async (_, stop) => { int k = Interlocked.Increment(ref n); await Task.Delay(Ms(4000), stop); return k < 5 ? new("no answer in 4 s", true, 900) : new(null, true, 900); }, 5000, accepted: (_, _) => Ms(250000));   // far more than it needs: the gate of 1.0.13 ran on a loaded PC, where the fifth request had not begun after 6 s
         Assert.Equal(StartProbes.End.Answered, slow.End);
         var silent = await Run(async (_, stop) => { await Task.Delay(Ms(4000), stop); return new("no answer in 4 s", false, -1); }, 25000, family: Ms(5000));
         Assert.Equal(StartProbes.End.OtherFamily, silent.End);
