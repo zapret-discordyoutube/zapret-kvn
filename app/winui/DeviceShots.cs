@@ -7,7 +7,7 @@ namespace Spike;
 /// The «Устройства» page in a picture run: a second `LinkHub` in this process plays the phone, paired over the real channel on the loopback address; the servers it shows are those of the picture data.
 static class DeviceShots
 {
-    sealed class SampleHotspot(IHotspot? real) : IHotspot { public IHotspot? Real => real; bool _on; public Task<HotspotState> ReadAsync() => Task.FromResult(new HotspotState(true, "", _on, "Zapret-Home", "sample-12345", Array.Empty<string>())); public Task<string> SwitchAsync(bool on) { _on = on; return Task.FromResult(""); } }
+    sealed class SampleHotspot(IHotspot? real) : IHotspot { public IHotspot? Real => real; bool _on; public Task<HotspotState> ReadAsync() => Task.FromResult(new HotspotState(true, "", _on, "Zapret-Home", "sample-12345", Array.Empty<string>())); public async Task<string> SwitchAsync(bool on) { await Task.Delay(1500); _on = on; return ""; } }
 
     public static async Task Take(MainVM vm, Action<string> open, Func<string, Task> save, Func<Task> toEnd)
     {
@@ -22,12 +22,12 @@ static class DeviceShots
             JsonNode? answer = method == "servers.list" ? new JsonObject { ["subs"] = new JsonArray(), ["servers"] = new JsonArray(rows.Select(s => (JsonNode?)new JsonObject { ["id"] = s.StoredId, ["name"] = s.Name, ["country"] = s.Country, ["proto"] = s.Proto, ["ping"] = s.Ping, ["fav"] = s.Favorite }).ToArray()) } : State();
             return Task.FromResult(answer);
         }, () => new[] { IPAddress.Loopback }, _ => { }, "android"));
-        phone.Start(IPAddress.Loopback, 0, 0); LinkPairingSession? asked = null; phone.PairingStarted += s => asked = s; open("share"); await Task.Delay(900);   // the digits stand over every page, not only over «Устройства»
+        phone.Start(IPAddress.Loopback, 0, 0); LinkPairingSession? asked = null; phone.PairingStarted += s => asked = s; open("servers"); await Task.Delay(900);   // the digits stand over every page, not only over «Устройства»
         await phone.PairAsync(new LinkFound(vm.DeviceHub!.Id, "PC", "windows", IPAddress.Loopback, vm.DeviceHub.Port)); for (int i = 0; i < 50 && !vm.Devices.Comparing; i++) await Task.Delay(100); await Task.Delay(500); await save("devices-digits");
         vm.Devices.ConfirmCmd.Execute(null); await Task.Delay(300); await save("devices-digits-confirmed"); asked?.Confirm(); open("devices"); for (int i = 0; i < 50 && !vm.Devices.HasRemote; i++) await Task.Delay(100); await Task.Delay(1200); phone.Tell("live", new JsonObject { ["down"] = 42.5, ["up"] = 3.1 }, live: true); await Task.Delay(500); vm.ClearToastsForRender(); await Task.Delay(400); await save("devices-control");
         var tun = vm.Cfg.Tun;
-        foreach (var inTun in new[] { true, false }) { vm.Cfg.Tun = inTun; vm.Devices.HotspotCmd.Execute(null); await Task.Delay(1200); vm.ClearToastsForRender(); await Task.Delay(400); await save(inTun ? "devices-hotspot-tun" : "devices-hotspot"); if (inTun) { vm.Devices.HotspotCmd.Execute(null); await Task.Delay(600); } }
-        vm.Cfg.Tun = tun; await toEnd(); await save("devices-bottom");
+        vm.Share.Kind = "wifi"; foreach (var inTun in new[] { true, false }) { vm.Cfg.Tun = inTun; await Task.Delay(700); vm.ClearToastsForRender(); await toEnd(); await save(inTun ? "devices-wifi-off" : "devices-wifi-proxy"); }
+        vm.Cfg.Tun = true; vm.Share.HotspotCmd.Execute(null); await Task.Delay(500); vm.ClearToastsForRender(); await toEnd(); await save("devices-wifi-busy"); await Task.Delay(2500); await toEnd(); await save("devices-wifi-on"); vm.Share.HotspotCmd.Execute(null); await Task.Delay(2500); vm.Cfg.Tun = tun; vm.Share.Kind = "phone";
         foreach (var row in vm.Devices.Peers.ToList()) row.Forget.Execute(null); vm.Share.Hotspot = real; await vm.Share.ReadHotspotAsync(); vm.ClearToastsForRender();
     }
 }

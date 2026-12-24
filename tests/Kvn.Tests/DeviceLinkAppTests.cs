@@ -33,8 +33,11 @@ public class DeviceLinkAppTests
             Assert.All(home.All, s => Assert.DoesNotContain("\"" + s.Address + "\"", raw)); Assert.DoesNotContain("://", raw);
 
             var other = remote.Devices.Servers.First(s => !s.Current); other.Use.Execute(null); await Until(() => home.CurrentServer?.StoredId == other.Id, "сервер сменился"); await Until(() => remote.Devices.Servers.Any(s => s.Current && s.Id == other.Id), "новость о смене");
+            // the same pairing gives the internet: a login of its own, the same one when asked again; forgetting the device takes it back
+            var login = (JsonObject)(await remote.DeviceHub.AskAsync(home.DeviceHub.Id, "share.login"))!; var mine = Assert.Single(home.Cfg.SharedPhones); Assert.Equal((mine.User, mine.Password, remote.DeviceHub.Id), (login.Text("user"), login.Text("password"), mine.Peer)); Assert.True(home.Share.On);
+            await remote.DeviceHub.AskAsync(home.DeviceHub.Id, "share.login"); Assert.Single(home.Cfg.SharedPhones); Assert.False(home.HasPhones);
             home.Devices.Allow = false; await Until(() => remote.Devices.RemoteDenied, "запрет виден"); var refused = await Assert.ThrowsAsync<LinkRefusedException>(() => remote.DeviceHub.AskAsync(home.DeviceHub.Id, "vpn.on")); Assert.Equal("denied", refused.Code);
-            home.Devices.Peers.Single().Forget.Execute(null); Assert.True(home.Devices.NoPeers); await Until(() => remote.Devices.Peers.All(p => !p.Online), "связь закрыта");
+            home.Devices.Peers.Single().Forget.Execute(null); Assert.True(home.Devices.NoPeers); Assert.Empty(home.Cfg.SharedPhones); await Until(() => remote.Devices.Peers.All(p => !p.Online), "связь закрыта");
         }
         finally { home.Shutdown(); remote.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); foreach (var d in new[] { homeData, remoteData }) try { Directory.Delete(d, true); } catch (IOException) { } }
     }

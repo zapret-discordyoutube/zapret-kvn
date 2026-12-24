@@ -194,7 +194,7 @@ public sealed partial class MainWindow : Window
     public static readonly List<(string Key, bool First, double BuildMs, double TotalMs)> PageTimings = new();
     void Go(string key, string? tab = null)
     {
-        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard"); _vm.Devices.SetActive(key == "devices"); _vm.Share.SetActive(key == "share");
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard"); _vm.Devices.SetActive(key == "devices"); _vm.Share.SetActive(key == "devices");
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool first = !_pages.ContainsKey(key); double buildMs = 0;
         if (!_pages.TryGetValue(key, out var p))
@@ -740,16 +740,17 @@ public sealed partial class MainWindow : Window
         Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
         await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-off.png"));
         _vm.Cfg.ProxyAuthEnabled = true; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-on.png")); bool sysBefore = _vm.Cfg.SystemProxy; _vm.Cfg.SystemProxy = false; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-active.png")); _vm.Cfg.SystemProxy = sysBefore; _vm.Cfg.ProxyAuthEnabled = false; _vm.Cfg.ProxyAuthPassword = "";
-        // Phones through this PC (owner 2026-12-17): the empty card, the QR code of a new phone, the list of two phones; everything is undone after (a picture run never saves settings).
-        { bool lanBefore = _vm.Cfg.LanProxy; var shareBefore = _vm.Cfg.ShareVpn; var phonesBefore = _vm.Cfg.SharedPhones; var kindBefore = _vm.Cfg.ShareKind;
-          _vm.ClearToastsForRender(); await ShowTextOnPage("Раздать VPN другим устройствам"); await Save(Path.Combine(dir, $"{theme}-settings-share.png"));
-          _vm.Share.Kind = "phone"; Open("share"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-share-phone-empty.png"));
-          _vm.AddPhoneCmd.Execute(null); await Task.Delay(1200); _vm.ClearToastsForRender(); await Task.Delay(400); await Save(Path.Combine(dir, $"{theme}-share-phone-qr.png"));
-          _vm.HidePhoneQrCmd.Execute(null); _vm.AddPhoneCmd.Execute(null); await Task.Delay(300); _vm.HidePhoneQrCmd.Execute(null); _vm.ClearToastsForRender(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-phone-list.png"));
-          foreach (var kind in new[] { "iphone", "computer", "tv" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-{kind}.png")); }
-          _vm.Share.Open = true; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-share-tv-open.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-share-bottom.png"));
-          _vm.Cfg.SharedPhones = phonesBefore; _vm.Cfg.LanProxy = lanBefore; _vm.Cfg.ShareVpn = shareBefore; _vm.Share.Kind = kindBefore;
-          await DeviceShots.Take(_vm, Open, name => Save(Path.Combine(dir, $"{theme}-{name}.png")), ScrollPageToEnd); Open("settings/general"); await Task.Delay(900); }
+        // The page «Устройства»: every way to connect a device without the program, then the paired phone (DeviceShots); everything is undone after (a picture run never saves settings).
+        { bool lanBefore = _vm.Cfg.LanProxy; var shareBefore = _vm.Cfg.ShareVpn; var phonesBefore = _vm.Cfg.SharedPhones; var kindBefore = _vm.Cfg.ShareKind; bool moreBefore = _vm.Devices.MoreShown;
+          _vm.ClearToastsForRender(); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-devices.png"));
+          _vm.Cfg.ShareVpn = false; _vm.Share.Kind = "tv"; Open("devices"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Task.Delay(400);
+          foreach (var kind in new[] { "tv", "iphone" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-{kind}-off.png")); }
+          _vm.Share.On = true; foreach (var kind in new[] { "iphone", "computer" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-{kind}.png")); }
+          _vm.Share.Open = true; _vm.Share.Kind = "tv"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-tv.png"));
+          _vm.Cfg.SharedPhones = new List<Kvn.Services.Sharing.SharedPhone> { Kvn.Services.Sharing.PhoneShare.NewLogin("Телефон 1", DateTimeOffset.UtcNow) }; _vm.RefreshPhones(); if (!_vm.Devices.MoreShown) _vm.Devices.MoreCmd.Execute(null);
+          await Task.Delay(500); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-devices-more.png")); if (_vm.Devices.MoreShown != moreBefore) _vm.Devices.MoreCmd.Execute(null);
+          _vm.Cfg.SharedPhones = phonesBefore; _vm.RefreshPhones(); _vm.Cfg.LanProxy = lanBefore; _vm.Cfg.ShareVpn = shareBefore; _vm.Share.Kind = "phone";
+          await DeviceShots.Take(_vm, Open, name => Save(Path.Combine(dir, $"{theme}-{name}.png")), ScrollPageToEnd); _vm.Share.Kind = kindBefore; Open("settings/general"); await Task.Delay(900); }
         await ShowTextOnPage("Сколько молчать мёртвому серверу"); await Save(Path.Combine(dir, $"{theme}-settings-automation.png")); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-settings-automation-2.png"));
         /* dependent rows: with the master switch OFF the rules that need it disappear, with only «Менять мёртвый сервер» OFF the dead-server rules disappear (owner 2026-12-01) */
         _vm.Cfg.AutoReconnect = false; await Task.Delay(700); Open("settings/general"); await Task.Delay(900); await ShowTextOnPage("Переподключаться самому"); await Save(Path.Combine(dir, $"{theme}-settings-reconnect-off.png"));

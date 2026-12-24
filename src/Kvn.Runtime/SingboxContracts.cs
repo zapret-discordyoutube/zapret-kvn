@@ -167,7 +167,7 @@ public static class SingboxContracts
     }
 
     /// The contract layer for proxy mode (`plan_singbox_proxy_runtime`'s first half). The old app always listened on all addresses here and left the closing to the firewall; now that the ports with a password open the firewall for the core as a
-    /// whole («Раздать VPN»), the ones without it listen on loopback until the person opens them (`shareLan`), as in TUN mode.
+    /// whole (sharing on the page «Устройства»), the ones without it listen on loopback until the person opens them (`shareLan`), as in TUN mode.
     public static (JsonObject runtime, ProxyPortSelection selection, int clashApiPort) ApplyForProxy(SingboxDocument doc, IPlanEnvironment env, bool shareLan = false)
     {
         var rt = (JsonObject)doc.Payload.DeepClone(); StripProxyInbounds(rt); StripTunInbounds(rt); UnbindProxyMode(rt);

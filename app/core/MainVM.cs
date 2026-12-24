@@ -1179,7 +1179,7 @@ public sealed partial class MainVM : Obs
         if (s == LinkState.On && CurrentServer is { } working) PutLineResult(new LineResult(working.Name, DateTime.Now.ToString("HH:mm"), "работает", "подключено", DateTime.Now));
         Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
-        if (s == LinkState.On) OnPhonesConnected(); Raise(nameof(PhonesHint));
+        if (s == LinkState.On) OnPhonesConnected();
         if (s != LinkState.On) { ClearFlows(); SetSilent(false); }
         Raise(nameof(TrayTitle), nameof(TraySub));
         if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);

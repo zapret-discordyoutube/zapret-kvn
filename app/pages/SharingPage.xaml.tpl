@@ -1,7 +1,7 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Grid Margin="36,12,36,20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <PageHeader Title="Кто подключается" Sub="Кто обращался к этому компьютеру за файлами обновления и к кому ходили мы"><Button Content="Очистить" Command="{Binding Sharing.ClearCmd}" Padding="14,6"/></PageHeader>
+    <PageHeader Title="Раздача обновлений" Sub="Кто обращался к этому компьютеру за файлами обновления и к кому ходили мы"><Button Content="Очистить" Command="{Binding Sharing.ClearCmd}" Padding="14,6"/></PageHeader>
     <Border Grid.Row="1" Style="{StaticResource Card}" Padding="20,14" Margin="0,0,0,12">
       <StackPanel>
         <TextBlock Text="{Binding Sharing.Line1}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>

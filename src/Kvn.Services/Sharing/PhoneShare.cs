@@ -2,7 +2,8 @@ using System.Security.Cryptography;
 namespace Kvn.Services.Sharing;
 
 /// A phone that uses this PC's VPN (owner 2026-12-17): its own SOCKS5 login on the PC, made when it was paired.
-public sealed record SharedPhone(string Name, string User, string Password, long AddedAt);
+/// `Peer`: the id of the paired device it belongs to, empty for a phone added by the old code.
+public sealed record SharedPhone(string Name, string User, string Password, long AddedAt, string Peer = "");
 
 /// The rules of sharing the PC's VPN with the phones of the home (owner 2026-12-17, conditions from vpnbot the same day). Pure: the settings keep the state, the planner and the UI ask here.
 /// - Every phone pairs once (a QR code with a `socks5://` link) and gets its own login, so one phone can be removed without the others noticing, and the PC knows how many phones use it.
@@ -33,13 +34,6 @@ public static class PhoneShare
         var logins = paired.Select(p => (p.User, p.Password)).ToList();
         if (spare is not null && CanPair(paired.Count, tariffDevices)) logins.Add((spare.User, spare.Password));
         return logins;
-    }
-
-    /// The default name of the next phone: «Телефон N» with the lowest N not taken.
-    public static string NextName(IEnumerable<SharedPhone> paired)
-    {
-        var taken = paired.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        for (int n = 1; ; n++) if (!taken.Contains($"Телефон {n}")) return $"Телефон {n}";
     }
 
     /// The link a phone scans: `socks5://login:password@address:port#name`. The login and password need no escaping (see `NewLogin`); the name is escaped.

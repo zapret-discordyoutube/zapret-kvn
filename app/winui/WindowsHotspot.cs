@@ -78,20 +78,34 @@ sealed class WindowsHotspot : IHotspot
         foreach (var r in await Radio.GetRadiosAsync()) if (r.Kind == RadioKind.WiFi && r.State != RadioState.On)
         {
             if (await Radio.RequestAccessAsync() != RadioAccessStatus.Allowed || await r.SetStateAsync(RadioState.On) != RadioAccessStatus.Allowed) return "Wi-Fi на этом компьютере выключен. Включите его в параметрах Windows и попробуйте ещё раз";
-            _radio = r; _said?.Invoke("Wi-Fi на компьютере был выключен, включён на время раздачи"); await Task.Delay(1500).ConfigureAwait(false);
+            _radio = r; _said?.Invoke("Wi-Fi на компьютере был выключен, включён на время раздачи");
         }
-        var before = Up(); var listener = new WiFiDirectConnectionListener(); listener.ConnectionRequested += OnConnectionRequested; var publisher = new WiFiDirectAdvertisementPublisher(); var ended = new TaskCompletionSource<WiFiDirectError>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_gate) { _listener = listener; _publisher = publisher; }
+        var before = Up(); WiFiDirectError? ended = null;
+        // a radio that has just been turned on may not be ready yet: the network ends at once and is asked for again (until 2026-12-24 every such start waited 1.5 s first)
+        for (int attempt = 0; attempt < (_radio is null ? 1 : 8); attempt++)
+        {
+            if (attempt > 0) await Task.Delay(400).ConfigureAwait(false);
+            if (await RaiseAsync(network, before).ConfigureAwait(false) is not { } end) { if (Served is not null) return ""; break; }
+            ended = end;
+        }
+        return ended == WiFiDirectError.RadioNotAvailable ? "Wi-Fi на этом компьютере выключен. Включите его в параметрах Windows и попробуйте ещё раз" : "Windows не смогла включить точку доступа" + (ended is { } e && e != WiFiDirectError.Success ? $" ({e})" : "");
+    }
+
+    /// One try: null = the network is up (`Served`) or did not come in 15 s, otherwise what Windows ended it with.
+    async Task<WiFiDirectError?> RaiseAsync((string Name, string Password) network, HashSet<string> before)
+    {
+        var listener = new WiFiDirectConnectionListener(); listener.ConnectionRequested += OnConnectionRequested; var publisher = new WiFiDirectAdvertisementPublisher(); var ended = new TaskCompletionSource<WiFiDirectError>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate) { if (_listener is { } old) old.ConnectionRequested -= OnConnectionRequested; _listener = listener; _publisher = publisher; }
         publisher.StatusChanged += (p, a) => { if (a.Status is WiFiDirectAdvertisementPublisherStatus.Aborted or WiFiDirectAdvertisementPublisherStatus.Stopped) { if (Served is not null) _said?.Invoke($"Windows закончила раздачу ({a.Status}, {a.Error})"); ended.TrySetResult(a.Error); OnEnded(p); } };
         var ad = publisher.Advertisement; ad.IsAutonomousGroupOwnerEnabled = true; ad.LegacySettings.IsEnabled = true; ad.LegacySettings.Ssid = network.Name; ad.LegacySettings.Passphrase = new Windows.Security.Credentials.PasswordCredential { Password = network.Password };
         publisher.Start();
-        for (int k = 0; k < 75 && !ended.Task.IsCompleted; k++)
+        for (int k = 0; k < 150 && !ended.Task.IsCompleted; k++)
         {
-            await Task.Delay(200).ConfigureAwait(false);
+            await Task.Delay(100).ConfigureAwait(false);
             var adapter = Kvn.Cores.NetworkAdapters.All().FirstOrDefault(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && !before.Contains(n.Id) && n.Description.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase));
-            if (adapter is not null) { lock (_gate) _served = Guid.Parse(adapter.Id); return ""; }
+            if (adapter is not null) { lock (_gate) _served = Guid.Parse(adapter.Id); return null; }
         }
-        return ended.Task.IsCompleted && ended.Task.Result == WiFiDirectError.RadioNotAvailable ? "Wi-Fi на этом компьютере выключен. Включите его в параметрах Windows и попробуйте ещё раз" : "Windows не смогла включить точку доступа" + (ended.Task.IsCompleted && ended.Task.Result != WiFiDirectError.Success ? $" ({ended.Task.Result})" : "");
+        return ended.Task.IsCompleted ? ended.Task.Result : null;
     }
 
     async Task StopAsync()

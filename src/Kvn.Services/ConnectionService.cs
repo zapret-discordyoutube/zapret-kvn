@@ -91,7 +91,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public string ActiveDevicePassword { get; private set; } = "";
     /// The running core has its ports without a password open to the home network.
     public bool ActiveShareLan { get; private set; }
-    /// The devices of the network that use this PC's VPN right now and did lately (the «Раздать VPN» page).
+    /// The devices of the network that use this PC's VPN right now and did lately (the page «Устройства»).
     public Sharing.LanDevices LanDevices { get; } = new();
     /// The phones' port of the running connection (0 = no phones inbound) and the logins the running core accepts: a phone paired with a login outside them works from the next connection.
     public int PhonesPort => _plan?["phones_port"] is JsonValue v && v.TryGetValue<int>(out var port) ? port : 0;

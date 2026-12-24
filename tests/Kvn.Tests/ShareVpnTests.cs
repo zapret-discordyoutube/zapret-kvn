@@ -90,11 +90,11 @@ public class ShareVpnTests
     {
         var ready = new ShareFacts(Connected: true, Tun: true, HotspotPossible: true, HotspotOn: false, OpenPorts: false);
         foreach (var kind in ShareKinds.All) { Assert.InRange(ShareGuide.Steps(kind, ready).Count, 4, 5); Assert.Equal("", ShareGuide.Obstacle(kind, ready, hasAddress: true)); }
-        Assert.Contains("Включить точку доступа", ShareGuide.Steps(ShareKinds.Tv, ready)[0]); Assert.Contains("Включить доступ без пароля", ShareGuide.Steps(ShareKinds.Tv, ready with { HotspotPossible = false })[1]);
-        Assert.Contains("VPN на этом компьютере выключен", ShareGuide.Obstacle(ShareKinds.IPhone, ready with { Connected = false }, true)); Assert.Contains("режиме TUN", ShareGuide.Obstacle(ShareKinds.Tv, ready with { Tun = false }, true)); Assert.Contains("не подключён", ShareGuide.Obstacle(ShareKinds.Phone, ready, false));
-        var tv = ready with { HotspotPossible = false, OpenPorts = true, PortPassword = true }; Assert.Contains("Пароль для локального прокси", ShareGuide.Obstacle(ShareKinds.Tv, tv, true)); Assert.Equal("", ShareGuide.Obstacle(ShareKinds.IPhone, tv, true));
+        Assert.Contains("Включить точку доступа", ShareGuide.Steps(ShareKinds.Wifi, ready)[0]); Assert.Contains("Включить доступ без пароля", ShareGuide.Steps(ShareKinds.Tv, ready)[1]);
+        Assert.Contains("VPN на этом компьютере выключен", ShareGuide.Obstacle(ShareKinds.IPhone, ready with { Connected = false }, true)); Assert.Contains("режиме TUN", ShareGuide.Obstacle(ShareKinds.Wifi, ready with { Tun = false }, false)); Assert.True(ShareGuide.NeedsTun(ShareKinds.Wifi, ready with { Tun = false })); Assert.False(ShareGuide.NeedsTun(ShareKinds.Wifi, ready)); Assert.Contains("не подключён", ShareGuide.Obstacle(ShareKinds.Phone, ready, false)); Assert.Equal("", ShareGuide.Obstacle(ShareKinds.Phone, ready with { Connected = false }, true));
+        var tv = ready with { OpenPorts = true, PortPassword = true }; Assert.Contains("Пароль для локального прокси", ShareGuide.Obstacle(ShareKinds.Tv, tv, true)); Assert.Equal("", ShareGuide.Obstacle(ShareKinds.IPhone, tv, true));
         // the right card always says something: the fields, the hotspot button, the phone's button, or this
-        Assert.Contains("без пароля", ShareGuide.Missing(ShareKinds.Tv, ready with { HotspotPossible = false }, on: true, hasAddress: true)); Assert.Contains("Включите раздачу", ShareGuide.Missing(ShareKinds.IPhone, ready, on: false, hasAddress: true));
-        Assert.Contains("домашней сети", ShareGuide.Missing(ShareKinds.Computer, ready, on: true, hasAddress: false)); Assert.Equal("", ShareGuide.Missing(ShareKinds.Computer, ready, on: true, hasAddress: true)); Assert.Equal("", ShareGuide.Missing(ShareKinds.Tv, ready, on: false, hasAddress: true));
+        Assert.Contains("без пароля", ShareGuide.Missing(ShareKinds.Tv, ready, on: true, hasAddress: true)); Assert.Contains("адрес и пароль", ShareGuide.Missing(ShareKinds.IPhone, ready, on: false, hasAddress: true));
+        Assert.Contains("домашней сети", ShareGuide.Missing(ShareKinds.Computer, ready, on: true, hasAddress: false)); Assert.Equal("", ShareGuide.Missing(ShareKinds.Computer, ready, on: true, hasAddress: true)); Assert.Equal("", ShareGuide.Missing(ShareKinds.Wifi, ready, on: false, hasAddress: true));
     }
 }

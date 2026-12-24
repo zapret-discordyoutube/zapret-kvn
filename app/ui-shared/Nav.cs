@@ -17,7 +17,6 @@ public static class Nav
         new("dashboard", "Главная", "\uE80F"),
         new("servers", "Серверы", "\uE774", new Tab[] { new("list", "Список"), new("subs", "Подписки"), new("services", "Сервисы") }),
         new("programs", "Программы", "\uE71D"),
-        new("share", "Раздать VPN", "\uE88A"),
         new("devices", "Устройства", "\uE8D7"),
         new("routing", "Маршрутизация", "\uE8AB", new Tab[] { new("rules", "Правила"), new("structure", "Структура"), new("bypass", "Мимо TUN"), new("check", "Проверить сайт"), new("config", "Конфиг") }),
         new("zapret", "Zapret", "\uE72E", new Tab[] { new("run", "Обход"), new("presets", "Пресеты") }),
@@ -25,7 +24,7 @@ public static class Nav
         new("history", "История", "\uE81C"),
         new("logs", "Журнал", "\uE9D9"),
         new("diag", "Диагностика", "\uE8FB"),
-        new("sharing", "Кто подключается", "\uE72D"),
+        new("sharing", "Раздача обновлений", "\uE72D"),
         new("updates", "Обновления", "\uE777"),
         new("settings", "Настройки", "\uE713", new Tab[] { new("general", "Параметры"), new("about", "О программе"), new("aboutus", "О нас") }),
     };
@@ -37,7 +36,6 @@ public static class Nav
         new("servers/subs", "Подписки", "\uE71B", "Подключение"),
         new("servers/services", "Сервисы", "\uEA86", "Подключение"),
         new("programs", "Программы", "\uE71D", "Подключение"),
-        new("share", "Раздать VPN", "\uE88A", "Подключение"),
         new("devices", "Устройства", "\uE8D7", "Подключение"),
         new("routing/rules", "Правила", "\uE9D5", "Маршрутизация"),
         new("routing/structure", "Структура", "\uE8A9", "Маршрутизация"),
@@ -50,7 +48,7 @@ public static class Nav
         new("history", "История", "\uE81C", "Сведения"),
         new("logs", "Журнал", "\uE8A5", "Сведения"),
         new("diag", "Диагностика", "\uE9D9", "Сведения"),
-        new("sharing", "Кто подключается", "\uE902", "Сведения"),
+        new("sharing", "Раздача обновлений", "\uE902", "Сведения"),
         new("updates", "Обновления", "\uE777", "Программа"),
         new("settings/general", "Настройки", "\uE713", "Программа"),
         new("settings/about", "О программе", "\uE946", "Программа"),
@@ -59,7 +57,7 @@ public static class Nav
     public static FrameworkElement CreateLeaf(string key) => key switch
     {
         "dashboard" => new DashboardPage(), "programs" => new ProgramsPage(), "list" => new ServersPage(), "subs" => new SubscriptionsPage(), "services" => new ServicesPage(), "structure" => new StructurePage(), "logs" => new LogsPage(), "run" => new ZapretPage(), "presets" => new ZapretPresetsPage(), "masking" => new MaskingPage(), "history" => new HistoryPage(), "rules" => new RulesPage(), "bypass" => new BypassPage(), "check" => new CheckPage(), "config" => new ConfigPage(),
-        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(), "share" => new ShareVpnPage(), "devices" => new DevicesPage(),
+        "general" => new SettingsPage(), "about" => new AboutPage(), "aboutus" => new AboutUsPage(), "updates" => new UpdatesPage(), "diag" => new DiagnosticsPage(), "sharing" => new SharingPage(), "devices" => new DevicesPage(),
         _ => throw new ArgumentException(key),
     };
 }

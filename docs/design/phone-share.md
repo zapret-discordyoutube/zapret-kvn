@@ -1,14 +1,14 @@
 # Other devices use this PC's VPN
 
-The page «Раздать VPN» (owner 2026-12-21) covers every kind of device; the part about phones with Zapret KVN below is the design of 2026-12-17 and still holds.
+The page «Устройства» covers every kind of device: since 2026-12-24 it is the one page for everything between devices (`one-devices-page.md`), «Раздать VPN» of 2026-12-21 became a part of it. The part about phones with Zapret KVN below is the design of 2026-12-17; the login and the core side still hold, the way a phone gets its login has changed.
 
-## The page «Раздать VPN»
+## The devices without Zapret KVN
 
 Owner decision, 2026-12-21: a page of its own, a step-by-step guide for a person who never typed a proxy address, the address or the QR code beside the steps, a «connected» sign; a password by default; without one only for the home network and only by a switch; for a TV without proxy settings the PC turns its Wi-Fi hotspot on.
 
 | Device | Way | Where |
 | --- | --- | --- |
-| Android phone | Zapret KVN on the phone, QR code, a login per phone | `lan-phones-in`, port 1392, SOCKS5 |
+| Android phone | Zapret KVN on the phone, the pairing (`device-link.md`), then the button on the phone: a login per phone | `lan-phones-in`, port 1392, SOCKS5 |
 | iPhone, iPad, another computer | proxy settings of the system, one login for all | `lan-devices-in`, port 1393, HTTP and SOCKS5 on one port |
 | TV, console, box; the PC has Wi-Fi | the PC's own access point, everything goes through TUN | `WindowsHotspot` (Wi-Fi Direct) + `HotspotRoute` |
 | the same; the PC has no Wi-Fi | the ports without a password, switch «Без пароля в домашней сети» | `socks-in`, `http-in`, ports of the Settings |
@@ -29,7 +29,7 @@ Owner idea, 2026-12-17: «the Android app connects to the PC, and the PC shares 
 
 ## How it works
 
-- **PC (Windows).** The page «Раздать VPN», «Телефон на Android». «Добавить телефон» gives the next phone its own SOCKS5 login and shows a QR code with `socks5://login:password@address:port#Компьютер NAME`. The QR is made by `Kvn.Services.Sharing.QrCode` (no library: byte mode, level M, versions 1-10) and is never written to disk.
+- **PC (Windows).** The paired phone asks for its own SOCKS5 login over the device link (`share.login`, `MainVM.LoginForDevice`); the login belongs to the pairing and goes with «Забыть». Until 1.0.16 the PC also showed a QR code of its own with `socks5://login:password@address:port#Компьютер NAME`; the phones added by it stay in the list under «Дополнительно» and keep working. The QR codes of the page are made by `Kvn.Services.Sharing.QrCode` (no library: byte mode, level M, versions 1-10) and is never written to disk.
 - **Core.** The planner adds one inbound `lan-phones-in` (sing-box `socks`, all addresses, one user per phone, UDP allowed) only while phones are shared (`IPlanEnvironment.PhoneLogins`). Without phones the plan is byte for byte the old one. The port is 1392 by default and is kept while free; if it moves, the app keeps the new one and asks to show the codes again. The person's own ports and their password/UDP rule are untouched.
 - **Spare login.** The running core always accepts one login that no phone has yet, while the cap leaves room. Pairing hands it out, so a phone added while connected works at once. The next spare joins at the next connection. A removed phone stops at the next connection.
 - **Firewall.** The same rule as the LAN proxy (`LanFirewall`, by program, `remoteip=localsubnet`), plus UDP when the LAN sharing is on (the phones' calls and games go through SOCKS5 UDP associations).
@@ -38,7 +38,7 @@ Owner idea, 2026-12-17: «the Android app connects to the PC, and the PC shares 
 
 ## Limits
 
-- The PC must be on and connected. If its address in the home network changes, the phones need a new code (finding the PC on Wi-Fi without a code is a later stage).
+- The PC must be on and connected. If its address in the home network changes, a paired phone finds it again and the button renews the address; a phone added by the old code has to be paired.
 - The count is by address: two phones behind one address count as one, and a phone that changes its address within the day counts twice (capped by the paired count).
 
 ## Proof

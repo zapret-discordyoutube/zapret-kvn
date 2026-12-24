@@ -109,7 +109,6 @@ public class PhoneShareTests
         var phones = Enumerable.Range(1, 4).Select(n => PhoneShare.NewLogin($"Телефон {n}", DateTimeOffset.UtcNow)).ToList(); var spare = PhoneShare.NewLogin("", DateTimeOffset.UtcNow);
         Assert.Equal(4, PhoneShare.CoreLogins(phones, spare, 5).Count);   // full: the spare is left out, a fifth phone cannot connect
         Assert.Equal(4, PhoneShare.CoreLogins(phones.Take(3).ToList(), spare, 5).Count);   // room for one: the spare is in
-        Assert.Equal("Телефон 2", PhoneShare.NextName(new[] { phones[0], phones[2] }));
     }
 
     /// Client-reports schema 5 as the intake agreed (2026-12-17): `shared_devices` 0..64 only with `key_fp`, only once the intake is live; the record then goes as schema 5.

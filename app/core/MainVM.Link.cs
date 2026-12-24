@@ -38,11 +38,12 @@ public sealed partial class MainVM
             return hub;
         }
         // nothing listens on this PC until the person opens the page for the first time; the key made then says so at the next start
-        Devices = new DevicesVM(Cfg, Share, Open, kept.Peers.Count > 0, t => ShowToast(t), _post); Share.HotspotChanged += () => { TellState(); if (Share.HotspotNow.On) _ = _hub?.AnnounceAsync(); };
+        Devices = new DevicesVM(Cfg, Share, Open, kept.Peers.Count > 0, t => ShowToast(t), _post); Devices.Forgotten += ForgetLogin; Share.HotspotChanged += () => { TellState(); if (Share.HotspotNow.On) AnnounceSoon(); };
         Cfg.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Settings.AllowControl) or nameof(Settings.ShareVpn) or nameof(Settings.Tun)) TellState(); };
         if (_persist) { NetworkChange.NetworkAddressChanged += (_, _) => _announceTimer!.Change(3000, Timeout.Infinite); if (kept.Key.Length > 0) _ = Task.Run(Devices.EnsureOpen); }
     }
-    Timer? _announceTimer; void AnnounceSoon() { if (_hub is { } hub) _ = hub.AnnounceAsync(); }
+    /// Off the window's thread: it reads the adapters of Windows, and right after the access point came up that alone held the window for 3.3 s (the owner's PC, 2026-12-24).
+    Timer? _announceTimer; void AnnounceSoon() { if (_hub is { } hub) _ = Task.Run(hub.AnnounceAsync); }
 
     /// The home addresses of this PC, its own hotspot too: that adapter has no gateway, so the QR code of a phone never needs it, but a phone on the hotspot does.
     IReadOnlyList<IPAddress> DeviceAddresses()
@@ -119,19 +120,25 @@ public sealed partial class MainVM
         };
     }
 
-    /// «Выходить в интернет через этот компьютер»: the phone gets a login of its own, exactly what the QR code of «Раздать VPN» gives, with the same cap of the tariff.
+    /// «Выходить в интернет через этот компьютер»: the phone gets a login of its own on the phones' port, with the cap of the tariff. The phone asks every second until it is `ready`.
     JsonNode? LoginForDevice(LinkPeer peer)
     {
-        var known = Cfg.SharedPhones.FirstOrDefault(p => p.Name == peer.Name); var devices = _lib.State.PhoneShareDevices;
-        if (known is null)
+        var known = Cfg.SharedPhones.FirstOrDefault(p => p.Peer == peer.Id); var before = known ?? Cfg.SharedPhones.FirstOrDefault(p => p.Peer.Length == 0 && p.Name == peer.Name); var devices = _lib.State.PhoneShareDevices;
+        if (before is null)
         {
             if (!PhoneShare.CanPair(Cfg.SharedPhones.Count, devices)) throw new LinkRefusedException("limit");
-            if (!Share.On) Share.On = true; EnsurePhoneSpare(); known = Cfg.PhoneSpare! with { Name = peer.Name, AddedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() };
-            Cfg.SharedPhones = Cfg.SharedPhones.Append(known).ToList(); Cfg.PhoneSpare = PhoneShare.NewLogin("", DateTimeOffset.UtcNow); Log("INFO", "lan", $"Добавлен телефон «{known.Name}»"); RefreshPhones();
+            EnsurePhoneSpare(); known = Cfg.PhoneSpare! with { Name = peer.Name, AddedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Peer = peer.Id };
+            Cfg.SharedPhones = Cfg.SharedPhones.Append(known).ToList(); Cfg.PhoneSpare = PhoneShare.NewLogin("", DateTimeOffset.UtcNow); Log("INFO", "lan", $"Интернет через этот компьютер: «{known.Name}»"); RefreshPhones();
         }
-        else if (!Share.On) Share.On = true;
-        return new JsonObject { ["user"] = known.User, ["password"] = known.Password, ["port"] = _conn.PhonesPort > 0 ? _conn.PhonesPort : Cfg.PhonesPort, ["name"] = "Компьютер " + Environment.MachineName, ["ready"] = _conn.State == LinkState.On && _conn.ActivePhoneUsers.Contains(known.User) };
+        else if (known is null) { known = before with { Peer = peer.Id }; Cfg.SharedPhones = Cfg.SharedPhones.Select(p => p.User == before.User ? known : p).ToList(); RefreshPhones(); }
+        if (!Share.On) Share.On = true; bool ready = _conn.State == LinkState.On && _conn.ActivePhoneUsers.Contains(known.User);
+        // the running core was started without this login: it starts again, once for this phone (until 1.0.15 nobody did it, and the phone gave up after 25 seconds)
+        if (!ready && _conn.State == LinkState.On && _loginRestart != known.User) { _loginRestart = known.User; ShowToast($"«{known.Name}» выходит в интернет через этот компьютер: перезапускаю VPN"); _ = GuardedCommand(ReconnectToSelected); }
+        else if (ready) _loginRestart = "";
+        return new JsonObject { ["user"] = known.User, ["password"] = known.Password, ["port"] = _conn.PhonesPort > 0 ? _conn.PhonesPort : Cfg.PhonesPort, ["name"] = "Компьютер " + Environment.MachineName, ["ready"] = ready };
     }
+    string _loginRestart = "";
+    void ForgetLogin(LinkPeer peer) { if (Cfg.SharedPhones.All(p => p.Peer != peer.Id)) return; Cfg.SharedPhones = Cfg.SharedPhones.Where(p => p.Peer != peer.Id).ToList(); RefreshPhones(); }
 
     /// News for the paired devices, only when something they show has changed.
     void TellState()

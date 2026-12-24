@@ -46,4 +46,4 @@ Nothing of the cores changes: the ports, the logins, the firewall rules, the TUN
 
 ## Decisions
 
-(open)
+- 2026-12-24 20:28 MSK, the owner about this plan: «Да, объединяй по этому плану». The internet through the PC is switched on by a button on the phone, never by the pairing itself (named to the owner in the plan).

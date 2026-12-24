@@ -65,7 +65,7 @@
               <TextBlock Grid.Row="1" Text="HTTP" Style="{StaticResource Muted}" VerticalAlignment="Center"/><TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ProxyHttpText}" Style="{StaticResource Mono}" VerticalAlignment="Center"/><Button AutomationProperties.Name="Копировать" Grid.Row="1" Grid.Column="2" Command="{Binding CopyHttpCmd}" Style="{StaticResource GhostButton}" Padding="0" MinWidth="30" MinHeight="30" ToolTipService.ToolTip="Копировать"><FontIcon Glyph="&#xE8C8;" FontSize="13" /></Button>
             </Grid>
             <TextBlock Text="{Binding ProxyNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
-            <Button Command="{Binding GoCmd}" CommandParameter="share" HorizontalAlignment="Stretch" Padding="12,8" CornerRadius="8" AutomationProperties.Name="Раздать VPN другим устройствам"><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE88A;" FontSize="14" /><TextBlock Text="Раздать VPN другим устройствам"/></StackPanel></Button>
+            <Button Command="{Binding GoCmd}" CommandParameter="devices" HorizontalAlignment="Stretch" Padding="12,8" CornerRadius="8" AutomationProperties.Name="Подключить телефон или телевизор"><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE88A;" FontSize="14" /><TextBlock Text="Подключить телефон или телевизор"/></StackPanel></Button>
           </StackPanel>
         </Border>
           <Border x:Name="CardLog" Style="{StaticResource Card}" Padding="18,14" Margin="0,16,0,0">

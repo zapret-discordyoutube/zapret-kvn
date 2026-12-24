@@ -7,7 +7,7 @@ public sealed record DeviceRow(string Id, string Name, string Glyph, string Deta
 public sealed record FoundRow(string Name, string Glyph, string Detail, Cmd Pair);
 public sealed record RemoteServerRow(string Id, string Name, string Country, string Detail, string PingText, bool Current, Cmd Use);
 
-/// The «Устройства» page (owner 2026-12-22): the paired phones and PCs of the home, the control of the picked one, the pairing, the hotspot. The channel is `LinkHub`; it speaks from the thread pool, so everything it says goes through `_post`.
+/// The page «Устройства» (owner 2026-12-22; since 2026-12-24 the one page for everything between devices, `ShareVM` is its other half): the paired phones and PCs of the home, the control of the picked one, the pairing. The channel is `LinkHub`; it speaks from the thread pool, so everything it says goes through `_post`.
 public sealed class DevicesVM : Obs
 {
     readonly Settings _cfg; readonly ShareVM _share; readonly Func<LinkHub> _open; readonly Action<string> _toast; readonly Action<Action> _post; readonly object _lock = new();
@@ -16,7 +16,7 @@ public sealed class DevicesVM : Obs
     public DevicesVM(Settings cfg, ShareVM share, Func<LinkHub> open, bool hasPeers, Action<string> toast, Action<Action> post)
     {
         _cfg = cfg; _share = share; _open = open; _toast = toast; _post = post; HasPeers = hasPeers;
-        share.HotspotChanged += RaiseHotspot; cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.AllowControl)) Raise(nameof(Allow)); if (e.PropertyName == nameof(Settings.Tun)) RaiseHotspot(); };
+        share.HotspotChanged += RaiseHotspot; share.Paired = () => _hub?.Peers.Select(p => p.Address).ToList() ?? new List<string>(); share.DevicesChanged += RefreshPeers; cfg.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Settings.AllowControl)) Raise(nameof(Allow)); };
     }
 
     /// Opens the door of this PC; the second call does nothing. From any thread.
@@ -46,7 +46,9 @@ public sealed class DevicesVM : Obs
     public bool Allow { get => _cfg.AllowControl; set => _cfg.AllowControl = value; }
 
     // ---- the paired devices ----
-    public bool HasPeers { get; private set; } public bool NoPeers => !HasPeers;
+    public bool HasPeers { get; private set; } public bool NoPeers => !HasPeers; public bool HasAny => HasPeers || _share.HasDevices;
+    /// What few people need stands folded at the bottom of the page.
+    public bool MoreShown { get; private set; } public string MoreButton => MoreShown ? "Скрыть дополнительное" : "Дополнительно"; public Cmd MoreCmd => new(() => { MoreShown = !MoreShown; Raise(nameof(MoreShown), nameof(MoreButton)); });
     public IReadOnlyList<DeviceRow> Peers { get; private set; } = Array.Empty<DeviceRow>();
     DeviceRow? Picked => Peers.FirstOrDefault(p => p.Id == _picked);
     static string GlyphOf(string kind) => kind == "android" ? "\uE8EA" : "\uE7F8";
@@ -54,11 +56,13 @@ public sealed class DevicesVM : Obs
     void RefreshPeers()
     {
         if (_hub is not { } hub) return; var peers = hub.Peers; if (peers.All(p => p.Id != _picked)) { _picked = peers.FirstOrDefault(p => hub.IsOnline(p.Id))?.Id ?? peers.FirstOrDefault()?.Id ?? ""; ClearRemote(); }
-        Peers = peers.Select(p => { bool on = hub.IsOnline(p.Id); return new DeviceRow(p.Id, p.Name, GlyphOf(p.Kind), on ? "На связи" : p.Kind == "android" ? "Не на связи: включите на телефоне VPN или откройте приложение" : "Не на связи", on, p.Id == _picked, new Cmd(() => Pick(p.Id)), new Cmd(() => Forget(p))); }).ToList();
-        HasPeers = Peers.Count > 0; Raise(nameof(Peers), nameof(HasPeers), nameof(NoPeers)); if (Picked is not { Online: true }) { _watched = ""; ClearRemote(); } RaiseRemote(); _ = WatchPicked();
+        Peers = peers.Select(p => { bool on = hub.IsOnline(p.Id); return new DeviceRow(p.Id, p.Name, GlyphOf(p.Kind), (on ? "На связи" : p.Kind == "android" ? "Не на связи: включите на телефоне VPN или откройте приложение" : "Не на связи") + (_share.UsesVpn(p.Address) ? ". Выходит в интернет через этот компьютер" : ""), on, p.Id == _picked, new Cmd(() => Pick(p.Id)), new Cmd(() => Forget(p))); }).ToList();
+        HasPeers = Peers.Count > 0; Raise(nameof(Peers), nameof(HasPeers), nameof(NoPeers), nameof(HasAny)); if (Picked is not { Online: true }) { _watched = ""; ClearRemote(); } RaiseRemote(); _ = WatchPicked();
     }
     void Pick(string id) { if (id == _picked) return; var old = _picked; if (_hub is { } hub && hub.IsOnline(old)) _ = Quiet(() => hub.AskAsync(old, "state.watch", new JsonObject { ["on"] = false })); _picked = id; _watched = ""; ClearRemote(); RefreshPeers(); }
-    void Forget(LinkPeer p) { _hub?.Forget(p.Id); _toast($"«{p.Name}» больше не управляет этим компьютером"); }
+    /// The person has forgotten a device: its way into the internet through this PC ends too.
+    public event Action<LinkPeer>? Forgotten;
+    void Forget(LinkPeer p) { _hub?.Forget(p.Id); Forgotten?.Invoke(p); _toast($"«{p.Name}» больше не управляет этим компьютером"); }
 
     // ---- the picked device ----
     JsonObject? _state; double _down, _up; string _watched = "", _query = ""; IReadOnlyList<JsonObject> _servers = Array.Empty<JsonObject>(); IReadOnlyDictionary<string, string> _subs = new Dictionary<string, string>(); bool _listed;
@@ -138,9 +142,11 @@ public sealed class DevicesVM : Obs
     async Task PairWith(LinkFound d) { try { await _hub!.PairAsync(d); _post(() => _toast($"Жду ответа: «{d.Name}»")); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _toast(Words(e))); } }
 
     public byte[]? InvitePng { get; private set; } public bool InviteVisible => InvitePng is not null; public bool InviteHidden => InvitePng is null;
-    public Cmd InviteCmd => new(() =>
+    /// The door is opened by the page in the background: a press that comes before it is ready waits for it instead of doing nothing. The addresses of the PC are read off the window's thread.
+    public Cmd InviteCmd => Cmd.Async(async () =>
     {
-        if (_hub is not { } hub) return; InvitePng = QrCode.Encode(hub.NewInvite()).ToPng(); Raise(nameof(InvitePng), nameof(InviteVisible), nameof(InviteHidden)); _inviteEnd?.Cancel(); var end = _inviteEnd = new CancellationTokenSource();
+        byte[]? png; try { png = await Task.Run(() => { EnsureOpen(); return _hub is { } hub ? QrCode.Encode(hub.NewInvite()).ToPng() : null; }); } catch (Exception e) when (e is not OutOfMemoryException) { _toast("Код не готов: " + e.Message); return; }
+        if (png is null) return; InvitePng = png; Raise(nameof(InvitePng), nameof(InviteVisible), nameof(InviteHidden)); _inviteEnd?.Cancel(); var end = _inviteEnd = new CancellationTokenSource();
         _ = Task.Delay(TimeSpan.FromMinutes(5), end.Token).ContinueWith(t => { if (!t.IsCanceled) _post(() => { if (ReferenceEquals(_inviteEnd, end)) HideInvite(); }); }, TaskScheduler.Default);
     });
     public Cmd HideInviteCmd => new(HideInvite);
@@ -159,14 +165,11 @@ public sealed class DevicesVM : Obs
     public string PairNote => _pairing?.Confirmed == true ? "Теперь подтвердите на другом устройстве" : "На другом устройстве должны быть те же цифры. Если они отличаются, нажмите «Отмена»";
     public Cmd ConfirmCmd => new(() => _pairing?.Confirm()); public Cmd RejectCmd => new(() => _pairing?.Reject());
 
-    // ---- the hotspot ----
-    HotspotState Hot => _share.HotspotNow; string _wifiKey = "";
-    public bool HotspotPossible => Hot.Possible; public bool HotspotImpossible => !Hot.Possible; public string HotspotWhy => Hot.Why; public bool HotspotOn => Hot.Possible && Hot.On; public bool HotspotIdle => _share.HotspotIdle; public string HotspotButton => _share.HotspotButton; public Cmd HotspotCmd => _share.HotspotCmd;
-    public string HotspotName => Hot.Name; public string HotspotPassword => Hot.Password; public byte[]? WifiPng { get; private set; }
-    public string HotspotNote => Hot.On ? _share.HotspotNote + (_cfg.Tun ? ". Пока на компьютере включён VPN, через него выходят все устройства этой сети" : ". Через VPN выходит телефон, на котором в Zapret KVN нажато «Выходить в интернет через этот компьютер»") : "Для телефона, который не в одной сети с компьютером: он подключится к Wi-Fi компьютера и через Zapret KVN получит его VPN";
+    // ---- the hotspot: its Wi-Fi code; the switch and the words are ShareVM's ----
+    string _wifiKey = ""; public bool HotspotOn => _share.HotspotNow is { Possible: true, On: true }; public byte[]? WifiPng { get; private set; }
     void RaiseHotspot()
     {
-        var key = HotspotOn ? WifiCode.Text(Hot.Name, Hot.Password) : ""; if (key != _wifiKey) { _wifiKey = key; try { WifiPng = key.Length == 0 ? null : QrCode.Encode(key).ToPng(); } catch (ArgumentException) { WifiPng = null; } }
-        Raise(nameof(HotspotPossible), nameof(HotspotImpossible), nameof(HotspotWhy), nameof(HotspotOn), nameof(HotspotIdle), nameof(HotspotButton), nameof(HotspotName), nameof(HotspotPassword), nameof(WifiPng), nameof(HotspotNote));
+        var hot = _share.HotspotNow; var key = HotspotOn ? WifiCode.Text(hot.Name, hot.Password) : ""; if (key != _wifiKey) { _wifiKey = key; try { WifiPng = key.Length == 0 ? null : QrCode.Encode(key).ToPng(); } catch (ArgumentException) { WifiPng = null; } }
+        Raise(nameof(HotspotOn), nameof(WifiPng));
     }
 }

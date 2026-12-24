@@ -23,7 +23,7 @@ public interface IPlanEnvironment
     IReadOnlyList<(string User, string Password)> PhoneLogins => Array.Empty<(string, string)>();
     /// The port the phones were given in their QR codes; the planner keeps it while it is free.
     int RequestedPhonesPort => 1392;
-    /// The one login of every other device that uses this PC's VPN (owner 2026-12-21, «Раздать VPN»: iPhone, another computer): an inbound of its own on all addresses that speaks HTTP and SOCKS5 on one port (`lan-devices-in`). None (the default) leaves the plan as before.
+    /// The one login of every other device that uses this PC's VPN (owner 2026-12-21, the page «Устройства»: iPhone, another computer): an inbound of its own on all addresses that speaks HTTP and SOCKS5 on one port (`lan-devices-in`). None (the default) leaves the plan as before.
     (string User, string Password)? DeviceLogin => null;
     int RequestedDevicesPort => 1393;
     /// The ports without a password that listen on all addresses answer only private source addresses (a rule of the core, first in the route), whatever the Windows firewall was told. The recorded plans of the old app have no such rule, so the default is off.

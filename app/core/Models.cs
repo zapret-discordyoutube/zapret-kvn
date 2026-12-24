@@ -332,7 +332,7 @@ public sealed class Settings : Obs
     public Kvn.Services.Sharing.SharedPhone? PhoneSpare { get => _phoneSpare; set => Set(ref _phoneSpare, value); }
     /// The port the phones were given in their QR codes (kept while it is free).
     public int PhonesPort { get => _phonesPort; set => Set(ref _phonesPort, Math.Clamp(value, 1024, 65535)); }
-    // «Раздать VPN» (owner 2026-12-21: a page of its own, a password by default, without one only in the home network and only by a switch). ShareVpn = the ports with a password (phones, devices);
+    // The VPN share (owner 2026-12-21, since 2026-12-24 on the page «Устройства»: a password by default, without one only in the home network and only by a switch). ShareVpn = the ports with a password (phones, devices);
     // LanProxy above = the ordinary ports without one, for a TV or a console that cannot type a password. null = settings written before the page existed: whoever shared before goes on sharing.
     bool? _shareVpn; Kvn.Services.Sharing.SharedPhone? _deviceLogin; int _devicesPort = Kvn.Services.Sharing.LanDevices.DefaultPort; string _shareKind = "phone";
     public bool? ShareVpn { get => _shareVpn; set => Set(ref _shareVpn, value); }

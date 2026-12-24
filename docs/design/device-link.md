@@ -58,6 +58,10 @@ The hash comes first so that a device in the middle cannot try keys until the di
 
 At most one pairing at a time, 2 minutes each, and after 5 failures in 10 minutes strangers are not answered until the time is over.
 
+After a pairing the phone offers «Выходить через компьютер» (owner 2026-12-24: one pairing gives both, the internet is not switched on by itself). The button asks `share.login` and keeps the PC as an ordinary server.
+
+Any scanner of the phone app takes any code: `kvnlink://pair` begins a pairing, `WIFI:` offers to join the network, `socks5://` and every other link goes to the import.
+
 ## Commands
 
 | `m` | `p` | Answer |
@@ -70,7 +74,7 @@ At most one pairing at a time, 2 minutes each, and after 5 failures in 10 minute
 | `server.select` | `server` | the state |
 | `ping.start` | | `count`: how many servers are checked |
 | `share.set` | `on` | the state; PC only |
-| `share.login` | | `user`, `password`, `port`, `name`, `ready`: a login of the VPN share for this phone, the same its QR code gives; the PC switches the share on; PC only |
+| `share.login` | | `user`, `password`, `port`, `name`, `ready`: a login of the VPN share for this phone, the same its QR code gives; the PC switches the share on, and restarts its VPN once when the running core has no entrance for phones yet (until 1.0.16 it did not, and the phone gave up after 25 s), so the phone asks again when an answer does not come; PC only |
 | `hotspot.get`, `hotspot.set` | `on` | `possible`, `on`, `vpn`, `name`, `password`; PC only |
 
 The state: `vpn` (on, connecting, stopping, off), `control`, `share`, `servers` (their number), `since`, `server` {`id`, `name`, `country`, `proto`}, on the PC also `hotspot` {`possible`, `on`, `vpn`} without the name and the password. The id of a server is a word of the device that owns it: the phone uses «profile|tag», the PC its stored id; the other side only hands it back.
