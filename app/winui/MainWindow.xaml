@@ -51,7 +51,7 @@
       <Border Width="460" Padding="28,24" CornerRadius="12" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
         <StackPanel Spacing="14">
           <TextBlock Text="{Binding Devices.PairTitle}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock Text="{Binding Devices.PairDigits}" FontSize="52" FontWeight="SemiBold" HorizontalAlignment="Center" AutomationProperties.Name="Цифры для сравнения"/>
+          <TextBlock Text="{Binding Devices.PairDigits}" FontSize="52" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock Text="{Binding Devices.PairNote}" TextWrapping="Wrap" Opacity="0.75"/>
           <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Button Style="{StaticResource PrimaryButton}" Content="Цифры совпадают" Command="{Binding Devices.ConfirmCmd}" IsEnabled="{Binding Devices.PairUnanswered}" HorizontalAlignment="Stretch"/>

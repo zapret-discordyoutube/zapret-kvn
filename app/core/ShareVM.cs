@@ -62,19 +62,23 @@ public sealed class ShareVM : Obs
         await _routing.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_conn.State is LinkState.Connecting or LinkState.Stopping) return;   // the way out stays as it is until the connection stands or is over; connected in the proxy mode counts as «no TUN»
+            if (_leaving) return; if (_conn.State is LinkState.Connecting or LinkState.Stopping) return;   // the way out stays as it is until the connection stands or is over; connected in the proxy mode counts as «no TUN»
             var tun = TunNow; WarnOfWindows(tun is not null && await Task.Run(() => route.WindowsServes(hotspot.Served)).ConfigureAwait(false)); if (hotspot.Served is not { } served) return;
             _post(() => _cfg.HotspotShared = true); var result = await Task.Run(() => route.Apply(served, tun)).ConfigureAwait(false);
             if (result == HotspotRouteResult.ToTun) _post(() => _log("INFO", "Точка доступа Wi-Fi: устройства выходят через VPN (TUN)")); else if (result == HotspotRouteResult.ToCard) _post(() => _log("INFO", "Точка доступа Wi-Fi: TUN не работает, устройства выходят через обычную сеть"));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            _post(() => _log("ERROR", $"Точка доступа Wi-Fi: Windows не дала раздать интернет: {e.Message} (0x{e.HResult:X8})")); if (hotspot.Served is null) return;
+            if (_leaving || hotspot.Served is null) { _post(() => _log("INFO", $"Точка доступа Wi-Fi: сеть уже выключена, раздавать нечего (0x{e.HResult:X8})")); return; }
+            _post(() => _log("ERROR", $"Точка доступа Wi-Fi: Windows не дала раздать интернет: {e.Message} (0x{e.HResult:X8})"));
             try { Release(); } catch (Exception) { } await hotspot.SwitchAsync(false).ConfigureAwait(false);
             _post(() => _toast(NoSharing)); await ReadHotspotAsync().ConfigureAwait(false);
         }
         finally { _routing.Release(); }
     }
+    /// Switching off changes the network, and Windows reports it at once: a pass started by that report looked for the adapter that had just gone and wrote an ERROR (owner's PC, 2026-12-24). While the access point leaves, no pass begins, and a running one ends first.
+    volatile bool _leaving;
+    async Task LetGoAsync() { _leaving = true; await _routing.WaitAsync().ConfigureAwait(false); try { await Task.Run(Release).ConfigureAwait(false); } finally { _routing.Release(); } }
     const string NoSharing = "Точка доступа выключена: Windows не дала раздать через неё интернет";
     /// The hotspot of Windows takes the network card, and beside the TUN that stops the VPN of this PC itself. It is the person's own switch: the app says so once and does not touch it.
     void WarnOfWindows(bool on) { if (on && !_warnedOfWindows) _post(() => { _log("WARN", "Включён «Мобильный хот-спот» Windows: с ним VPN в режиме TUN не работает"); _toast("Выключите «Мобильный хот-спот» в параметрах Windows: с ним VPN не работает. Раздать сеть можно на странице «Устройства»"); }); _warnedOfWindows = on; }
@@ -84,7 +88,7 @@ public sealed class ShareVM : Obs
 
     /// The program ends, and its access point with it: nothing may keep pointing at adapters that are going away.
     /// True = there was one, and the settings have to be written once more.
-    public bool OnExit() { if (Hotspot?.Served is null) return false; try { _route?.Release(); _cfg.HotspotShared = false; Hotspot.SwitchAsync(false).Wait(TimeSpan.FromSeconds(4)); } catch (Exception e) when (e is not OutOfMemoryException) { _log("WARN", "Точка доступа Wi-Fi: " + e.Message); } return true; }
+    public bool OnExit() { if (Hotspot?.Served is null) return false; _leaving = true; try { _route?.Release(); _cfg.HotspotShared = false; Hotspot.SwitchAsync(false).Wait(TimeSpan.FromSeconds(4)); } catch (Exception e) when (e is not OutOfMemoryException) { _log("WARN", "Точка доступа Wi-Fi: " + e.Message); } return true; }
 
     /// Sharing with a password is on. Settings of an older version have no word about it: whoever opened the local proxy to the network then goes on sharing.
     public bool On
@@ -139,13 +143,13 @@ public sealed class ShareVM : Obs
         _busy = true; _step = on ? "Включаю Wi-Fi…" : "Выключаю…"; _stepNote = on ? "Windows поднимает сеть, обычно это до 15 секунд. Нажимать ещё раз не нужно" : "Сеть выключается"; RaiseHotspot(); _log("INFO", on ? "Точка доступа Wi-Fi: включаю" : "Точка доступа Wi-Fi: выключаю");
         try
         {
-            if (!on) await Task.Run(Release); var error = _hotspotError = await Hotspot.SwitchAsync(on); network = clock.Elapsed;
+            if (!on) await LetGoAsync(); var error = _hotspotError = await Hotspot.SwitchAsync(on); network = clock.Elapsed;
             // the network is there: its code and password are shown at once, a device needs a few seconds to join anyway
             if (on && error.Length == 0) { _hotspot = await Hotspot.ReadAsync(); _step = "Подключаю сеть к интернету…"; _stepNote = "Сеть уже видна, к ней можно подключаться. Интернет появится через несколько секунд"; Refresh(); HotspotChanged?.Invoke(); await RouteHotspotAsync(); }
             _hotspot = await Hotspot.ReadAsync(); if (on && error.Length == 0 && !_hotspot.On) error = _hotspotError = NoSharing;
             _log(error.Length == 0 ? "INFO" : "ERROR", error.Length == 0 ? (on ? FormattableString.Invariant($"Точка доступа Wi-Fi включена за {clock.Elapsed.TotalSeconds:0.0} с (сеть {network.TotalSeconds:0.0} с, выход в интернет {(clock.Elapsed - network).TotalSeconds:0.0} с)") : "Точка доступа Wi-Fi выключена") : "Точка доступа Wi-Fi: " + error); if (error.Length > 0) _toast(error);
         }
-        finally { _busy = false; Refresh(); HotspotChanged?.Invoke(); }
+        finally { _busy = _leaving = false; Refresh(); HotspotChanged?.Invoke(); }
     }
     /// The hotspot for the page «Устройства» and for a paired phone: the same state and the same switch as the button here.
     public HotspotState HotspotNow => _hotspot;
