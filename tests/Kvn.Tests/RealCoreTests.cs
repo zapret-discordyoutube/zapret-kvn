@@ -386,6 +386,19 @@ public class RealCoreTests
             Assert.NotNull(tun);
             using var direct = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(25) };   // NO proxy: only the TUN can carry this
             Assert.Contains("Example Domain", await direct.GetStringAsync("http://example.com/", cts.Token));
+            // Programs are told IPv4 only: a public IPv6 address is refused at the first packet. Accepted and broken a moment later (until 1.0.14), a browser showed ERR_CONNECTION_RESET and did not try IPv4. DNS over IPv6 is hijacked, not refused.
+            var six = System.Net.IPAddress.Parse("2606:4700:4700::1111"); var refusal = Stopwatch.StartNew();
+            using (var v6 = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetworkV6))
+            {
+                var refused = await Assert.ThrowsAsync<System.Net.Sockets.SocketException>(async () => await v6.ConnectAsync(six, 443, cts.Token)); long refusedMs = refusal.ElapsedMilliseconds;
+                Assert.Equal(System.Net.Sockets.SocketError.ConnectionRefused, refused.SocketErrorCode); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"TUN vless: public IPv6 refused in {refusedMs} ms{Environment.NewLine}");
+            }
+            using (var dns6 = new System.Net.Sockets.UdpClient(System.Net.Sockets.AddressFamily.InterNetworkV6))
+            {
+                byte[] ask = { 0x4b, 0x56, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, (byte)'e', (byte)'x', (byte)'a', (byte)'m', (byte)'p', (byte)'l', (byte)'e', 3, (byte)'c', (byte)'o', (byte)'m', 0, 0, 1, 0, 1 };
+                await dns6.SendAsync(ask, new System.Net.IPEndPoint(six, 53), cts.Token); using var limit = CancellationTokenSource.CreateLinkedTokenSource(cts.Token); limit.CancelAfter(TimeSpan.FromSeconds(8));
+                var got = await dns6.ReceiveAsync(limit.Token); Assert.True(got.Buffer.Length > ask.Length && got.Buffer[0] == ask[0] && got.Buffer[1] == ask[1], "a DNS question to a public IPv6 resolver is answered by the tunnel's DNS");
+            }
             // The strongest proof is the core's own account: an HTTP request held open is listed by the clash API with the chain it was routed through.
             // (The public address is only informational: a node's exit can legitimately equal the machine's own address.)
             int clash = plan["clash_api_port"]!.GetValue<int>(); string chain = "";

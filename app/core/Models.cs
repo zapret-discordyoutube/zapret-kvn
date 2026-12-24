@@ -340,6 +340,8 @@ public sealed class Settings : Obs
     public int DevicesPort { get => _devicesPort; set => Set(ref _devicesPort, Math.Clamp(value, 1024, 65535)); }
     /// The kind of device last chosen on the page.
     public string ShareKind { get => _shareKind; set => Set(ref _shareKind, value ?? "phone"); }
+    /// The access point has the connection sharing of Windows now; still true at a start = the last run was killed, and the start puts the sharing back.
+    bool _hotspotShared; public bool HotspotShared { get => _hotspotShared; set => Set(ref _hotspotShared, value); }
     // «Устройства» (owner 2026-12-22): paired devices may command this PC. The devices themselves and the key are in the protected file `devices.dat`.
     bool _allowControl = true; public bool AllowControl { get => _allowControl; set => Set(ref _allowControl, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).

@@ -590,7 +590,7 @@ public sealed partial class MainVM : Obs
         // two independent chains run side by side, each timed in the journal: the tunnel and winws2 one after another (they share the Zapret release), the update sharing apart (its router search is abandoned at once,
         // but a stuck step must never again hold the closing for its whole wait: the exit of 2026-12-01 waited 6 s for the sharing that was still looking for a router)
         long tunnelMs = -1, sharingMs = -1;
-        var tunnel = Task.Run(async () => { try { await _conn.DisconnectAsync(); } catch (Exception) { } try { await _zapret.DisposeAsync(); } catch (Exception) { } tunnelMs = clock.ElapsedMilliseconds; });
+        var tunnel = Task.Run(async () => { try { if (Share.OnExit()) FlushSettings(); } catch (Exception) { } try { await _conn.DisconnectAsync(); } catch (Exception) { } try { await _zapret.DisposeAsync(); } catch (Exception) { } tunnelMs = clock.ElapsedMilliseconds; });
         var sharing = Task.Run(async () => { try { if (_sharing is not null) await _sharing.StopAsync(); } catch (Exception) { } sharingMs = clock.ElapsedMilliseconds; });
         try { Task.WaitAll(new[] { tunnel, sharing }, TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
         Log("INFO", "app", $"Выход: подключение и Zapret — {(tunnelMs >= 0 ? tunnelMs + " мс" : "не успели за 8 с")}; раздача обновлений — {(sharingMs >= 0 ? sharingMs + " мс" : "не успела за 8 с")}");
@@ -1194,7 +1194,7 @@ public sealed partial class MainVM : Obs
         }
         else if (s == LinkState.Off)
         {
-            EndSession(); Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
+            _ = Share.OnDisconnectedAsync(() => _sup.WaitingForNetwork); EndSession(); Rebuild(); _down = _up = 0; Array.Clear(DownSeries); Array.Clear(UpSeries); SeriesChanged?.Invoke(); RaiseSpeeds(); Stats.Save(true);
             StopPingSchedule(); _rtt.Stop(); _ping = 0; Raise(nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); Log("INFO", "core", "Отключено, ядра остановлены"); if (_switchingTo is null && !_sup.WaitingForNetwork) ShowToast("Отключено");
         }
     }

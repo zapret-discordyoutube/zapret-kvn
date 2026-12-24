@@ -49,8 +49,8 @@ public sealed partial class MainVM
     {
         if (!_persist) return new[] { IPAddress.Parse("192.168.1.2") };
         var home = LanFirewall.LanAddresses(_conn.TunInterface).Select(IPAddress.Parse);
-        var hotspot = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && n.Description.Contains("Virtual Adapter", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == AddressFamily.InterNetwork && LinkDiscovery.IsHomeAddress(a));
+        var hotspot = Kvn.Cores.NetworkAdapters.All().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && n.Description.Contains("Virtual Adapter", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(n => Kvn.Cores.NetworkAdapters.Properties(n)?.UnicastAddresses.Select(a => a.Address) ?? Array.Empty<IPAddress>()).Where(a => a.AddressFamily == AddressFamily.InterNetwork && LinkDiscovery.IsHomeAddress(a));
         return home.Concat(hotspot).Distinct().ToList();
     }
 

@@ -159,7 +159,7 @@ public sealed class DevicesVM : Obs
     HotspotState Hot => _share.HotspotNow; string _wifiKey = "";
     public bool HotspotPossible => Hot.Possible; public bool HotspotImpossible => !Hot.Possible; public string HotspotWhy => Hot.Why; public bool HotspotOn => Hot.Possible && Hot.On; public bool HotspotIdle => _share.HotspotIdle; public string HotspotButton => _share.HotspotButton; public Cmd HotspotCmd => _share.HotspotCmd;
     public string HotspotName => Hot.Name; public string HotspotPassword => Hot.Password; public byte[]? WifiPng { get; private set; }
-    public string HotspotNote => Hot.On ? _share.HotspotNote + ". Через VPN выходит телефон, на котором в Zapret KVN нажато «Выходить в интернет через этот компьютер»" : "Для телефона, который не в одной сети с компьютером: он подключится к Wi-Fi компьютера и через Zapret KVN получит его VPN";
+    public string HotspotNote => Hot.On ? _share.HotspotNote + (_cfg.Tun ? ". Пока на компьютере включён VPN, через него выходят все устройства этой сети" : ". Через VPN выходит телефон, на котором в Zapret KVN нажато «Выходить в интернет через этот компьютер»") : "Для телефона, который не в одной сети с компьютером: он подключится к Wi-Fi компьютера и через Zapret KVN получит его VPN";
     void RaiseHotspot()
     {
         var key = HotspotOn ? WifiCode.Text(Hot.Name, Hot.Password) : ""; if (key != _wifiKey) { _wifiKey = key; try { WifiPng = key.Length == 0 ? null : QrCode.Encode(key).ToPng(); } catch (ArgumentException) { WifiPng = null; } }

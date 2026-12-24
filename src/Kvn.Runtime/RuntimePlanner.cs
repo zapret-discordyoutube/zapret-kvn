@@ -402,7 +402,9 @@ public static class RuntimePlanner
 /// Public IPv6 refused at once in the core while programs are told IPv4 only (owner via main 2026-12-03: «a row without IPv6 refuses it fast»). Our DNS then gives no AAAA, but a program can still dial an
 /// IPv6 address from a browser's HTTPS-record hint or its cache; through a row that has no IPv6 (all NaiveProxy exits today, every row without `v6` in `zapret-row-caps`) that waited on a dead path and
 /// retried: the field archive of 2026-12-02 has 135 failed tunnels to one Cloudflare IPv6 in three minutes, the user's «everything hangs». Refused, the program falls back to IPv4 immediately.
-/// Placed after the leading service rules (sniff, DNS hijack, the helpers' own process rules: a helper's connection to its server may be IPv6; rules of the app's internal inbounds); private and link-local IPv6 stay allowed.
+/// Two rules (2026-12-24). The one of the TUN stands before `sniff`: the core judges the first packet of a connection by the rules that come before it, and a sniff rule makes it ACCEPT the connection to read the
+/// site name from it. Refused only after that, a browser saw an accepted connection die, showed ERR_CONNECTION_RESET and did not try IPv4 (the owner's PC with native IPv6, a row without it). DNS stays out of it: it is hijacked.
+/// The other one, for everything else, is placed after the leading service rules (sniff, DNS hijack, the helpers' own process rules: a helper's connection to its server may be IPv6; rules of the app's internal inbounds); private and link-local IPv6 stay allowed.
 public static class Ipv6Refusal
 {
     public static readonly JsonObject Rule = new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }), ["action"] = "reject" };
@@ -420,8 +422,22 @@ public static class Ipv6Refusal
         if (rules.Any(r => JsonNode.DeepEquals(r, Rule))) return;
         int at = 0;
         while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null || r["inbound"] is not null)) at++;   // the app's own relays (an internal inbound) are never refused
+        int sniff = rules.Take(at).ToList().FindIndex(r => r!["action"]?.ToString() == "sniff"); var own = sniff < 0 ? new() : rules.Skip(sniff).Take(at - sniff).OfType<JsonObject>().Where(r => r["process_path"] is not null || r["process_name"] is not null).ToList();
         rules.Insert(at, Rule.DeepClone());
+        var tuns = (config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(i => i["type"]?.ToString() == "tun" && i["tag"]?.ToString() is { Length: > 0 }).Select(i => i["tag"]!.ToString()).ToList();
+        if (sniff >= 0 && tuns.Count > 0) rules.Insert(sniff, FirstPacketRule(tuns, own));
     }
+
+    /// The refusal the core can answer with to the very first packet. `own`: the process rules that stand between it and `Rule` (a helper's connection to its server may be IPv6), taken out by name.
+    static JsonObject FirstPacketRule(IReadOnlyList<string> tuns, IReadOnlyList<JsonObject> own)
+    {
+        var all = new JsonArray(new JsonObject { ["inbound"] = new JsonArray(tuns.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray()) }, new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }, new JsonObject { ["port"] = 53, ["invert"] = true });
+        foreach (var rule in own) { var not = new JsonObject { ["invert"] = true }; foreach (var key in new[] { "process_path", "process_name" }) if (rule[key] is { } v) not[key] = v.DeepClone(); all.Add((JsonNode?)not); }
+        return new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = all, ["action"] = "reject" };
+    }
+
+    /// Whether `rule` is one of the two refusals.
+    public static bool Is(JsonNode? rule) => JsonNode.DeepEquals(rule, Rule) || rule is JsonObject { } o && o["action"]?.ToString() == "reject" && o["rules"] is JsonArray all && all.Any(r => r?["ip_version"]?.ToString() == "6") && all.Any(r => r?["port"]?.ToString() == "53");
 }
 
 /// The app's own subscription fetches go THROUGH THE VPN first (owner 2026-12-03: «make the subscription loading go through the proxy VPN first and then directly», «it's better this way, safer»: the provider never sees

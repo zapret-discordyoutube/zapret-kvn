@@ -27,7 +27,7 @@ public class TunnelDnsTests
         var naive = (JsonObject)RuntimePlanner.PlanTun(SingboxContracts.Parse("default.json", RealData.Text("template.json")), Naive(), new SystemPlanEnvironment(bundle, work), "default.json")["singbox_config"]!;
         var rules = naive["route"]!["rules"]!.AsArray(); int v6 = rules.ToList().FindIndex(r => JsonNode.DeepEquals(r, Ipv6Refusal.Rule));
         Assert.True(v6 > 0, "a naive line refuses public IPv6 (its exits cannot carry it)");
-        Assert.All(rules.Take(v6).OfType<JsonObject>(), r => Assert.True(r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null, "only the service rules go before it: naive's own connection to its server stays direct"));
+        Assert.All(rules.Take(v6).OfType<JsonObject>(), r => Assert.True(r["action"]?.ToString() is "sniff" or "hijack-dns" || Ipv6Refusal.Is(r) || r["process_path"] is not null || r["process_name"] is not null, "only the service rules go before it: naive's own connection to its server stays direct"));
         var after = NodeServers(naive, "proxy");
         Assert.Equal(before.Select(s => s["type"]!.ToString() + " " + s["tag"]), after.Select(s => s["type"]!.ToString() + " " + s["tag"]));   // the node DNS is the template's own, untouched
     }

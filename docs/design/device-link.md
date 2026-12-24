@@ -99,6 +99,26 @@ A stranger may only pair. A paired device may read the state; a command that cha
 
 ## Hotspot (another room, no common router)
 
-The PC turns on its Wi-Fi hotspot and shows the ordinary Wi-Fi QR code (`WIFI:T:WPA;S:…;P:…;;`), which the camera of every phone reads. A paired phone gets a button that adds the network through the system dialog. In TUN mode the whole traffic of the hotspot is meant to go through the VPN of the PC with no app on the phone; this is NOT PROVEN on a real PC yet (2026-12-23), so neither app promises it. A phone with Zapret KVN also finds the PC there (it is the gateway) and can control it. In the proxy mode of the PC the hotspot alone carries no VPN; there «Выходить в интернет через этот компьютер» on the phone asks `share.login` and connects to the PC as an ordinary SOCKS5 server of its list, over the hotspot or the home network.
+The PC raises a Wi-Fi network and shows the ordinary Wi-Fi QR code (`WIFI:T:WPA;S:…;P:…;;`), which the camera of every phone reads. A paired phone gets a button that adds the network through the system dialog. A phone with Zapret KVN also finds the PC there (it is the gateway) and can control it. In TUN mode everything on that network goes out through the VPN of the PC, no app needed. In the proxy mode of the PC the network alone carries no VPN; there «Выходить в интернет через этот компьютер» on the phone asks `share.login` and connects to the PC as an ordinary SOCKS5 server of its list, over this network or the home one.
 
-Found on the owner's PC on 2026-12-22: the hotspot shared the first Ethernet adapter, and with Hyper-V that one has no internet (`LocalAccess`, the internet goes through `vEthernet (External)`). The profile with internet access is chosen now.
+**The access point is our own, not the «Мобильный хот-спот» of Windows** (`app/winui/WindowsHotspot.cs`: Wi-Fi Direct, autonomous group owner, legacy clients). Until 1.0.12 it was the one of Windows. Measured on the owner's PC (Windows 10 22H2, Intel AX210, a Hyper-V switch) on 2026-12-23 and 24:
+
+| Way | Result |
+| --- | --- |
+| Mobile Hotspot, the network card as its way out | Windows turns IP forwarding on at the card, `tcpip.sys` then ignores `IP_UNICAST_IF`, the core's own connections go back into the TUN: the VPN of the PC goes silent and the devices go out without it |
+| Mobile Hotspot, forwarding moved from the card to the TUN | the VPN of the PC lives, the devices have no internet: the address translation is bound to its own way out, the routing table does not decide |
+| Mobile Hotspot started from the TUN | the TUN has no connection profile Windows accepts |
+| Mobile Hotspot, then the classic sharing (`HNetShare`) moved to the TUN | `EnableSharing` answers 0x80040201 for every adapter, without any VPN too: the hotspot holds the only sharing Windows has |
+| **our access point + the classic sharing into the TUN** | works: the devices open the blocked sites through the VPN of the PC, the VPN of the PC stays alive |
+
+What follows from it, in `HotspotRoute` (pure, tested) and `WindowsSharing`:
+
+- The way out is the TUN while it runs, else the network card with the gateway. The TUN is a new adapter at every connect, so the way out follows each one. While the VPN reconnects the devices wait and do not go out without it: the sharing is let go of before a TUN ends and before one starts (`ConnectionService.BeforeTunChanges`), and taken up again when the connection stands. The VPN switched off by the person, or the proxy mode: the card.
+- Windows leaves the IPv6 forwarding of the card on after a sharing, and the next TUN is silent because of it. What the sharing has turned on goes off with it; a killed run is cleaned up at the next start (`Settings.HotspotShared`).
+- Windows remembers a way out that has vanished (WMI, `root\Microsoft\HomeNet`, `HNet_ConnectionProperties.IsIcsPublic`) and from then on refuses every sharing with 0x80040201, for any adapter and after a restart of the program too; the list of connections does not show the mark. Letting go before the TUN ends avoids it; after a crash of the core the mark is taken off and the service asked to start anew (`WindowsSharing`). Run 12 of 2026-12-24 on the owner's PC: VPN off, on, another server, the core killed, the proxy mode, off; the way out followed within 0 to 3 s each time.
+- Windows refuses the sharing: the access point is turned off and the person is told. A network without internet helps nobody.
+- The radio may be off in Windows; the access point then ends at once with «Aborted, Success». It is turned on for the access point and goes back off with it.
+- The name and the password stay the ones Windows keeps for its hotspot, so a device that knew the network joins again. The access point lives as long as the program.
+- The Mobile Hotspot turned on by hand in the settings of Windows beside a TUN still breaks the VPN of the PC: the app says so once and does not touch the person's switch.
+
+The network whose settings are read is picked by `HotspotUplink`: with Hyper-V the physical adapter has no internet of its own, it goes through `vEthernet (External)`..

@@ -16,7 +16,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent(); Title = "Zapret KVN";
         SessionEndHook.Attach(WinRT.Interop.WindowNative.GetWindowHandle(this), () => _vm?.OnWindowsSessionEnd()); try { AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "ZapretKVN.ico")); } catch { } VersionText.Text = "v" + MainVM.Version; try { TitleLogo.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "logo-48.png"))); } catch { } AppWindow.Resize(new SizeInt32(1320, 860));
-        _vm = new MainVM(a => DispatcherQueue.Post(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); _vm.ExitRequested += () => DispatcherQueue.Post(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
+        _vm = new MainVM(a => DispatcherQueue.Post(() => Guarded(a)), Arg("--shot") == null); _vm.Dialogs = new Dlg(this); _vm.Share.Hotspot = new WindowsHotspot(); if (Arg("--shot") == null) _vm.Share.Route = new Kvn.Services.Sharing.HotspotRoute(new Kvn.Services.Sharing.WindowsHotspotNetworks()); _vm.ExitRequested += () => DispatcherQueue.Post(() => { _exiting = true; _vm.Shutdown(); _tray.Dispose(); EndProcess(); });
         // the side menu (Controls/SidePane): a press opens the page, the mark follows the page that is open (ShowMenu), the title bar's first button folds it to its icons
         _vm.BeginStart(); Kvn.Ui.Anim.Off = _vm.SimpleStart;   // before the first page is made
         MenuPane.Chosen += Open; MenuBtn.Click += (_, _) => MenuPane.IsPaneOpen = !MenuPane.IsPaneOpen;

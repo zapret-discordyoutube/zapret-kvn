@@ -25,7 +25,9 @@ static class DeviceShots
         phone.Start(IPAddress.Loopback, 0, 0); LinkPairingSession? asked = null; phone.PairingStarted += s => asked = s;
         await phone.PairAsync(new LinkFound(vm.DeviceHub!.Id, "PC", "windows", IPAddress.Loopback, vm.DeviceHub.Port)); for (int i = 0; i < 50 && !vm.Devices.Comparing; i++) await Task.Delay(100); await Task.Delay(500); await save("devices-digits");
         vm.Devices.ConfirmCmd.Execute(null); asked?.Confirm(); for (int i = 0; i < 50 && !vm.Devices.HasRemote; i++) await Task.Delay(100); await Task.Delay(1200); phone.Tell("live", new JsonObject { ["down"] = 42.5, ["up"] = 3.1 }, live: true); await Task.Delay(500); vm.ClearToastsForRender(); await Task.Delay(400); await save("devices-control");
-        vm.Devices.HotspotCmd.Execute(null); await Task.Delay(1200); vm.ClearToastsForRender(); await Task.Delay(400); await save("devices-hotspot"); await toEnd(); await save("devices-bottom");
+        var tun = vm.Cfg.Tun;
+        foreach (var inTun in new[] { true, false }) { vm.Cfg.Tun = inTun; vm.Devices.HotspotCmd.Execute(null); await Task.Delay(1200); vm.ClearToastsForRender(); await Task.Delay(400); await save(inTun ? "devices-hotspot-tun" : "devices-hotspot"); if (inTun) { vm.Devices.HotspotCmd.Execute(null); await Task.Delay(600); } }
+        vm.Cfg.Tun = tun; await toEnd(); await save("devices-bottom");
         foreach (var row in vm.Devices.Peers.ToList()) row.Forget.Execute(null); vm.Share.Hotspot = real; await vm.Share.ReadHotspotAsync(); vm.ClearToastsForRender();
     }
 }

@@ -455,6 +455,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Notice?.Invoke($"В маршрутизации {(brokenRules.Count == 1 ? "есть правило" : $"есть {brokenRules.Count} правила")} без выхода, они пропущены, чтобы подключение работало: {string.Join("; ", brokenRules)}. Исправьте их на странице «Маршрутизация».");
                 }
                 if (mode == TunnelMode.Tun) await KeepSlotHelpersOutOfTunAsync(plan, slotPlans, slotNodeCache, _connectCts.Token);   // the slots' own NaiveProxy / Hysteria copies, like the main helper (HelperOutsideTun)
+                if (mode == TunnelMode.Tun) await LetGoOfTunAsync();
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
                 await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
                 session.FlushNoticeSummaries();
@@ -594,6 +595,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         finally { _gate.Release(); }
     });
 
+    /// Whoever shares this PC's network (`HotspotRoute`) lets go of it here: before a TUN ends, while the adapter still exists, and before one starts. At most 8 s.
+    public Func<Task>? BeforeTunChanges { get; set; }
+    async Task LetGoOfTunAsync() { if (BeforeTunChanges is not { } before) return; try { await before().WaitAsync(TimeSpan.FromSeconds(8)); } catch (Exception e) when (e is not OutOfMemoryException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Общий доступ Windows не отпущен: " + e.Message)); } }
+
     /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
     public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
 
@@ -608,6 +613,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             Set(LinkState.Stopping);
             _trafficCts?.Cancel(); try { if (_traffic is not null) await _traffic; if (_processes is not null) await _processes; } catch { } _trafficCts = null; _traffic = null; _processes = null; History?.EndSession(); T("счётчик трафика остановлен");
             if (ApplySystemProxy) ReleaseProxy("отключение");
+            if (Mode == TunnelMode.Tun) { await LetGoOfTunAsync(); T("TUN никем не занят"); }
             var s = _session; _session = null; s.Event -= OnSessionEvent; Slots?.Stop(); Slots = null; SlotNodes = null; SlotPlans = Array.Empty<SlotRuntimePlan>(); await s.DisposeAsync(); T("ядра остановлены");
             Current = null; ConnectedAt = null; if (Zapret is not null) await Zapret.ReleaseAsync(); Set(LinkState.Off); T("готово");
         }

@@ -10,13 +10,13 @@ Owner decision, 2026-12-21: a page of its own, a step-by-step guide for a person
 | --- | --- | --- |
 | Android phone | Zapret KVN on the phone, QR code, a login per phone | `lan-phones-in`, port 1392, SOCKS5 |
 | iPhone, iPad, another computer | proxy settings of the system, one login for all | `lan-devices-in`, port 1393, HTTP and SOCKS5 on one port |
-| TV, console, box; the PC has Wi-Fi | the PC's hotspot, everything goes through TUN | `WindowsHotspot` (WinRT) |
+| TV, console, box; the PC has Wi-Fi | the PC's own access point, everything goes through TUN | `WindowsHotspot` (Wi-Fi Direct) + `HotspotRoute` |
 | the same; the PC has no Wi-Fi | the ports without a password, switch «Без пароля в домашней сети» | `socks-in`, `http-in`, ports of the Settings |
 
 - **Rules** are pure text and decisions in `Kvn.Services.Sharing.ShareGuide` (steps, what stands in the way, what is missing); `ShareVM` keeps the settings, the core and the page in step. `LanDevices` names who is connected from the `/connections` reading the app takes anyway, for 24 hours, in memory only, without destinations.
 - **The ports without a password are closed by the core, not by the firewall alone.** The firewall rule is by program, so opening it for the ports with a password opens it for every port of the core. Until 2026-12-22 proxy mode listened on all addresses always; now both modes listen on loopback unless the switch is on (`shareLan`). With the switch on, the first rule of the route refuses a source that is not a private address (`SingboxContracts.GuardOpenPorts`), whatever «allow access» the person once gave the core in Windows' own prompt. Proven on win10 with the real cores and a real key: another machine of the network gets 204 through both ports, a client with the source 100.64.77.1 is refused.
 - **Settings of an older version**: whoever had «Прокси для устройств в сети» on goes on sharing (`ShareVpn` = null follows `LanProxy`).
-- **Not proven yet**: that a device on the hotspot really goes through TUN. win10 has no Wi-Fi adapter; it needs a PC with one and a device.
+- Proven on 2026-12-24 on a real PC with Wi-Fi and a real phone: a device on the access point goes out through the TUN (`docs/design/device-link.md`, «Hotspot»). win10 has no Wi-Fi adapter, so its tests do not cover this.
 
 # Phones use this PC's VPN
 
