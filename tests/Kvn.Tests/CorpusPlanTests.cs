@@ -146,7 +146,7 @@ public class CorpusPlanTests
             var expected = (JsonObject)onConfig.DeepClone(); ((JsonObject)expected["dns"]!).Remove("strategy");
             {   // the switch also governs the IPv6 refusal: ON has the rule, OFF has not, nothing else differs
                 var rules = expected["route"]!["rules"]!.AsArray(); int at = rules.ToList().FindIndex(Ipv6Refusal.Is), sniff = rules.ToList().FindIndex(r => r!["action"]?.ToString() == "sniff");
-                Assert.True(at >= 0, "ON must refuse public IPv6"); Assert.True(!tun || at < sniff, "in a TUN the refusal answers the first packet: a sniff rule before it makes the core accept the connection and break it afterwards");
+                Assert.True(at >= 0, "ON must refuse public IPv6"); Assert.True(at < sniff, "the refusal answers the first packet: a sniff rule before it makes the core accept the connection and break it afterwards");
                 foreach (var refusal in rules.Where(Ipv6Refusal.Is).ToList()) rules.Remove(refusal);
             }
             Assert.True(JsonNode.DeepEquals(expected, offConfig), "OFF must change nothing but the DNS strategy and the IPv6 refusal");

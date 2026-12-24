@@ -404,6 +404,8 @@ public static class RuntimePlanner
 /// retried: the field archive of 2026-12-02 has 135 failed tunnels to one Cloudflare IPv6 in three minutes, the user's «everything hangs». Refused, the program falls back to IPv4 immediately.
 /// Two rules (2026-12-24). The one of the TUN stands before `sniff`: the core judges the first packet of a connection by the rules that come before it, and a sniff rule makes it ACCEPT the connection to read the
 /// site name from it. Refused only after that, a browser saw an accepted connection die, showed ERR_CONNECTION_RESET and did not try IPv4 (the owner's PC with native IPv6, a row without it). DNS stays out of it: it is hijacked.
+/// The same holds for every way in that people use, not only the TUN (`Fronts`, 2026-12-25): the core answers a SOCKS5 request with «success» as soon as sniff reads from it (an HTTP CONNECT gets its 200 before any rule, that cannot be helped here). The owner's phone went through this PC, and
+/// Tailscale in it dialled one IPv6 address 29 times in a minute, each time «connected» and cut, and never tried IPv4.
 /// The other one, for everything else, is placed after the leading service rules (sniff, DNS hijack, the helpers' own process rules: a helper's connection to its server may be IPv6; rules of the app's internal inbounds); private and link-local IPv6 stay allowed.
 public static class Ipv6Refusal
 {
@@ -424,14 +426,17 @@ public static class Ipv6Refusal
         while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null || r["inbound"] is not null)) at++;   // the app's own relays (an internal inbound) are never refused
         int sniff = rules.Take(at).ToList().FindIndex(r => r!["action"]?.ToString() == "sniff"); var own = sniff < 0 ? new() : rules.Skip(sniff).Take(at - sniff).OfType<JsonObject>().Where(r => r["process_path"] is not null || r["process_name"] is not null).ToList();
         rules.Insert(at, Rule.DeepClone());
-        var tuns = (config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(i => i["type"]?.ToString() == "tun" && i["tag"]?.ToString() is { Length: > 0 }).Select(i => i["tag"]!.ToString()).ToList();
-        if (sniff >= 0 && tuns.Count > 0) rules.Insert(sniff, FirstPacketRule(tuns, own));
+        var fronts = (config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(i => i["tag"]?.ToString() is { Length: > 0 } tag && (i["type"]?.ToString() == "tun" || Fronts.Contains(tag))).Select(i => i["tag"]!.ToString()).ToList();
+        if (sniff >= 0 && fronts.Count > 0) rules.Insert(sniff, FirstPacketRule(fronts, own));
     }
 
+    /// The ports people, phones and other devices come in through, besides the TUN; the inbounds of the app itself are not among them.
+    static readonly HashSet<string> Fronts = new() { "socks-in", "http-in", SingboxContracts.PhonesInboundTag, SingboxContracts.DevicesInboundTag };
+
     /// The refusal the core can answer with to the very first packet. `own`: the process rules that stand between it and `Rule` (a helper's connection to its server may be IPv6), taken out by name.
-    static JsonObject FirstPacketRule(IReadOnlyList<string> tuns, IReadOnlyList<JsonObject> own)
+    static JsonObject FirstPacketRule(IReadOnlyList<string> fronts, IReadOnlyList<JsonObject> own)
     {
-        var all = new JsonArray(new JsonObject { ["inbound"] = new JsonArray(tuns.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray()) }, new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }, new JsonObject { ["port"] = 53, ["invert"] = true });
+        var all = new JsonArray(new JsonObject { ["inbound"] = new JsonArray(fronts.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray()) }, new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }, new JsonObject { ["port"] = 53, ["invert"] = true });
         foreach (var rule in own) { var not = new JsonObject { ["invert"] = true }; foreach (var key in new[] { "process_path", "process_name" }) if (rule[key] is { } v) not[key] = v.DeepClone(); all.Add((JsonNode?)not); }
         return new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = all, ["action"] = "reject" };
     }

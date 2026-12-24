@@ -51,6 +51,33 @@ public class PhoneShareTests
         finally { await session.StopAsync(); }
     }
 
+    /// A public IPv6 address through a row without IPv6 is refused in the SOCKS5 answer itself, before «success» (the owner's phone, 2026-12-25: Tailscale in it was told «connected» and cut 29 times a minute, so it never
+    /// tried IPv4). The same for the port of the other devices and for the port of the programs of this PC.
+    [RealCoreFact]
+    public async Task The_real_core_refuses_public_IPv6_before_it_says_connected()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var work = Work(); var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
+        var phone = PhoneShare.NewLogin("Телефон 1", DateTimeOffset.UtcNow); var env = new SystemPlanEnvironment(bundle, work) { PhoneLogins = new[] { (phone.User, phone.Password) }, DeviceLogin = ("tv", "device-pass-1") };
+        var plan = RuntimePlanner.PlanProxy(doc, RealVless(), env, "default.json"); int phones = plan["phones_port"]!.GetValue<int>();
+        int devices = plan["singbox_config"]!["inbounds"]!.AsArray().Single(i => i!["tag"]!.ToString() == SingboxContracts.DevicesInboundTag)!["listen_port"]!.GetValue<int>();
+        await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime")); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120)); await session.StartAsync(plan, cts.Token);
+        try
+        {
+            foreach (var (port, user, password) in new[] { (phones, phone.User, phone.Password), (devices, "tv", "device-pass-1"), (session.SocksPort, "", "") })
+                Assert.NotEqual(0, await ReplyAsync(port, user, password, System.Net.IPAddress.Parse("2606:b740:49::101"), cts.Token));   // the address of controlplane.tailscale.com from the phone's log
+        }
+        finally { await session.StopAsync(); }
+    }
+
+    /// The reply code of a SOCKS5 CONNECT to port 443 of an address; the first bytes of the request go with it, as a client in a hurry sends them. 0 = connected.
+    static async Task<int> ReplyAsync(int port, string user, string password, System.Net.IPAddress address, CancellationToken ct)
+    {
+        using var client = new System.Net.Sockets.TcpClient(); await client.ConnectAsync(System.Net.IPAddress.Loopback, port, ct); var stream = client.GetStream(); var two = new byte[2];
+        await stream.WriteAsync(new byte[] { 5, 1, (byte)(user.Length > 0 ? 2 : 0) }, ct); await stream.ReadExactlyAsync(two, ct); Assert.Equal(user.Length > 0 ? 2 : 0, two[1]);
+        if (user.Length > 0) { var u = System.Text.Encoding.ASCII.GetBytes(user); var p = System.Text.Encoding.ASCII.GetBytes(password); await stream.WriteAsync(new byte[] { 1, (byte)u.Length }.Concat(u).Append((byte)p.Length).Concat(p).ToArray(), ct); await stream.ReadExactlyAsync(two, ct); Assert.Equal(0, two[1]); }
+        await stream.WriteAsync(new byte[] { 5, 1, 0, 4 }.Concat(address.GetAddressBytes()).Append((byte)1).Append((byte)187).ToArray(), ct); await stream.ReadExactlyAsync(two, ct); return two[1];
+    }
+
     /// The PC side of the live check with a real phone or emulator (run by hand: `KVN_PHONES_HOST_SECONDS=600`): a real session shares a real key on the phones' port of the local network, the firewall rule the app
     /// makes lets the subnet in, and the link of the QR code is written to `KVN_PHONES_LINK_FILE`. The other side is `PcShareLiveInstrumentedTest` on Android.
     [RealCoreFact]
