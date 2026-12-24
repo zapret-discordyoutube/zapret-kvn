@@ -60,15 +60,18 @@ public class NaiveSlotTests
     [RealNaiveSlotFact]
     public void The_DNS_of_a_slot_that_carries_a_Naive_server_never_hands_out_IPv6_answers()
     {
-        var config = TemplateWithSlot("youtube");
+        var config = TemplateWithSlot("youtube"); Assert.True(SlotRuntime.SlotsAnswerIpv4Only(config, new[] { "youtube" }), "the general strategy of the template speaks for the slot too");
+        ((JsonObject)config["dns"]!).Remove("strategy");   // the apps may use IPv6
         foreach (var rule in config["dns"]!["rules"]!.AsArray().OfType<JsonObject>().Where(r => r["server"]?.ToString() == SlotConfig.DnsTag("youtube"))) rule.Remove("strategy");   // the person's template had no strategy
         Assert.False(SlotRuntime.SlotsAnswerIpv4Only(config, new[] { "youtube" }));
         Assert.True(SlotRuntime.ForceIpv4Dns(config, "youtube") > 0);
         Assert.True(SlotRuntime.SlotsAnswerIpv4Only(config, new[] { "youtube" }));
         Assert.Equal(0, SlotRuntime.ForceIpv4Dns(config, "youtube"));   // already there: nothing changes
+        // written for the core's new DNS mode it is still the same promise: a server may be moved into the running slot
+        var written = (JsonObject)config.DeepClone(); Assert.True(DnsRuleStrategy.Apply(written) is { Paired: > 0, Left: 0 }); Assert.True(SlotRuntime.SlotsAnswerIpv4Only(written, new[] { "youtube" }));
         Assert.False(SlotRuntime.SlotsAnswerIpv4Only(config, new[] { "no-such-slot" }));   // no rule is not a proof
         // the other slot's rules are not touched
-        var two = TemplateWithSlot("youtube", "openai"); foreach (var rule in two["dns"]!["rules"]!.AsArray().OfType<JsonObject>().Where(r => r["server"] is not null)) rule.Remove("strategy");
+        var two = TemplateWithSlot("youtube", "openai"); ((JsonObject)two["dns"]!).Remove("strategy"); foreach (var rule in two["dns"]!["rules"]!.AsArray().OfType<JsonObject>().Where(r => r["server"] is not null)) rule.Remove("strategy");
         SlotRuntime.ForceIpv4Dns(two, "youtube"); Assert.True(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "youtube" })); Assert.False(SlotRuntime.SlotsAnswerIpv4Only(two, new[] { "openai" }));
     }
 

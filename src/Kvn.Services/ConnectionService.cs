@@ -454,6 +454,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     foreach (var line in brokenRules) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Маршрутизация: пропущено " + line));
                     Notice?.Invoke($"В маршрутизации {(brokenRules.Count == 1 ? "есть правило" : $"есть {brokenRules.Count} правила")} без выхода, они пропущены, чтобы подключение работало: {string.Join("; ", brokenRules)}. Исправьте их на странице «Маршрутизация».");
                 }
+                if (DnsRuleStrategy.Apply((JsonObject)plan["singbox_config"]!) is { Left: > 0 } old) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"DNS: правил со своей стратегией адресов, которые ядро понимает только по-старому: {old.Left}"));
                 if (mode == TunnelMode.Tun) await KeepSlotHelpersOutOfTunAsync(plan, slotPlans, slotNodeCache, _connectCts.Token);   // the slots' own NaiveProxy / Hysteria copies, like the main helper (HelperOutsideTun)
                 if (mode == TunnelMode.Tun) await LetGoOfTunAsync();
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");

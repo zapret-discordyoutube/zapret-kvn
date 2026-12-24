@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Kvn.Domain;
+using Kvn.Runtime;
 namespace Kvn.Slots;
 
 /// A native-core process behind the slot's relay.
@@ -42,7 +43,7 @@ public static class SlotRuntime
 
     /// True when every DNS rule of every given slot already answers IPv4 only: a Naive server may then be moved into those slots without a restart.
     public static bool SlotsAnswerIpv4Only(JsonObject runtimeConfig, IEnumerable<string> slotIds) =>
-        slotIds.All(id => { var rules = SlotDnsRules(runtimeConfig, id).ToList(); return rules.Count > 0 && rules.All(r => string.Equals(Str(r["strategy"]), "ipv4_only", StringComparison.OrdinalIgnoreCase)); });
+        slotIds.All(id => { var rules = SlotDnsRules(runtimeConfig, id).ToList(); return rules.Count > 0 && rules.All(r => DnsRuleStrategy.AnswersIpv4Only(runtimeConfig, r)); });
 
     public const string RelayPrefix = "zapret-slot-relay-", OutPrefix = "zapret-slot-out-", Loopback = "127.0.0.1";
     /// The helper would dial its server outside sing-box and show the address to the provider (WARP entry, proxy mode).
