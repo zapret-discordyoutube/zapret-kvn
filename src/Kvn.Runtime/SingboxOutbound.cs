@@ -23,12 +23,13 @@ public static class SingboxOutbound
         {
             // App-private keys (`_dns`, ...) are not in the sing-box schema and its strict decoder rejects them.
             var clean = new JsonObject(); foreach (var (k, v) in source) if (!k.StartsWith('_')) clean[k] = v?.DeepClone();
+            if (nativeType == "shadowsocks" && clean["method"] is { } method) clean["method"] = Kvn.Domain.XraySettings.ShadowsocksMethod(method.ToString());
             clean["tag"] = tag; return clean;
         }
         if (!Supported.Contains(protocol)) throw new ArgumentException($"Текущий сервер нельзя конвертировать в native sing-box outbound: protocol `{(protocol.Length > 0 ? protocol : "unknown")}`");
         var sb = new JsonObject { ["type"] = protocol }; var settings = source["settings"] as JsonObject ?? new JsonObject(); var stream = source["streamSettings"] as JsonObject ?? new JsonObject();
         var first = settings["servers"] is JsonArray a && a.Count > 0 && a[0] is JsonObject o ? o : new JsonObject();
-        if (protocol == "shadowsocks") { sb["server"] = Str(first["address"]); sb["server_port"] = Int(first["port"]); sb["method"] = Str(first["method"]); sb["password"] = Str(first["password"]); }
+        if (protocol == "shadowsocks") { sb["server"] = Str(first["address"]); sb["server_port"] = Int(first["port"]); sb["method"] = Kvn.Domain.XraySettings.ShadowsocksMethod(Str(first["method"]) ?? ""); sb["password"] = Str(first["password"]); }
         else
         {
             sb["server"] = Str(first["address"]); sb["server_port"] = Int(first["port"]);

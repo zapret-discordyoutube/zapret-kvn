@@ -100,4 +100,38 @@ public class XraySettingsTests
         }
         Assert.True(seen >= 8, $"the corpus must hold servers of the Xray shape ({seen})");
     }
+
+    /// Two names of a transport that Xray does not read, found in the reports of 1.0.12 («unknown transport protocol: none»): the servers of the recorded links, renamed the way those panels write them, must reach the core as the same servers.
+    [Fact]
+    public void A_transport_under_another_clients_name_reaches_the_core_under_its_own()
+    {
+        int seen = 0;
+        foreach (var rec in Bodies())
+        {
+            var bytes = Convert.FromBase64String(rec!["body_b64"]!.ToString());
+            List<ImportedNode> nodes; try { nodes = SubscriptionPayload.Parse(bytes).nodes; } catch (SubscriptionParseException) { continue; }   // the corpus holds bodies without a usable server too
+            foreach (var node in nodes)
+            {
+                if (node.Outbound["streamSettings"] is not JsonObject stream || stream["network"]?.ToString() is not ("tcp" or "ws")) continue;
+                var renamed = (JsonObject)node.Outbound.DeepClone(); renamed["streamSettings"]!["network"] = stream["network"]!.ToString() == "ws" ? "websocket" : "none";
+                Assert.Empty(JsonDiff.Paths(XrayOutbound.ForCore(node.Outbound), XrayOutbound.ForCore(renamed))); seen++;
+            }
+        }
+        Assert.True(seen > 0);
+    }
+    [Theory]
+    [InlineData("chacha20-poly1305", "chacha20-ietf-poly1305")]
+    [InlineData("AEAD_CHACHA20_POLY1305", "chacha20-ietf-poly1305")]
+    [InlineData("aead_aes_256_gcm", "aes-256-gcm")]
+    [InlineData("xchacha20-poly1305", "xchacha20-ietf-poly1305")]
+    [InlineData("plain", "none")]
+    [InlineData("2022-blake3-aes-128-gcm", "2022-blake3-aes-128-gcm")]
+    public void A_shadowsocks_cipher_is_written_the_way_the_core_reads_it(string stored, string core) => Assert.Equal(core, XraySettings.ShadowsocksMethod(stored));
+
+    /// The name of the code page of every region .NET knows, the ones without code pages among them: reading the answer of schtasks must not end the start of the app.
+    [Fact]
+    public void Every_region_has_a_way_to_read_the_answer_of_schtasks()
+    {
+        foreach (var page in System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.AllCultures).Select(c => c.TextInfo.OEMCodePage).Append(1).Append(0).Append(65001).Distinct()) Assert.Equal("<Task>", Kvn.Services.Autostart.OemText(page).GetString("<Task>"u8));
+    }
 }

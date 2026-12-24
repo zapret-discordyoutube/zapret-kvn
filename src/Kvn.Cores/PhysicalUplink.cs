@@ -26,9 +26,9 @@ public static class PhysicalUplink
     public static bool Bind(Socket socket, string tunInterface)
     {
         bool v6 = socket.AddressFamily == AddressFamily.InterNetworkV6;
-        foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.Name != tunInterface && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)))
+        foreach (var n in NetworkAdapters.All().Where(n => n.OperationalStatus == OperationalStatus.Up && n.Name != tunInterface && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)))
         {
-            var ip = n.GetIPProperties(); if (!ip.GatewayAddresses.Any(g => g.Address.AddressFamily == socket.AddressFamily && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any))) continue;
+            if (NetworkAdapters.Properties(n) is not { } ip || !ip.GatewayAddresses.Any(g => g.Address.AddressFamily == socket.AddressFamily && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any))) continue;
             int index; try { index = (v6 ? ip.GetIPv6Properties()?.Index : ip.GetIPv4Properties()?.Index) ?? 0; } catch (NetworkInformationException) { continue; } if (index <= 0) continue;
             socket.SetSocketOption(v6 ? SocketOptionLevel.IPv6 : SocketOptionLevel.IP, (SocketOptionName)31, v6 ? index : IPAddress.HostToNetworkOrder(index)); return true;
         }
@@ -37,10 +37,10 @@ public static class PhysicalUplink
 
     public static Uplink? TryResolve(string destinationIpv4)
     {
-        var nics = NetworkInterface.GetAllNetworkInterfaces();
-        int Index(NetworkInterface n) { try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? 0; } catch (NetworkInformationException) { return 0; } }
+        var nics = NetworkAdapters.All();
+        int Index(NetworkInterface n) => NetworkAdapters.IPv4Index(n) ?? 0;
         bool Usable(NetworkInterface n) => n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel);
-        Uplink Make(NetworkInterface n, int index) => new(index, n.GetIPProperties().DnsAddresses.Select(a => a.ToString()).ToList());
+        Uplink Make(NetworkInterface n, int index) => new(index, NetworkAdapters.Properties(n)?.DnsAddresses.Select(a => a.ToString()).ToList() ?? new List<string>());
 
         var ip = IPAddress.Parse(destinationIpv4); var sa = new byte[16]; sa[0] = 2; ip.GetAddressBytes().CopyTo(sa, 4);   // sockaddr_in
         if (GetBestInterfaceEx(sa, out var best) == 0 && best > 0)
@@ -51,7 +51,7 @@ public static class PhysicalUplink
         }
         // Fallback: an up adapter with a routable IPv4 address that is not a loopback or tunnel, the lowest index for determinism.
         var pick = nics.Where(n => n.OperationalStatus == OperationalStatus.Up && Usable(n) && Index(n) > 0
-                && n.GetIPProperties().UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.")))
+                && NetworkAdapters.Properties(n) is { } own && own.UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.")))
             .OrderBy(Index).FirstOrDefault();
         return pick is null ? null : Make(pick, Index(pick));
     }

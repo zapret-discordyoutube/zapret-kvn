@@ -34,7 +34,7 @@ public sealed partial class MainVM
     ErrorCollector? _errors; Timer? _errorTimer; readonly object _errorGate = new();
     void NoteErrorLine(DateTime at, string level, string source, string text)
     {
-        if (!_persist || level is not ("WARN" or "ERROR")) return;
+        if (!_persist || level is not ("WARN" or "ERROR") || ErrorSignatures.Reminder(source, text)) return;
         try
         {
             var clean = LogRedactor.Shared.Registry.Redact(text);

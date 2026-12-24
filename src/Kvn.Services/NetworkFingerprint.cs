@@ -14,7 +14,7 @@ public static class NetworkFingerprint
             {
                 if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
                 if (ownTunInterface is not null && (n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase) || n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase))) continue;
-                var props = n.GetIPProperties();
+                if (Kvn.Cores.NetworkAdapters.Properties(n) is not { } props) continue;   // gone meanwhile: the others still say which network this is
                 var gateway = props.GatewayAddresses.FirstOrDefault(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any));
                 var address = props.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254."));
                 if (gateway is null || address is null) continue;
@@ -35,7 +35,7 @@ public static class NetworkFingerprint
             {
                 if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                 if (ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase)) continue;
-                var props = n.GetIPProperties(); bool v4 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any)), v6 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetworkV6 && !g.Address.Equals(System.Net.IPAddress.IPv6Any));
+                if (Kvn.Cores.NetworkAdapters.Properties(n) is not { } props) continue; bool v4 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any)), v6 = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetworkV6 && !g.Address.Equals(System.Net.IPAddress.IPv6Any));
                 if (!v4 && !v6) continue;   // no default route through it: never a way out
                 all.Add($"«{n.Name}» ({n.Description}, {n.NetworkInterfaceType}, шлюз {(v4 && v6 ? "IPv4+IPv6" : v4 ? "IPv4" : "IPv6")})");
             }
@@ -43,5 +43,5 @@ public static class NetworkFingerprint
         catch (NetworkInformationException) { }
         return all.Count == 0 ? "адаптеров со шлюзом нет" : string.Join("; ", all);
     }
-    static int IndexOf(NetworkInterface n) { try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue; } catch (NetworkInformationException) { return int.MaxValue; } }
+    static int IndexOf(NetworkInterface n) => Kvn.Cores.NetworkAdapters.IPv4Index(n) ?? int.MaxValue;
 }

@@ -143,11 +143,11 @@ public static class LanFirewall
     public static IReadOnlyList<string> LanAddresses(string? ownTunInterface = null)
     {
         var found = new List<LanCandidate>();
-        foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var n in Kvn.Cores.NetworkAdapters.All())
         {
             if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
             if ((ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase)) || n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase) || n.Name.StartsWith("xftun", StringComparison.OrdinalIgnoreCase)) continue;
-            var props = n.GetIPProperties();
+            if (Kvn.Cores.NetworkAdapters.Properties(n) is not { } props) continue;
             bool gateway = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
             foreach (var a in props.UnicastAddresses)
                 if (a.Address.AddressFamily == AddressFamily.InterNetwork) found.Add(new LanCandidate(n.Name, a.Address.ToString(), a.PrefixLength, gateway));

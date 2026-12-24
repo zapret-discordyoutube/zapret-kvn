@@ -104,7 +104,7 @@ public static class XrayOutbound
     }
 
     /// The copy of a stored outbound that the core gets.
-    public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.MuxToMultiplex(Kvn.Domain.XraySettings.ToFlat(Normalize((JsonObject)stored.DeepClone()))));
+    public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.MuxToMultiplex(Kvn.Domain.XraySettings.ToFlat(Kvn.Domain.XraySettings.KnownTransport(Normalize((JsonObject)stored.DeepClone())))));
 
     /// Puts `fingerprint: chrome` into an Xray outbound that has none (call on a copy).
     public static JsonObject ApplyBrowserFingerprint(JsonObject outbound)

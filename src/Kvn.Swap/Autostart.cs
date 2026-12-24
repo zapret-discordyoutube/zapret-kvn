@@ -14,7 +14,6 @@ public static class Autostart
 {
     public const string TaskName = "ZapretKVN Next Autostart";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
-    static Autostart() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);   // the OEM code page of schtasks' text (437, 866) is not built into .NET
 
     public sealed record Target(string Executable, string Arguments, string WorkingDirectory);
 
@@ -47,14 +46,17 @@ public static class Autostart
 
     static (int Code, string Output) Schtasks(params string[] args)
     {
-        var psi = new ProcessStartInfo("schtasks.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.GetEncoding(CultureInfoOem()), StandardErrorEncoding = Encoding.GetEncoding(CultureInfoOem()) };
+        var psi = new ProcessStartInfo("schtasks.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = ToolText, StandardErrorEncoding = ToolText };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new AutostartException("schtasks не запустился");
         var output = p.StandardOutput.ReadToEndAsync(); var error = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(Timeout)) { try { p.Kill(true); } catch (InvalidOperationException) { } throw new AutostartException("Планировщик заданий не ответил"); }
         return (p.ExitCode, (output.Result + error.Result).Trim());
     }
-    static int CultureInfoOem() { try { return System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage; } catch (Exception e) when (e is ArgumentException or NotSupportedException) { return 866; } }
+    /// What schtasks writes in: the OEM code page of WINDOWS. The one of the person's region was asked before: a region without code pages (Kazakh, Hindi, Georgian …) says 1 there, .NET refuses that number, and the start of the app ended in a crash report (1.0.12, intake 2026-12-24).
+    static readonly Encoding ToolText = OemText(OperatingSystem.IsWindows() ? (int)GetOEMCP() : 866);
+    public static Encoding OemText(int codePage) { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); try { return Encoding.GetEncoding(codePage); } catch (Exception e) when (e is ArgumentException or NotSupportedException) { return Encoding.Latin1; } }   // the marks of the XML are ASCII: an unknown page spoils only the letters of a message
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint GetOEMCP();
 
     public static bool IsRegistered() => Schtasks("/Query", "/TN", TaskName).Code == 0;
 

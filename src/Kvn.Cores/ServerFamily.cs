@@ -105,11 +105,11 @@ public static class UplinkIpv6
     {
         try
         {
-            foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().OrderBy(n => { try { return n.GetIPProperties().GetIPv4Properties()?.Index ?? int.MaxValue; } catch (System.Net.NetworkInformation.NetworkInformationException) { return int.MaxValue; } }))
+            foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().OrderBy(n => NetworkAdapters.IPv4Index(n) ?? int.MaxValue))
             {
                 if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || n.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
                 if (n.Description.Contains("Wintun", StringComparison.OrdinalIgnoreCase) || (ownTunInterface is not null && n.Name.Equals(ownTunInterface, StringComparison.OrdinalIgnoreCase))) continue;
-                var props = n.GetIPProperties();
+                if (NetworkAdapters.Properties(n) is not { } props) continue;
                 if (!props.GatewayAddresses.Any(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any))) continue;
                 return props.UnicastAddresses.Any(a => IsNativeGlobal(a.Address.ToString()));   // the first such adapter is the main connection
             }

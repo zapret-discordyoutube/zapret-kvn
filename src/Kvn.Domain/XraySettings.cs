@@ -58,6 +58,25 @@ public static class XraySettings
         return outbound;
     }
 
+    /// In place, for the core only: two names of a transport that other clients write and Xray does not read. `none` is plain TCP for all of them; Xray stops at «unknown transport protocol: none» and the server could not be used (intake 2026-12-24). Android: `CoreLinkForms`.
+    public static JsonObject KnownTransport(JsonObject outbound)
+    {
+        if (outbound["streamSettings"] is JsonObject stream && stream["network"] is { } network && TransportName(network.ToString()) is var name && name != network.ToString()) stream["network"] = name;
+        return outbound;
+    }
+    public static string TransportName(string name) => name.Trim().ToLowerInvariant() switch { "" or "none" => "tcp", "websocket" => "ws", _ => name };
+
+    /// Xray's other names of the same Shadowsocks ciphers; sing-box, which owns Shadowsocks here, knows only the `-ietf-` spelling and skips the server («unknown method: chacha20-poly1305»).
+    public static string ShadowsocksMethod(string method) => method.Trim().ToLowerInvariant() switch
+    {
+        "aead_aes_128_gcm" => "aes-128-gcm",
+        "aead_aes_256_gcm" => "aes-256-gcm",
+        "chacha20-poly1305" or "aead_chacha20_poly1305" => "chacha20-ietf-poly1305",
+        "xchacha20-poly1305" or "aead_xchacha20_poly1305" => "xchacha20-ietf-poly1305",
+        "plain" => "none",
+        var known => known,
+    };
+
     /// The floor Xray 26.11.9 gave every `concurrency` from 0 up; 26.12.22 takes the number as it is, so the floor moved here and a saved setting opens as many connections as before.
     public const int MinInnerConns = 128;
 

@@ -13,6 +13,11 @@
       "pattern": "(?:\"error\":\\s*\"dial error: |remote error: (?!tls: ))"
     },
     {
+      "code": "LOCAL_RULE_REFUSED",
+      "action": "record_only",
+      "pattern": "(?:using outbound/block\\[[^\\]\\r\\n]*\\]: operation not permitted|(?:TCP|UDP|ICMP) is not supported by outbound: |listen packet connection using outbound/socks\\[[^\\]\\r\\n]*\\]: [^\\r\\n]*request rejected)"
+    },
+    {
       "code": "LOCAL_RELAY_AUTH_REJECTED",
       "action": "stop",
       "pattern": "(?:no matching auth method|no acceptable authentication methods|SOCKS authentication (?:method )?rejected|SOCKS credentials.*rejected|proxy/socks: invalid username or password)"

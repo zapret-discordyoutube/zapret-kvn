@@ -122,6 +122,15 @@ public class ErrorSignaturesTests
     }
 
     [Fact]
+    public void What_the_core_says_at_every_start_is_not_counted_as_a_problem()
+    {
+        Assert.True(ErrorSignatures.Reminder("xray", "common/errors: The feature WebSocket transport (with ALPN http/1.1, etc.) is deprecated, not recommended for using and might be removed. Please migrate to XHTTP H2 & H3 as soon as possible."));
+        Assert.True(ErrorSignatures.Reminder("xray", "core: Xray 26.12.22 started"));
+        Assert.False(ErrorSignatures.Reminder("xray", "transport/internet/websocket: failed to dial"));
+        Assert.False(ErrorSignatures.Reminder("sing-box", "legacy DNS server strategy is deprecated"));
+    }
+
+    [Fact]
     public void A_new_build_does_not_split_a_signature_by_its_line_numbers()
         => Assert.Equal(ErrorSignatures.Sig("exception", "app", "crash:IOException", "x", new[] { "Kvn.A.B:10" }), ErrorSignatures.Sig("exception", "app", "crash:IOException", "x", new[] { "Kvn.A.B:12" }));
 

@@ -36,8 +36,8 @@ public static class Readiness
         {
             ct.ThrowIfCancellationRequested();
             if (exited.IsCompleted) throw new CoreExitedException("sing-box (TUN)", exited.Result);
-            var nic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.Name == interfaceName);
-            if (nic is { OperationalStatus: System.Net.NetworkInformation.OperationalStatus.Up } && nic.GetIPProperties().UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork)) return;
+            var nic = NetworkAdapters.All().FirstOrDefault(n => n.Name == interfaceName);
+            if (nic is { OperationalStatus: System.Net.NetworkInformation.OperationalStatus.Up } && NetworkAdapters.Properties(nic) is { } own && own.UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork)) return;
             if (clock.Elapsed > timeout) throw new ReadinessTimeoutException($"TUN-адаптер {interfaceName}", timeout);
             await Task.WhenAny(Task.Delay(100, ct), exited);
         }
@@ -45,7 +45,7 @@ public static class Readiness
 
     /// Released = absent or not Up. A killed sing-box leaves a down ghost of its Wintun adapter in the list for a long time (Python measured: waiting
     /// for it to vanish made every disconnect take the full timeout); the name is new for every start, so the ghost is harmless.
-    public static bool TunIsUp(string interfaceName) => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name == interfaceName && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
+    public static bool TunIsUp(string interfaceName) => NetworkAdapters.All().Any(n => n.Name == interfaceName && n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up);
 
     public static async Task<(bool Gone, long Ms)> WaitTunGoneAsync(string interfaceName, TimeSpan timeout)
     {

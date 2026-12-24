@@ -22,6 +22,13 @@ public class CoreLogLineLevelTests
     [InlineData("-0500 2026-12-22 08:58:23 ERROR inbound/http[http-in]: process connection from 127.0.0.1:13857: Get \"http://cp.cloudflare.com/generate_204\": EOF", "ERROR")]
     public void A_program_that_left_the_local_proxy_is_not_an_error_and_a_request_without_an_answer_is(string line, string level) => Assert.Equal(level, CoreLogLine.Parse(line).Level);
 
+    /// Our own rules at work, counted as failures of the core by the intake of 1.0.12 (2026-12-24): what the «block» rule stopped and UDP on the way to a server that carries TCP only. A refused password of a real server stays an error.
+    [Theory]
+    [InlineData("-0500 2026-12-24 08:58:23 ERROR connection: open connection to 192.0.2.1:443 using outbound/block[block]: operation not permitted", "INFO")]
+    [InlineData("-0500 2026-12-24 08:58:23 ERROR router: UDP is not supported by outbound: proxy", "INFO")]
+    [InlineData("-0500 2026-12-24 08:58:23 ERROR connection: open connection to 192.0.2.1:443 using outbound/shadowsocks[proxy]: operation not permitted", "ERROR")]
+    public void What_our_own_rules_refused_is_not_an_error(string line, string level) => Assert.Equal(level, CoreLogLine.Parse(line).Level);
+
     [Fact]
     public void Over_every_recorded_core_line_a_record_only_failure_is_never_shown_as_an_error_and_every_other_error_still_is()
     {

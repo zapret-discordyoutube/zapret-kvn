@@ -32,6 +32,9 @@ public static class ErrorSignatures
 
     static readonly Regex StallBusy = new(@"занят: (.*?); за это время", RegexOptions.Compiled), StallPlace = new(@"окно было в \(снимков \d+\): (.*?) \d+%", RegexOptions.Compiled), Offset = new(@"(?i)\b0x[0-9a-f]+\b", RegexOptions.Compiled);
 
+    /// Lines of the core that report no problem: Xray says at every start which of its transports it does not recommend, and that it has started, as warnings (five signatures on 180 of 380 installs of 1.0.12). Android: `problemOf`.
+    public static bool Reminder(string source, string text) => source == "xray" && (text.StartsWith("common/errors: The feature ", StringComparison.Ordinal) && text.Contains("deprecated", StringComparison.Ordinal) || text.StartsWith("core: Xray ", StringComparison.Ordinal) && text.EndsWith(" started", StringComparison.Ordinal));
+
     /// What kind a journal line is and the text its signature is made of. A frozen window (source «ui», «интерфейс не отвечал …») is a «stall» named by what was busy and the first stack the watchdog saw;
     /// the rest of that line (timings, other stacks, the sample frame with its offsets) changes every time. The owner's real day: 12 stall lines became 7 groups (5 of them one freeze inside UI Automation).
     public static (string Kind, string Text) Classify(string source, string text)
