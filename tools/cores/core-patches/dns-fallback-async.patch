@@ -1,0 +1,74 @@
+diff --git a/dns/transport/fallback/fallback.go b/dns/transport/fallback/fallback.go
+index 44f8565739a226d44c9ab098246ae73c18abc90b..f0e48f85bf22667f03624a621e72ecb5b467156e 100644
+--- a/dns/transport/fallback/fallback.go
++++ b/dns/transport/fallback/fallback.go
+@@ -68,5 +68,8 @@ func (t *Transport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg,
+ }
+ 
+ func (t *Transport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
+-	callback(t.Exchange(ctx, message))
++	// The caller may be the packet loop of the TUN (Router.HijackDNSPacket): waiting for an upstream here would hold every other packet.
++	go func() {
++		callback(t.Exchange(ctx, message))
++	}()
+ }
+diff --git a/dns/transport/fallback/fallback_async_test.go b/dns/transport/fallback/fallback_async_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..714e7a8a3b278c6403d4167c837618dc7da93d8d
+--- /dev/null
++++ b/dns/transport/fallback/fallback_async_test.go
+@@ -0,0 +1,41 @@
++package fallback
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	mDNS "github.com/miekg/dns"
++	"github.com/stretchr/testify/require"
++)
++
++// The packet loop of the TUN calls ExchangeAsync (Router.HijackDNSPacket). It has to come back at once: with a synchronous call one silent
++// upstream held every packet of the tunnel for its whole timeout.
++func TestZapretExchangeAsyncDoesNotHoldTheCaller(t *testing.T) {
++	answered := make(chan struct{})
++	transport := &Transport{strategy: func(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
++		<-answered
++		return new(mDNS.Msg).SetReply(message), nil
++	}}
++	request := new(mDNS.Msg).SetQuestion("example.org.", mDNS.TypeA)
++	returned := make(chan struct{})
++	delivered := make(chan *mDNS.Msg, 1)
++	go func() {
++		transport.ExchangeAsync(context.Background(), request, func(response *mDNS.Msg, err error) {
++			delivered <- response
++		})
++		close(returned)
++	}()
++	select {
++	case <-returned:
++	case <-time.After(3 * time.Second):
++		t.Fatal("ExchangeAsync waits for the upstream")
++	}
++	close(answered)
++	select {
++	case response := <-delivered:
++		require.Equal(t, request.Id, response.Id)
++	case <-time.After(3 * time.Second):
++		t.Fatal("the answer was not delivered")
++	}
++}
+diff --git a/dns/transport/sdns.go b/dns/transport/sdns.go
+index 45da4b4b9cab6d24e016c290af0f6eb26d902f79..3a87712e3ad0d76f90d1af922222c9ca0db3ec0d 100644
+--- a/dns/transport/sdns.go
++++ b/dns/transport/sdns.go
+@@ -69,5 +69,7 @@ func (t *SDNSTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.
+ }
+ 
+ func (t *SDNSTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
+-	callback(t.Exchange(ctx, message))
++	go func() {
++		callback(t.Exchange(ctx, message))
++	}()
+ }

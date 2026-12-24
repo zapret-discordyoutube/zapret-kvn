@@ -83,6 +83,10 @@ SELECTOR_HOLD_PATCH = "selector-hold.patch"
 # entry dead. The tunnel is built again, a candidate that does not build is skipped, an abandoned tunnel is always closed
 # (the same code as Android 0048).
 WARP_MASQUE_LIFECYCLE_PATCH = "warp-entry-masque-lifecycle.patch"
+# 2026-12-24 (TUN run on win10): the `fallback` DNS server answered an asynchronous question synchronously, in the packet loop of the TUN, so
+# one silent upstream held every packet for its whole timeout. The old DNS mode of the core (a `strategy` inside a DNS rule) hid it (the same
+# code as Android 0051).
+DNS_FALLBACK_ASYNC_PATCH = "dns-fallback-async.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -235,6 +239,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     masque_lifecycle_patch = manifest.parent / WARP_MASQUE_LIFECYCLE_PATCH
     apply_exact_patch(source, masque_lifecycle_patch, what="запуск туннеля MASQUE", port_hint=(
         f"перенесите патч {masque_lifecycle_patch.name} на новую версию sing-box"))
+    fallback_async_patch = manifest.parent / DNS_FALLBACK_ASYNC_PATCH
+    apply_exact_patch(source, fallback_async_patch, what="асинхронный вызов DNS fallback", port_hint=(
+        f"перенесите патч {fallback_async_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
