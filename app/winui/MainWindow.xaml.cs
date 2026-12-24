@@ -31,6 +31,12 @@ public sealed partial class MainWindow : Window
         if (!_vm.Cfg.AccentFollowsSystem) Root.Loaded += (_, _) => ApplyAccent();
         _vm.Crumbs.CollectionChanged += (_, _) => UpdateBack();   // the back button also closes an open folder
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainVM.ChartOpen)) { ShowChart(); UpdateBack(); } if (e.PropertyName == nameof(MainVM.StateKey)) { _tray.SetState(_vm.StateKey); UpdateStatus(); } };
+        // the digits of a pairing stand over every page, and the window comes forward: they have to be compared within two minutes
+        PairLayer.DataContext = _vm; _vm.Devices.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(DevicesVM.Comparing)) return; bool asked = _vm.Devices.Comparing; if (asked == (PairLayer.Visibility == Visibility.Visible)) return;
+            PairLayer.Visibility = asked ? Visibility.Visible : Visibility.Collapsed; if (asked && Arg("--shot") == null && !_vm.WindowActive) { AppWindow.Show(); Activate(); }
+        };
         _vm.Navigate += key => DispatcherQueue.Post(() => Open(key));
         _vm.Services.PickExe = async () =>
         {
@@ -188,7 +194,7 @@ public sealed partial class MainWindow : Window
     public static readonly List<(string Key, bool First, double BuildMs, double TotalMs)> PageTimings = new();
     void Go(string key, string? tab = null)
     {
-        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard");
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard"); _vm.Devices.SetActive(key == "devices"); _vm.Share.SetActive(key == "share");
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool first = !_pages.ContainsKey(key); double buildMs = 0;
         if (!_pages.TryGetValue(key, out var p))

@@ -37,10 +37,10 @@ public sealed partial class MainVM
             });
             return hub;
         }
-        // nothing listens on this PC until the person opens the page for the first time or has a paired device
+        // nothing listens on this PC until the person opens the page for the first time; the key made then says so at the next start
         Devices = new DevicesVM(Cfg, Share, Open, kept.Peers.Count > 0, t => ShowToast(t), _post); Share.HotspotChanged += () => { TellState(); if (Share.HotspotNow.On) _ = _hub?.AnnounceAsync(); };
         Cfg.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Settings.AllowControl) or nameof(Settings.ShareVpn) or nameof(Settings.Tun)) TellState(); };
-        if (_persist) { NetworkChange.NetworkAddressChanged += (_, _) => _announceTimer!.Change(3000, Timeout.Infinite); if (kept.Peers.Count > 0) _ = Task.Run(Devices.EnsureOpen); }
+        if (_persist) { NetworkChange.NetworkAddressChanged += (_, _) => _announceTimer!.Change(3000, Timeout.Infinite); if (kept.Key.Length > 0) _ = Task.Run(Devices.EnsureOpen); }
     }
     Timer? _announceTimer; void AnnounceSoon() { if (_hub is { } hub) _ = hub.AnnounceAsync(); }
 

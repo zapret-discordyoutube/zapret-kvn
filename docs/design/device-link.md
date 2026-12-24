@@ -39,7 +39,7 @@ UDP port 47815, one JSON object of at most 512 bytes: `{"z":"kvn-link","v":1,"op
 
 Two packets need no answer. `{"op":"up","id":…,"port":…}`: a PC has started or has come to a network; a phone paired with it calls. `{"op":"pair","id":…,"name":…,"port":…}`: the person has picked this phone in the list of the PC; the phone calls and begins the pairing, only while its page «Устройства» is open. A phone answers `who` with the port of its own UDP socket: that is where the PC sends `pair`, for a phone has no TCP port.
 
-The PC opens its ports only after the page «Устройства» has been opened once or while a paired device exists, with a firewall rule of its own («ZapretKVN Next devices»: these two ports, the local subnet).
+The PC opens its ports only after the page «Устройства» has been opened once, with a firewall rule of its own («ZapretKVN Next devices»: these two ports, the local subnet).
 
 ## Pairing
 
@@ -48,7 +48,7 @@ The PC opens its ports only after the page «Устройства» has been ope
 1. The caller sends `pair.start {commit}`, the hash of its random number.
 2. The other side answers `pair.nonce {nonce}`, its own random number.
 3. The caller sends `pair.reveal {nonce}`. The other side checks it against the hash.
-4. Both show six digits made of both ids and both numbers. The person compares and presses «Совпадают» on BOTH devices (`pair.yes`), or `pair.no`.
+4. Both show six digits made of both ids and both numbers; on the PC they stand over whatever page is open, and the window comes forward. The person compares and presses «Совпадают» on BOTH devices (`pair.yes`), or `pair.no`.
 
 The order at the end matters (found on an emulator, 2026-12-22): the peer is kept first, the last `pair.yes` is sent, and only then the device counts as on line. A question that overtakes its own `pair.yes` is answered `unpaired`; a peer that is not kept yet refuses the first question of the other side.
 

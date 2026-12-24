@@ -668,7 +668,7 @@ public sealed partial class MainVM : Obs
     /// Whether the window can be seen (shown and not minimized): the pictures animate only then, whatever the keyboard focus is (`AnimationPolicy`). Set by the window.
     public bool WindowVisible { get; private set; } = true;
     public event Action? WindowVisibleChanged;
-    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); Programs?.SetWindowShown(visible); if (visible) { _sched?.CheckOnOpen(); CatchUpWindow(); } }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
+    public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); Programs?.SetWindowShown(visible); Devices?.SetWindowShown(visible); if (visible) { _sched?.CheckOnOpen(); CatchUpWindow(); } }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
     Timer? _toastTimer;
     public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "ShowToast", detailMs: 15);

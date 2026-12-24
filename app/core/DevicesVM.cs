@@ -11,7 +11,7 @@ public sealed record RemoteServerRow(string Id, string Name, string Country, str
 public sealed class DevicesVM : Obs
 {
     readonly Settings _cfg; readonly ShareVM _share; readonly Func<LinkHub> _open; readonly Action<string> _toast; readonly Action<Action> _post; readonly object _lock = new();
-    LinkHub? _hub; bool _active, _finding; string _picked = ""; LinkPairingSession? _pairing; CancellationTokenSource? _inviteEnd;
+    LinkHub? _hub; bool _active, _finding; volatile bool _windowShown = true; string _picked = ""; LinkPairingSession? _pairing; CancellationTokenSource? _inviteEnd;
 
     public DevicesVM(Settings cfg, ShareVM share, Func<LinkHub> open, bool hasPeers, Action<string> toast, Action<Action> post)
     {
@@ -25,15 +25,19 @@ public sealed class DevicesVM : Obs
         lock (_lock)
         {
             if (_hub is not null) return; var hub = _open();
-            hub.Changed += () => _post(RefreshPeers); hub.PairingStarted += s => _post(() => ShowPairing(s)); hub.News += (id, what, news) => _post(() => OnNews(id, what, news)); hub.Visible = _active; _hub = hub;
+            hub.Changed += () => _post(RefreshPeers); hub.PairingStarted += s => _post(() => ShowPairing(s)); hub.News += (id, what, news) => _post(() => OnNews(id, what, news)); hub.Visible = _windowShown; _hub = hub;
         }
         _post(RefreshPeers);
     }
 
-    /// The page is on the screen: strangers of the home network see this PC and may ask to pair, the picked device sends its live state. Hidden, none of it.
+    /// The window is on the screen, whatever page it shows: strangers of the home network see this PC and may ask to pair, because the digits stand over every page (MainWindow, PairLayer). In the tray or minimized nobody could compare them: then nobody may ask.
+    public void SetWindowShown(bool shown) { _windowShown = shown; if (_hub is { } hub) hub.Visible = shown; }
+
+    /// The page is open: the picked device sends its live state. Said by the window (MainWindow.Go), never by Loaded/Unloaded: a page kept in the tree is loaded once, ahead, and never unloaded
+    /// (until 1.0.14 this PC took a pairing with another page on the screen, and the person never saw the digits, owner 2026-12-24).
     public void SetActive(bool active)
     {
-        _active = active; if (_hub is { } hub) hub.Visible = active;
+        if (_active == active) return; _active = active;
         if (!active) { HideInvite(); if (Picked is { Online: true }) { var id = _picked; _ = Quiet(() => _hub!.AskAsync(id, "state.watch", new JsonObject { ["on"] = false })); } _watched = ""; return; }
         RaiseHotspot(); _ = _share.ReadHotspotAsync(); _ = Task.Run(() => { try { EnsureOpen(); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _toast("Связь с устройствами не работает: " + e.Message)); } });
     }

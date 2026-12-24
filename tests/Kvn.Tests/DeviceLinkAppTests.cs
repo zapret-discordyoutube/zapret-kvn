@@ -20,6 +20,8 @@ public class DeviceLinkAppTests
         {
             var links = RealData.ImportAll().Where(x => !x.node.Link.Contains('\n') && x.node.Link.Length > 0).Take(6).Select(x => x.node.Link).ToList(); home.Dialogs = new Yes(); Assert.True(await home.PasteAsync(string.Join("\n", links))); Assert.True(home.All.Count > 1);
             home.Devices.SetActive(true); remote.Devices.SetActive(true); await Until(() => home.DeviceHub is not null && remote.DeviceHub is not null, "каналы открыты");
+            // in the tray nobody could compare the digits: a stranger is not answered. With the window open and ANOTHER page on it the pairing is shown (owner 2026-12-24: digits on the phone, none on the PC)
+            home.Devices.SetActive(false); home.SetWindowVisible(false); Assert.False(home.DeviceHub!.Visible); home.SetWindowVisible(true); Assert.True(home.DeviceHub.Visible);
             await remote.DeviceHub!.PairAsync(new LinkFound(home.DeviceHub!.Id, "ПК", "windows", IPAddress.Loopback, home.DeviceHub.Port));
             await Until(() => home.Devices.Comparing && remote.Devices.Comparing, "цифры на обоих"); Assert.Matches("^[0-9]{3} [0-9]{3}$", home.Devices.PairDigits); Assert.Equal(home.Devices.PairDigits, remote.Devices.PairDigits);
             home.Devices.ConfirmCmd.Execute(null); Assert.False(home.Devices.PairUnanswered); remote.Devices.ConfirmCmd.Execute(null);

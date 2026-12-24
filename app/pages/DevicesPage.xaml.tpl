@@ -2,10 +2,6 @@
   <ScrollViewer><StackPanel Margin="36,12,36,24">
     <PageHeader Title="Устройства" Sub="Телефон и компьютер управляют VPN друг друга в домашней сети"/>
     <Row Icon="E8D7" Title="Разрешить управлять этим компьютером" Desc="Добавленные устройства могут включать и выключать здесь VPN, менять сервер, включать раздачу и точку доступа"><Toggle Bind="Devices.Allow" AutomationProperties.Name="Разрешить управлять этим компьютером"/></Row>
-    <Border Style="{StaticResource Card}" Padding="20,16" Margin="0,12,0,0" Visibility="{Vis Devices.Comparing}">
-      <StackPanel Spacing="8"><TextBlock Text="{Binding Devices.PairTitle}" Style="{StaticResource Section}" Margin="0"/><TextBlock Text="{Binding Devices.PairDigits}" FontSize="40" FontWeight="SemiBold"/><TextBlock Text="{Binding Devices.PairNote}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-        <StackPanel Orientation="Horizontal" Spacing="8"><Button Style="{StaticResource PrimaryButton}" Content="Цифры совпадают" Command="{Binding Devices.ConfirmCmd}" IsEnabled="{Binding Devices.PairUnanswered}"/><Button Content="Отмена" Command="{Binding Devices.RejectCmd}"/></StackPanel></StackPanel>
-    </Border>
     <Grid ColumnSpacing="12" Margin="0,12,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
       <StackPanel Spacing="12">

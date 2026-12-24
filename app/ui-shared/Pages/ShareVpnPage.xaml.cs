@@ -5,6 +5,6 @@ namespace Kvn.Ui.Pages;
 public partial class ShareVpnPage : UserControl, IPage
 {
     public ShareVpnPage() { InitializeComponent(); }
-    public void Attach(MainVM vm) { Loaded += (_, _) => vm.Share.SetActive(true); Unloaded += (_, _) => vm.Share.SetActive(false); }
+    public void Attach(MainVM vm) { }   // open or not is said by MainWindow.Go: this page stays in the tree
 }
 #endif
