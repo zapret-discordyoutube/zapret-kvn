@@ -92,11 +92,22 @@ public static class ReportBridge
         return reporter.OnAttempt(reference, s.Server.Scheme, facts, down, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - down, null, target, attempt, s.Server.Name, keyFp: keyFp, running: s.Answered);
     }
 
+    /// The core's code of a failed start. A core that closed before it was ready, or would not take the settings of the server, never spoke to the server: without a code of its own such a start went out as a silent server, the path past the core
+    /// was checked and the person read «провайдер блокирует имя сервера» (KVN-4214, 2026-12-26). LOCAL_* stops the path check and says «сервер тут ни при чём». Only the two cores that dial nothing before they are ready: the clients of
+    /// Hysteria and NaiveProxy may close because of the server.
+    public static string CodeOf(string kind, string message)
+    {
+        if (kind == "ConfigRefused") return ConfigRefused;   // before the catalog: «invalid UUID» of our own check is not a server that refused the key
+        var code = RuntimeErrors.Classify(message).Code; if (code.StartsWith("TARGET_", StringComparison.Ordinal) || code.StartsWith("LOCAL_", StringComparison.Ordinal)) return code;
+        return kind == "CoreExited" && (message.StartsWith("Xray:", StringComparison.Ordinal) || message.StartsWith("sing-box", StringComparison.Ordinal)) ? CoreExited : code;
+    }
+    public const string CoreExited = "LOCAL_CORE_EXITED", ConfigRefused = "LOCAL_CONFIG_REFUSED";
+
     /// An ended attempt, as the reporter wants it: the core's code from what it said, the carrier and transport from the node.
     public static Task Report(ClientReporter reporter, ConnectAttempt a, IEnumerable<StoredSubscription> subscriptions)
     {
         var reference = ServerRefFor(a.Server, subscriptions); var target = ProbeTargetFor(a.Server);
-        string? code = a.Succeeded || a.Cancelled || a.ErrorMessage is null ? null : RuntimeErrors.Classify(a.ErrorMessage).Code;
+        string? code = a.Succeeded || a.Cancelled || a.ErrorMessage is null ? null : CodeOf(a.ErrorKind, a.ErrorMessage);
         // the core came up and the check through it got nothing: the request stage (vpnbot 2026-12-04: notice_stage was empty on 6 of 7 failed Windows rows)
         var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code, TrafficFailed: !a.Succeeded && !a.Cancelled && a.ErrorKind == "ProbeFailed");
         // a VLESS start proves nothing about the server by itself: after a success the reporter makes one HTTPS request through the Xray relay (owner decision 19.11.2026)

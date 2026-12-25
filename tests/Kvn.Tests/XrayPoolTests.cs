@@ -90,12 +90,12 @@ public class XrayPoolTests
     }
 
 
-    /// Rows of public lists as they came to the intake on 2026-12-25 (the name glued to the transport, a transport Xray dropped, a REALITY key that is not a key): five of them the core refuses one by one. The list must never keep
+    /// Rows of public lists as they came to the intake on 2026-12-25 (the name glued to the transport, a transport Xray dropped, a fingerprint of no browser): five of them only the core can refuse, one by one. The list must never keep
     /// the selected server from connecting (before: the seventh refused row ended every start, and nothing was remembered for the next one).
     static List<PlanNode> ListWithBrokenRows(string goodUuid, int goodPort)
     {
         string glued = Uri.EscapeDataString("tcp#🇫🇮84@channel"); var id = Guid.NewGuid().ToString(); var pool = new List<PlanNode> { Node(goodUuid, goodPort, "good"), Node(id, 18401, "glued", $"security=none&encryption=none&type={glued}"), Node(id, 18402, "none", "type=none&security=none&encryption=none"), Node(id, 18403, "http2", "type=http&security=none&encryption=none") };
-        for (int i = 0; i < 5; i++) pool.Add(Node(id, 18410 + i, "key-" + i, "type=tcp&security=reality&pbk=not-a-key&sid=zz&sni=example.com&fp=chrome&encryption=none"));
+        for (int i = 0; i < 5; i++) pool.Add(Node(id, 18410 + i, "key-" + i, "type=tcp&security=tls&sni=example.com&fp=nosuchbrowser&encryption=none"));
         return pool;
     }
 
@@ -177,8 +177,8 @@ public class XrayPoolTests
         try
         {
             await Task.Delay(1500);
-            // A REALITY server whose public key is not a key: the real core stops parsing at it ("failed to build stream settings").
-            var bad = Node(uuid1, 18394, "pool-bad", "type=tcp&security=reality&pbk=not-a-key&sid=zz&sni=example.com&fp=chrome&encryption=none");
+            // A server with the fingerprint of no browser: the real core stops parsing at it ("failed to build stream settings").
+            var bad = Node(uuid1, 18394, "pool-bad", "type=tcp&security=tls&sni=example.com&fp=nosuchbrowser&encryption=none");
             var pool = new List<PlanNode> { bad, Node(uuid0, 18393, "pool-good") }; var doc = SingboxContracts.Parse("default.json", RealData.Text("template.json"));
             var plan = RuntimePlanner.PlanProxy(doc, pool[1], new SystemPlanEnvironment(bundle, work), "default.json", pool);
             Assert.Equal(2, plan["selector_tags"]!.AsObject().Count);   // the planner cannot know: only the core refuses it

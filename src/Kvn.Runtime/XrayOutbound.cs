@@ -71,6 +71,7 @@ public static class XrayOutbound
     {
         var plain = PlainTransportReason(outbound); if (plain.Length > 0) return plain;
         if (Kvn.Domain.XraySettings.UnknownTransport(outbound) is { } transport) return transport is "h2" or "h3" or "http" or "quic" ? $"транспорт «{transport}» удалён в Xray 26.x" : $"Xray не знает транспорта «{(transport.Length > 40 ? transport[..40] + "…" : transport)}»";
+        var row = Kvn.Domain.XrayRow.Problem(outbound); if (row.Length > 0) return row;
         var settings = KcpSettings(outbound); if (settings is null) return "";
         if (Low(settings["seed"]).Length > 0) return "mKCP seed удалён в Xray 26.x (нужен finalmask)";
         var header = KcpHeaderType(settings); return NoHeaderTypes.Contains(header) ? "" : $"mKCP header «{header}» удалён в Xray 26.x (нужен finalmask)";
@@ -105,7 +106,7 @@ public static class XrayOutbound
     }
 
     /// The copy of a stored outbound that the core gets.
-    public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.MuxToMultiplex(Kvn.Domain.XraySettings.ToFlat(Kvn.Domain.XraySettings.KnownTransport(Normalize((JsonObject)stored.DeepClone())))));
+    public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.MuxToMultiplex(Kvn.Domain.XraySettings.ToFlat(Kvn.Domain.XraySettings.KnownTransport(Kvn.Domain.XrayRow.WholeNumbers(Kvn.Domain.XrayRow.RepairSpider(Normalize((JsonObject)stored.DeepClone())))))));
 
     /// Puts `fingerprint: chrome` into an Xray outbound that has none (call on a copy).
     public static JsonObject ApplyBrowserFingerprint(JsonObject outbound)

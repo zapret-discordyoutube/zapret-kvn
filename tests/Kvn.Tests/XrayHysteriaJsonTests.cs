@@ -133,7 +133,7 @@ public class XrayHysteriaJsonTests
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime"));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var e = await Assert.ThrowsAsync<SessionException>(() => session.StartAsync(plan, cts.Token));
-        Assert.Equal("StartFailed", e.Kind); Assert.Contains("Xray не принял выбранный сервер", e.Message); Assert.Contains("gecko", e.Message);
+        Assert.Equal("ConfigRefused", e.Kind); Assert.Contains("Xray не принял выбранный сервер", e.Message); Assert.Contains("gecko", e.Message);
         Assert.NotEqual(SessionState.Connected, session.State);
     }
 }

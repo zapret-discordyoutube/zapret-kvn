@@ -276,7 +276,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                         // The SELECTED server is never pruned: an Xray without it routes the balancer's empty pick to its first remaining outbound, the protect path, which leaves
                         // DIRECTLY, and the session reported Connected with the user's traffic outside the tunnel (win10 2026-12-06, a real key the core cannot build).
                         if (tag.Length > 0 && tag == (plan["selected_outbound_tag"]?.ToString() ?? ""))
-                            throw new SessionException("StartFailed", $"Xray не принял выбранный сервер: {XrayControl.RefusalReason(lines)}", lines.ToList(), e);
+                            throw new SessionException("ConfigRefused", $"Xray не принял выбранный сервер: {XrayControl.RefusalReason(lines)}", lines.ToList(), e);
                         if (e is not CoreExitedException || SingleNodeXray || XrayControl.AfterRefusal(config, tag, plan["selected_outbound_tag"]?.ToString() ?? "", attempt) is not { } next) throw;
                         if (tag.Length > 0) _pruned.Add(tag); await Discard(sidecar); config = next.Config; sc["config"] = config; SingleNodeXray = next.Alone;
                         Emit("log", next.Alone ? $"[xray] ядро не приняло другие серверы списка: запускаем только с выбранным (попытка {attempt + 2}), смена сервера идёт перезапуском" : $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");

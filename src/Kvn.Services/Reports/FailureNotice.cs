@@ -38,6 +38,7 @@ public static class FailureNotice
         // it proves nothing, and nothing is claimed from it (owner 2026-12-25)
         bool asked = checks.TryGetValue("control_neutral", out var neutral), noInternet = code == ReportChecks.NetworkLost || asked && neutral!.R is not (ReportChecks.Answered or ReportChecks.Unknown), notChecked = asked && neutral!.R == ReportChecks.Unknown;
         if (noInternet) return new(NoInternet, "connect", name + "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.");
+        if (code == ReportBridge.ConfigRefused) return new(CoreFailed, "", name + "ядро не приняло настройки этого сервера, до подключения не дошло. Обновите подписку или выберите другой сервер.");
         if (code.StartsWith("LOCAL_", StringComparison.Ordinal)) return new(CoreFailed, "", name + "приложение не смогло запустить ядро на этом компьютере. Сервер тут ни при чём.");
         if (code == "TARGET_AUTH_REJECTED") return new(KeyRefused, "auth", name + "сервер не принял ключ. Обновите подписку; если не поможет, ключ отозван или устарел.");
         var stage = StageOf(facts);
