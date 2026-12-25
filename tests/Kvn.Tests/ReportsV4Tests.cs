@@ -177,6 +177,9 @@ public class ReportsV4Tests : IDisposable
         // the person's own internet: a lost network, or the neutral site of the path check silent too
         Assert.Equal(FailureNotice.NoInternet, FailureNotice.Of("x", new ReportContract.AttemptFacts(NetworkLost: true), new Dictionary<string, Check>(), null).Code);
         Assert.Equal(FailureNotice.NoInternet, FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), new Dictionary<string, Check> { ["control_front"] = new("timeout", 8000), ["control_neutral"] = new("timeout", 8000) }, null).Code);
+        // a check that did not run proves nothing: the facts of the owner's report of 2026-12-25 22:57 (both checks «unknown», 0 ms) must not become «no internet»
+        var unchecked_ = FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), new Dictionary<string, Check> { ["control_front"] = new("unknown", 0), ["control_neutral"] = new("unknown", 0) }, null);
+        Assert.Equal(FailureNotice.ServerSilent, unchecked_.Code); Assert.Contains("Проверить вашу сеть не удалось", unchecked_.Text); Assert.DoesNotContain("нет интернета", unchecked_.Text);
         // vpnbot's verdict replaces the neutral line with the full text; the stage stays
         var v = FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED"), new Dictionary<string, Check>(), "Сервер недоступен из вашей сети.");
         Assert.Equal(FailureNotice.Verdict, v.Code); Assert.Equal("handshake", v.Stage); Assert.EndsWith("Сервер недоступен из вашей сети.", v.Text);

@@ -145,6 +145,7 @@ public sealed partial class MainVM : Obs
         _marks.Changed += forgot => _post(() => ApplyMarks(forgot));
         _networkTimer = new Timer(_ => _ = _reporter.OnNetwork()); if (persist) Kvn.Cores.OwnTraffic.TunNow = () => _conn.TunInterface;   // the program's own requests past our TUN: with a dead line they had no way out
         StartLines(); _marks.Follow(_conn, _sup); _reporter.InternetProven += () => _marks.InternetWorks(); _marks.Start();
+        _sup.NetworkLostChanged += (lost, works) => _post(() => TellNetwork(lost, works));
         // the server of the running session went silent: the service learns it by itself (owner 2026-12-22), the window stops saying «Подключено»
         _sup.SilenceChanged += s =>
         {
@@ -699,10 +700,12 @@ public sealed partial class MainVM : Obs
     public event Action? WindowVisibleChanged;
     public void SetWindowVisible(bool visible) { if (WindowVisible == visible) return; WindowVisible = visible; WindowVisibleChanged?.Invoke(); Programs?.SetWindowShown(visible); Devices?.SetWindowShown(visible); if (visible) { _sched?.CheckOnOpen(); CatchUpWindow(); } }   // opening the window refetches our own service's list once it is an hour old (s5x6 2026-12-07)
     Timer? _toastTimer;
-    public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null)
+    /// `LineToast`: what happens to the running connection is one notification that changes its words.
+    const string LineToast = "line";
+    public void ShowToast(string t, string? actionText = null, Action? action = null, string? level = null, string key = "")
     { using var _span = Kvn.Domain.Tracing.Begin("окно", "ShowToast", detailMs: 15);
         Notify?.Invoke(t); _toastTimer ??= new Timer(_ => { if (Toasts.Items.Count > 0) _post(() => Toasts.Tick(ToastPolicy.TickMs, WindowActive)); }, null, ToastPolicy.TickMs, ToastPolicy.TickMs);   // no toast, no tick (it ticked five times a second forever after the first one)
-        Toasts.Show(level ?? ToastLevelOf(t), t, title: "", minMs: actionText is null ? 0 : 7000, actionText: actionText ?? "", action: action);
+        Toasts.Show(level ?? ToastLevelOf(t), t, title: "", minMs: actionText is null ? 0 : 7000, actionText: actionText ?? "", action: action, key: key);
     }
     /// The level of a message by how the app words it: failures begin with «Не удалось», a done thing ends in a past participle.
     static string ToastLevelOf(string t) =>
@@ -924,7 +927,8 @@ public sealed partial class MainVM : Obs
     void ToastNotice(FailureReport? f)
     {
         if (f?.Notice is not { Code: not FailureNotice.None } n || n.Text == _lastNoticeToast) return; _lastNoticeToast = n.Text;
-        ShowToast(n.Text, level: n.Code is FailureNotice.ServerSilent ? "warning" : "error");
+        if (_state == ConnState.On && !SilentShown) return;   // the connection works again: a late word about the past failure stays in the history of the lines
+        ShowToast(n.Text, level: n.Code is FailureNotice.ServerSilent ? "warning" : "error", key: LineToast);
     }
     void SetFailure(FailureReport? f) { _failure = f; TellState(); NoteLineResult(f); ToastNotice(f); Raise(nameof(RecentLines), nameof(HasRecentLines), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
     /// Shown while the app is off AND while it already tries the next line (owner order 2026-12-03: the person sees what broke during the switch, not only after it).
@@ -963,6 +967,7 @@ public sealed partial class MainVM : Obs
     ConnState _state = ConnState.Off; ServerItem? _cur; string _uptime = "00:00:00"; double _down, _up; double _totDown, _totUp; int _ping;
     public ConnState State { get => _state; private set { if (Set(ref _state, value)) Raise(nameof(HasFamilyAdvice), nameof(FamilyAdviceText), nameof(ShowEnableIpv6Button), nameof(StateKey), nameof(StateText), nameof(IsOn), nameof(IsOff), nameof(IsBusy), nameof(NotBusy), nameof(ButtonText), nameof(StateHint), nameof(Connecting), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); TellState(); } }
     /// The connection is up and its server answers nothing (`ConnectionSupervisor.SilenceChanged`): the window says so instead of «Подключено» (owner's screenshot 2026-12-22).
+    bool _noNetwork; bool NoNetworkShown => _noNetwork && _state == ConnState.On && !SilentShown;
     bool _silent; bool SilentShown => _silent && _state == ConnState.On;
     void SetSilent(bool on) { if (_silent == on) return; _silent = on; Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(TrayTitle), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); }
     /// Screenshot runs only: the connected window with a silent server.
@@ -976,17 +981,26 @@ public sealed partial class MainVM : Obs
     void TellSilence(string? server)
     {
         bool was = _silent; SetSilent(server is not null); if (was == _silent) return;
-        if (server is not null) { Log("ERROR", "vpn", $"Сервер «{server}» не отвечает, VPN не работает. Жду, когда он восстановится"); ShowToast($"VPN не работает: сервер «{server}» не отвечает. Продолжу сам, когда он восстановится, или выберите другой сервер", level: "error"); }
-        else if (_conn.State == LinkState.On) { Log("INFO", "vpn", "Сервер снова отвечает, VPN работает"); ShowToast("Сервер снова отвечает, VPN работает"); }
+        if (server is not null) { Log("ERROR", "vpn", $"Сервер «{server}» не отвечает, VPN не работает. Жду, когда он восстановится"); ShowToast($"VPN не работает: сервер «{server}» не отвечает. Продолжу сам, когда он восстановится, или выберите другой сервер", level: "error", key: LineToast); }
+        else if (_conn.State == LinkState.On) { Log("INFO", "vpn", "Сервер снова отвечает, VPN работает"); ShowToast("Сервер снова отвечает, VPN работает", level: "success", key: LineToast); }
     }
+    /// The computer lost its network under the running connection, or has it again.
+    void TellNetwork(bool lost, bool works)
+    {
+        if (_noNetwork != lost) { _noNetwork = lost; Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(TrayTitle)); } if (_state != ConnState.On) return;
+        if (lost) ShowToast("У компьютера пропала сеть. Проверьте кабель или Wi-Fi: VPN продолжит сам, когда она вернётся", level: "warning", key: LineToast);
+        else if (works) ShowToast("Сеть вернулась, VPN работает", level: "success", key: LineToast);
+    }
+    /// Screenshot runs only: the connected window of a computer that lost its network.
+    public void PreviewNoNetworkWindow(bool on) { if (on) State = ConnState.On; TellNetwork(on, works: false); if (!on) State = UiState(_conn.State); }
     public void PreviewSilent(bool on) => TellSilence(on ? CurrentServer?.Name ?? "" : null);
-    public string StateKey => SilentShown ? "silent" : WaitingShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
+    public string StateKey => SilentShown ? "silent" : WaitingShown || NoNetworkShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
     bool WaitingShown => _waitingNet && _state == ConnState.Connecting && _conn.State == LinkState.Off;
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
-    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On => "Подключено", _ => "Отключение…" };
+    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", _ => "Отключение…" };
     /// «по IPv6» / «по IPv4»: the family of the connection to the server as the OS shows it; empty while unknown.
     public string FamilyText => ConnectionFamily.Label(_conn.Family) is { Length: > 0 } f ? "по " + f : "";
-    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
+    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On when NoNetworkShown => "У компьютера нет сети: проверьте кабель или Wi-Fi. VPN продолжит сам, когда она вернётся", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", ConnState.Connecting when WaitingShown => "Отменить", _ => "Подождите…" };
     public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }
@@ -1535,7 +1549,7 @@ public sealed partial class MainVM : Obs
     /// Switch to this server (the tray menu): select its row and connect.
     public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
     /// The two lines at the top of the tray menu.
-    public string TrayTitle => State switch { ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TrayTitle => State switch { ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
     public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });

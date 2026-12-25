@@ -67,6 +67,19 @@ public sealed class ConnectionSupervisor : IDisposable
     string _worked = "";
     static bool ProvenAtStart(StoredServer s) => Kvn.Runtime.PlanNode.From(s.ToImported(), s.Id).Core is Kvn.Domain.ProtocolCore.Naive or Kvn.Domain.ProtocolCore.Hysteria or Kvn.Domain.ProtocolCore.Amnezia;
     public ServerSilence? Silence { get; private set; }
+    /// The computer itself lost its network under a running session: when the session began a card had an address and a gateway, now none has (the cable is out, Wi-Fi is off). Asked before a server is blamed (owner 2026-12-25: the link of
+    /// the cable dropped three times in a minute, and the program said «the server does not answer»). Only what the cards say: the word of Windows about the internet rests on a request to Microsoft that some networks close.
+    /// A connection without a gateway of its own (PPPoE) had none at the start either, so it is never called lost.
+    public Func<bool> NetworkGone { get; set; }
+    public bool NoNetwork { get; private set; }
+    /// (lost, works): the network is gone; it is back and a request came through the tunnel; it is back and nothing is proven yet (false, false).
+    public event Action<bool, bool>? NetworkLostChanged;
+    void SetNoNetwork(bool lost, bool works = false)
+    {
+        if (NoNetwork == lost) return; NoNetwork = lost;
+        Log?.Invoke(lost ? "[network] у компьютера нет сети: ни у одной сетевой карты нет адреса и шлюза. Сервер ни при чём, жду сеть" : works ? "[network] сеть вернулась, запрос через туннель прошёл" : "[network] сеть вернулась или соединение закончилось");
+        NetworkLostChanged?.Invoke(lost, works);
+    }
     /// A request through the tunnel really came back through this server: once after a connect and once after every failure. (A finished connect proves nothing: Xray dials the server with the first request.)
     public event Action<StoredServer>? LineAnswered;
     string _answeredBy = "";
@@ -82,7 +95,8 @@ public sealed class ConnectionSupervisor : IDisposable
         if (step is not (OutageStep.Begin or OutageStep.HoldAgain)) return;
         await _conn.PauseServerDialsAsync(); if (step == OutageStep.HoldAgain) { _outage.PlanCheck(DateTime.UtcNow); return; }
         var check = await _conn.CheckServerAsync(ServerCheckTimeout, ct); if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != server.Id) return;
-        _outage.PlanCheck(DateTime.UtcNow); Silence = new ServerSilence(server, check, down, Leaving: false, Answered: _worked == server.Id);
+        if (NetworkGone()) { _outage.Reset(); _linkDownSince = null; SetNoNetwork(true); return; }   // the network went away while the server was being checked
+        SetNoNetwork(false); _outage.PlanCheck(DateTime.UtcNow); Silence = new ServerSilence(server, check, down, Leaving: false, Answered: _worked == server.Id);
         Log?.Invoke($"[supervisor] сервер «{server.Name}» молчит {down.TotalSeconds:0} с: {_probeWhy}; проверка самого сервера: {check switch { ServerCheck.NoConnection => "не открывается соединение", ServerCheck.NoHandshake => "соединение открывается, TLS обрывается", ServerCheck.Answered => "TLS отвечает, данные не идут", _ => "не проводилась" }}{(_conn.ServerDialsPaused ? "; новые подключения к нему остановлены" : "")}");
         SilenceChanged?.Invoke(Silence);
     }
@@ -103,7 +117,7 @@ public sealed class ConnectionSupervisor : IDisposable
 
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
-        _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null);
+        _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
         _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
         lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
@@ -411,10 +425,12 @@ public sealed class ConnectionSupervisor : IDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
+                var asleep = DateTime.UtcNow; await Task.Delay(_linkDownSince is null && !NoNetwork ? (asleep < _freshUntil ? FreshProbeEvery : ProbeHealthy) : ProbeFailing, ct);
                 var now = DateTime.UtcNow; bool fresh = InFresh(now);
-                if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; if (_conn.State != LinkState.On) ClearSilence(null); continue; }
-                if (_conn.ServerDialsPaused) { try { if (!await HeldTickAsync(ct)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
+                if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; if (_conn.State != LinkState.On) { ClearSilence(null); SetNoNetwork(false); } continue; }
+                // no network: the dials to the server are held (1610 of them in 13 s failed on the owner's PC, 2026-12-25) and are let through again as soon as a card has an address and a gateway; the request below then says whether the VPN works
+                if (NoNetwork) { if (NetworkGone()) { await _conn.PauseServerDialsAsync(); continue; } if (_conn.ServerDialsPaused && !await _conn.ResumeServerDialsAsync(ct)) continue; _freshUntil = DateTime.MinValue; fresh = false; /* the first requests after a return may still fail: that is no trial of a new line, the ordinary limit counts from now */ }
+                else if (_conn.ServerDialsPaused) { try { if (!await HeldTickAsync(ct)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
                 // Traffic proves the line: a probe that fails while data flows keeps the line anyway (the rule below), so while it flows the probe only feeds the journal, once a minute instead of every
                 // ten seconds (owner 2026-12-07: less useless background work). An idle line and a fresh one keep their cadence: that is where a probe decides.
                 if (!fresh && _linkDownSince is null && _downBps >= IdleBps && now - _lastProbe < BusyProbeEvery) continue;
@@ -422,6 +438,8 @@ public sealed class ConnectionSupervisor : IDisposable
                 bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
                 if (alive && _lastTarget is { } answered && _answeredBy != answered.Id) { _answeredBy = answered.Id; LineAnswered?.Invoke(answered); }
                 if (alive) _worked = _lastTarget?.Id ?? ""; else _answeredBy = "";
+                if (!alive && _downBps < IdleBps && NetworkGone()) { _linkDownSince = null; await _conn.PauseServerDialsAsync(); SetNoNetwork(true); continue; }   // nothing is learnt about the server without a network; the line is neither blamed nor left
+                if (alive) SetNoNetwork(false, works: true);
                 if (alive || _downBps >= IdleBps)
                 {
                     if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
@@ -555,7 +573,10 @@ public sealed class ConnectionSupervisor : IDisposable
                 await Task.Delay(NetworkPoll, ct);
                 // disconnected with nothing to retry: no adapter walk every five seconds (audit 2026-12-07); the baseline is dropped, so the first reading after a connect is not taken for a change
                 if (_conn.State == LinkState.Off && !_retryOnNetwork) { _fingerprint = ""; continue; }
-                var current = NetworkFingerprint.Current(_conn.TunInterface); if (current.Length == 0) continue;   // a failed read is not "the network is gone"
+                var current = NetworkFingerprint.Current(_conn.TunInterface);
+                // the cards say it within one poll, long before a request through the tunnel has timed out; asked twice, because a failed read is not "the network is gone"
+                if (!NoNetwork && _desired && _conn.State == LinkState.On && NetworkGone()) { await Task.Delay(300, ct); if (NetworkGone() && _conn.State == LinkState.On) { await _conn.PauseServerDialsAsync(); SetNoNetwork(true); } }
+                if (current.Length == 0) continue;
                 var previous = _fingerprint; _fingerprint = current; var s = _settings(); if (previous.Length > 0 && previous != current) _conn.NetworkChanged();
                 if (_retryOnNetwork)
                 {

@@ -28,6 +28,16 @@ public class ToastTests
         var sticky = q.Show("info", "прогресс", sticky: true); for (int i = 0; i < 6; i++) q.Show("info", "ещё " + i); Assert.False(sticky.Closing, "a sticky notification is not pushed out");
     }
 
+    /// The four words of one failure as the owner saw them on 2026-12-25: one notification that changes, and other notifications keep their places.
+    [Fact]
+    public void One_story_is_one_notification_whose_words_change()
+    {
+        var q = new ToastQueue(); q.Show("info", "Ссылка скопирована"); q.Show("error", "VPN не работает: сервер не отвечает", key: "line"); q.Show("info", "другое");
+        q.Show("warning", "сервер не ответил (этап: подключение)", key: "line"); q.Show("success", "Сервер снова отвечает, VPN работает", key: "line");
+        Assert.Equal(new[] { "Ссылка скопирована", "Сервер снова отвечает, VPN работает", "другое" }, q.Items.Select(t => t.Message)); Assert.Equal("success", q.Items[1].Level);
+        q.Items[1].CloseCmd.Execute(null); q.Show("error", "снова", key: "line"); Assert.Equal(3, q.Items.Count); Assert.False(q.Items[1].Closing);   // a closed one that still fades is replaced too
+    }
+
     [Fact]
     public void The_count_stops_under_the_mouse_and_in_an_inactive_window_with_a_grace_after_leaving()
     {

@@ -34,14 +34,15 @@ public static class FailureNotice
     {
         var name = line.Length > 0 ? $"«{line}»: " : "";
         var code = ReportContract.AttemptCoreCode(facts);
-        // the person's own internet: the network went away, or the neutral Russian site of the path check did not open either (it runs only when our front was silent too)
-        bool noInternet = code == ReportChecks.NetworkLost || checks.TryGetValue("control_neutral", out var neutral) && neutral.R != ReportChecks.Answered;
+        // the person's own internet: the network went away, or the neutral Russian site of the path check did not open either (it runs only when our front was silent too). `unknown` = the check did not run (no address of the site, no road):
+        // it proves nothing, and nothing is claimed from it (owner 2026-12-25)
+        bool asked = checks.TryGetValue("control_neutral", out var neutral), noInternet = code == ReportChecks.NetworkLost || asked && neutral!.R is not (ReportChecks.Answered or ReportChecks.Unknown), notChecked = asked && neutral!.R == ReportChecks.Unknown;
         if (noInternet) return new(NoInternet, "connect", name + "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.");
         if (code.StartsWith("LOCAL_", StringComparison.Ordinal)) return new(CoreFailed, "", name + "приложение не смогло запустить ядро на этом компьютере. Сервер тут ни при чём.");
         if (code == "TARGET_AUTH_REJECTED") return new(KeyRefused, "auth", name + "сервер не принял ключ. Обновите подписку; если не поможет, ключ отозван или устарел.");
         var stage = StageOf(facts);
         if (!string.IsNullOrWhiteSpace(verdictText)) return new(Verdict, stage, name + verdictText!.Trim());
         var where = StageWords(stage);
-        return new(ServerSilent, stage, name + "сервер не ответил" + (where.Length > 0 ? $" (этап: {where})" : "") + ". Проверяем на сервере, в чём причина…");
+        return new(ServerSilent, stage, name + "сервер не ответил" + (where.Length > 0 ? $" (этап: {where})" : "") + "." + (notChecked ? " Проверить вашу сеть не удалось." : "") + " Проверяем на сервере, в чём причина…");
     }
 }

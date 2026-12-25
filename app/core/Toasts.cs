@@ -33,7 +33,9 @@ public static class ToastPolicy
 public sealed class ToastItem : Obs
 {
     int? _remaining; bool _closing, _hovered; internal int ClosingFor;
-    public ToastItem(string level, string title, string message, int? durationMs, string actionText = "", Action? action = null) { Level = level; Title = title; Message = message; _remaining = durationMs; ActionText = actionText; Action = action; ActionCmd = new Cmd(() => { var a = Action; Action = null; a?.Invoke(); Dismiss(); }); CloseCmd = new Cmd(Dismiss); }
+    public ToastItem(string level, string title, string message, int? durationMs, string actionText = "", Action? action = null, string key = "") { Key = key; Level = level; Title = title; Message = message; _remaining = durationMs; ActionText = actionText; Action = action; ActionCmd = new Cmd(() => { var a = Action; Action = null; a?.Invoke(); Dismiss(); }); CloseCmd = new Cmd(Dismiss); }
+    /// Notifications of one story share a key: the newer one takes the place of the older (`ToastQueue.Show`).
+    public string Key { get; }
     public string Level { get; } public string Title { get; } public string Message { get; } public string ActionText { get; } public Action? Action { get; private set; }
     public bool HasAction => ActionText.Length > 0;
     /// The icon of the level (Segoe Fluent Icons).
@@ -76,13 +78,15 @@ public sealed class ToastQueue
 {
     public ObservableCollection<ToastItem> Items { get; } = new();
 
-    public ToastItem Show(string level, string message, string? title = null, int minMs = 0, bool sticky = false, string actionText = "", Action? action = null)
+    public ToastItem Show(string level, string message, string? title = null, int minMs = 0, bool sticky = false, string actionText = "", Action? action = null, string key = "")
     {
         var (name, _) = ToastPolicy.Parse(level); title = title is null ? ToastPolicy.Titles[name] : title; message ??= "";
         int? duration = sticky ? null : ToastPolicy.DisplayDurationMs(level, title, message, minMs);
         if (!sticky) { var existing = Items.FirstOrDefault(t => !t.Closing && t.Level == name && t.Title == title && t.Message == message); if (existing is not null) { existing.Extend(duration!.Value); return existing; } }
-        Trim(ToastPolicy.MaxVisible - 1);
-        var item = new ToastItem(name, title, message, duration, actionText, action); Items.Add(item); return item;
+        var item = new ToastItem(name, title, message, duration, actionText, action, key);
+        // one failure is one notification whose words change: four that contradicted each other stood side by side (owner 2026-12-25)
+        if (key.Length > 0 && Items.FirstOrDefault(t => t.Key == key) is { } told) { Items[Items.IndexOf(told)] = item; return item; }
+        Trim(ToastPolicy.MaxVisible - 1); Items.Add(item); return item;
     }
 
     /// The sticky ones (progress) are not pushed out: their owner closes them.

@@ -195,9 +195,9 @@ public sealed class BlockProbe(Func<IReadOnlyList<string>> frontHosts, Random? r
     Func<Socket, string, Task<string>>? hello = null, Func<long>? clock = null, Func<TimeSpan, Task>? pause = null)
 {
     readonly Random _rng = rng ?? Random.Shared; readonly Func<long> _clock = clock ?? (() => Environment.TickCount64);
-    readonly Func<string, int, TimeSpan, Task<Socket>> _connect = connect ?? (async (address, port, timeout) => { var s = new Socket(SocketType.Stream, ProtocolType.Tcp); try { using var cts = new CancellationTokenSource(timeout); await s.ConnectAsync(IPAddress.Parse(address), port, cts.Token); return s; } catch { s.Dispose(); throw; } });
-    readonly Func<string, Task<HashSet<string>>> _system = systemLookup ?? (async host => (await Dns.GetHostAddressesAsync(host)).Select(a => a.ToString().ToLowerInvariant()).ToHashSet());
-    readonly Func<string, Task<HashSet<string>>> _doh = dohLookup ?? (host => new BootstrapDns().ResolveDohAsync(host));
+    readonly Func<string, int, TimeSpan, Task<Socket>> _connect = connect ?? OwnTraffic.DialAsync;   // the person's own network is asked, never our own tunnel: inside a dead one every probe failed at once and said nothing
+    readonly Func<string, Task<HashSet<string>>> _system = systemLookup ?? OwnTraffic.LookupAsync; readonly bool _systemIsOurs = systemLookup is null;
+    readonly Func<string, Task<HashSet<string>>> _doh = dohLookup ?? OwnTraffic.ResolveDohAsync;
     readonly Func<Socket, string, Task<string>> _hello = hello ?? ((s, n) => ReportProbes.SystemHelloAsync(s, n)); readonly Func<TimeSpan, Task> _pause = pause ?? (t => Task.Delay(t));
 
     Task Gap() => _pause(TimeSpan.FromSeconds(ReportProbes.Gap.Min + _rng.NextDouble() * (ReportProbes.Gap.Max - ReportProbes.Gap.Min)));
@@ -227,7 +227,7 @@ public sealed class BlockProbe(Func<IReadOnlyList<string>> frontHosts, Random? r
     {
         await Gap(); var doh = new HashSet<string>(); var started = _clock(); string result;
         try { doh = await _doh(host); result = doh.Count > 0 ? ReportChecks.Answered : ReportChecks.Unknown; } catch (BootstrapNameNotFoundException) { result = ReportChecks.NxDomain; } catch (Exception e) when (e is IOException or SocketException or OperationCanceledException) { result = ReportChecks.Unknown; }
-        found["dns_doh"] = new Check(result, ReportChecks.ClampMs(_clock() - started)); if (doh.Count > 0) return ReportProbes.Pick(doh); if (result == ReportChecks.NxDomain) return null;
+        found["dns_doh"] = new Check(result, ReportChecks.ClampMs(_clock() - started)); if (doh.Count > 0) return ReportProbes.Pick(doh); if (result == ReportChecks.NxDomain || _systemIsOurs && OwnTraffic.PastTun) return null;   // in TUN the resolver of the system is our own tunnel: it says nothing about the network
         await Gap(); var system = new HashSet<string>(); started = _clock();
         try { system = await _system(host); result = system.Count > 0 ? ReportChecks.Answered : ReportChecks.NxDomain; }
         catch (SocketException e) { result = e.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData ? ReportChecks.NxDomain : ReportChecks.Timeout; }

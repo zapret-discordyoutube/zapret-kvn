@@ -110,6 +110,20 @@ public class WaitForNetworkTests
         Assert.Contains("[network]", r.Journal());
     }
 
+    /// The owner's evening (2026-12-25, 22:57): the link of the cable dropped three times in a minute under a running session. The server was blamed («не отвечает», «снова отвечает») and the service got a report about it, though the cards of the PC said
+    /// at once that there is no network. Now the network is named, once each way, the server is neither blamed nor paused nor left, and the same session goes on. The cards' answer is given by the test, the silence and the return are real.
+    [RealCoreFact]
+    public async Task A_network_lost_under_a_running_session_is_named_and_the_server_is_not_blamed()
+    {
+        await using var r = Rig.Make(); r.Sup.NetworkGone = () => !r.NetUp; var told = new List<(bool, bool)>(); int silent = 0; r.Sup.NetworkLostChanged += (lost, works) => { lock (told) told.Add((lost, works)); }; r.Sup.SilenceChanged += s => { if (s is not null) Interlocked.Increment(ref silent); };
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60))) await r.Sup.ConnectAsync(r.SA, TunnelMode.Proxy, manual: true, ct: cts.Token);
+        int states = 0; var seen = new List<string>(); r.Svc.StateChanged += s => { Interlocked.Increment(ref states); lock (seen) seen.Add(s.ToString()); };
+        r.NetUp = false; r.A.Kill(); Assert.True(await r.Until(() => r.Sup.NoNetwork, TimeSpan.FromSeconds(40)), "the lost network was not named:\n" + r.Journal());
+        await Task.Delay(TimeSpan.FromSeconds(25)); Assert.Equal(0, silent); Assert.Null(r.Sup.Silence); lock (r.Switched) Assert.Empty(r.Switched);
+        r.A.Start(); r.NetUp = true; Assert.True(await r.Until(() => !r.Sup.NoNetwork, TimeSpan.FromSeconds(60)), "the network is back and nobody noticed:\n" + r.Journal());
+        lock (told) Assert.Equal(new[] { (true, false), (false, true) }, told); Assert.False(r.Svc.ServerDialsPaused); lock (seen) Assert.True(silent == 0 && states == 0, $"silences {silent}, states {string.Join(", ", seen)}\n" + r.Journal()); Assert.Equal(LinkState.On, r.Svc.State);
+    }
+
     /// Windows' own verdict is really read on this machine (win10 has the internet): the call works and says so.
     [RealCoreFact]
     public void Windows_answers_whether_the_internet_is_there()

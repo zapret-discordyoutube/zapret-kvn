@@ -38,6 +38,24 @@ public static class OwnTraffic
         if (found.Length > 0) Names[host] = (found, DateTime.UtcNow); return found;
     }
 
+    /// The encrypted lookup of the path check, past our TUN when there is one.
+    public static Task<HashSet<string>> ResolveDohAsync(string host) => (PastTun ? Dns : new BootstrapDns()).ResolveDohAsync(host);
+
+    /// The addresses of a public name as this computer's own network sees them: the system resolver, or, while our TUN holds the default route, an encrypted question past it (the resolver of the system leads into the tunnel).
+    public static async Task<HashSet<string>> LookupAsync(string host)
+    {
+        if (!PastTun) return (await System.Net.Dns.GetHostAddressesAsync(host)).Select(a => a.ToString().ToLowerInvariant()).ToHashSet();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return (await ResolveAsync(host, cts.Token)).Select(a => a.ToString().ToLowerInvariant()).ToHashSet();
+    }
+
+    /// One plain connection to a known address, past our TUN when there is one.
+    public static async Task<Socket> DialAsync(string address, int port, TimeSpan timeout)
+    {
+        var ip = IPAddress.Parse(address); var s = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try { if (!Bind(s)) throw new SocketException((int)SocketError.NetworkUnreachable); using var cts = new CancellationTokenSource(timeout); await s.ConnectAsync(new IPEndPoint(ip, port), cts.Token); return s; } catch { s.Dispose(); throw; }
+    }
+
     static async Task<Socket> ConnectAsync(string host, int port, CancellationToken ct)
     {
         Exception? last = null;
