@@ -14,6 +14,7 @@
                 <Border Style="{StaticResource Pill}"><StackPanel Orientation="Horizontal" Spacing="6"><Icon Glyph="E774" Size="11"/><TextBlock Text="{Binding Server.Core}"/></StackPanel></Border>
                 <Border Style="{StaticResource Pill}" Visibility="{Vis Server.IsCurrent}" Background="#332EC27E"><TextBlock Text="Подключено сейчас" Foreground="#2EC27E"/></Border>
                 <Border Style="{StaticResource Pill}" Visibility="{Vis Server.IsDead}" Background="#33E5484D" ToolTipService.ToolTip="{Binding Server.DeadNote}"><TextBlock Text="Не подключается с этого компьютера" Foreground="#E5484D"/></Border>
+                <Border Style="{StaticResource Pill}" Visibility="{Vis Server.HasService}" ToolTipService.ToolTip="{Binding Server.ServiceChecked}"><TextBlock Text="{Binding Server.ServiceState}" Foreground="{Brush PingBrush Server.ServiceStateKind}"/></Border>
               </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Задержка" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingBig}" FontSize="30" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.PingKind}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingWords}" Style="{StaticResource Muted}" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap"/><TextBlock Text="{Binding Server.SpeedText}" Style="{StaticResource Muted}" HorizontalAlignment="Right"/></StackPanel>
@@ -23,6 +24,7 @@
             <Button Command="{Binding PingCmd}" Padding="18,9"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E9D9" Size="14"/><TextBlock Text="Проверить пинг"/></StackPanel></Button>
             <Button Command="{Binding FavoriteCmd}" Padding="18,9" MinWidth="190"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="{Binding FavoriteGlyph}" FontSize="14" Foreground="#F5A623"/><TextBlock Text="{Binding FavoriteText}"/></StackPanel></Button>
             <Button Command="{Binding CopyCmd}" Padding="18,9"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E8C8" Size="14"/><TextBlock Text="Копировать ссылку"/></StackPanel></Button>
+            <Button Command="{Binding ComplainCmd}" Padding="18,9" Visibility="{Vis Server.Ours}"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E730" Size="14"/><TextBlock Text="Сообщить о проблеме"/></StackPanel></Button>
             <Button Command="{Binding DeleteCmd}" Padding="18,9"><StackPanel Orientation="Horizontal" Spacing="8"><Icon Glyph="E74D" Size="14" Foreground="#E5484D"/><TextBlock Text="Удалить"/></StackPanel></Button>
           </StackPanel>
         </Grid>

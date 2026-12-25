@@ -131,7 +131,7 @@ public sealed partial class MainVM : Obs
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         // reports v4 (key_fp, ip_family, prev_report_id, core_err, notice, notice_stage, tunnel_c, tunnel_dns) in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z); the library default stays off for the parity tests
-        if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; ReportChecks.ZeroDownLive = true; ReportChecks.PhaseLive = true; ReportChecks.VideoNodesLive = true; }   // schema 6 (phase) live since 23.12 19:20 MSK (intake 5bbe12e4eeaa), schema 5 live since 17.12 18:20 MSK (intake 0cb263779953), zero_down since 18.12 00:46 (656c0d43); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
+        if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; ReportChecks.ZeroDownLive = true; ReportChecks.PhaseLive = true; ReportChecks.VideoNodesLive = true; ReportChecks.LineMarksLive = true; }   // schema 6 (phase) live since 23.12 19:20 MSK (intake 5bbe12e4eeaa), schema 5 live since 17.12 18:20 MSK (intake 0cb263779953), zero_down since 18.12 00:46 (656c0d43), complaints since 25.12 14:48 (b5e8bc2f6af6); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off", ServerBypass: _zapret?.ReportState), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
@@ -143,7 +143,7 @@ public sealed partial class MainVM : Obs
         _reporter.FailureChanged += f => _post(() => SetFailure(f));
         // the red mark of a line that does not connect from this PC (owner 2026-12-22): only our own attempts and checks put it, the first success takes it away
         _marks.Changed += forgot => _post(() => ApplyMarks(forgot));
-        _marks.Follow(_conn, _sup); _reporter.InternetProven += () => _marks.InternetWorks(); _marks.Start();
+        StartLines(); _marks.Follow(_conn, _sup); _reporter.InternetProven += () => _marks.InternetWorks(); _marks.Start();
         // the server of the running session went silent: the service learns it by itself (owner 2026-12-22), the window stops saying «Подключено»
         _sup.SilenceChanged += s =>
         {
@@ -612,7 +612,7 @@ public sealed partial class MainVM : Obs
         try { if (_colsSaveTimerField is not null) Cfg.ServerColumns = Columns.Save(); } catch (Exception) { }   // a layout still waiting for its save goes to disk now
         FlushSettings(); try { _lib.Flush(); } catch (AggregateException) { }   // the list of servers is written off the window's thread: what is still on its way goes to disk now
         var clock = System.Diagnostics.Stopwatch.StartNew(); Log("INFO", "app", "Выход: останавливаю приложение");
-        CloseDevices(); _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); _marks.Dispose(); Stats.Save(true);
+        CloseDevices(); _logTimer?.Dispose(); _timer.Dispose(); _sched.Dispose(); _linesTimer?.Dispose(); _sup.Dispose(); _pinger.Dispose(); _rtt.Dispose(); _speed.Dispose(); _marks.Dispose(); Stats.Save(true);
         _conn.RestoreSystemProxy();   // first, synchronously: whatever happens next, the user's internet is back
         Log("INFO", "app", $"Выход: системный прокси возвращён ({clock.ElapsedMilliseconds} мс)");
         // two independent chains run side by side, each timed in the journal: the tunnel and winws2 one after another (they share the Zapret release), the update sharing apart (its router search is abandoned at once,
@@ -807,6 +807,7 @@ public sealed partial class MainVM : Obs
             PingCmd = Cmd.Async(() => { if (row is not null) SelectedRow = row; return PingOneAsync(s); }, e => ShowToast("Ошибка: " + e.Message)),
             FavoriteCmd = new Cmd(() => { ToggleFavoriteCmd.Execute(s); page?.Refresh(); }),
             CopyCmd = new Cmd(() => { CopyRequested?.Invoke(s.LinkText); ShowToast("Ссылка скопирована"); }),
+            ComplainCmd = Cmd.Async(() => { page?.RequestClose?.Invoke(); return ShowComplaint(s); }),
             DeleteCmd = new Cmd(() => { SelectedRow = row; DeleteCmd.Execute(null); page?.RequestClose?.Invoke(); }),
         };
         await Dialogs.Edit(s.Name, page, "");
@@ -1553,6 +1554,7 @@ public sealed partial class MainVM : Obs
             var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.PingLeg = st.PingViaTunnel ? st.PingLegMs : 0; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p; if (item.Ping >= 9999) item.LastGoodNote = LastGoodNoteOf(st.Id);   // what was measured is remembered with the server, a fresher value of this run wins; a timeout keeps the last real answer in its hover text
             ApplyStability(item); All.Add(item);
         }
+        ApplyLines();
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);
         // The list was rebuilt (a subscription refresh gives the servers new ids, or the server left the subscription) while the VPN runs through a server: find it again by what it is,
         // and if it is gone from the list keep showing it as the connected one: the connection is alive, so the app must not claim «no server selected».

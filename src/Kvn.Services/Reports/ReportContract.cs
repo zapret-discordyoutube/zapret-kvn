@@ -103,6 +103,7 @@ public static class ReportContract
     }
 
     public static string NewReportId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    public static bool IsServerId(string? v) => Full(ServerIdRe, v ?? ""); public static bool IsRelayKey(string? v) => Full(RelayKey, v ?? "");
     public static bool IsInstallId(string? v) => Full(InstallId, v ?? ""); public static bool IsNetworkToken(string? v) => Full(NetworkTokenRe, v ?? "");
     public static bool IsAppIdentity(AppIdentity a) => Full(NameRe, a.Name) && Full(VersionRe, a.Version) && Full(NameRe, a.Platform);
 

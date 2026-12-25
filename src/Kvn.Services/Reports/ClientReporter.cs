@@ -20,6 +20,8 @@ public interface IReportTransport
     Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct);
     /// POST /v1/reports with a gzip body (error signatures; the intake takes compressed batches since 2026-12-22). A transport that does not know it answers nothing.
     Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((null, null, null));
+    /// GET /v1/lines with `If-None-Match`: the status, the body of a 200 and the ETag. A transport that does not know the path answers nothing.
+    Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((null, null, null));
     /// POST /v1/diagnostics with a gzip body (docs/design/diagnostics-upload.md): the status, the reply and the Retry-After seconds of a 429. A transport that does not know the path answers nothing.
     Task<(int? Status, byte[]? Body, int? RetryAfter)> PostDiagnosticsAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, int?)>((null, null, null));
 }
@@ -55,6 +57,18 @@ public sealed class HttpReportTransport : IReportTransport
             int? retry = response.Headers.RetryAfter?.Delta is { } delta ? (int)delta.TotalSeconds : null;
             byte[]? reply = null; try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.Length <= MaxReplyBytes ? all.ToArray() : null; } catch (Exception e) when (e is IOException or HttpRequestException) { }
             return (status, reply, retry);
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return (null, null, null); }
+    }
+
+    public async Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct)
+    {
+        try
+        {
+            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{host}{LineMarksBook.Path}"); request.Headers.ConnectionClose = true; if (etag is not null) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); int status = (int)response.StatusCode; var tag = response.Headers.TryGetValues("ETag", out var t) ? t.FirstOrDefault() : null; if (status != 200) return (status, null, tag);
+            await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= LineMarksBook.MaxBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n);
+            return (status, all.Length <= LineMarksBook.MaxBytes ? all.ToArray() : null, tag);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return (null, null, null); }
     }
@@ -324,7 +338,7 @@ public sealed class ClientReporter
         while (true)
         {
             var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
-            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushErrorGroupsAsync(); await FlushLineFactsAsync(); return; }
+            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushErrorGroupsAsync(); await FlushLineFactsAsync(); await FlushComplaintsAsync(); return; }
             // a refused batch is split until the refused reports stand alone: the good ones are never lost
             var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
@@ -407,6 +421,63 @@ public sealed class ClientReporter
         var record = new VideoNodesRecord(ReportContract.NewReportId(), line, keyFp, _now(), window.WindowSec, window.Nodes, _app.Version, _tokens.Current(_now()));
         if (!record.IsValid) return;
         KeepLineFact(record); _log($"[client-report] video_nodes: {window.Nodes.Count} node(s), {window.Nodes.Sum(n => n.Requests)} request(s), {window.Nodes.Sum(n => n.Unanswered)} without an answer"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    // ---- what the service says about its lines, and the person's own complaints (owner 2026-12-25) ----
+
+    readonly LineMarksBook _marks = new(); long _marksDueAt; int _askingMarks; const long MarksRetryMs = 60_000; ComplaintQueue? _complaints; ComplaintQueue Complaints => _complaints ??= new ComplaintQueue(Path.Combine(_root, "complaints.jsonl"));
+    readonly Dictionary<string, ComplaintState> _complaintStates = new();
+    /// The marks may have changed (any thread).
+    public event Action? LinesChanged;
+    /// One complaint moved on: its report id and where it is (any thread).
+    public event Action<string, ComplaintState>? ComplaintChanged;
+    /// What the service says about a line of ours now; null = nothing.
+    public LineState? LineStateOf(ServerRef line) => _marks.StateOf(line, _now());
+    public bool LinesLive => _enabled && ReportChecks.LineMarksLive;
+
+    /// The server list is on the screen: asked again when the copy is older than 10 to 15 minutes.
+    public Task AskLines() => !LinesLive || _now() < Volatile.Read(ref _marksDueAt) || Interlocked.Exchange(ref _askingMarks, 1) == 1 ? Task.CompletedTask : Spawn(AskLinesAsync);
+
+    async Task AskLinesAsync()
+    {
+        try
+        {
+            int? status = null; byte[]? body = null; string? tag = null;
+            foreach (var (_, proxyPort) in Routes())
+            {
+                foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath)) { (status, body, tag) = await _transport.GetLinesAsync(host, _marks.Etag, proxyPort, CancellationToken.None); if (status is not null) break; NoteFailed(host); }
+                if (status is not null) break;
+            }
+            bool changed = _marks.OnReply(status, body is null ? null : Encoding.UTF8.GetString(body), tag, _now());
+            Volatile.Write(ref _marksDueAt, _now() + (status is not null ? LineMarksBook.AskAgainMs + _random.NextInt64(LineMarksBook.AskSpreadMs) : MarksRetryMs)); _log($"[client-report] marks of the servers: {(status is { } s ? "HTTP " + s : "no answer")}");
+            if (changed) LinesChanged?.Invoke();
+        }
+        finally { Volatile.Write(ref _askingMarks, 0); }
+    }
+
+    /// The person says what is wrong with a line of our service. On disk before it is sent; the way of it comes with `ComplaintChanged`. Null = not a complaint of the contract.
+    public string? Complain(ServerRef line, string problem, string resource, string words, bool connected, int? pingMs, int? speedKbit, string keyFp)
+    {
+        if (!LinesLive) return null; long at = _now();
+        var record = new ComplaintRecord(ReportContract.NewReportId(), line, at, problem, resource, resource == ComplaintRecord.OtherResource ? ComplaintRecord.CleanWords(words) : "", connected, pingMs is > 0 ? pingMs : null, speedKbit is > 0 ? speedKbit : null, keyFp, "", _app.Version, _tokens.Current(at));
+        if (!record.IsValid) return null; SetComplaint(record.ReportId, ComplaintState.Sending);
+        _ = Spawn(async () =>
+        {
+            try { Complaints.Add(record); _log($"[client-report] complaint about a server written: {problem}{(resource.Length > 0 ? "/" + resource : "")}"); await _flushGate.RunAsync(FlushComplaintsAsync, true); }
+            finally { bool waiting; lock (_lock) waiting = _complaintStates.TryGetValue(record.ReportId, out var s) && s == ComplaintState.Sending; if (waiting) SetComplaint(record.ReportId, ComplaintState.Waiting); }   // it is on disk and goes with the next connection
+        });
+        return record.ReportId;
+    }
+    void SetComplaint(string id, ComplaintState state) { lock (_lock) { _complaintStates[id] = state; if (_complaintStates.Count > 32) _complaintStates.Remove(_complaintStates.Keys.First()); } ComplaintChanged?.Invoke(id, state); }
+
+    async Task FlushComplaintsAsync()
+    {
+        if (!LinesLive) return; var waiting = Complaints.Pending(_now()).Take(AppErrorsPerBatch).Cast<ILineFactRecord>().ToList(); if (waiting.Count == 0) return;
+        await DeliverAsync<ILineFactRecord>(waiting, part => SendCorrectedAsync(part, SendLineFactsOnceAsync), (part, action) =>
+        {
+            var ids = part.Cast<ComplaintRecord>().Select(r => r.ReportId).ToList(); Complaints.Remove(ids); foreach (var id in ids) SetComplaint(id, action == SendAction.Drop ? ComplaintState.Refused : ComplaintState.Accepted);
+            if (action == SendAction.Drop) _log($"[client-report] the ingest refused {ids.Count} complaint(s), removed");
+        });
     }
 
     void KeepLineFact(ILineFactRecord record) { lock (_lineFactsLock) { _lineFacts.Add(record); if (_lineFacts.Count > 32) _lineFacts.RemoveAt(0); } }

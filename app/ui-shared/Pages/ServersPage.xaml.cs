@@ -140,7 +140,7 @@ public partial class ServersPage : UserControl, IPage
         HeaderGrid.RightTapped += (_, e) => { ShowColumnsMenu(vm, e.GetPosition(HeaderGrid)); e.Handled = true; };
         Table.SelectionChanged += (_, _) => vm.SetSelectedRows(Table.SelectedItems.OfType<ServerRow>());
         // a click anywhere on a group row (owner 2026-12-05: «clicking on a row should expand or collapse the subscription») folds or unfolds it, like its chevron; the chevron's own button keeps its click
-        Table.Tapped += (_, e) => { if (HeaderRowOf(e.OriginalSource) is { } header) { header.ToggleCmd?.Execute(null); e.Handled = true; } };
+        Table.Tapped += (_, e) => { if (e.OriginalSource is TextBlock { Tag: "service-mark", DataContext: ServerRow { Server: { } marked } }) { e.Handled = true; _ = vm.ShowComplaint(marked); return; } if (HeaderRowOf(e.OriginalSource) is { } header) { header.ToggleCmd?.Execute(null); e.Handled = true; } };
         Table.DoubleTapped += (_, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is ServerRow { IsHeader: true }) return; if (vm.Selected != null) vm.ConnectSelectedCmd.Execute(null); };   // a double click on a group row never connects the server selected before
         // Enter on the selected server switches to it, like a double click (arrows move the selection, as in any list)
         // handledEventsToo: the list item takes Enter for itself (it marks the key handled), so a plain KeyDown handler never saw it. The row that has the keyboard focus is the one to switch to, even if the selection did not follow the arrow keys.
@@ -186,6 +186,7 @@ public partial class ServersPage : UserControl, IPage
                 foreach (var (id, title) in maskChoices) sub.Items.Add(new MenuFlyoutItem { Text = title, Command = new Cmd(() => vm.SetServerMasking(row.Server!, id)) });
                 f.Items.Add(sub);
             }
+            if (row.Server is { Ours: true }) Add("Сообщить о проблеме…", ((char)0xE730).ToString(), vm.ComplainCmd);
             Add("Копировать ссылку", "\uE8C8", vm.CopyLinkCmd, Hotkeys.CopyLink); f.Items.Add(new MenuFlyoutSeparator()); Add("Удалить", "\uE74D", new Cmd(() => _ = vm.DeleteSelectedConfirmedAsync()), Hotkeys.Delete);
             f.ShowAt(Table, new FlyoutShowOptions { Position = e.GetPosition(Table) });
         };

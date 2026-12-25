@@ -18,7 +18,7 @@ public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyLi
     public ServerItem Server { get; } = server; public string Subtitle { get; } = subtitle;
     public IReadOnlyList<KV> ConnectionRows { get; } = connection; public IReadOnlyList<KV> ProtocolRows { get; } = protocol; public IReadOnlyList<KV> SourceRows { get; } = source;
     public Action? RequestClose { get; set; }
-    public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!;
+    public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!; public Cmd ComplainCmd { get; init; } = null!;
     /// Every measurement of this server and the charts of them, built when the page opens (`ServerHistoryVM.Build`).
     public ServerHistoryVM History { get; init; } = new();
     public string FavoriteText => Server.Favorite ? "Убрать из избранного" : "В избранное";
@@ -105,6 +105,18 @@ public sealed class ServerItem : Obs
     DateTime? _deadAt; public DateTime? DeadAt { get => _deadAt; set { if (Set(ref _deadAt, value)) Raise(nameof(IsDead), nameof(DeadNote)); } }
     public bool IsDead => _deadAt is not null;
     public string DeadNote => _deadAt is { } at ? $"Не подключается с этого компьютера, последняя попытка {PingFreshness.Ago(DateTime.UtcNow - at)}. Программа сама её не выберет, вручную можно. Отметка снимется после первого удачного подключения или проверки" : "";
+    /// A line of our service that the intake takes complaints about: the menu has «Сообщить о проблеме».
+    bool _ours; public bool Ours { get => _ours; set => Set(ref _ours, value); }
+    /// What the service itself says about this line (owner 2026-12-25); null = nothing. Not the red mark above, which is this PC's own experience.
+    Kvn.Services.Reports.LineState? _service;
+    public Kvn.Services.Reports.LineState? Service { get => _service; set { if (_service is null && value is null) return; _service = value; Raise(nameof(Service), nameof(HasServiceMark), nameof(HasService), nameof(ServiceWord), nameof(ServiceKind), nameof(ServiceNote), nameof(ServiceState), nameof(ServiceStateKind), nameof(ServiceChecked)); } }
+    public bool HasServiceMark => _service is { Marks.Count: > 0 }; public bool HasService => _service is not null;
+    /// Every trouble with its own word, the worst first: «Не работает · Теряет пакеты».
+    public string ServiceWord => _service is null ? "" : string.Join(" · ", _service.Marks.Select(m => Kvn.Services.Reports.LineMarkWords.Word(m)));
+    public string ServiceKind => _service is not { Marks.Count: > 0 } s ? "none" : s.Marks[0] == Kvn.Services.Reports.LineMark.Down ? "bad" : "mid";
+    public string ServiceState => HasServiceMark ? ServiceWord : "Хорошо"; public string ServiceStateKind => HasServiceMark ? ServiceKind : "good";
+    public string ServiceChecked => _service is null ? "" : "По данным сервиса, проверено " + PingFreshness.Ago(DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(_service.CheckedAt));
+    public string ServiceNote => HasServiceMark ? ServiceWord + ". " + ServiceChecked + ". Нажмите, чтобы сообщить о проблеме" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";
     /// A server a service may use: AmneziaWG has no helper for services yet (NaiveProxy has had one since 0.9.7).

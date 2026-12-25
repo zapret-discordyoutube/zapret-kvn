@@ -190,11 +190,20 @@ public sealed partial class MainWindow : Window
         Kvn.Ui.Controls.PageCache.WarmUp(DispatcherQueue, _vm, keys, HostOf);
     }
 
+    /// What the service says about its lines, in the list and on the complaint page (owner 2026-12-25). Pictures only: the marks are put by hand here.
+    async Task ShootLines(string dir, string theme)
+    {
+        _vm.PreviewLines(); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-servers-service-marks.png"));
+        if (_vm.Rows.Select(r => r.Server).OfType<ServerItem>().Skip(4).FirstOrDefault() is not { } line) return;
+        foreach (var (name, answer, resources) in new (string, Kvn.Services.Reports.ComplaintState?, bool)[] { ("complaint", null, false), ("complaint-other", null, true), ("complaint-accepted", Kvn.Services.Reports.ComplaintState.Accepted, false), ("complaint-waiting", Kvn.Services.Reports.ComplaintState.Waiting, false) })
+        { _ = _vm.PreviewComplaint(line, answer, resources); await Task.Delay(1200); await Save(Path.Combine(dir, $"{theme}-{name}.png")); CloseFullPage(); await Task.Delay(400); }
+    }
+
     /// Every page open of this run (key, first time, build ms, first frame ms): the timing run (KVN_SHOT_PAGES) reads it.
     public static readonly List<(string Key, bool First, double BuildMs, double TotalMs)> PageTimings = new();
     void Go(string key, string? tab = null)
     {
-        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard"); _vm.Devices.SetActive(key == "devices"); _vm.Share.SetActive(key == "devices");
+        int before = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == _key); if (_key.Length > 0 && key != _key && !_goingBack) _back.Push(_key); _key = key; UpdateBack(); _vm.Programs.SetPageShown(key == "programs"); _vm.Programs.SetDashboardShown(key == "dashboard"); _vm.SetServersShown(key == "servers"); _vm.Devices.SetActive(key == "devices"); _vm.Share.SetActive(key == "devices");
         var item = Kvn.Ui.Nav.Items.First(i => i.Key == key); int after = Array.FindIndex(Kvn.Ui.Nav.Items.ToArray(), i => i.Key == key);
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool first = !_pages.ContainsKey(key); double buildMs = 0;
         if (!_pages.TryGetValue(key, out var p))
@@ -777,7 +786,7 @@ public sealed partial class MainWindow : Window
         // the columns the person can choose: a narrower Protocol, Port / Transport / SNI shown, Address hidden
         Open("servers/list"); await Task.Delay(500); _vm.Columns.Load("{\"proto\":{\"w\":96,\"v\":true},\"port\":{\"w\":70,\"v\":true},\"transport\":{\"w\":100,\"v\":true},\"sni\":{\"w\":190,\"v\":true},\"address\":{\"w\":150,\"v\":false}}"); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-servers-columns.png")); _vm.Columns.Reset();
         _vm.Cfg.GroupBy = "source"; _vm.Cfg.GroupSmart = true;
-        Open("servers/list"); await Task.Delay(900); _vm.PreviewMarks(0, 2, 3); FindScroll(Host.Content as DependencyObject)?.ChangeView(null, 0, null, true); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-servers-marks.png")); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
+        Open("servers/list"); await Task.Delay(900); _vm.PreviewMarks(0, 2, 3); FindScroll(Host.Content as DependencyObject)?.ChangeView(null, 0, null, true); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-servers-marks.png")); await ShootLines(dir, theme); _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-page.png")); CloseFullPage(); await Task.Delay(400);
         _vm.PreviewHistory(_vm.SelectedRow?.Server); _vm.DetailsCmd.Execute(null); await Task.Delay(1500); { var sv = FindScroll(PageLayer as DependencyObject) ?? FindScroll(Host.Content as DependencyObject); sv?.ChangeView(null, 560, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history.png")); sv?.ChangeView(null, 1400, null, true); await Task.Delay(800); await Save(Path.Combine(dir, $"{theme}-server-details-history-list.png")); } CloseFullPage(); await Task.Delay(400);
         Open("servers/list"); await Task.Delay(700); _ = _vm.PreviewFindWorking(); await Task.Delay(1400); await Save(Path.Combine(dir, $"{theme}-find-working.png")); CloseFullPage(); await Task.Delay(400);
         Open("servers/subs"); await Task.Delay(900); _vm.SelectedSub ??= _vm.Subs.FirstOrDefault(); _vm.SubDetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-subscription-details-page.png")); CloseFullPage();
