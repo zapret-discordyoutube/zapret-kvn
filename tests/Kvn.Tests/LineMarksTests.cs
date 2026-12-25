@@ -201,4 +201,17 @@ public class LineMarksTests
         page = Page(); page.Choices[^1].Cmd.Execute(null); Assert.True(page.CanGoBack); Assert.False(page.Typing); page.Choices[^1].Cmd.Execute(null); Assert.True(page.Typing); page.Words = "сайт"; page.SendCmd.Execute(null); Assert.Equal("resource/other/сайт", sent[^1]);
         page = Page(); page.Choices[^1].Cmd.Execute(null); page.Choices[0].Cmd.Execute(null); Assert.Equal("resource/youtube/", sent[^1]);
     }
+
+    /// The live answer of reports.zapret.moe of 2026-12-26 01:46 MSK, cut to the leaving lines and three others (`corpus/lines-leaving.real.json`).
+    [Fact]
+    public void A_line_on_its_way_out_keeps_its_marks_and_one_nobody_knows_about_has_no_state()
+    {
+        var real = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "lines-leaving.real.json")); var book = new LineMarksBook(); const long at = 1_798_239_960_000; Assert.True(book.OnReply(200, real, "x", at));
+        var leaving = LineMarksBook.ParseLeaving(real); Assert.Equal(40, leaving.Count); var states = leaving.Keys.Select(l => book.StateOf(l, at)!).ToList();
+        Assert.Equal(16, states.Count(s => !s.Known)); Assert.Equal(16, states.Count(s => s.Marks.Count > 0)); Assert.Equal(6, states.Count(s => s.Leaving!.DayAhead(at) is null));
+        var fourth = book.StateOf(new ServerRef("4uk", "awg"), at)!.Leaving!; Assert.Equal("Скоро уйдёт, 31.12", fourth.Text(at)); Assert.Equal("Скоро уйдёт", fourth.Text(1_798_675_200_000));
+        Assert.Equal(3, LineMarksBook.Parse(real)!.Keys.Count(l => book.StateOf(l, at)!.Leaving is null)); book.OnReply(503, null, null, at); Assert.Null(book.StateOf(new ServerRef("4uk", "awg"), at));
+        var broken = LineMarksBook.ParseLeaving("""{"v":1,"lines":[],"leaving_words":{"ru":" "},"leaving":[{"server_id":"gafam","product":"vless","leaves_at":"soon"},{"server_id":"rusina","product":"vless","leaves_at":-5},{"product":"vless"},7]}""");
+        Assert.Equal(2, broken.Count); Assert.All(broken.Values, l => Assert.Equal(new LineLeaving("Скоро уйдёт", null), l));
+    }
 }

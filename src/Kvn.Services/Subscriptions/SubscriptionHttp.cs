@@ -10,7 +10,7 @@ namespace Kvn.Services;
 public enum FetchMode { Auto, Direct, Proxy }
 
 /// What a subscription request needs from the stored subscription (a client profile decides the headers, the cache validators make it conditional).
-public sealed record SubscriptionRequest(string Url, string ClientProfile = "zapret", string UserAgent = "", bool SendHwid = false, string Hwid = "", string Etag = "", string LastModified = "", bool Force = false);
+public sealed record SubscriptionRequest(string Url, string ClientProfile = "zapret", string UserAgent = "", bool SendHwid = false, string Hwid = "", string Etag = "", string LastModified = "", bool Force = false, bool OwnService = false);
 
 public sealed record RawFetch(byte[] Data, IReadOnlyDictionary<string, string> Headers, int Status, bool NotModified, bool ViaProxy, TimeSpan Elapsed, string Route = "");
 
@@ -259,6 +259,7 @@ public sealed class SubscriptionHttp(string appVersion)
             if (item.Outcome is SubscriptionServerResponseException answer)
             {
                 answer.ViaProxy = item.Via;
+                if (answer is SubscriptionEndedException) { all.Cancel(); throw answer; }   // the word of our own service is the same on every road
                 if (item.Via && running.Contains(false)) { held = answer; expires = TimeSpan.FromTicks(Math.Min(expires.Ticks, (clock.Elapsed + DirectGrace).Ticks)); continue; }   // the direct answer outranks a refusal through the VPN's exit address
                 all.Cancel(); throw new SubscriptionFetchException(FetchFailure.AnsweredMessage(answer));
             }
@@ -286,10 +287,12 @@ public sealed class SubscriptionHttp(string appVersion)
         if (!force && request.Etag.Length > 0) headers["If-None-Match"] = request.Etag;
         if (!force && request.LastModified.Length > 0) headers["If-Modified-Since"] = request.LastModified;
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct); attempt.CancelAfter(timeout);
-        var current = new Uri(url); HttpResponseMessage reply;
+        var current = new Uri(url); HttpResponseMessage reply; var home = current.Host; bool ours = request.OwnService || OurLink.Of(url) is not null;
         for (int hop = 0; ; hop++)
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, current); foreach (var (k, v) in headers) req.Headers.TryAddWithoutValidation(k, v);
+            // our own service knows the program under any client profile; nobody else is told, a redirect to another host included
+            if (ours && string.Equals(current.Host, home, StringComparison.OrdinalIgnoreCase)) req.Headers.TryAddWithoutValidation("X-Zapret-App", "windows/" + appVersion);
             reply = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
             if ((int)reply.StatusCode is 301 or 302 or 303 or 307 or 308 && reply.Headers.Location is { } loc)
             {
@@ -311,6 +314,7 @@ public sealed class SubscriptionHttp(string appVersion)
                 if (force || !(headers.ContainsKey("If-None-Match") || headers.ContainsKey("If-Modified-Since"))) throw new SubscriptionServerResponseException("Сервер вернул 304 без условного запроса; полное тело подписки не получено");
                 return new RawFetch(Array.Empty<byte>(), responseHeaders, 304, true, viaProxy, clock.Elapsed);
             }
+            if (SubscriptionEndedException.Of(status, responseHeaders) is { } ended) throw ended;
             if (status >= 400 || status < 200) throw new SubscriptionServerResponseException(FetchFailure.DescribeHttp(status, responseHeaders), status);
             if (HwidRefusal.Any(responseHeaders.ContainsKey))
                 // A device-id refusal often comes as HTTP 200 with placeholder nodes (0.0.0.0:1): importing them would wipe a working server list.

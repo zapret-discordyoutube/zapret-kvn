@@ -68,6 +68,7 @@ public sealed partial class MainVM
     {
         var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); long at = DateTimeOffset.UtcNow.AddMinutes(old ? -190 : -3).ToUnixTimeMilliseconds(); foreach (var r in shown) r.Ours = true;
         void Put(int row, params LineMark[] marks) { if (row < shown.Count) shown[row].Service = new LineState(marks, at); }
+        var dated = new LineLeaving("Скоро уйдёт", DateTimeOffset.UtcNow.AddDays(3).ToUnixTimeMilliseconds()); if (shown.Count > 6) { shown[2].Service = new LineState(Array.Empty<LineMark>(), at, dated); shown[5].Service = new LineState(new[] { LineMark.Loses }, at, dated); shown[6].Service = new LineState(Array.Empty<LineMark>(), at, new LineLeaving("Скоро уйдёт", null), Known: false); }
         Put(0); Put(1, LineMark.Loses); Put(3, LineMark.Down); Put(4, LineMark.Slow, LineMark.Loses); MarksFrom = shown.Count > 0 && shown[0].Service is { } first ? AgeOf(first) : "";
     }
     public Task PreviewComplaint(ServerItem s, ComplaintState? answer = null, bool resources = false)

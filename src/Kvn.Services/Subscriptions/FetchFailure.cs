@@ -6,9 +6,23 @@ namespace Kvn.Services;
 /// The server answered, but the answer is not a usable body. A real HTTP response is authoritative for this URL and identical on every network
 /// path, so it is terminal: the VPN proxy is never tried after the server has answered directly (a definitive 404 must not be masked by a
 /// transport error of the second route).
-public sealed class SubscriptionServerResponseException(string message, int? status = null) : SubscriptionFetchException(message)
+public class SubscriptionServerResponseException(string message, int? status = null) : SubscriptionFetchException(message)
 {
     public int? Status { get; } = status; public bool ViaProxy { get; set; }
+}
+
+/// Our own service said that the access ended: 403 with `X-VPnBot-Outcome: access_lost` (agreed 2026-12-26). A plain word, not an error (owner 2026-12-26 01:03); the servers, the choice and the favourites stay. `Renew` is the payment in the bot, `RenewWeb` the cabinet for a PC
+/// without Telegram: the service may name both (`X-VPnBot-Renew`, `X-VPnBot-Renew-Web`), only https is taken. Same rules as Android `SubscriptionSourceStore.noteEnded`.
+public sealed class SubscriptionEndedException(string renew = "", string renewWeb = "") : SubscriptionServerResponseException(LinkDevices.AccessEnded, 403)
+{
+    /// The label says only which program the person came from.
+    public const string Bot = "https://telegram.me/zapretvpns_bot?start=renew_kvn_windows", Cabinet = "https://lk.zapret.moe/tariffs";
+    public string Renew { get; } = Page(renew, Bot); public string RenewWeb { get; } = Page(renewWeb, Cabinet);
+    static string Page(string raw, string spare) => raw.Trim() is { Length: > 0 and <= 300 } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : spare;
+
+    /// null = another answer.
+    public static SubscriptionEndedException? Of(int status, IReadOnlyDictionary<string, string> headers) =>
+        status == 403 && string.Equals(headers.GetValueOrDefault("x-vpnbot-outcome", ""), "access_lost", StringComparison.OrdinalIgnoreCase) ? new(headers.GetValueOrDefault("x-vpnbot-renew", ""), headers.GetValueOrDefault("x-vpnbot-renew-web", "")) : null;
 }
 
 /// A route that got no answer from the server, in plain words.

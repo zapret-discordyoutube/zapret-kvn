@@ -697,7 +697,7 @@ public sealed partial class MainVM : Obs
     }
     void ClearFlows() { lock (_flowGate) _flowTracker.Reset(); if (Flows.Count == 0) return; Flows = Array.Empty<Kvn.Services.LiveFlow>(); FlowsChanged?.Invoke(); }
     /// Set by the window: a notification does not run out in a window nobody looks at.
-    public bool WindowActive { get; set; } = true;
+    bool _windowActive = true; public bool WindowActive { get => _windowActive; set { bool back = value && !_windowActive; _windowActive = value; if (back) AfterPayment(); } }
     /// Whether the window can be seen (shown and not minimized): the pictures animate only then, whatever the keyboard focus is (`AnimationPolicy`). Set by the window.
     public bool WindowVisible { get; private set; } = true;
     public event Action? WindowVisibleChanged;
@@ -929,6 +929,7 @@ public sealed partial class MainVM : Obs
     /// The cause goes to the notifications at the top right as well (owner 2026-12-03): the neutral line when the line fails, then vpnbot's full error when its verdict replaces it; the same text is not repeated.
     void ToastNotice(FailureReport? f)
     {
+        if (HasEnded) return;   // the ended subscription explains it, the panel says so with the buttons
         if (f?.Notice is not { Code: not FailureNotice.None } n || n.Text == _lastNoticeToast) return; _lastNoticeToast = n.Text;
         if (_state == ConnState.On && !SilentShown) return;   // the connection works again: a late word about the past failure stays in the history of the lines
         ShowToast(n.Text, level: n.Code is FailureNotice.ServerSilent ? "warning" : "error", key: LineToast);
@@ -941,7 +942,7 @@ public sealed partial class MainVM : Obs
     {
         get
         {
-            if (!FailureShown) return "";
+            if (!FailureShown || HasEnded) return "";
             var text = _failure!.Notice?.Text ?? (_failure.Checking ? "Проверяем, где закрыт путь до сервера…" : _failure.DiagnosisText ?? "");
             return _state == ConnState.Connecting && !WaitingShown && CurrentServer is { } next && next.Name != _failure.Line ? text + $"\nПодключаюсь к «{next.Name}»." : text;
         }
@@ -951,7 +952,7 @@ public sealed partial class MainVM : Obs
     public sealed record LineResult(string Name, string When, string Side, string Text, DateTime At, string Country = "") { public bool HasFlag => Kvn.Core.Flags.File(Country) != null; }
     readonly List<LineResult> _lineResults = new(); const int LineResultsKept = 6;
     public IReadOnlyList<LineResult> RecentLines { get { lock (_lineResults) return _lineResults.OrderByDescending(r => r.At).ToList(); } }
-    public bool HasRecentLines { get { lock (_lineResults) return _lineResults.Any(r => r.Side != "работает"); } }
+    public bool HasRecentLines { get { if (HasEnded) return false; lock (_lineResults) return _lineResults.Any(r => r.Side != "работает"); } }
     static string SideOf(string code) => code switch { FailureNotice.NoInternet => "у вас", FailureNotice.CoreFailed => "приложение", FailureNotice.KeyRefused => "ключ", FailureNotice.Verdict => "разбор сервиса", _ => "сервер" };
     void NoteLineResult(FailureReport? f)
     {
@@ -1006,7 +1007,7 @@ public sealed partial class MainVM : Obs
     public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On when NoNetworkShown => "У компьютера нет сети: проверьте кабель или Wi-Fi. VPN продолжит сам, когда она вернётся", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", ConnState.Connecting when WaitingShown => "Отменить", _ => "Подождите…" };
-    public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); } }
+    public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); RaiseEnded(); } }
     public string CurrentCountry => _cur?.Country ?? "";
     public string CurrentName => _cur?.Name ?? "Сервер не выбран"; public string CurrentProto => _cur?.Proto ?? "—"; public string CurrentCore => _cur?.Core ?? "—";
     /// The facts the hero card of the dashboard shows beside the scene: how the traffic goes (TUN or the system proxy) and the server with its protocol and core.
@@ -1583,7 +1584,8 @@ public sealed partial class MainVM : Obs
         ApplyActive(); ApplyMarks(false);
         Columns.FitName(All.Select(x => x.Name)); Columns.FitAll(All);   // the name column is as wide as the usual names of THIS list need
         string? selId = SelectedSub?.Id; Subs.Clear();
-        foreach (var sub in _lib.State.Subscriptions) Subs.Add(ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)));
+        foreach (var sub in _lib.State.Subscriptions) { var item = ServerMapper.From(sub, _lib.State.Servers.Count(x => x.SubscriptionId == sub.Id)); item.Renew = RenewSubscription; item.Check = id => _ = CheckRenewed(id); Subs.Add(item); }
+        RaiseEnded();
         SelectedSub = Subs.FirstOrDefault(s => s.Id == selId) ?? Subs.FirstOrDefault();
         Selected = null; _selRow = null; RefreshFilterOptions(); Rebuild();
         Services?.Refresh();   // the Services page names its pinned servers from this list: it was built before the list existed
@@ -1615,6 +1617,7 @@ public sealed partial class MainVM : Obs
             Log("INFO", "subs", r.NotModified ? $"Подписка «{s.Name}»: не изменилась" : $"Подписка «{s.Name}»: {r.Message}, добавлено {r.Added}, обновлено {r.Updated}, убрано {r.Removed}, пропущено {r.Skipped}");
             foreach (var w in (r.Warnings ?? Array.Empty<string>()).Take(5)) Log("WARN", "subs", w);
         }
+        catch (SubscriptionEndedException e) { s.Status = RenewalWords.Title; Log("WARN", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }
         catch (SubscriptionFetchException e) { s.Status = "Ошибка"; Log("ERROR", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }
     }
     /// Screenshot runs only: the card states of the subscriptions page (a plan that ends in two days, a card being updated, one that failed), with the real plans seen on the owner's screen on 2026-11-30.
@@ -1625,6 +1628,7 @@ public sealed partial class MainVM : Obs
         Subs.Add(new SubscriptionItem { Id = "p2", Name = "Смугли", Url = "m-eecfe96398.netlify.app/…", Nodes = 7, Updated = "29.11 22:20", Traffic = "0 МБ из 3.0 ГБ", HasTraffic = true, TrafficPercent = 0, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true });
         Subs.Add(new SubscriptionItem { Id = "p3", Name = "ALL VPN", Url = "allvsub.cc/…", Nodes = 198, Updated = "обновляется", Traffic = "6.4 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 64, Expires = "до 02.12.2026", ExpiresNote = "осталось 2 дн.", ExpiresSoon = true, Status = "Обновляется…" });
         Subs.Add(new SubscriptionItem { Id = "p4", Name = "Старая подписка", Url = "example.invalid/…", Nodes = 0, Updated = "27.11 19:32", Traffic = "9.8 ГБ из 10.0 ГБ", HasTraffic = true, TrafficPercent = 98, Expires = "до 30.11.2026", ExpiresNote = "заканчивается сегодня", ExpiresSoon = true, Status = "Ошибка" });
+        Subs.Add(new SubscriptionItem { Id = "p5", Name = "Zapret VPN", Url = "url.lines.example/…", Nodes = 34, Updated = "25.12 22:56", Traffic = "—", Expires = "до 25.12.2026", ExpiresNote = "срок истёк", ExpiresSoon = true, Status = RenewalWords.Title, Ended = true });
     }
 
     /// Every subscription is asked at the same time: they are different servers, and one after another a slow or blocked one (up to 30 s) made the whole button wait for it.

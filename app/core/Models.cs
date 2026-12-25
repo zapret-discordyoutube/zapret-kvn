@@ -110,14 +110,17 @@ public sealed class ServerItem : Obs
     /// What the service itself says about this line (owner 2026-12-25); null = nothing. Not the red mark above, which is this PC's own experience.
     Kvn.Services.Reports.LineState? _service;
     public Kvn.Services.Reports.LineState? Service { get => _service; set { if (_service is null && value is null) return; _service = value; Raise(nameof(Service), nameof(HasServiceMark), nameof(HasService), nameof(ServiceWord), nameof(ServiceKind), nameof(ServiceNote), nameof(ServiceState), nameof(ServiceStateKind), nameof(ServiceChecked)); } }
-    public bool HasServiceMark => _service is { Marks.Count: > 0 }; public bool HasService => _service is not null;
-    /// Every trouble with its own word, the worst first: «Не работает · Теряет пакеты».
-    public string ServiceWord => _service is null ? "" : string.Join(" · ", _service.Marks.Select(m => m.Word));
-    public string ServiceKind => _service is not { Marks.Count: > 0 } s ? "none" : s.Marks.Any(m => m.Code == Kvn.Services.Reports.LineMark.Down.Code) ? "bad" : "mid";
-    public string ServiceState => HasServiceMark ? ServiceWord : "Хорошо"; public string ServiceStateKind => HasServiceMark ? ServiceKind : "good";
+    static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    /// The row shows a word only when there is something to say: a trouble, or that the server will be taken away.
+    public bool HasServiceMark => _service is { Marks.Count: > 0 } or { Leaving: not null }; public bool HasService => _service is not null;
+    /// Every trouble with its own word, the worst first, and then that the server goes away: «Теряет пакеты · Скоро уйдёт, 29.12».
+    public string ServiceWord => _service is null ? "" : string.Join(" · ", _service.Marks.Select(m => m.Word).Concat(_service.Leaving is { } l ? new[] { l.Text(NowMs) } : Array.Empty<string>()));
+    public string ServiceKind => !HasServiceMark || _service is not { } s ? "none" : s.Marks.Any(m => m.Code == Kvn.Services.Reports.LineMark.Down.Code) ? "bad" : "mid";
+    /// A line that is only on its way out has no state: nobody calls it good.
+    public string ServiceState => !HasServiceMark ? "Хорошо" : _service is { Known: true, Marks.Count: 0 } ? "Хорошо · " + ServiceWord : ServiceWord; public string ServiceStateKind => HasServiceMark ? ServiceKind : "good";
     public string ServiceChecked => _service is null ? "" : _service.Old(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ? "По данным сервиса от " + Kvn.Services.Reports.LineMark.Moment(_service.CheckedAt, DateTimeOffset.Now)
         : "По данным сервиса, проверено " + PingFreshness.Ago(DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(_service.CheckedAt));
-    public string ServiceNote => HasServiceMark ? ServiceWord + ". " + ServiceChecked + ". Нажмите, чтобы сообщить о проблеме" : "";
+    public string ServiceNote => HasServiceMark ? ServiceWord + ". " + (_service?.Leaving is { } leaves ? leaves.Advice(NowMs) + ". " : "") + ServiceChecked + ". Нажмите, чтобы сообщить о проблеме" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";
     /// A server a service may use: AmneziaWG has no helper for services yet (NaiveProxy has had one since 0.9.7).
@@ -199,6 +202,9 @@ public sealed class SubscriptionItem : Obs
     public bool HasSupport => SupportUrl.Length > 0;
     public bool HasWebPage => WebPageUrl.Length > 0;
     public bool HasLinks => HasSupport || HasWebPage;
+    /// «Подписка закончилась» (owner 2026-12-26): the word of the service, with «Продлить» and «Обновить»; the servers stay.
+    public bool Ended { get; set; } public Action<string>? Renew { get; set; } public Action<string>? Check { get; set; }
+    public Cmd RenewCmd => new(() => Renew?.Invoke(Id)); public Cmd CheckCmd => new(() => Check?.Invoke(Id));
     public Cmd OpenSupportCmd => new(() => ExternalLink.Open(SupportUrl));
     public Cmd OpenWebPageCmd => new(() => ExternalLink.Open(WebPageUrl));
     public int Nodes { get; set; }
@@ -211,7 +217,7 @@ public sealed class SubscriptionItem : Obs
     public string Updated { get => _updated; set => Set(ref _updated, value); }
     public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(StatusKey), nameof(StatusGlyph), nameof(StatusTone), nameof(IsBusy), nameof(NotBusy)); } }
     /// `ok`, `error` or `busy`: the colour and the icon of the status chip follow it.
-    public string StatusKey => _status == "Ошибка" ? "error" : _status.StartsWith("Обновляется") ? "busy" : "ok";
+    public string StatusKey => _status is "Ошибка" or RenewalWords.Title ? "error" : _status.StartsWith("Обновляется") ? "busy" : "ok";
     public string StatusGlyph => StatusKey switch { "error" => "\uE7BA", "busy" => "\uE895", _ => "\uE73E" };
     /// The tone names of the toast colours (`success`, `info`, `error`) so the chip and the expiry line reuse the same brushes.
     public string StatusTone => StatusKey switch { "error" => "error", "busy" => "info", _ => "success" }; public string ExpiresTone => ExpiresSoon ? "error" : "warning";
@@ -497,6 +503,19 @@ public sealed class DiagStep : Obs
     public string Status { get => _status; set { if (Set(ref _status, value)) Raise(nameof(Glyph)); } }
     public string Detail { get => _detail; set => Set(ref _detail, value); }
     public string Glyph => _status switch { "ok" => "\uE73E", "warn" => "\uE7BA", "running" => "\uE895", "skip" => "\uE738", _ => "\uE739" };
+}
+
+/// The words of an ended subscription, the same on the panel, on the page of the subscriptions and in the Android app.
+public static class RenewalWords
+{
+    public const string Title = "Подписка закончилась", Hint = "Серверы и избранное сохранены. После оплаты всё вернётся само";
+    /// The payment in the bot, or the cabinet when nothing on this PC opens `tg:` links.
+    public static string PageOf(Kvn.Services.StoredSubscription s) => (TelegramInstalled() || s.RenewWebUrl.Length == 0) && s.RenewUrl.Length > 0 ? s.RenewUrl : s.RenewWebUrl.Length > 0 ? s.RenewWebUrl : Kvn.Services.SubscriptionEndedException.Cabinet;
+    static bool TelegramInstalled()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try { using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"tg\shell\open\command"); return key?.GetValue(null) is string { Length: > 0 }; } catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+    }
 }
 
 /// Opens a provider's web link in the default browser; anything but an absolute http(s) address is ignored.

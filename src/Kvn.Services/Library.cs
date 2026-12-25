@@ -76,6 +76,10 @@ public sealed class StoredSubscription
     public bool RetryViaTunnel { get; set; }
     public string WebPageUrl { get; set; } = "";
     public string SupportUrl { get; set; } = "";
+    /// Our service said that the access ended (its own word, not a date that passed); null while it lives. The next good answer takes it away. `Renew*`: where the person pays.
+    public DateTime? EndedAt { get; set; }
+    public string RenewUrl { get; set; } = "";
+    public string RenewWebUrl { get; set; } = "";
     /// Kept only so older state files still load; a move is now applied by itself (owner 2026-12-13), see `MovedTo`.
     public string PendingUrl { get; set; } = "";
     /// The provider's notice (`announce`), shown on the subscription's card.
@@ -148,7 +152,7 @@ public sealed class Library
 
     /// The permanent HWID of this installation, used when a subscription sends one and has none of its own (set by the app from the data folder).
     public Func<string>? DefaultHwid { get; set; }
-    SubscriptionRequest RequestOf(StoredSubscription s, bool force) => new(s.Url, s.ClientProfile, s.UserAgent, s.SendHwid, s.Hwid.Trim().Length > 0 ? s.Hwid : DefaultHwid?.Invoke() ?? "", s.Etag, s.LastModified, force || s.ParserRevision != ParserRevision);
+    SubscriptionRequest RequestOf(StoredSubscription s, bool force) => new(s.Url, s.ClientProfile, s.UserAgent, s.SendHwid, s.Hwid.Trim().Length > 0 ? s.Hwid : DefaultHwid?.Invoke() ?? "", s.Etag, s.LastModified, force || s.ParserRevision != ParserRevision, s.Service);
 
     /// Adds a subscription: it is fetched first, and a link that does not work is never stored. The exception: nothing reached the server and the VPN is
     /// off, so the answer is not final: the subscription is kept without servers and loads through the VPN as soon as there is one.
@@ -196,6 +200,8 @@ public sealed class Library
     public static bool IsDueOnOpen(StoredSubscription s, DateTime nowUtc)
     {
         if (IsDue(s, nowUtc)) return true;
+        // ended: it may have been paid from the phone, so every opening asks again, without the pause of a failure (owner 2026-12-26: the lines come back by themselves); a minute between two questions
+        if (s is { EndedAt: not null, Service: true, AutoUpdate: true }) return s.LastCheckedAt is not { } asked || asked + TimeSpan.FromMinutes(1) <= nowUtc || asked > nowUtc;
         if (!s.Service || !s.AutoUpdate || s.BackoffUntil is { } b && b > nowUtc) return false;
         return s.LastSuccessAt is not { } last || last + ServiceFreshness <= nowUtc;
     }
@@ -206,6 +212,8 @@ public sealed class Library
         var now = DateTime.UtcNow; s.LastCheckedAt = now; s.RetryViaTunnel = retryViaTunnel; s.FailureCount++;
         s.BackoffUntil = now + TimeSpan.FromMinutes(s.FailureCount == 1 ? 15 : s.FailureCount == 2 ? 60 : 360); s.LastError = FetchFailure.Sanitize(message);
     }
+
+    static void NoteEnded(StoredSubscription s, SubscriptionEndedException e) { s.EndedAt ??= DateTime.UtcNow; s.RenewUrl = e.Renew; s.RenewWebUrl = e.RenewWeb; }
 
     /// What the reply says about the catalogue ids of the service's servers (`Service`, whether it is the project's own, is set by the fetch) (`zapret-server-ids`, also on a 304: an unchanged subscription still refreshes the map).
     static void NoteReportHeaders(StoredSubscription sub, IReadOnlyDictionary<string, string> headers)
@@ -236,7 +244,9 @@ public sealed class Library
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
-            lock (_gate) MarkFailure(sub, refusal.Length > 0 && !retry ? refusal : e.Message, retry); Save(); if (refusal.Length > 0 && !retry) throw new SubscriptionFetchException(refusal); throw;
+            // the word of the key service, or of its doors when the stored link was refused too
+            var ended = e as SubscriptionEndedException ?? (refusal == LinkDevices.AccessEnded && !retry ? new SubscriptionEndedException() : null); if (ended is not null) refusal = "";
+            lock (_gate) { if (ended is not null) NoteEnded(sub, ended); MarkFailure(sub, ended?.Message ?? (refusal.Length > 0 && !retry ? refusal : e.Message), retry); } Save(); if (ended is not null) throw ended; if (refusal.Length > 0 && !retry) throw new SubscriptionFetchException(refusal); throw;
         }
         UpdateOutcome outcome;
         using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
@@ -301,7 +311,7 @@ public sealed class Library
 
     UpdateOutcome NotModified(StoredSubscription sub, FetchResult r)
     {
-        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = "";
+        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = ""; sub.EndedAt = null; sub.RenewUrl = sub.RenewWebUrl = "";
         ApplyCacheHeaders(sub, r); sub.UpdatedAt = DateTime.Now;
         return new UpdateOutcome(sub.Id, true, "Подписка не изменилась", Skipped: sub.SkippedCount, Warnings: sub.Warnings.ToList(), NotModified: true);
     }
@@ -352,7 +362,7 @@ public sealed class Library
 
     void ApplySuccess(StoredSubscription sub, FetchResult fetch)
     {
-        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = "";
+        var now = DateTime.UtcNow; sub.LastCheckedAt = now; sub.LastSuccessAt = now; sub.FailureCount = 0; sub.BackoffUntil = null; sub.RetryViaTunnel = false; sub.LastError = ""; sub.EndedAt = null; sub.RenewUrl = sub.RenewWebUrl = "";
         sub.Service = fetch.OurService; sub.ParserRevision = ParserRevision; sub.SkippedCount = Math.Max(0, fetch.Skipped); sub.Warnings = fetch.Warnings.Take(20).ToList(); sub.UpdatedAt = DateTime.Now;
         // A subscription nobody named is called after its protocols; one stored under the old generic «Подписка» gets them on its next update.
         if (sub.Name.Length == 0 || sub.Name == AwaitingName || sub.Name == SubscriptionLabels.Generic)

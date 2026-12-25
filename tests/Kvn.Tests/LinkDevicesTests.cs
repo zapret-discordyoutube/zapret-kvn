@@ -127,7 +127,7 @@ public class LinkDevicesTests : IDisposable
     public async Task The_end_of_the_access_is_said_in_words_and_the_servers_stay()
     {
         using var service = new Service(RealData.Body("vless")); var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A")); service.AccessLost = true;
-        var error = await Assert.ThrowsAsync<SubscriptionFetchException>(() => lib.UpdateSubscriptionAsync(sub.Id)); Assert.Equal(LinkDevices.AccessEnded, error.Message); Assert.NotEmpty(lib.State.Servers); Assert.NotEqual("", sub.DeviceCredential);
+        var error = await Assert.ThrowsAsync<SubscriptionEndedException>(() => lib.UpdateSubscriptionAsync(sub.Id)); Assert.Equal(LinkDevices.AccessEnded, error.Message); Assert.NotEmpty(lib.State.Servers); Assert.NotEqual("", sub.DeviceCredential);
     }
 
     [RealDataFact]

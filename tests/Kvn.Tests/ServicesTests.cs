@@ -40,7 +40,7 @@ sealed class RealBodyServer : IDisposable
                     var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req; if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
                     LastUserAgent = req.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
                     string head; byte[] body = Body;
-                    if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"; }
+                    if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\n{ExtraHeaders}Connection: close\r\n\r\n"; }
                     else if (Etag != null && req.Contains($"If-None-Match: {Etag}", StringComparison.OrdinalIgnoreCase)) { body = Array.Empty<byte>(); head = $"HTTP/1.1 304 Not Modified\r\nETag: {Etag}\r\n{ExtraHeaders}Connection: close\r\n\r\n"; }
                     else head = $"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\n{(Etag != null ? $"ETag: {Etag}\r\n" : "")}{ExtraHeaders}subscription-userinfo: upload=10; download=20; total=300; expire=1893456000\r\n{(Title != null ? $"profile-title: {Title}\r\n" : "")}profile-update-interval: 6\r\nzapret-vpn-service: 1\r\nConnection: close\r\n\r\n";
                     await s.WriteAsync(Encoding.ASCII.GetBytes(head)); await s.WriteAsync(body);
