@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 namespace Kvn.Ui.Pages;
-/// «О нас»: the links come from `AboutUsData` (generated from the Python page), the icons are the brand paths of 24x24 drawn as PathIcon in the colour of the brand, or in the colour of the text for a mark that follows the theme.
+/// «О нас»: the links come from `AboutUsData`, the icons are the brand paths of 24x24 drawn as PathIcon in the colour of the brand, or in the colour of the text for a mark that follows the theme.
 public partial class AboutUsPage : UserControl, IPage
 {
     public AboutUsPage()

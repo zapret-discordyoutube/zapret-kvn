@@ -50,9 +50,11 @@ public static class IngestHosts
 {
     public const string Fixed = "reports.zapret.moe";
     public static readonly string[] Seed = { "oeifnxndqq.fuckingspeedtest.com", "wkjjjdcycb.osjcpjzipyb.click", Fixed };
+    /// The zapret-links entry page: the only place of this address in the program, the page «О нас» takes it from here. Google gives a new deployment a new address and the old one then answers 404 (2026-11-22).
+    public const string EntryPage = "https://script.google.com/macros/s/AKfycbxW1N9fe8QG4e0kemVM_uD9e3hnzNdx0fBSaVISyIsK_gG_O4FY1neDHAGUE3AHvDs4/exec";
     public static readonly string[] Feeds =
     {
-        "https://script.google.com/macros/s/AKfycbzcEPk67WW6fYC0vPVm397QyDFHd4m-SrfKDBnfvG8jAD-n_HXVv8AqQnEHZ6A42oIh/exec?format=json",
+        EntryPage + "?format=json",
         "https://gist.githubusercontent.com/fuckyourkn/ecb9b6a03f53bddcdd47023ebc12d4f9/raw/targets.json",
     };
     public const int MaxFeedBytes = 64 * 1024, MaxHosts = 8, TriesPerPath = 4;
