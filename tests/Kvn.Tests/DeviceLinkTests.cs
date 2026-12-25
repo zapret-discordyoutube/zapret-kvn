@@ -14,6 +14,14 @@ public class DeviceLinkTests
     static readonly CancellationToken Soon = new CancellationTokenSource(TimeSpan.FromSeconds(60)).Token;
     static LinkHello Pc => new("Компьютер", "windows", "test"); static LinkHello Phone => new("Pixel", "android", "test");
 
+    /// Real check 2026-12-25: an old code is refused with the same frame as a person refuses, and the other side said «отказались».
+    [Fact]
+    public void A_refused_code_is_said_to_be_old()
+    {
+        var byCode = new LinkPairing(true, new string('1', 64), new string('2', 64)); byCode.Start("0123456789abcdef0123456789abcdef"); byCode.Handle(new JsonObject { ["t"] = "pair.no" }); Assert.Contains("устарел", byCode.Why);
+        var byDigits = new LinkPairing(true, new string('1', 64), new string('2', 64)); byDigits.Start(); byDigits.Handle(new JsonObject { ["t"] = "pair.no" }); Assert.Contains("отказались", byDigits.Why);
+    }
+
     [Fact]
     public void The_sums_are_the_ones_of_the_shared_cases()
     {

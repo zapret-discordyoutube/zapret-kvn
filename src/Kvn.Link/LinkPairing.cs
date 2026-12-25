@@ -42,7 +42,8 @@ public sealed class LinkPairing
                 Status = PairingStatus.Paired; return Say("pair.yes");
             // a yes before the digits are on the screen means nothing was compared
             case "pair.yes" when Status == PairingStatus.Compare || (_caller && _iSaidYes): _peerSaidYes = true; Settle(); return null;
-            case "pair.no": return Fail("на другом устройстве отказались", false);
+            // called by a QR code: nobody was asked there, the code was too old or already used
+            case "pair.no": return Fail(_iSaidYes && Digits.Length == 0 ? "код устарел или уже использован. Покажите на другом устройстве новый" : "на другом устройстве отказались", false);
             default: return Fail("непонятный ответ другого устройства");
         }
     }
