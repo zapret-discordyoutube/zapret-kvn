@@ -27,7 +27,8 @@ public class StartProbesTests
             if (host != "www.google.com") return await OwnersLine(host, stop);
             try { await Task.Delay(Timeout.Infinite, stop); } catch (OperationCanceledException) { silentStopped = true; throw; } return default!;
         }, 100000);
-        Assert.Equal((StartProbes.End.Answered, "connectivitycheck.gstatic.com", 2), (end.End, end.Host, end.Number)); Assert.True(silentStopped, "the silent request was left running");
+        // which of the later sites answers first is the mood of a loaded PC (the third one won in the gate of 1.0.22); that it is not the silent one is the point
+        Assert.Equal(StartProbes.End.Answered, end.End); Assert.NotEqual("www.google.com", end.Host); Assert.True(end.Number >= 2); Assert.True(silentStopped, "the silent request was left running");
     }
 
     [Fact]
