@@ -907,12 +907,12 @@ public sealed partial class MainVM : Obs
     // ---------- failure notice (the path check, vpnbot's verdict, the «Отправить отчёт» button) ----------
     FailureReport? _failure;
     /// Screenshot runs only: the failure block of the dashboard (text, «Отправить отчёт», «Проверить соединение») drawn with a sample sentence, to see its layout.
-    public void PreviewFailure()
+    public void PreviewFailure(string line = "GB 4uka · VLESS gRPC · TLS · V5")
     {
         var ok = DateTime.Now.AddMinutes(-9); var lost = DateTime.Now.AddMinutes(-3);
         PutLineResult(new LineResult("NL Amsterdam · VLESS Reality", ok.ToString("HH:mm"), "работает", "подключено", ok, "NL"));
         PutLineResult(new LineResult("DE Frankfurt · Hysteria2", lost.ToString("HH:mm"), "у вас", "нет интернета у вас: не открывается и обычный сайт мимо VPN. Проверьте подключение к сети.", lost, "DE"));
-        const string line = "GB 4uka · VLESS gRPC · TLS · V5"; var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED");
+        var facts = new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED");
         SetFailure(new FailureReport(1, false, null, null, SendStatus.Available, line, FailureNotice.Of(line, facts, new Dictionary<string, Check>(), null)));   // the neutral line first
         // then vpnbot's verdict replaces it (a sample sentence of the service's wording; the real one comes in the reply to the report)
         SetFailure(new FailureReport(1, false, null, null, SendStatus.Sent, line, FailureNotice.Of(line, facts, new Dictionary<string, Check>(), "Сервер не отвечает на порту 443: путь закрыт между вами и сервером.")));
@@ -925,7 +925,7 @@ public sealed partial class MainVM : Obs
         if (f?.Notice is not { Code: not FailureNotice.None } n || n.Text == _lastNoticeToast) return; _lastNoticeToast = n.Text;
         ShowToast(n.Text, level: n.Code is FailureNotice.ServerSilent ? "warning" : "error");
     }
-    void SetFailure(FailureReport? f) { _failure = f; NoteLineResult(f); ToastNotice(f); Raise(nameof(RecentLines), nameof(HasRecentLines), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
+    void SetFailure(FailureReport? f) { _failure = f; TellState(); NoteLineResult(f); ToastNotice(f); Raise(nameof(RecentLines), nameof(HasRecentLines), nameof(DiagnosisText), nameof(HasDiagnosis), nameof(ShowReportButton), nameof(ReportButtonText), nameof(CanSendReport), nameof(ReportNote), nameof(HasReportNote)); }
     /// Shown while the app is off AND while it already tries the next line (owner order 2026-12-03: the person sees what broke during the switch, not only after it).
     bool FailureShown => _failure is not null && _state is ConnState.Off or ConnState.Connecting;
     /// The cause in plain words (`FailureNotice`: the local causes at once, otherwise «сервер не ответил, проверяем» until vpnbot's verdict replaces it), and what the app does next.

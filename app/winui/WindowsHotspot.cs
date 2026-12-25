@@ -11,11 +11,12 @@ namespace Spike;
 sealed class WindowsHotspot : IHotspot
 {
     readonly object _gate = new(); readonly List<WiFiDirectDevice> _devices = new(); readonly SemaphoreSlim _switching = new(1, 1);
-    WiFiDirectAdvertisementPublisher? _publisher; WiFiDirectConnectionListener? _listener; Radio? _radio; Guid? _served; (string Name, string Password)? _network; Action? _changed; Action<string>? _said;
+    WiFiDirectAdvertisementPublisher? _publisher; WiFiDirectConnectionListener? _listener; Radio? _radio; Guid? _served; (string Name, string Password)? _network; Action? _changed, _refused; Action<string>? _said; Kvn.Services.Sharing.JoinRefusals? _refusals;
 
     public Guid? Served { get { lock (_gate) return _served; } }
     public Action? Changed { set => _changed = value; }
     public Action<string>? Said { set => _said = value; }
+    public Action? Refused { set => _refused = value; }
 
     /// The hotspot of Windows as it is set up: the source of the name and the password, and the one to turn off before ours starts.
     static NetworkOperatorTetheringManager? Manager(out string why)
@@ -85,11 +86,14 @@ sealed class WindowsHotspot : IHotspot
         for (int attempt = 0; attempt < (_radio is null ? 1 : 8); attempt++)
         {
             if (attempt > 0) await Task.Delay(400).ConfigureAwait(false);
-            if (await RaiseAsync(network, before).ConfigureAwait(false) is not { } end) { if (Served is not null) return ""; break; }
+            if (await RaiseAsync(network, before).ConfigureAwait(false) is not { } end) { if (Served is not null) { WatchRefusals(); return ""; } break; }
             ended = end;
         }
         return ended == WiFiDirectError.RadioNotAvailable ? "Wi-Fi на этом компьютере выключен. Включите его в параметрах Windows и попробуйте ещё раз" : "Windows не смогла включить точку доступа" + (ended is { } e && e != WiFiDirectError.Success ? $" ({e})" : "");
     }
+
+    void WatchRefusals() { var watch = Kvn.Services.Sharing.JoinRefusals.Watch(() => { if (Served is not null) _refused?.Invoke(); }, out var why); if (watch is null) _said?.Invoke($"журнал Wi-Fi не читается ({why}): о неудачных попытках войти не узнаю"); KeepWatch(watch); }
+    void KeepWatch(Kvn.Services.Sharing.JoinRefusals? next) { Kvn.Services.Sharing.JoinRefusals? old; lock (_gate) { old = _refusals; _refusals = next; } old?.Dispose(); }
 
     /// One try: null = the network is up (`Served`) or did not come in 15 s, otherwise what Windows ended it with.
     async Task<WiFiDirectError?> RaiseAsync((string Name, string Password) network, HashSet<string> before)
@@ -110,7 +114,7 @@ sealed class WindowsHotspot : IHotspot
 
     async Task StopAsync()
     {
-        WiFiDirectAdvertisementPublisher? publisher; WiFiDirectDevice[] devices; Radio? radio;
+        KeepWatch(null); WiFiDirectAdvertisementPublisher? publisher; WiFiDirectDevice[] devices; Radio? radio;
         lock (_gate) { publisher = _publisher; radio = _radio; devices = _devices.ToArray(); if (_listener is { } l) l.ConnectionRequested -= OnConnectionRequested; _listener = null; _publisher = null; _radio = null; _served = null; _devices.Clear(); }
         foreach (var d in devices) try { d.Dispose(); } catch (Exception e) when (Expected(e)) { }
         try { if (publisher?.Status == WiFiDirectAdvertisementPublisherStatus.Started) publisher.Stop(); } catch (Exception e) when (Expected(e)) { }

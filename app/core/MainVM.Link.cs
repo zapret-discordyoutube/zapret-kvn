@@ -100,6 +100,7 @@ public sealed partial class MainVM
         {
             ["vpn"] = VpnWord(_state), ["mode"] = Cfg.Tun ? "tun" : "proxy", ["control"] = Cfg.AllowControl, ["servers"] = All.Count, ["share"] = Share.On, ["hotspot"] = HotspotForDevices(false),
         };
+        if (_state == ConnState.Off && _failure is { } broken && row is not null && broken.Line == row.Name) state["failed"] = true;
         if (row is not null) state["server"] = new JsonObject { ["id"] = row.StoredId, ["name"] = row.Name, ["country"] = row.Country, ["proto"] = row.Proto, ["ping"] = row.Ping is > 0 and < 9999 ? row.Ping : 0 };
         // the state says «on» a moment before the time of the connection is written down; an empty date east of Greenwich has no Unix time and threw here, inside the connecting (owner's PC, UTC+3, 2026-12-22)
         if (_state == ConnState.On && _since != default) state["since"] = new DateTimeOffset(_since).ToUnixTimeSeconds(); return state;

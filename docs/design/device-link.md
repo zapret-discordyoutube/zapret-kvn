@@ -77,7 +77,7 @@ Any scanner of the phone app takes any code: `kvnlink://pair` begins a pairing, 
 | `share.login` | | `user`, `password`, `port`, `name`, `ready`: a login of the VPN share for this phone, the same its QR code gives; the PC switches the share on, and restarts its VPN once when the running core has no entrance for phones yet (until 1.0.16 it did not, and the phone gave up after 25 s), so the phone asks again when an answer does not come; PC only |
 | `hotspot.get`, `hotspot.set` | `on` | `possible`, `on`, `vpn`, `name`, `password`; PC only |
 
-The state: `vpn` (on, connecting, stopping, off), `control`, `share`, `servers` (their number), `since`, `server` {`id`, `name`, `country`, `proto`}, on the PC also `hotspot` {`possible`, `on`, `vpn`} without the name and the password. The id of a server is a word of the device that owns it: the phone uses «profile|tag», the PC its stored id; the other side only hands it back.
+The state: `vpn` (on, connecting, stopping, off), `control`, `share`, `servers` (their number), `since`, `failed` (true while the VPN is off because the chosen server did not connect; since 1.0.23 and 0.7.21), `server` {`id`, `name`, `country`, `proto`}, on the PC also `hotspot` {`possible`, `on`, `vpn`} without the name and the password. The id of a server is a word of the device that owns it: the phone uses «profile|tag», the PC its stored id; the other side only hands it back.
 
 An answer is waited for 20 s, the one to `hotspot.set` 60 s: Windows needs 15-20 s to raise its hotspot (measured on the owner's PC on 2026-12-22).
 

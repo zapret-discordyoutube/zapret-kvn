@@ -5,7 +5,7 @@ namespace Kvn.Core;
 
 public sealed record DeviceRow(string Id, string Name, string Glyph, string Detail, bool Online, bool Picked, Cmd Pick, Cmd Forget);
 public sealed record FoundRow(string Name, string Glyph, string Detail, Cmd Pair);
-public sealed record RemoteServerRow(string Id, string Name, string Country, string Detail, string PingText, bool Current, Cmd Use);
+public sealed record RemoteServerRow(string Id, string Name, string Country, string Detail, string PingText, bool Current, Cmd Use) { public override string ToString() => Name; }   // what a screen reader says of the row
 
 /// The page «Устройства» (owner 2026-12-22; since 2026-12-24 the one page for everything between devices, `ShareVM` is its other half): the paired phones and PCs of the home, the control of the picked one, the pairing. The channel is `LinkHub`; it speaks from the thread pool, so everything it says goes through `_post`.
 public sealed class DevicesVM : Obs
@@ -92,9 +92,11 @@ public sealed class DevicesVM : Obs
     string Vpn => _state?.Text("vpn") ?? ""; JsonObject? Current => _state?["server"] as JsonObject; string CurrentId => Current?.Text("id") ?? "";
     public bool HasRemote => Picked is { Online: true } && _state is not null; public string RemoteName => Picked?.Name ?? "";
     public bool RemoteDenied => HasRemote && !_state!.Flag("control"); public bool RemoteAllowed => HasRemote && !RemoteDenied;
-    public string RemoteState => Vpn switch { "on" => "VPN подключён", "connecting" => "Подключается…", "stopping" => "Отключается…", "off" => "VPN выключен", _ => "" };
+    public string RemoteState => Vpn switch { "on" => "VPN подключён", "connecting" => "Подключается…", "stopping" => "Отключается…", "off" when Failed => "VPN не подключился", "off" => "VPN выключен", _ => "" };
+    /// The device tried the server that is still chosen, and it did not answer (until 1.0.23 the page said only «VPN выключен», owner's PC and phone, 2026-12-25). An older version does not say it.
+    bool Failed => _state?.Flag("failed") == true;
     public string RemoteServer => Current?.Text("name") ?? "Сервер не выбран";
-    public string RemoteSpeed => Vpn == "on" ? $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с" : "";
+    public string RemoteSpeed => Vpn == "on" ? $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с" : Vpn == "off" && Failed ? "Выберите другой сервер или попробуйте ещё раз" : "";
     public string RemoteButton => Vpn switch { "on" => "Отключить", "connecting" => "Отменить", _ => "Подключить" }; public bool RemoteReady => RemoteAllowed && Vpn != "stopping";
     public Cmd RemoteToggleCmd => new(() => _ = Command(Vpn is "on" or "connecting" ? "vpn.off" : "vpn.on"));
     public Cmd RemotePingCmd => new(() => _ = Command("ping.start"));

@@ -14,6 +14,8 @@ public interface IHotspot
     Action? Changed { set { } }
     /// What happens to a device that tries to join, for the journal: without a name or an address.
     Action<string>? Said { set { } }
+    /// A device knew the network and did not get in: too far away or a wrong password.
+    Action? Refused { set { } }
 }
 /// `Why`: why there is no hotspot on this PC (no Wi-Fi adapter, forbidden by the system), empty = possible. `Clients`: the devices on it now.
 public sealed record HotspotState(bool Possible, string Why, bool On, string Name, string Password, IReadOnlyList<string> Clients)
@@ -39,7 +41,10 @@ public sealed class ShareVM : Obs
     }
 
     IHotspot? _spot;
-    public IHotspot? Hotspot { get => _spot; set { _spot = value; if (value is not null) value.Said = t => _post(() => _log("INFO", "Точка доступа Wi-Fi: " + t)); if (value is not null) value.Changed = () => { if (value.Served is null) try { Release(); } catch (Exception e) when (e is not OutOfMemoryException) { } _ = ReadHotspotAsync(); }; } }
+    public IHotspot? Hotspot { get => _spot; set { _spot = value; if (value is not null) { value.Said = t => _post(() => _log("INFO", "Точка доступа Wi-Fi: " + t)); value.Refused = () => _post(OnRefused); } if (value is not null) value.Changed = () => { if (value.Served is null) try { Release(); } catch (Exception e) when (e is not OutOfMemoryException) { } _ = ReadHotspotAsync(); }; } }
+
+    /// A try that failed is said until a device gets in or the access point is switched: a person who carries the phone closer reads it, and nothing has to count the time.
+    bool _refused; void OnRefused() { _log("INFO", "Точка доступа Wi-Fi: устройство не смогло войти, связь слабая или пароль не тот"); if (_refused) return; _refused = true; RaiseHotspot(); }
 
     // ---- where the hotspot leads its devices ----
     HotspotRoute? _route; readonly SemaphoreSlim _routing = new(1, 1); int _routeAsked;
@@ -133,13 +138,13 @@ public sealed class ShareVM : Obs
     // ---- the hotspot ----
     public string HotspotButton => _busy ? _step : _hotspot.On ? "Выключить точку доступа" : "Включить точку доступа";
     public bool HotspotIdle => !_busy;
-    public string HotspotNote => _busy ? _stepNote : _hotspot.On ? (_hotspot.Clients.Count == 0 ? "Точка доступа работает, устройств пока нет" : "Подключены: " + string.Join(", ", _hotspot.Clients)) : _cfg.Tun ? "Компьютер раздаст свою сеть Wi-Fi, и всё устройство пойдёт через VPN" : "Компьютер раздаст свою сеть Wi-Fi. Через VPN устройства выходят в режиме TUN";
+    public string HotspotNote => _busy ? _stepNote : _hotspot.On ? (_hotspot.Clients.Count == 0 ? _refused ? "Устройство не смогло войти. Поднесите его ближе к компьютеру или проверьте пароль" : "Точка доступа работает, устройств пока нет" : "Подключены: " + string.Join(", ", _hotspot.Clients)) : _cfg.Tun ? "Компьютер раздаст свою сеть Wi-Fi, и всё устройство пойдёт через VPN" : "Компьютер раздаст свою сеть Wi-Fi. Через VPN устройства выходят в режиме TUN";
     public Cmd HotspotCmd => Cmd.Async(SwitchHotspotAsync);
     /// What the button and the words beside it say while Windows works: it takes 5 to 15 s, and a button that looked untouched was pressed again (owner 2026-12-24: «кнопка не работает», «очень долго»).
     string _step = "", _stepNote = "";
     async Task SwitchHotspotAsync()
     {
-        if (Hotspot is null || _busy) return; bool on = !_hotspot.On; var clock = System.Diagnostics.Stopwatch.StartNew(); TimeSpan network = default;
+        if (Hotspot is null || _busy) return; bool on = !_hotspot.On; _refused = false; var clock = System.Diagnostics.Stopwatch.StartNew(); TimeSpan network = default;
         _busy = true; _step = on ? "Включаю Wi-Fi…" : "Выключаю…"; _stepNote = on ? "Windows поднимает сеть, обычно это до 15 секунд. Нажимать ещё раз не нужно" : "Сеть выключается"; RaiseHotspot(); _log("INFO", on ? "Точка доступа Wi-Fi: включаю" : "Точка доступа Wi-Fi: выключаю");
         try
         {
@@ -155,7 +160,7 @@ public sealed class ShareVM : Obs
     public HotspotState HotspotNow => _hotspot;
     public event Action? HotspotChanged;
     public async Task<string> SetHotspotAsync(bool on) { if (_busy) return "Windows ещё занята прошлым переключением, попробуйте через несколько секунд"; if (_hotspot.On != on) await SwitchHotspotAsync(); return _hotspot.On == on ? "" : _hotspotError; }
-    public async Task ReadHotspotAsync() { if (Hotspot is null || _busy) return; try { var now = await Hotspot.ReadAsync(); _post(() => { _hotspot = now; Refresh(); HotspotChanged?.Invoke(); }); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("WARN", "Точка доступа Wi-Fi: " + e.Message)); } }
+    public async Task ReadHotspotAsync() { if (Hotspot is null || _busy) return; try { var now = await Hotspot.ReadAsync(); _post(() => { _hotspot = now; if (now.Clients.Count > 0) _refused = false; Refresh(); HotspotChanged?.Invoke(); }); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("WARN", "Точка доступа Wi-Fi: " + e.Message)); } }
     string _hotspotError = "";
     void RaiseHotspot() => Raise(nameof(HotspotButton), nameof(HotspotIdle), nameof(HotspotNote), nameof(IsApp), nameof(IsOther), nameof(IsWifi), nameof(ByAddress), nameof(WifiInstead), nameof(AddressNote), nameof(NeedsTun), nameof(Missing), nameof(HasMissing), nameof(ShowOpenButton), nameof(ShowEnableButton));
 

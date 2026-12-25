@@ -28,6 +28,9 @@ public class DeviceLinkAppTests
             await Until(() => remote.Devices.HasRemote && remote.Devices.Servers.Count == home.All.Count, "список серверов другого устройства");
             Assert.True(remote.Devices.RemoteAllowed); Assert.Equal("VPN выключен", remote.Devices.RemoteState);
 
+            // the server that is chosen did not connect: the other device hears it, and only until another one is chosen (2026-12-25: «VPN выключен» was all the PC said about a dead server of the phone)
+            home.PreviewFailure(home.CurrentServer!.Name); await Until(() => remote.Devices.RemoteState == "VPN не подключился" && remote.Devices.RemoteSpeed.Length > 0, "сбой виден"); remote.Devices.Servers.First(s => !s.Current).Use.Execute(null); await Until(() => remote.Devices.RemoteState == "VPN выключен", "сбой был у другого сервера");
+
             // nothing of an answer gives away where a server is
             var raw = (await remote.DeviceHub.AskAsync(home.DeviceHub.Id, "servers.list"))!.ToJsonString() + (await remote.DeviceHub.AskAsync(home.DeviceHub.Id, "state.get"))!.ToJsonString();
             Assert.All(home.All, s => Assert.DoesNotContain("\"" + s.Address + "\"", raw)); Assert.DoesNotContain("://", raw);
