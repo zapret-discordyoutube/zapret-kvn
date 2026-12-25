@@ -667,6 +667,10 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
     }
 
+    /// How long a LIVING sing-box may take to come up. In TUN mode Windows installs the adapter first and everything behind it waits: 15 to 29 s on an overloaded PC (measured 2026-12-26). The old limit of 20 s killed a start that was about to succeed and began again from nothing, with the half made adapter
+    /// still to be released (2 of 6 starts failed that way). A core that exits by itself is seen at once and restarted as before.
+    static TimeSpan FrontWait(bool tun) => TimeSpan.FromSeconds(tun ? 45 : 20);
+
     /// sing-box front. In TUN mode: honour the restart gap, wait for the adapter, and retry a few times while Windows releases the previous one.
     async Task StartFrontAsync(string configPath, int clashApiPort, CancellationToken ct)
     {
@@ -678,15 +682,15 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 TimeSpan wait; lock (TunGate) wait = _lastTunStopUtc + TunRestartGap - DateTime.UtcNow;
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
             }
-            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", configPath, "-D", bundle.Directory);
+            var sing = Launch("sing-box", bundle.SingBox, "run", "-c", configPath, "-D", bundle.Directory); var patience = FrontWait(TunInterface is not null);
             try
             {
                 using (Kvn.Domain.Tracing.Timed("подключение", "sing-box: ждём порты и API", detailMs: 0, slowMs: 8000)) {
-                await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (SOCKS)", ct);
-                await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP)", ct);
-                if (InternalHttpPort != HttpPort) await Readiness.WaitTcpAsync("127.0.0.1", InternalHttpPort, sing.Exited, TimeSpan.FromSeconds(20), "sing-box (HTTP, app)", ct);
-                if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, TimeSpan.FromSeconds(20), "sing-box (API)", ct);
-                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, TimeSpan.FromSeconds(25), ct); }
+                await Readiness.WaitTcpAsync("127.0.0.1", SocksPort, sing.Exited, patience, "sing-box (SOCKS)", ct);
+                await Readiness.WaitTcpAsync("127.0.0.1", HttpPort, sing.Exited, patience, "sing-box (HTTP)", ct);
+                if (InternalHttpPort != HttpPort) await Readiness.WaitTcpAsync("127.0.0.1", InternalHttpPort, sing.Exited, patience, "sing-box (HTTP, app)", ct);
+                if (clashApiPort > 0) await Readiness.WaitHttpOkAsync($"http://127.0.0.1:{clashApiPort}/version", sing.Exited, patience, "sing-box (API)", ct);
+                if (TunInterface is not null) await Readiness.WaitTunUpAsync(TunInterface, sing.Exited, patience, ct); }
                 return;
             }
             catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException && attempt < attempts && !ct.IsCancellationRequested)
