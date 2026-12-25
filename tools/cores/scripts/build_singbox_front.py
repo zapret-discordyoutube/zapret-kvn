@@ -98,6 +98,9 @@ SELECTOR_KEEP_PATCH = "selector-keep.patch"
 # once and then 30 a second, 100 being set up, 600 open; a silent server is asked by one connection (the same code as Android
 # 0059 and 0060).
 SERVER_GATE_PATCH = "server-gate.patch"
+# 2026-12-26 (owner: torrents stay past the VPN, one that got into it is refused without a message, one line in the journal): the
+# line, said at once and then at most once a minute with the number (the same code as Android 0061).
+TORRENT_REFUSED_PATCH = "torrent-refused.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -262,6 +265,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     server_gate_patch = manifest.parent / SERVER_GATE_PATCH
     apply_exact_patch(source, server_gate_patch, what="очередь подключений к серверу", port_hint=(
         f"перенесите патч {server_gate_patch.name} на новую версию sing-box"))
+    torrent_refused_patch = manifest.parent / TORRENT_REFUSED_PATCH
+    apply_exact_patch(source, torrent_refused_patch, what="строка об отказе торренту", port_hint=(
+        f"перенесите патч {torrent_refused_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -325,7 +331,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "dial_race_patch_sha256": sha256(dial_race_patch),
                   "selector_hold_patch_sha256": sha256(selector_hold_patch),
                   "warp_masque_lifecycle_patch_sha256": sha256(masque_lifecycle_patch),
-                  "server_gate_patch_sha256": sha256(server_gate_patch)}
+                  "server_gate_patch_sha256": sha256(server_gate_patch),
+                  "torrent_refused_patch_sha256": sha256(torrent_refused_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

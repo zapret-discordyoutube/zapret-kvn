@@ -1,0 +1,100 @@
+diff --git a/route/route.go b/route/route.go
+index daa682680f7924164e82387778fe3468dbac051d..00fbb05f9f4ee6e27d6a23276d6772ddae9c6ff1 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -717,6 +717,11 @@ match:
+ 		if actionType == C.RuleActionTypeRoute ||
+ 			actionType == C.RuleActionTypeReject ||
+ 			actionType == C.RuleActionTypeHijackDNS {
++			if actionType == C.RuleActionTypeReject && metadata.Protocol == C.ProtocolBitTorrent {
++				if count, say := r.torrents.note(time.Now()); say {
++					r.logger.Info("torrent refused: ", count, " connections, a torrent does not go through the VPN")
++				}
++			}
+ 			selectedRule = currentRule
+ 			selectedRuleIndex = currentRuleIndex
+ 			break match
+diff --git a/route/router.go b/route/router.go
+index a0c90460b61054e0900724cc8e26a60d6a8648ba..f7e049bdecf95c86b0537a8e0afbebfcdb0f3d77 100644
+--- a/route/router.go
++++ b/route/router.go
+@@ -57,6 +57,7 @@ type Router struct {
+ 	pauseManager                 pause.Manager
+ 	trackers                     []adapter.ConnectionTracker
+ 	platformInterface            adapter.PlatformInterface
++	torrents                     torrentRefusals
+ 	started                      chan struct{}
+ }
+ 
+diff --git a/route/torrent_refusals.go b/route/torrent_refusals.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb1324e56d269ee91206d47fc144e1484ee87f87
+--- /dev/null
++++ b/route/torrent_refusals.go
+@@ -0,0 +1,30 @@
++package route
++
++import (
++	"sync"
++	"time"
++)
++
++// torrentRefusals counts the BitTorrent connections a rule refused, so that the log says it once and not for every peer: a client that is
++// refused asks its next peer at once. The first refusal is said immediately, then the sum at most once in torrentReportEvery.
++type torrentRefusals struct {
++	access sync.Mutex
++	count  int
++	said   time.Time
++}
++
++const torrentReportEvery = time.Minute
++
++// note adds one refusal; the second result is true when it is time to say the number.
++func (t *torrentRefusals) note(now time.Time) (int, bool) {
++	t.access.Lock()
++	defer t.access.Unlock()
++	t.count++
++	if !t.said.IsZero() && now.Sub(t.said) < torrentReportEvery {
++		return 0, false
++	}
++	count := t.count
++	t.count = 0
++	t.said = now
++	return count, true
++}
+diff --git a/route/torrent_refusals_test.go b/route/torrent_refusals_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2bf856f910796043ce7a0b4322f1880c03a03915
+--- /dev/null
++++ b/route/torrent_refusals_test.go
+@@ -0,0 +1,30 @@
++package route
++
++import (
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestTorrentRefusalsAreSaidOnceAMinute(t *testing.T) {
++	var refusals torrentRefusals
++	start := time.Unix(1_798_240_000, 0)
++	count, say := refusals.note(start)
++	require.True(t, say)
++	require.Equal(t, 1, count)
++	var wait sync.WaitGroup
++	for range 200 {
++		wait.Add(1)
++		go func() {
++			defer wait.Done()
++			_, again := refusals.note(start.Add(30 * time.Second))
++			require.False(t, again)
++		}()
++	}
++	wait.Wait()
++	count, say = refusals.note(start.Add(time.Minute))
++	require.True(t, say)
++	require.Equal(t, 201, count)
++}
