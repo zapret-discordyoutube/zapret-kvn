@@ -94,6 +94,10 @@ FLOW_TIMES_PATCH = "flow-times.patch"
 # 2026-12-25: `PUT /proxies/<selector>?keep=1` changes the server for new connections only; the open ones live on where they
 # began. The app leaves a full entry this way (the same code as Android 0054).
 SELECTOR_KEEP_PATCH = "selector-keep.patch"
+# 2026-12-26 (owner: the app must not flood a server): the TCP connections of an outbound with `server_gate` go in turn: 300 at
+# once and then 30 a second, 100 being set up, 600 open; a silent server is asked by one connection (the same code as Android
+# 0059 and 0060).
+SERVER_GATE_PATCH = "server-gate.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -255,6 +259,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     selector_keep_patch = manifest.parent / SELECTOR_KEEP_PATCH
     apply_exact_patch(source, selector_keep_patch, what="мягкая смена сервера", port_hint=(
         f"перенесите патч {selector_keep_patch.name} на новую версию sing-box"))
+    server_gate_patch = manifest.parent / SERVER_GATE_PATCH
+    apply_exact_patch(source, server_gate_patch, what="очередь подключений к серверу", port_hint=(
+        f"перенесите патч {server_gate_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -272,7 +279,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                     './common/kvndesync', './route/rule', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     subprocess.run([go, 'test', '-mod=readonly', './common/trafficcontrol', './protocol/group', '-count=1'], cwd=source, check=True)
-    subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', '-count=1'],
+    subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', './common/servergate', '-count=1'],
                    cwd=source, check=True)
     # protocol/warp links tfo-go on Windows, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './protocol/warp', './protocol/masque', '-count=1'],
@@ -317,7 +324,8 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "selector_switch_patch_sha256": sha256(selector_patch),
                   "dial_race_patch_sha256": sha256(dial_race_patch),
                   "selector_hold_patch_sha256": sha256(selector_hold_patch),
-                  "warp_masque_lifecycle_patch_sha256": sha256(masque_lifecycle_patch)}
+                  "warp_masque_lifecycle_patch_sha256": sha256(masque_lifecycle_patch),
+                  "server_gate_patch_sha256": sha256(server_gate_patch)}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

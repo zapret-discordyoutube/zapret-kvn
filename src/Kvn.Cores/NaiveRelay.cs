@@ -18,7 +18,7 @@ public static class NaiveRelay
     {
         ["log"] = new JsonObject { ["level"] = "warn" },
         ["inbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "naive-relay-in", ["listen"] = "127.0.0.1", ["listen_port"] = listenPort, ["network"] = "tcp", ["override_address"] = serverAddress, ["override_port"] = serverPort }),
-        ["outbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct" }),
+        ["outbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct", [Kvn.Runtime.ServerGate.Field] = true }),   // everything here goes to the server
         ["route"] = new JsonObject { ["final"] = "direct" },
     };
 
