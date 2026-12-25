@@ -41,6 +41,12 @@ public static class PythonSocksTlsDivergence
     }
 }
 
+/// The fourth divergence (1.0.23): the archived planner planned VMess over HTTP/2 and QUIC. Xray 26.12.22 refuses to build them («The feature HTTP/QUIC transport has been removed», asked with `xray run -test` on 2026-12-25) and with one such row the whole pool, so the C# planner says the reason before the start.
+public static class RemovedTransportDivergence
+{
+    public static bool Is(PlanNode node) => node.Core == Kvn.Domain.ProtocolCore.Xray && Kvn.Domain.XraySettings.UnknownTransport(node.Outbound) is "h2" or "h3" or "http" or "quic";
+}
+
 public class CorpusPlanTests
 {
     static readonly string Dir = Path.Combine(AppContext.BaseDirectory, "corpus");
@@ -76,6 +82,7 @@ public class CorpusPlanTests
                 else if (rec["message"]!.ToString() != failure) problems.Add($"{tag}: refused with another message");
                 continue;
             }
+            if (RemovedTransportDivergence.Is(node)) { if (plan is null && failure!.Contains("удалён в Xray")) outcomes["removed transport"] = outcomes.GetValueOrDefault("removed transport") + 1; else problems.Add($"{tag}: a transport the core removed must be refused with the reason: {failure}"); continue; }
             if (plan is null) { problems.Add($"{tag}: python plans, c# refuses: {failure}"); continue; }
             if (PythonSocksTlsDivergence.Recorded(rec["plan"])) { if (PythonSocksTlsDivergence.Problem(plan) is { } why) problems.Add($"{tag}: {why}"); else outcomes["xray socks tls"] = outcomes.GetValueOrDefault("xray socks tls") + 1; continue; }
             outcomes[plan["outcome"]!.ToString()] = outcomes.GetValueOrDefault(plan["outcome"]!.ToString()) + 1;
@@ -115,7 +122,7 @@ public class CorpusPlanTests
         int planned = 0, withName = 0;
         foreach (var rec in golden["records"]!.AsArray().Where(r => r!["mode"]!.ToString() == "proxy" && r["error"] is null))
         {
-            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); var src = env0["template_path"]!.ToString();
+            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); if (RemovedTransportDivergence.Is(node)) continue; var src = env0["template_path"]!.ToString();
             JsonObject Plan(string? strict) => RuntimePlanner.PlanProxy(doc, node, new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths), src, strictFamily: strict);
             var plain = Plan(null).ToJsonString(); var v4 = Plan("ipv4_only").ToJsonString(); var v6 = Plan("ipv6_only").ToJsonString(); planned++;
             // the shipped template already carries `ipv4_only` for the apps' DNS: what a strict mode adds is the strategy on the SERVER NAME, so the occurrences are counted
@@ -136,7 +143,7 @@ public class CorpusPlanTests
         var paths = env0["paths"]!.AsObject().ToDictionary(kv => kv.Key, kv => kv.Value!.ToString()); int planned = 0;
         foreach (var rec in golden["records"]!.AsArray().Where(r => r!["error"] is null))
         {
-            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); var src = env0["template_path"]!.ToString(); bool tun = rec["mode"]!.ToString() == "tun";
+            var node = PlanNode.From(LinkParser.ParseSingle(rec!["link"]!.ToString()), "x"); if (RemovedTransportDivergence.Is(node)) continue; var src = env0["template_path"]!.ToString(); bool tun = rec["mode"]!.ToString() == "tun";
             IPlanEnvironment Env() => new DeterministicEnvironment(new SpeedTestPaths(env0["speed_test_xray"]!.ToString(), env0["speed_test_hysteria"]!.ToString(), env0["speed_test_singbox"]!.ToString()), paths);
             JsonObject Plan(bool appsV4) => tun ? RuntimePlanner.PlanTun(doc, node, Env(), src, appsIpv4Only: appsV4) : RuntimePlanner.PlanProxy(doc, node, Env(), src, appsIpv4Only: appsV4);
             var on = Plan(true); var off = Plan(false); planned++;
