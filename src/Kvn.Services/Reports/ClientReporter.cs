@@ -324,7 +324,7 @@ public sealed class ClientReporter
         while (true)
         {
             var installId = InstallId(); var batch = ReportContract.TakeBatch(_queue.Pending(_now()), ReportContract.MaxBatch, IngestHosts.MaxBodyBytes, records => Encoding.UTF8.GetByteCount(ReportContract.BatchJson(installId, _app, records, ReportContract.SentDirect)));
-            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushErrorGroupsAsync(); await FlushZeroDownAsync(); return; }
+            if (batch.Count == 0) { await FlushAppErrorsAsync(); await FlushErrorGroupsAsync(); await FlushLineFactsAsync(); return; }
             // a refused batch is split until the refused reports stand alone: the good ones are never lost
             var stopped = await DeliverAsync(batch, SendCorrectedAsync, Resolved); if (stopped is null) continue; _stoppedUntilNext = stopped == SendAction.KeepAndStop; return;
         }
@@ -388,7 +388,7 @@ public sealed class ClientReporter
         return null;
     }
 
-    readonly List<ZeroDownRecord> _zeroDown = new(); readonly object _zeroDownLock = new();
+    readonly List<ILineFactRecord> _lineFacts = new(); readonly object _lineFactsLock = new();
 
     /// Destination networks the current line cannot reach while it reaches others (`ZeroDownTracker`). Only a line of our service; kept in memory (an hour-old observation is not worth a file) and sent with the reports.
     public void OnZeroDown(ServerRef line, string keyFp, IReadOnlyList<ZeroDownFact> facts, int aliveDests, int windowSec)
@@ -396,19 +396,33 @@ public sealed class ClientReporter
         if (!_enabled || !ReportChecks.ZeroDownLive || facts.Count == 0) return;
         var record = new ZeroDownRecord(ReportContract.NewReportId(), line, keyFp, "", _now(), windowSec, Math.Clamp(aliveDests, 1, 1000), facts.Take(ZeroDownTracker.MaxFacts).ToList(), _app.Version, _tokens.Current(_now()));
         if (!record.IsValid) return;
-        lock (_zeroDownLock) { _zeroDown.Add(record); if (_zeroDown.Count > 32) _zeroDown.RemoveAt(0); }
+        KeepLineFact(record);
         _log($"[client-report] zero_down: {facts.Count} network(s) silent on the line, {aliveDests} other destination(s) answer"); _stoppedUntilNext = false; _ = Flush();
     }
 
-    async Task FlushZeroDownAsync()
+    /// The speed and the answers of the YouTube cache nodes on one line during a window (`VideoNodeTracker`). Only a line of our service.
+    public void OnVideoNodes(ServerRef line, string keyFp, VideoNodesWindow window)
     {
-        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
-        List<ZeroDownRecord> due; lock (_zeroDownLock) { _zeroDown.RemoveAll(r => _now() - r.ObservedAtMs > 6L * 24 * 3600 * 1000); due = _zeroDown.Take(AppErrorsPerBatch).ToList(); } if (due.Count == 0) return;
-        var stopped = await DeliverAsync<ZeroDownRecord>(due, part => SendCorrectedAsync(part, SendZeroDownOnceAsync), (part, action) => { lock (_zeroDownLock) foreach (var r in part) _zeroDown.Remove(r); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} zero_down record(s), removed"); });
-        if (stopped is not null) _stoppedUntilNext = stopped == SendAction.KeepAndStop;
+        if (!_enabled || !ReportChecks.VideoNodesLive) return;
+        var record = new VideoNodesRecord(ReportContract.NewReportId(), line, keyFp, _now(), window.WindowSec, window.Nodes, _app.Version, _tokens.Current(_now()));
+        if (!record.IsValid) return;
+        KeepLineFact(record); _log($"[client-report] video_nodes: {window.Nodes.Count} node(s), {window.Nodes.Sum(n => n.Requests)} request(s), {window.Nodes.Sum(n => n.Unanswered)} without an answer"); _stoppedUntilNext = false; _ = Flush();
     }
 
-    async Task<SendAction?> SendZeroDownOnceAsync(IReadOnlyList<ZeroDownRecord> batch)
+    void KeepLineFact(ILineFactRecord record) { lock (_lineFactsLock) { _lineFacts.Add(record); if (_lineFacts.Count > 32) _lineFacts.RemoveAt(0); } }
+
+    async Task FlushLineFactsAsync()
+    {
+        // a record older than the intake takes (7 days) would refuse the whole batch: dropped here, with margin
+        List<ILineFactRecord> waiting; lock (_lineFactsLock) { _lineFacts.RemoveAll(r => _now() - r.ObservedAtMs > 6L * 24 * 3600 * 1000); waiting = _lineFacts.ToList(); }
+        foreach (var kind in waiting.GroupBy(r => r.Kind))
+        {
+            var stopped = await DeliverAsync<ILineFactRecord>(kind.Take(AppErrorsPerBatch).ToList(), part => SendCorrectedAsync(part, SendLineFactsOnceAsync), (part, action) => { lock (_lineFactsLock) foreach (var r in part) _lineFacts.Remove(r); if (action == SendAction.Drop) _log($"[client-report] the ingest refused {part.Count} {kind.Key} record(s), removed"); });
+            if (stopped is not null) _stoppedUntilNext = stopped == SendAction.KeepAndStop;
+        }
+    }
+
+    async Task<SendAction?> SendLineFactsOnceAsync(IReadOnlyList<ILineFactRecord> batch)
     {
         var installId = InstallId();
         foreach (var (via, proxyPort) in Routes())
@@ -418,7 +432,7 @@ public sealed class ClientReporter
             {
                 var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
                 if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
-                _log($"[client-report] zero_down {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+                _log($"[client-report] {batch[0].Kind} {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
             }
         }
         return null;

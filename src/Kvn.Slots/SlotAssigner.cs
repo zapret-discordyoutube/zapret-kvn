@@ -2,7 +2,7 @@ using Kvn.Domain;
 namespace Kvn.Slots;
 
 /// What the assigner knows about a server (the fields of the profile `Node` that the choice reads). `IsAlive`: the last check's verdict (null = never checked).
-public sealed record SlotNode(string Id, string Server, ProtocolCore Core, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, int SortOrder = 0)
+public sealed record SlotNode(string Id, string Server, ProtocolCore Core, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, int SortOrder = 0, bool Full = false)
 {
     /// AWG has no slot helper yet: the page lists only the other servers. NaiveProxy carries a slot since 0.9.7 (owner 2026-12-03, parity with Android 0.6.85): its own naive.exe behind the slot relay.
     public bool SlotCapable => Core is not ProtocolCore.Amnezia;
@@ -13,7 +13,7 @@ public sealed record SlotAssignment(string SlotId, SlotNode? Node, bool Pinned =
 /// Which server each ticked slot uses (port of `slots/assigner.py` and `slots/rescue.py`; docs/SERVICE_SLOTS.md "Phase 3 plan"). Order of choice for a slot: the user's pin while that server exists, has not just failed
 /// for the slot and did not fail its last check (owner 2026-11-17: "the program should choose the best server on its own, even if the user explicitly selected another one, if the server selected by the user is bad";
 /// the pin stays saved and wins again once the server is good); otherwise the best server of the pool that the main server and the slots before it do not use (owner 2026-11-14: separate servers per service while the
-/// pool allows); otherwise the main server (the slot follows `proxy`). "Best" = measured alive first, then the faster speed test, then the lower ping; AWG servers are skipped.
+/// pool allows); otherwise the main server (the slot follows `proxy`). A full line (`LineWeights`: the service wants no new people there) is never given by «Авто». "Best" = measured alive first, then the faster speed test, then the lower ping; AWG servers are skipped.
 /// A "server" here is the machine, not the list entry: one provider machine often comes as several entries (VLESS gRPC, VLESS WS, Hysteria2 ... with their own host names). Entries whose host keys meet count as
 /// one server, so a slot never sits on the main server's machine or another slot's machine through a sibling entry. A pin is still honoured as it is.
 public static class SlotAssigner
@@ -65,7 +65,7 @@ public static class SlotAssigner
             if (!string.IsNullOrEmpty(pin) && awg.Contains(pin)) reason = "серверы AmneziaWG для сервисов пока не поддерживаются";
             else if (!string.IsNullOrEmpty(pin) && !byId.ContainsKey(pin)) reason = "закреплённого сервера нет в списке";
             else if (!string.IsNullOrEmpty(pin)) reason = "закреплённый сервер не отвечал";
-            var free = nodes.Where(n => !used.Contains(n.Id) && !bad.Contains(n.Id) && n.IsAlive != false && !keys[n.Id].Overlaps(takenHosts) && (allowed?.Invoke(slot, n) ?? true)).ToList();
+            var free = nodes.Where(n => !used.Contains(n.Id) && !bad.Contains(n.Id) && n.IsAlive != false && !n.Full && !keys[n.Id].Overlaps(takenHosts) && (allowed?.Invoke(slot, n) ?? true)).ToList();
             if (free.Count > 0)
             {
                 var choice = free[0]; foreach (var n in free.Skip(1)) if (CompareRank(n, choice) < 0) choice = n;

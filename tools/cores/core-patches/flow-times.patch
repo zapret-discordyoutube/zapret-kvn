@@ -1,0 +1,387 @@
+diff --git a/common/trafficcontrol/flow_times.go b/common/trafficcontrol/flow_times.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e18c1cf6415f34da440513f5f245591761146c5
+--- /dev/null
++++ b/common/trafficcontrol/flow_times.go
+@@ -0,0 +1,125 @@
++package trafficcontrol
++
++import (
++	"sync"
++	"time"
++)
++
++const (
++	// A smaller portion is not a request: the end of the TLS handshake, the HTTP/2 preface, a window update.
++	flowRequestBytes = 256
++	// Fewer bytes after a request may be anything: session tickets, HTTP/2 settings, a short refusal. They are told (Got), not judged.
++	flowAnswerBytes = 1500
++	// A longer silence between two portions is a pause (the player has a full buffer), not a slow line.
++	flowPause = 2 * time.Second
++	// Waits kept per flow, the newest ones.
++	flowWaits = 16
++)
++
++// FlowTimes tells when the bytes of one stream moved. The byte totals alone divide by the whole life of a flow, and a player that has
++// a full buffer keeps its connection silent for minutes. Nothing here runs by itself: the byte counters of the flow call it.
++type FlowTimes struct {
++	access    sync.Mutex
++	now       func() time.Time
++	created   time.Time
++	hello     int64
++	answered  bool
++	handshake time.Duration
++	waiting   bool
++	got       int64
++	lastUp    time.Time
++	lastDown  time.Time
++	moved     int64
++	active    time.Duration
++	requests  int
++	answers   int
++	waits     []int64
++}
++
++// FlowTimesSnapshot is FlowTimes as the app reads it, milliseconds and bytes.
++type FlowTimesSnapshot struct {
++	// Hello: bytes sent before the first answer (the TLS greeting); Handshake: how long that first answer took, -1 while there is none.
++	Hello     int64 `json:"hello"`
++	Handshake int64 `json:"hs"`
++	// Moved bytes came during Active: their quotient is the speed of the line. The first portion after a pause is in neither.
++	Moved  int64 `json:"moved"`
++	Active int64 `json:"active"`
++	// Requests sent after the handshake, how many Answers had content, and the waits for the newest of those.
++	Requests int     `json:"req"`
++	Answers  int     `json:"ans"`
++	Waits    []int64 `json:"waits,omitempty"`
++	// Pending: how long ago the last request without content in answer was sent, 0 when nothing is awaited; Got: the bytes that came since.
++	Pending int64 `json:"pend,omitempty"`
++	Got     int64 `json:"got,omitempty"`
++}
++
++func newFlowTimes() *FlowTimes {
++	return &FlowTimes{now: time.Now, created: time.Now()}
++}
++
++func (t *FlowTimes) countUp(n int64) {
++	t.access.Lock()
++	defer t.access.Unlock()
++	if !t.answered {
++		t.hello += n
++		return
++	}
++	if n < flowRequestBytes {
++		return
++	}
++	if !t.waiting || t.got > 0 {
++		t.waiting = true
++		t.got = 0
++		t.requests++
++	}
++	t.lastUp = t.now()
++}
++
++func (t *FlowTimes) countDown(n int64) {
++	t.access.Lock()
++	defer t.access.Unlock()
++	now := t.now()
++	switch {
++	case !t.answered:
++		t.answered = true
++		t.handshake = now.Sub(t.created)
++	case t.waiting:
++		t.got += n
++		if t.got < flowAnswerBytes {
++			break
++		}
++		t.waiting = false
++		t.answers++
++		t.waits = append(t.waits, now.Sub(t.lastUp).Milliseconds())
++		if len(t.waits) > flowWaits {
++			t.waits = append(t.waits[:0], t.waits[1:]...)
++		}
++	default:
++		if gap := now.Sub(t.lastDown); gap <= flowPause {
++			t.active += gap
++			t.moved += n
++		}
++	}
++	t.lastDown = now
++}
++
++// Snapshot is taken at the given moment; a closed flow is asked with the moment it closed.
++func (t *FlowTimes) Snapshot(at time.Time) *FlowTimesSnapshot {
++	if t == nil {
++		return nil
++	}
++	t.access.Lock()
++	defer t.access.Unlock()
++	snapshot := &FlowTimesSnapshot{
++		Hello: t.hello, Handshake: -1, Moved: t.moved, Active: t.active.Milliseconds(), Requests: t.requests, Answers: t.answers,
++		Waits: append([]int64(nil), t.waits...),
++	}
++	if t.answered {
++		snapshot.Handshake = t.handshake.Milliseconds()
++	}
++	if t.waiting {
++		snapshot.Pending = max(at.Sub(t.lastUp).Milliseconds(), 1)
++		snapshot.Got = t.got
++	}
++	return snapshot
++}
+diff --git a/common/trafficcontrol/flow_times_test.go b/common/trafficcontrol/flow_times_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce33957cb30d6ab47df49ba37a13d64125a00641
+--- /dev/null
++++ b/common/trafficcontrol/flow_times_test.go
+@@ -0,0 +1,188 @@
++package trafficcontrol
++
++import (
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/tls"
++	"crypto/x509"
++	"io"
++	"math/big"
++	"net"
++	"net/http"
++	"strconv"
++	"strings"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing/common/bufio"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// timedDial opens real TCP connections and counts them the way a routed connection is counted: the reads of the client side are the download.
++type timedDial struct {
++	access sync.Mutex
++	times  []*FlowTimes
++}
++
++func (d *timedDial) dial(network, address string) (net.Conn, error) {
++	conn, err := net.Dial(network, address)
++	if err != nil {
++		return nil, err
++	}
++	times := newFlowTimes()
++	d.access.Lock()
++	d.times = append(d.times, times)
++	d.access.Unlock()
++	return bufio.NewCounterConn(conn, []N.CountFunc{times.countDown}, []N.CountFunc{times.countUp}), nil
++}
++
++func startVideoServer(t *testing.T, handler http.HandlerFunc) string {
++	t.Helper()
++	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"localhost"}, NotAfter: time.Now().Add(time.Hour)}
++	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
++		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{"h2", "http/1.1"},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	server := &http.Server{Handler: handler}
++	go server.Serve(listener)
++	t.Cleanup(func() { server.Close() })
++	return listener.Addr().String()
++}
++
++// Every request of a player has its own signature: HTTP/2 packs a repeated address into one byte.
++func videoRequest(address string, number int) *http.Request {
++	request, _ := http.NewRequest(http.MethodGet, "https://"+address+"/videoplayback?sig="+strings.Repeat(strconv.Itoa(number)+"Z3_", 200), nil)
++	return request
++}
++
++func forEachHTTP(t *testing.T, test func(t *testing.T, transport *http.Transport, dial *timedDial)) {
++	for _, http2 := range []bool{false, true} {
++		name := "http1"
++		if http2 {
++			name = "http2"
++		}
++		t.Run(name, func(t *testing.T) {
++			dial := &timedDial{}
++			transport := &http.Transport{Dial: dial.dial, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: http2}
++			defer transport.CloseIdleConnections()
++			test(t, transport, dial)
++		})
++	}
++}
++
++func TestFlowTimesPauseIsNotSlowness(t *testing.T) {
++	const portion = 1 << 20
++	address := startVideoServer(t, func(w http.ResponseWriter, r *http.Request) {
++		time.Sleep(150 * time.Millisecond)
++		for i := 0; i < 8; i++ {
++			w.Write(make([]byte, portion/8))
++			w.(http.Flusher).Flush()
++			time.Sleep(20 * time.Millisecond)
++		}
++	})
++	forEachHTTP(t, func(t *testing.T, transport *http.Transport, dial *timedDial) {
++		begin := time.Now()
++		for i := 0; i < 2; i++ {
++			if i > 0 {
++				time.Sleep(flowPause + 500*time.Millisecond)
++			}
++			response, err := transport.RoundTrip(videoRequest(address, i))
++			if err != nil {
++				t.Fatal(err)
++			}
++			io.Copy(io.Discard, response.Body)
++			response.Body.Close()
++		}
++		if len(dial.times) != 1 {
++			t.Fatalf("%d connections, want one kept", len(dial.times))
++		}
++		got := dial.times[0].Snapshot(time.Now())
++		if got.Requests != 2 || got.Answers != 2 || len(got.Waits) != 2 || got.Pending != 0 {
++			t.Fatalf("%+v, want two answered requests", got)
++		}
++		for _, wait := range got.Waits {
++			if wait < 100 || wait > 1000 {
++				t.Fatalf("waits %v, the server thinks for 150 ms", got.Waits)
++			}
++		}
++		if got.Moved < portion || got.Active < 100 || got.Active > 1500 {
++			t.Fatalf("%+v, want about 2 MB in about 0.3 s", got)
++		}
++		lived := time.Since(begin).Milliseconds()
++		if got.Moved*1000/got.Active < 3*(2*portion*1000/lived) {
++			t.Fatalf("speed %d B/s is still the average over the life", got.Moved*1000/got.Active)
++		}
++	})
++}
++
++func TestFlowTimesRequestWithoutAnswer(t *testing.T) {
++	release := make(chan struct{})
++	defer close(release)
++	address := startVideoServer(t, func(w http.ResponseWriter, r *http.Request) { <-release })
++	forEachHTTP(t, func(t *testing.T, transport *http.Transport, dial *timedDial) {
++		go transport.RoundTrip(videoRequest(address, 0))
++		time.Sleep(700 * time.Millisecond)
++		dial.access.Lock()
++		times := dial.times[0]
++		dial.access.Unlock()
++		got := times.Snapshot(time.Now())
++		if got.Requests != 1 || len(got.Waits) != 0 || got.Pending < 300 || got.Got >= flowAnswerBytes {
++			t.Fatalf("%+v, want one request without content in answer", got)
++		}
++	})
++}
++
++func TestFlowTimesSpareConnectionHasNoRequest(t *testing.T) {
++	address := startVideoServer(t, func(w http.ResponseWriter, r *http.Request) {})
++	for _, protocols := range [][]string{{"http/1.1"}, {"h2"}} {
++		dial := &timedDial{}
++		raw, err := dial.dial("tcp", address)
++		if err != nil {
++			t.Fatal(err)
++		}
++		conn := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, NextProtos: protocols})
++		if err = conn.Handshake(); err != nil {
++			t.Fatal(err)
++		}
++		time.Sleep(300 * time.Millisecond)
++		got := dial.times[0].Snapshot(time.Now())
++		if got.Requests != 0 || got.Pending != 0 || got.Handshake < 0 || got.Hello < 200 {
++			t.Fatalf("%+v, want a finished handshake and no request", got)
++		}
++		conn.Close()
++	}
++}
++
++func TestFlowTimesSilentServerAndNil(t *testing.T) {
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer listener.Close()
++	dial := &timedDial{}
++	raw, err := dial.dial("tcp", listener.Addr().String())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer raw.Close()
++	go tls.Client(raw, &tls.Config{InsecureSkipVerify: true}).Handshake()
++	time.Sleep(200 * time.Millisecond)
++	if got := dial.times[0].Snapshot(time.Now()); got.Handshake != -1 || got.Hello < 200 || got.Requests != 0 {
++		t.Fatalf("%+v, want a greeting without an answer", got)
++	}
++	if (*FlowTimes)(nil).Snapshot(time.Now()) != nil {
++		t.Fatal("a flow without times must have no snapshot")
++	}
++}
+diff --git a/common/trafficcontrol/tracker.go b/common/trafficcontrol/tracker.go
+index 1a38908b4b0713713cb5f4fccbe4bad45d16c523..2424b5abc97756dd0e1da0d2c4a116f6382f2f10 100644
+--- a/common/trafficcontrol/tracker.go
++++ b/common/trafficcontrol/tracker.go
+@@ -27,6 +27,8 @@ type TrackerMetadata struct {
+ 	Rule         adapter.Rule
+ 	Outbound     string
+ 	OutboundType string
++	// Times of a TCP stream; nil for UDP and for flows forwarded as packets.
++	Times *FlowTimes
+ }
+ 
+ type Tracker interface {
+@@ -37,11 +39,19 @@ type Tracker interface {
+ func (m *Manager) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
+ 	upload := new(atomic.Int64)
+ 	download := new(atomic.Int64)
++	times := newFlowTimes()
+ 	tracker := &connTracker{
+-		ExtendedConn: bufio.NewInt64CounterConn(conn, []*atomic.Int64{upload}, []*atomic.Int64{download}),
+-		metadata:     m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
+-		manager:      m,
++		ExtendedConn: bufio.NewCounterConn(conn, []N.CountFunc{func(n int64) {
++			upload.Add(n)
++			times.countUp(n)
++		}}, []N.CountFunc{func(n int64) {
++			download.Add(n)
++			times.countDown(n)
++		}}),
++		metadata: m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
++		manager:  m,
+ 	}
++	tracker.metadata.Times = times
+ 	m.join(tracker)
+ 	return tracker
+ }
+diff --git a/experimental/clashapi/connections.go b/experimental/clashapi/connections.go
+index 2cf0a714ba8f0ff32ec44ff975267ec5ac8bb00e..a218ee6a5480af00c993b8fccf0b5ae7ff3e4b09 100644
+--- a/experimental/clashapi/connections.go
++++ b/experimental/clashapi/connections.go
+@@ -82,7 +82,7 @@ func (c connectionObject) MarshalJSON() ([]byte, error) {
+ 	} else {
+ 		rule = "final"
+ 	}
+-	return json.Marshal(map[string]any{
++	object := map[string]any{
+ 		"id": c.ID,
+ 		"metadata": map[string]any{
+ 			"network":         c.Metadata.Network,
+@@ -101,7 +101,11 @@ func (c connectionObject) MarshalJSON() ([]byte, error) {
+ 		"chains":      c.Chain,
+ 		"rule":        rule,
+ 		"rulePayload": "",
+-	})
++	}
++	if times := c.Times.Snapshot(time.Now()); times != nil {
++		object["times"] = times
++	}
++	return json.Marshal(object)
+ }
+ 
+ func getConnections(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w http.ResponseWriter, r *http.Request) {

@@ -8,7 +8,7 @@ using Kvn.Zapret;
 namespace Kvn.Services;
 
 /// A server of the library with what the checks said about it (the slot choice reads it).
-public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, string Country = "");
+public sealed record SlotCandidate(StoredServer Server, bool? IsAlive = null, double? SpeedMbps = null, int? PingMs = null, string Country = "", bool Full = false);
 
 public enum TunnelMode { Tun, Proxy }
 public enum LinkState { Off, Connecting, On, Stopping }
@@ -315,7 +315,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The nodes the running slots may be moved to (by server id).
     public IReadOnlyDictionary<string, PlanNode>? SlotNodes { get; private set; }
     string HelperExecutable(Kvn.Domain.ProtocolCore core, string slotId) => Path.GetFullPath(Path.Combine(paths.SlotHelperDirectory, $"{SlotRuntime.HelperCoreName(core)}-slot-{slotId}.exe"));
-    public static SlotNode ToSlotNode(SlotCandidate c) => new(c.Server.Id, c.Server.Server, PlanNode.From(c.Server.ToImported(), c.Server.Id).Core, c.IsAlive, c.SpeedMbps, c.PingMs);
+    public static SlotNode ToSlotNode(SlotCandidate c) => new(c.Server.Id, c.Server.Server, PlanNode.From(c.Server.ToImported(), c.Server.Id).Core, c.IsAlive, c.SpeedMbps, c.PingMs, Full: c.Full);
     /// The servers sing-box itself owns that may share one running front: they go to its provider file, and a switch between them is one Clash API call, no restart. Null: no pool (every switch restarts).
     public Func<IReadOnlyList<StoredServer>>? PoolProvider { get; set; }
     JsonObject? _plan;
@@ -685,8 +685,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// Switch the running tunnel to another server of the pool without restarting anything: true when it was done; false means the caller must reconnect (the server is not a member of the running front,
     /// the session has no switchable pool, or a Zapret rule is in play: the new server's rule needs the full path). Two paths: the sing-box selector of its own pool (one Clash API call), and the Xray pool
     /// (the balancer is pinned to the other server and sing-box moves to the other relay, see `ConnectionSession.SwitchXrayPoolAsync`).
-    public Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default) => Task.Run(() => TrySwitchCoreAsync(server, ct), CancellationToken.None);
-    async Task<bool> TrySwitchCoreAsync(StoredServer server, CancellationToken ct)
+    public Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default, bool keepOpen = false) => Task.Run(() => TrySwitchCoreAsync(server, ct, keepOpen), CancellationToken.None);
+    async Task<bool> TrySwitchCoreAsync(StoredServer server, CancellationToken ct, bool keepOpen)
     {
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
         if (Zapret is { } z && !z.IdleForSwitch) return false;
@@ -695,10 +695,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             switch (_plan["outcome"]?.ToString())
             {
-                case "native_singbox": await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0); break;
+                case "native_singbox": await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0, keepOpen); break;
                 case "hybrid_xray_sidecar":
                     var previous = Current is { } now && tags[now.Id] is { } was ? was.ToString() : "";
-                    if (!await _session.SwitchXrayPoolAsync(_plan, tag.ToString(), previous, ct)) return false;
+                    if (!await _session.SwitchXrayPoolAsync(_plan, tag.ToString(), previous, ct, keepOpen)) return false;
                     break;
                 default: return false;
             }

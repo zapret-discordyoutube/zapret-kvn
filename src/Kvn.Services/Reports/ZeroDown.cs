@@ -117,10 +117,14 @@ public sealed class ZeroDownTracker(int minFlows = 3, double minSilentSec = 10, 
     static long Num(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
 }
 
+/// A record about one of our lines with a kind of its own; kinds never share a batch (an unknown one refuses the whole batch).
+public interface ILineFactRecord { string Kind { get; } long ObservedAtMs { get; } JsonObject Json(string installId, string appName, string platform, string sentVia, long clockOffsetMs = 0); }
+
 /// One `zero_down` record of the intake contract (schema 1, m0ioo 2026-12-17): a line, the window and the destination networks it could not reach. The line is ours only (a person's own server is not sent).
-public sealed record ZeroDownRecord(string ReportId, ServerRef Line, string KeyFp, string IpFamily, long ObservedAtMs, int WindowSec, int AliveDests, IReadOnlyList<ZeroDownFact> Dests, string AppVersion, string NetworkToken = "")
+public sealed record ZeroDownRecord(string ReportId, ServerRef Line, string KeyFp, string IpFamily, long ObservedAtMs, int WindowSec, int AliveDests, IReadOnlyList<ZeroDownFact> Dests, string AppVersion, string NetworkToken = "") : ILineFactRecord
 {
-    public const string Kind = "zero_down"; public const int Schema = 1;
+    public const string KindName = "zero_down"; public const int Schema = 1;
+    public string Kind => KindName;
 
     public bool IsValid => Dests.Count is >= 1 and <= ZeroDownTracker.MaxFacts && AliveDests is >= 1 and <= 1000 && WindowSec is >= 10 and <= 600 && ReportId.Length == 32
         && Dests.All(d => d.Net.Length > 0 && d.Port is >= 1 and <= 65535 && d.Flows is >= 1 and <= 1000 && d.SilentSec is >= 1 and <= 86400 && (d.SeenFlows == 0 || d.SeenFlows >= d.Flows && d.SeenFlows <= 100_000));
@@ -129,7 +133,7 @@ public sealed record ZeroDownRecord(string ReportId, ServerRef Line, string KeyF
     {
         var item = new JsonObject
         {
-            ["kind"] = Kind, ["schema"] = Schema, ["install_id"] = installId, ["report_id"] = ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = AppVersion, ["platform"] = platform },
+            ["kind"] = KindName, ["schema"] = Schema, ["install_id"] = installId, ["report_id"] = ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = AppVersion, ["platform"] = platform },
             ["sent_via"] = sentVia, ["server_id"] = Line.ServerId, ["product"] = Line.Product, ["observed_at"] = ReportContract.IsoUtc(ObservedAtMs + clockOffsetMs), ["window_s"] = WindowSec, ["alive_dests"] = AliveDests,
             ["dests"] = new JsonArray(Dests.Select(d => { var o = new JsonObject { ["net"] = d.Net, ["port"] = d.Port, ["flows"] = d.Flows, ["silent_s"] = d.SilentSec }; if (d.SeenFlows > 0) o["seen_flows"] = d.SeenFlows; return (JsonNode)o; }).ToArray()),
         };

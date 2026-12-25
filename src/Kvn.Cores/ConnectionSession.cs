@@ -214,7 +214,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// The hot switch of the Xray pool (port of the hybrid branch of `_hot_switch_selected_node_steps`): the balancer of the running core is pinned to the other server, then sing-box moves its `proxy` selector to the
     /// other loopback relay (`interrupt_exist_connections` cuts what flows through the old one, so every connection is rebuilt through the new server). Nothing is restarted. False means the caller must reconnect;
     /// a refused cut-over puts the previous server back first.
-    public async Task<bool> SwitchXrayPoolAsync(JsonObject plan, string outboundTag, string previousTag, CancellationToken ct = default)
+    public async Task<bool> SwitchXrayPoolAsync(JsonObject plan, string outboundTag, string previousTag, CancellationToken ct = default, bool keepOpen = false)
     {
         if (State != SessionState.Connected || SingleNodeXray || plan["xray_sidecar"] is not JsonObject sc) return false;
         int api = sc["api_port"]?.GetValue<int>() ?? 0, clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; if (api <= 0 || clash <= 0) return false;
@@ -224,7 +224,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         if (!ok) { Emit("warn", $"[core-switch] xray control plane rejected {outboundTag}: {output}"); return false; }
         ServerDialsPaused = false;   // the choice below ends the hold of the server left
         var next = relays.First(r => r != now);
-        try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0); }
+        try { await SelectOutboundAsync(clash, "proxy", next, ct, 4.0, keepOpen); }
         catch (SessionException e)
         {
             Emit("warn", $"[core-switch] hybrid cut-over rejected ({e.Message}); restoring the previous Xray outbound");
@@ -235,15 +235,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     /// Port of `selector_api.select_outbound_when_ready`: PUT /proxies/<selector> {"name": tag}; a refused connection or a timeout means the control plane is not ready yet and is retried until the window ends;
+    /// `keepOpen`: the open connections live on where they began, only new ones go to the chosen server (core patch selector-keep).
     /// an HTTP answer is authoritative and is never retried (the core is ready and refused the target: a restart cannot repair an invalid member).
-    public static async Task SelectOutboundAsync(int clashApiPort, string selector, string tag, CancellationToken ct, double windowSeconds = 12.0)
+    public static async Task SelectOutboundAsync(int clashApiPort, string selector, string tag, CancellationToken ct, double windowSeconds = 12.0, bool keepOpen = false)
     {
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1) }; var deadline = DateTime.UtcNow.AddSeconds(windowSeconds); string last = "";
         while (true)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{clashApiPort}/proxies/{Uri.EscapeDataString(selector)}") { Content = new StringContent(new JsonObject { ["name"] = tag }.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
+                using var request = new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{clashApiPort}/proxies/{Uri.EscapeDataString(selector)}{(keepOpen ? "?keep=1" : "")}") { Content = new StringContent(new JsonObject { ["name"] = tag }.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
                 using var reply = await http.SendAsync(request, ct); if ((int)reply.StatusCode is >= 200 and < 300) return;
                 throw new SessionException("StartFailed", $"sing-box не принял выбранный сервер пула: HTTP {(int)reply.StatusCode}", Array.Empty<string>());
             }

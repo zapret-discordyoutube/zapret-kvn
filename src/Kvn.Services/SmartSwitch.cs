@@ -2,7 +2,7 @@ using Kvn.Domain;
 namespace Kvn.Services;
 
 /// What the smart check knows about a server of the list.
-public sealed record SmartNode(string Id, string Name, string Server, double? SpeedMbps = null, int? PingMs = null, bool? IsAlive = null, int SortOrder = 0, bool Maintenance = false, bool Measurable = true);
+public sealed record SmartNode(string Id, string Name, string Server, double? SpeedMbps = null, int? PingMs = null, bool? IsAlive = null, int SortOrder = 0, bool Maintenance = false, bool Measurable = true, int? Weight = null);
 
 /// The app as the smart check sees it. A "worker" is any object the host hands out when a probe starts: its identity tells the check which answer is current (an answer of an older probe is ignored).
 public interface ISmartHost
@@ -119,8 +119,9 @@ public sealed class SmartSwitch(ISmartHost host)
             eligible.Add(n);
         }
         if (availableIds is { Count: > 0 }) { var pooled = eligible.Where(n => availableIds.Contains(n.Id)).ToList(); if (pooled.Count > 0) eligible = pooled; }
-        // (no speed yet, -speed, ping, sort order): a stable sort, so equal ranks keep the list's order
-        return eligible.Select((n, i) => (n, i)).OrderBy(x => x.n.SpeedMbps is > 0 ? 0 : 1).ThenBy(x => -(x.n.SpeedMbps is > 0 ? x.n.SpeedMbps!.Value : 0.0)).ThenBy(x => x.n.PingMs is { } p ? (double)p : double.PositiveInfinity).ThenBy(x => x.n.SortOrder).ThenBy(x => x.i).Select(x => x.n).Take(Math.Max(0, limit)).ToList();
+        // A full line (`LineWeights`) is the last; with weights the order of the rest is drawn, otherwise (no speed yet, -speed, ping, sort order): a stable sort, so equal ranks keep the list's order
+        if (eligible.Any(n => n.Weight > 0)) return LineWeights.Draw(eligible, n => n.Weight).Take(Math.Max(0, limit)).ToList();
+        return eligible.Select((n, i) => (n, i)).OrderBy(x => x.n.Weight == 0 ? 1 : 0).ThenBy(x => x.n.SpeedMbps is > 0 ? 0 : 1).ThenBy(x => -(x.n.SpeedMbps is > 0 ? x.n.SpeedMbps!.Value : 0.0)).ThenBy(x => x.n.PingMs is { } p ? (double)p : double.PositiveInfinity).ThenBy(x => x.n.SortOrder).ThenBy(x => x.i).Select(x => x.n).Take(Math.Max(0, limit)).ToList();
     }
 
     /// The best candidate, if it is not below the threshold and twice as fast as the current server.

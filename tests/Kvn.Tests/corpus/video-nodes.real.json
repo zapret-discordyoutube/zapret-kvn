@@ -1,0 +1,391 @@
+[
+ {
+  "at": 0,
+  "connections": [
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "e660be55-b0e1-4187-80fe-74b0afe7886f",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.740302593-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 601,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "ddcfdcf8-a1c2-404d-b932-5f5f41be2240",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.131862191-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 602,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "253d59ae-d8d5-48d0-a8db-ccbaf7137d8b",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:33.346457102-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 609,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   }
+  ]
+ },
+ {
+  "at": 2,
+  "connections": [
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5716,
+    "id": "e660be55-b0e1-4187-80fe-74b0afe7886f",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.740302593-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 601,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 2000,
+     "got": 714
+    },
+    "upload": 2077
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "ddcfdcf8-a1c2-404d-b932-5f5f41be2240",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.131862191-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 602,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "253d59ae-d8d5-48d0-a8db-ccbaf7137d8b",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:33.346457102-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 609,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 2000
+    },
+    "upload": 2365
+   }
+  ]
+ },
+ {
+  "at": 4,
+  "connections": [
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5716,
+    "id": "e660be55-b0e1-4187-80fe-74b0afe7886f",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.740302593-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 601,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 4201,
+     "got": 714
+    },
+    "upload": 2077
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "ddcfdcf8-a1c2-404d-b932-5f5f41be2240",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.131862191-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 602,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "253d59ae-d8d5-48d0-a8db-ccbaf7137d8b",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:33.346457102-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 609,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 4201
+    },
+    "upload": 2365
+   }
+  ]
+ },
+ {
+  "at": 6,
+  "connections": [
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5716,
+    "id": "e660be55-b0e1-4187-80fe-74b0afe7886f",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.740302593-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 601,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 6202,
+     "got": 714
+    },
+    "upload": 2077
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "ddcfdcf8-a1c2-404d-b932-5f5f41be2240",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:32.131862191-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 602,
+     "moved": 3816,
+     "active": 0,
+     "req": 0,
+     "ans": 0
+    },
+    "upload": 1670
+   },
+   {
+    "chains": [
+     "proxy"
+    ],
+    "download": 5002,
+    "id": "253d59ae-d8d5-48d0-a8db-ccbaf7137d8b",
+    "metadata": {
+     "destinationIP": "",
+     "destinationPort": "443",
+     "dnsMode": "normal",
+     "host": "rr1---sn-5hne6nsy.googlevideo.com",
+     "network": "tcp",
+     "processPath": "",
+     "sourceIP": "127.0.0.1",
+     "sourcePort": "0",
+     "type": "mixed/in"
+    },
+    "rule": "final",
+    "rulePayload": "",
+    "start": "2026-12-25T05:44:33.346457102-05:00",
+    "times": {
+     "hello": 1590,
+     "hs": 609,
+     "moved": 3816,
+     "active": 0,
+     "req": 1,
+     "ans": 0,
+     "pend": 6202
+    },
+    "upload": 2365
+   }
+  ]
+ }
+]

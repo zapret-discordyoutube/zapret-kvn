@@ -8,7 +8,7 @@ public sealed record ClusterEvent(string Kind, string Cluster, int Flows = 0, do
 /// A dead YouTube cache cluster (port of `diagnostics/dead_video_cluster.py`, field: Android 0.5.43, archive 2026-11-13): the player opens connection after connection to one googlevideo cluster, sends a request and gets
 /// nothing. A change of server helps: YouTube picks the cluster by the address the request comes from. Pure logic, fed with the connection list of the Clash API of sing-box (active connections only: a closed one leaves
 /// the list, so a connection counts as «silent» while it is alive).
-/// A connection is silent when it is proxied, goes to `*---sn-XXXX[-YYYY].googlevideo.com`, has sent something, received no more than `maxDownBytes` and has been watched for at least `minAgeSec` (an instant reset is a
+/// A connection is silent when it is proxied, goes to `*---sn-XXXX[-YYYY].googlevideo.com`, has sent something, received no more than `maxDownBytes` (and, when the core tells the times, has a request without a byte in answer) and has been watched for at least `minAgeSec` (an instant reset is a
 /// refusal, not the silence of a node). The age counts from the first sighting, not from the core's clock. A cluster is dead when `minDeadFlows` DIFFERENT silent connections to it came within `windowSec` with no healthy one
 /// (received `healthyDownBytes`) between them. A healthy connection or `Reset()` lifts the verdict. A cluster is "active" while the last silent connection is no older than `windowSec`.
 /// The pause after a video (field 2026-11-15): a cluster that gave a healthy connection within `healthyGraceSec` is not judged by quiet connections (event `excused`, once per pause); only a connection whose download
@@ -89,6 +89,8 @@ public sealed class DeadVideoClusterTracker
             }
             var requiredAge = down == 0 ? _silentMinAgeSec : _minAgeSec;
             if (up <= 0 || down > _maxDownBytes || now - first < requiredAge) continue;
+            // The handshake is over and no request waits: a spare connection of the player, not a silent node (the times of the core, flow-times.patch; 19 of 19 such verdicts in a phone's journal were spare ones).
+            if (down > 0 && conn["times"] is JsonObject times && (AsLong(times["got"]) > 0 || AsLong(times["pend"]) < 1000 * _silentMinAgeSec)) continue;
             if (_lastHealthyAt.TryGetValue(cluster, out var healthyAt) && now - healthyAt <= _healthyGraceSec)
             {
                 if (!(_excusedFor.TryGetValue(cluster, out var already) && already == healthyAt)) { _excusedFor[cluster] = healthyAt; events.Add(new ClusterEvent("excused", cluster, SpanSec: Math.Max(0.0, now - healthyAt))); }

@@ -131,7 +131,7 @@ public sealed partial class MainVM : Obs
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
         // reports v4 (key_fp, ip_family, prev_report_id, core_err, notice, notice_stage, tunnel_c, tunnel_dns) in schema 4: vpnbot's ingest admits them since 6f6fa000fbce (2026-12-03 23:31Z); the library default stays off for the parity tests
-        if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; ReportChecks.ZeroDownLive = true; ReportChecks.PhaseLive = true; }   // schema 6 (phase) live since 23.12 19:20 MSK (intake 5bbe12e4eeaa), schema 5 live since 17.12 18:20 MSK (intake 0cb263779953), zero_down since 18.12 00:46 (656c0d43); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
+        if (reportsOn) { ReportChecks.V4Live = true; ReportChecks.SharedDevicesLive = true; ReportChecks.ZeroDownLive = true; ReportChecks.PhaseLive = true; ReportChecks.VideoNodesLive = true; }   // schema 6 (phase) live since 23.12 19:20 MSK (intake 5bbe12e4eeaa), schema 5 live since 17.12 18:20 MSK (intake 0cb263779953), zero_down since 18.12 00:46 (656c0d43); only a real run that reports: a test or screenshot run builds this view-model too and must not switch the shared flag for the parity tests
         _reporter = new ClientReporter(Path.Combine(_paths.DataDirectory, "client-reports"), Kvn.Services.Updates.UpdateSettings.InstalledVersion(), () => _conn.State == LinkState.On && _conn.HttpPort > 0 ? _conn.HttpPort : null, () => !(_conn.State == LinkState.On && _conn.Mode == TunnelMode.Tun),
             t => _post(() => Log("INFO", "report", t)), null, null, reportsOn ? new BlockProbe(() => IngestHosts.Seed.Where(h => !h.EndsWith(".zapret.moe", StringComparison.Ordinal)).ToList()) : null, null, reportsOn ? new NoDataProbe(tunnelDns: () => Kvn.Cores.ConnectionSession.TunnelDnsResultAsync(_conn.ClashApiPort, TimeSpan.FromSeconds(8)), tunnelDnsReady: () => _conn.ClashApiPort > 0) : null, null,
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off", ServerBypass: _zapret?.ReportState), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
@@ -179,6 +179,7 @@ public sealed partial class MainVM : Obs
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0, viaSocksPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.SocksPort : 0);
         _speed = new SpeedService(probe, gate);
         // The way back to the person's own server: one real request through the pick's own core, from the person's own network (outside the tunnel), in the shared probe turn and journal.
+        _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
         _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4");
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
         _rtt = new ServerRttSampler(() => _conn.State == LinkState.On && _conn.Current is { } c ? new ServerRttSampler.Target(c.Id, c.Server, c.Port) : null,
@@ -193,10 +194,11 @@ public sealed partial class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); };
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); };
         _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
+        _conn.StateChanged += s => { if (s == LinkState.Off) TellVideoNodes(_videoNodes.Take(_videoNodesAt)); };
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
         _conn.CurrentChanged += _ => _post(ApplyActive);
         _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));
@@ -293,7 +295,7 @@ public sealed partial class MainVM : Obs
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0; var plan = PlanNode.From(s.ToImported(), s.Id);
             bool maintenance = new[] { s.Name, s.Group }.Any(v => (v ?? "").Trim().ToLowerInvariant() is "maintenance" or "техработы" or "обслуживание");
-            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0);
+            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0, LineWeights.Of(s, _lib.State.Subscriptions));
         }).ToList();
     }
 
@@ -304,7 +306,7 @@ public sealed partial class MainVM : Obs
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
-            return new SlotCandidate(s, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "");
+            return new SlotCandidate(s, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "", LineWeights.Of(s, _lib.State.Subscriptions) == 0);
         }).ToList();
     }
 
@@ -317,6 +319,30 @@ public sealed partial class MainVM : Obs
         var facts = _zeroDown.Observe(root, seconds); if (facts.Count == 0) return;
         if (ReportBridge.ServerRefFor(server, _lib.State.Subscriptions.ToList()) is not { } line) return;
         _reporter.OnZeroDown(line, ReportBridge.KeyFingerprintOf(server), facts, _zeroDown.AliveDestinations(facts[0].Net), 60);
+    }
+
+    readonly Kvn.Services.Reports.VideoNodeTracker _videoNodes = new(); double _videoNodesAt;
+
+    /// What the YouTube cache nodes answered on the server that carried them (a service slot has its own): from the same reading of the connections.
+    void VideoNodesRead(System.Text.Json.JsonElement root, double seconds)
+    {
+        if (!Kvn.Services.Reports.ReportChecks.VideoNodesLive) return;
+        _videoNodesAt = seconds; TellVideoNodes(_videoNodes.Observe(root, VideoServerOf, seconds));
+    }
+
+    string? VideoServerOf(IReadOnlyList<string> chain)
+    {
+        var slots = _conn.Slots; var slot = slots?.ActiveSlots.FirstOrDefault(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));
+        return (slot is null ? null : slots!.ServerOf(slot)) ?? _conn.Current?.Id;
+    }
+
+    void TellVideoNodes(IReadOnlyList<Kvn.Services.Reports.VideoNodesWindow> windows)
+    {
+        foreach (var window in windows)
+        {
+            StoredServer? server; List<StoredSubscription> subscriptions; lock (_lib.State) { server = _lib.State.Servers.FirstOrDefault(s => s.Id == window.ServerId); subscriptions = _lib.State.Subscriptions.ToList(); }
+            if (server is not null && ReportBridge.ServerRefFor(server, subscriptions) is { } line) _reporter.OnVideoNodes(line, ReportBridge.KeyFingerprintOf(server), window);
+        }
     }
 
     /// The rule that lets devices of the home network reach the local proxy (see LanFirewall). Off the UI thread: netsh is slow.

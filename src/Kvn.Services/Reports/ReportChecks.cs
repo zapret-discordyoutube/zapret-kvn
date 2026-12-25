@@ -22,6 +22,8 @@ public static class ReportChecks
     public static bool PhaseLive { get; set; }
     /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): the intake took them live 18.12 00:46 MSK (656c0d43); a real run turns this on with V4Live. An unknown kind refuses the whole batch.
     public static bool ZeroDownLive { get; set; }
+    /// `video_nodes` records (speed and answers of the YouTube cache nodes, owner 2026-12-25), fields agreed with the intake the same day; a batch of its own, so a refusal costs nothing else. A real run turns this on with V4Live.
+    public static bool VideoNodesLive { get; set; }
     public const string TunnelC = "tunnel_c", TunnelDns = "tunnel_dns";
     static readonly string[] BaseProbes = new[] { "control_front", "control_neutral", "dns_system", "dns_doh", "tcp_preflight", "tcp_target", "tcp_443", "tls_real", "tls_neutral", "tls_front", "quic_neutral", "quic_target", "tunnel_a", "tunnel_b", "direct_a", "direct_b", "flow" }
         .Concat(HealthLive ? new[] { Health } : Array.Empty<string>()).Concat(WarpLive ? new[] { WarpRegister, WarpTunnel } : Array.Empty<string>()).ToArray();

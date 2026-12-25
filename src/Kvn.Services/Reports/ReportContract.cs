@@ -239,19 +239,33 @@ public static class ReportContract
     /// are skipped; a malformed value gives no map. The id is never guessed from the name: a server without an entry is not reported.
     public static Dictionary<string, ServerRef> ParseServerIds(string? value)
     {
-        var raw = PyStrip(value ?? ""); var none = new Dictionary<string, ServerRef>(); if (raw.Length == 0 || raw.Length > MaxHeaderChars) return none;
+        var none = new Dictionary<string, ServerRef>();
+        if (ServerIdRoot(value) is not { } map) return none;
+        var result = new Dictionary<string, ServerRef>();
+        foreach (var kv in map) { if (kv.Key.Trim().Length == 0 || kv.Value is not JsonObject entry) continue; var reference = ServerIdEntry(entry); if (reference is not null) result[kv.Key] = reference; }
+        return result;
+    }
+
+    static JsonObject? ServerIdRoot(string? value)
+    {
+        var raw = PyStrip(value ?? ""); if (raw.Length == 0 || raw.Length > MaxHeaderChars) return null;
         JsonNode? root;
         try
         {
             var text = raw.TrimEnd('='); var compressed = PyUrlsafeB64Decode(text + new string('=', (4 - text.Length % 4) % 4));   // the padding is counted on the text as it is, bad characters included, like Python does
             using var input = new MemoryStream(compressed); using var z = new ZLibStream(input, CompressionMode.Decompress); using var output = new MemoryStream(); var buffer = new byte[16 * 1024]; int n;
-            while ((n = z.Read(buffer, 0, buffer.Length)) > 0) { output.Write(buffer, 0, n); if (output.Length > MaxInflatedBytes) return none; }
+            while ((n = z.Read(buffer, 0, buffer.Length)) > 0) { output.Write(buffer, 0, n); if (output.Length > MaxInflatedBytes) return null; }
             root = JsonNode.Parse(new UTF8Encoding(false, true).GetString(output.ToArray()));
         }
-        catch (Exception e) when (e is FormatException or InvalidDataException or JsonException or DecoderFallbackException or IOException) { return none; }
-        if (root is not JsonObject map) return none;
-        var result = new Dictionary<string, ServerRef>();
-        foreach (var kv in map) { if (kv.Key.Trim().Length == 0 || kv.Value is not JsonObject entry) continue; var reference = ServerIdEntry(entry); if (reference is not null) result[kv.Key] = reference; }
+        catch (Exception e) when (e is FormatException or InvalidDataException or JsonException or DecoderFallbackException or IOException) { return null; }
+        return root as JsonObject;
+    }
+
+    /// The optional `weight` of a line in the same header, 0..100 (vpnbot 2026-12-25): how much of the load the service wants there, see `LineWeights`. Kept apart from the ids: it changes with the load, the server does not.
+    public static Dictionary<string, int> ParseLineWeights(string? value)
+    {
+        var result = new Dictionary<string, int>(); if (ServerIdRoot(value) is not { } map) return result;
+        foreach (var kv in map) if (kv.Key.Trim().Length > 0 && kv.Value is JsonObject entry && ServerIdEntry(entry) is not null && entry["weight"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<int>(out var weight) && weight is >= 0 and <= 100) result[kv.Key] = weight;
         return result;
     }
 

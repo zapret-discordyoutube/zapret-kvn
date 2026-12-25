@@ -72,6 +72,8 @@ public sealed class ConnectionSupervisor : IDisposable
     string _answeredBy = "";
     /// The ids of the lines that do not connect from this PC (`Servers.LineMarkStore`): never taken by themselves.
     public Func<IReadOnlyList<StoredServer>, IReadOnlySet<string>>? MarkedLines { get; set; }
+    /// How much of the load the service wants on a line (`LineWeights`); null = said nothing.
+    public Func<StoredServer, int?>? LineWeight { get; set; }
     static readonly TimeSpan ServerCheckTimeout = TimeSpan.FromSeconds(8);
     readonly OutageWatch _outage = new();
 
@@ -139,7 +141,7 @@ public sealed class ConnectionSupervisor : IDisposable
                     {
                         await RefreshAfterFailureAsync(server, ct);
                         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                        var next = PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers)); if (next is null) throw;
+                        var next = PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
                         Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
                         Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); NoteLeftFailed(server, next); server = next; manual = false;
@@ -199,7 +201,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
-        return PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers)) is not null;
+        return PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight) is not null;
     }
 
     bool StartFallbackPossible(Exception e, int lines)
@@ -269,15 +271,28 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// The next server to try: a measured-alive one with the best speed, then the best ping, then simply the next in the list.
     /// With a `book` (the supervisor's own): a line that failed lately is not offered, and lines of ANOTHER entry than the current one come first (lines of one entry fail together); the same entry only when nothing else is left.
-    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book = null, DateTime? now = null, IReadOnlySet<string>? marked = null)
+    /// With `weight` (`LineWeights`): a full line only when no other line is left (a full line of ANOTHER entry still goes before a line of the entry that just failed), and lines with a weight are drawn at random in proportion to it.
+    public static StoredServer? PickNext(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book = null, DateTime? now = null, IReadOnlySet<string>? marked = null, Func<StoredServer, int?>? weight = null, Random? rng = null)
     {
         if (marked is { Count: > 0 }) servers = servers.Where(s => s.Id == currentId || !marked.Contains(s.Id)).ToList();   // a line with the red mark is never taken by itself, only by hand (owner 2026-12-22)
+        if (weight is null || !servers.Any(s => weight(s) is not null)) return PickAmong(servers, currentId, health, book, now, null, null);
+        var open = PickAmong(servers.Where(s => s.Id == currentId || weight(s) != 0).ToList(), currentId, health, book, now, weight, rng);
+        var failedEntry = book is null ? null : LineFailover.EntryKey(servers.FirstOrDefault(s => s.Id == currentId)?.Server);
+        if (open is not null && open.Id != currentId && (failedEntry is null || LineFailover.EntryKey(open.Server) != failedEntry)) return open;
+        var full = PickAmong(servers.Where(s => s.Id == currentId || weight(s) == 0).ToList(), currentId, health, book, now, null, null);
+        return full is not null && full.Id != currentId && (open is null || LineFailover.EntryKey(full.Server) != failedEntry) ? full : open ?? full;
+    }
+
+    static StoredServer? PickAmong(IReadOnlyList<StoredServer> servers, string currentId, Func<string, ServerHealth?> health, LineBook? book, DateTime? now, Func<StoredServer, int?>? weight, Random? rng)
+    {
         if (servers.Count == 0) return null;
+        bool drawn = weight is not null && servers.Any(s => weight(s) > 0); List<StoredServer> Order(IEnumerable<StoredServer> items) => drawn ? LineWeights.Draw(items.ToList(), weight!, rng) : items.ToList();
         var t = now ?? DateTime.UtcNow; var currentEntry = book is null ? null : LineFailover.EntryKey(servers.FirstOrDefault(s => s.Id == currentId)?.Server);
         IEnumerable<StoredServer> OtherEntryFirst(IEnumerable<StoredServer> items) => currentEntry is null ? items : items.OrderBy(s => LineFailover.EntryKey(s.Server) == currentEntry);   // a stable sort: the order inside each group stays
         var others = servers.Where(s => s.Id != currentId && book?.InBackoff(s.Id, t) != true).ToList();
         var alive = others.Where(s => health(s.Id)?.Alive == true).ToList();
         var fast = alive.Where(s => health(s.Id)?.SpeedMbps is > 0).OrderByDescending(s => health(s.Id)!.SpeedMbps!.Value).ToList();
+        if (drawn && alive.Count > 0) return OtherEntryFirst(Order(alive)).First();
         if (fast.Count > 0) return OtherEntryFirst(fast).First();
         if (alive.Count > 0) return OtherEntryFirst(alive.OrderBy(s => health(s.Id)?.PingMs ?? double.PositiveInfinity)).First();
         int at = -1; for (int i = 0; i < servers.Count; i++) if (servers[i].Id == currentId) { at = i; break; }
@@ -287,7 +302,7 @@ public sealed class ConnectionSupervisor : IDisposable
             var next = servers[(at + 1) % servers.Count]; return next.Id == currentId ? null : next;
         }
         var ordered = at < 0 ? servers.ToList() : servers.Skip(at + 1).Concat(servers.Take(at)).ToList();
-        return OtherEntryFirst(ordered.Where(s => s.Id != currentId && !book.InBackoff(s.Id, t))).FirstOrDefault();
+        return OtherEntryFirst(Order(ordered.Where(s => s.Id != currentId && !book.InBackoff(s.Id, t)))).FirstOrDefault();
     }
 
     // ---- a core died: the connection was torn down by ConnectionService, the user still wants one ----
@@ -327,13 +342,39 @@ public sealed class ConnectionSupervisor : IDisposable
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
         if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
-        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: MarkedLines?.Invoke(servers)); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
+        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
         try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
+
+    DateTime _leaveFullNext = DateTime.MinValue;
+    /// How long after a try to leave a full line the next one may be made (tests shorten it).
+    public TimeSpan LeaveFullRetry { get; set; } = TimeSpan.FromMinutes(10);
+    /// The app itself brought the person to a line whose entry is full (weight 0, `LineWeights`) and a line with room exists: new connections go there after it answered a check, the open ones live on where they began. The line the
+    /// person connected themselves (the pick) is never left for this, and nothing is restarted: a server outside the running pool waits for the next connect.
+    async Task LeaveFullAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow; if (now < _leaveFullNext || LineWeight is null || ReturnProbe is null || _lastTarget is not { } from || LineWeight(from) != 0) return;
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) return;
+        lock (_failback) if (_failback.PickId.Length == 0 || _failback.PickId == from.Id) return;
+        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
+        var better = PickNext(servers, from.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (better is null || LineWeight(better) == 0) return;
+        _leaveFullNext = now + LeaveFullRetry;
+        var (ok, detail) = await ReturnProbe(better, ct); if (!ok) { Log?.Invoke($"[auto-switch] сервис просит разгрузить «{from.Name}», но «{better.Name}» не ответил ({detail}): остаёмся"); return; }
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != from.Id || _switchGate.CurrentCount == 0) return;
+            if (!await _conn.TrySwitchAsync(better, ct, keepOpen: true)) { Log?.Invoke($"[auto-switch] сервис просит разгрузить «{from.Name}», но без перезапуска на «{better.Name}» не перейти: остаёмся до следующего подключения"); return; }
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {LeaveFullReason} → {better.Name}: новые соединения идут через него, открытые не обрываются"); Switched?.Invoke(better, LeaveFullReason);
+            _lib.Select(better.Id); NoteMoved(better); _lastTarget = better; BeginWarmup(better);
+        }
+        finally { _busy.Release(); }
+    }
+    public const string LeaveFullReason = "прежний сервер перегружен";
 
     /// The smart check (a confirmed slow server, a dead YouTube cluster on the main server) moves the connection to a better one: through the running pool when the target is in it (no restart), otherwise a reconnect.
     /// Not a manual choice: nothing is pinned, the anti-flutter is shared with the dead-link detector.
@@ -385,7 +426,8 @@ public sealed class ConnectionSupervisor : IDisposable
                 {
                     if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
                     ClearSilence(alive ? "запрос через туннель прошёл" : "идёт трафик");
-                    _linkDownSince = null; continue;
+                    _linkDownSince = null; if (alive && !fresh) try { await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
+                    continue;
                 }
                 now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;

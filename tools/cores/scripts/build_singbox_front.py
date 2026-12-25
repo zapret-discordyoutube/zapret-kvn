@@ -87,6 +87,13 @@ WARP_MASQUE_LIFECYCLE_PATCH = "warp-entry-masque-lifecycle.patch"
 # one silent upstream held every packet for its whole timeout. The old DNS mode of the core (a `strategy` inside a DNS rule) hid it (the same
 # code as Android 0051).
 DNS_FALLBACK_ASYNC_PATCH = "dns-fallback-async.patch"
+# 2026-12-25: `/connections` tells when the bytes of a TCP stream moved (`times`): the speed while data flows, requests and
+# the waits for their answers. A total divided by the life of a connection calls every player with a full buffer slow
+# (the same code as Android 0053).
+FLOW_TIMES_PATCH = "flow-times.patch"
+# 2026-12-25: `PUT /proxies/<selector>?keep=1` changes the server for new connections only; the open ones live on where they
+# began. The app leaves a full entry this way (the same code as Android 0054).
+SELECTOR_KEEP_PATCH = "selector-keep.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -242,6 +249,12 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     fallback_async_patch = manifest.parent / DNS_FALLBACK_ASYNC_PATCH
     apply_exact_patch(source, fallback_async_patch, what="асинхронный вызов DNS fallback", port_hint=(
         f"перенесите патч {fallback_async_patch.name} на новую версию sing-box"))
+    flow_times_patch = manifest.parent / FLOW_TIMES_PATCH
+    apply_exact_patch(source, flow_times_patch, what="времена потоков", port_hint=(
+        f"перенесите патч {flow_times_patch.name} на новую версию sing-box"))
+    selector_keep_patch = manifest.parent / SELECTOR_KEEP_PATCH
+    apply_exact_patch(source, selector_keep_patch, what="мягкая смена сервера", port_hint=(
+        f"перенесите патч {selector_keep_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -258,6 +271,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0',
                     './common/kvndesync', './route/rule', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
+    subprocess.run([go, 'test', '-mod=readonly', './common/trafficcontrol', './protocol/group', '-count=1'], cwd=source, check=True)
     subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', '-count=1'],
                    cwd=source, check=True)
     # protocol/warp links tfo-go on Windows, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
