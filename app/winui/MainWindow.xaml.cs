@@ -193,6 +193,7 @@ public sealed partial class MainWindow : Window
     /// What the service says about its lines, in the list and on the complaint page (owner 2026-12-25). Pictures only: the marks are put by hand here.
     async Task ShootLines(string dir, string theme)
     {
+        _vm.PreviewLines(old: true); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-servers-service-marks-old.png"));   // the service is out of reach for three hours
         _vm.PreviewLines(); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-servers-service-marks.png"));
         if (_vm.Rows.Select(r => r.Server).OfType<ServerItem>().Skip(4).FirstOrDefault() is not { } line) return;
         foreach (var (name, answer, resources) in new (string, Kvn.Services.Reports.ComplaintState?, bool)[] { ("complaint", null, false), ("complaint-other", null, true), ("complaint-accepted", Kvn.Services.Reports.ComplaintState.Accepted, false), ("complaint-waiting", Kvn.Services.Reports.ComplaintState.Waiting, false) })

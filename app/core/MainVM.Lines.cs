@@ -38,8 +38,9 @@ public sealed partial class MainVM
         if (_reporter is not { LinesLive: true }) return; var servers = _lib.State.Servers.ToDictionary(s => s.Id); var subscriptions = _lib.State.Subscriptions;
         LineState? old = null; long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var row in All) { var line = servers.TryGetValue(row.StoredId, out var stored) ? ReportBridge.ServerRefFor(stored, subscriptions) : null; row.Ours = line is not null; row.Service = line is null ? null : _reporter.LineStateOf(line); if (row.Service?.Old(now) == true) old = row.Service; }
-        MarksFrom = old is null ? "" : "Отметки серверов: данные от " + LineMark.Moment(old.CheckedAt, DateTimeOffset.Now);
+        MarksFrom = old is null ? "" : AgeOf(old);
     }
+    static string AgeOf(LineState line) => line.Old(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ? "Отметки серверов: данные от " + LineMark.Moment(line.CheckedAt, DateTimeOffset.Now) : "";
     /// «Отметки серверов: данные от 18:40»: the service was not reached since then; empty = the marks are fresh or there are none.
     string _marksFrom = ""; public string MarksFrom { get => _marksFrom; private set { if (Set(ref _marksFrom, value)) Raise(nameof(HasMarksFrom)); } } public bool HasMarksFrom => _marksFrom.Length > 0;
 
@@ -63,11 +64,11 @@ public sealed partial class MainVM
     }
 
     /// Screenshot runs only: what the service would say about some rows, and the complaint page in the state asked for.
-    public void PreviewLines()
+    public void PreviewLines(bool old = false)
     {
-        var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); long at = DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds(); foreach (var r in shown) r.Ours = true;
+        var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); long at = DateTimeOffset.UtcNow.AddMinutes(old ? -190 : -3).ToUnixTimeMilliseconds(); foreach (var r in shown) r.Ours = true;
         void Put(int row, params LineMark[] marks) { if (row < shown.Count) shown[row].Service = new LineState(marks, at); }
-        Put(0); Put(1, LineMark.Loses); Put(3, LineMark.Down); Put(4, LineMark.Slow, LineMark.Loses);
+        Put(0); Put(1, LineMark.Loses); Put(3, LineMark.Down); Put(4, LineMark.Slow, LineMark.Loses); MarksFrom = shown.Count > 0 && shown[0].Service is { } first ? AgeOf(first) : "";
     }
     public Task PreviewComplaint(ServerItem s, ComplaintState? answer = null, bool resources = false)
     {
