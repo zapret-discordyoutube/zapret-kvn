@@ -67,7 +67,7 @@ public sealed class DiagnosticsExport(LogRedactor redactor)
     // ---- the support bundle: logs of install/start appended to the archive (port of support/bundle.py) ----
 
     /// Only these files of the log folder go into the archive: anything else may hold other people's data and is not taken without a decision.
-    public static readonly string[] SupportLogFiles = { "app.log", "update.log", "update_error.log", "update_stall.log", "startup.log" };
+    public static readonly string[] SupportLogFiles = { "app.log", "errors.log", "problems.json", "update.log", "update_error.log", "update_stall.log", "startup.log" };
     public const int MaxTailBytes = 256 * 1024, SupportFormat = 1;
     static readonly System.Text.RegularExpressions.Regex UserProfile = new(@"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s""']+", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex HomeProfile = new(@"(/(?:home|Users)/)[^/\s""']+", System.Text.RegularExpressions.RegexOptions.Compiled);

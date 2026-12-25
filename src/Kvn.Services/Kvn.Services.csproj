@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Kvn.Outage\Kvn.Outage.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Problems\problem-types.json" LogicalName="problem-types.json" />
     <EmbeddedResource Include="Editor\winws2-options.json" LogicalName="winws2-options.json" />
     <EmbeddedResource Include="..\..\app\assets\sing-box-schema\singbox-schema.json" LogicalName="singbox-schema.json" />
   </ItemGroup>

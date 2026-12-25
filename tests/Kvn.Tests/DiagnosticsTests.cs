@@ -7,6 +7,7 @@ namespace Kvn.Tests;
 /// Parity with Python (tools/golden_diag.py): which addresses may stay in a log, how a line and a document are redacted, and what the support archive keeps.
 public class DiagnosticsTests
 {
+    static readonly string[] Ours = { "errors.log", "problems.json" };
     static readonly JsonObject Golden = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "diagnostics.golden.json")))!;
     static IEnumerable<JsonObject> Items(string key) => ((JsonArray)Golden[key]!).Cast<JsonObject>();
     static IEnumerable<(string Id, string Server)> Servers() => Items("servers").Select(s => (s["id"]!.ToString(), s["server"]!.ToString()));
@@ -112,14 +113,14 @@ public class DiagnosticsTests
             var zip = Path.Combine(dir, "x.zip");
             using (var z = ZipFile.Open(zip, ZipArchiveMode.Create)) { foreach (var (n, t) in new[] { ("recent_logs.txt", "already here"), ("logs/update.log", "old copy kept") }) { using var w = new StreamWriter(z.CreateEntry(n).Open()); w.Write(t); } }
             var res = x.AppendSupportFiles(zip, logs, "0.8.140", "m-1", new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero), sup["max_tail"]!.GetValue<int>());
-            Assert.Equal(sup["included"]!.AsArray().Select(n => n!.ToString()), res.Included); Assert.Equal(sup["missing"]!.AsArray().Select(n => n!.ToString()), res.Missing);
+            Assert.Equal(sup["included"]!.AsArray().Select(n => n!.ToString()), res.Included); Assert.Equal(sup["missing"]!.AsArray().Select(n => n!.ToString()), res.Missing.Except(Ours));   // «errors.log» and «problems.json» are ours (1.0.24), the archived app had none
             using var read = ZipFile.OpenRead(zip);
             Assert.Equal(sup["names"]!.AsArray().Select(n => n!.ToString()).Order(), read.Entries.Select(e => e.FullName).Order());
             string Text(string n) { using var s = new StreamReader(read.GetEntry(n)!.Open()); return s.ReadToEnd(); }
             foreach (var kv in (JsonObject)sup["logs"]!) Assert.True(kv.Value!.ToString() == Text(kv.Key), $"entry {kv.Key}");
             Assert.Equal("old copy kept", Text("logs/update.log"));
             var info = (JsonObject)JsonNode.Parse(Text("support.json"))!; var want = (JsonObject)sup["info"]!;
-            foreach (var key in new[] { "support_format", "app_version", "created", "mirror", "log_files", "log_files_missing" }) Assert.True(JsonNode.DeepEquals(want[key], info[key]) || key == "created" && info[key]!.ToString().StartsWith("2026-11-28T12:00:00"), key);
+            foreach (var key in new[] { "support_format", "app_version", "created", "mirror", "log_files", "log_files_missing" }) Assert.True(JsonNode.DeepEquals(want[key], key == "log_files_missing" ? new JsonArray(info[key]!.AsArray().Select(n => n!.ToString()).Except(Ours).Select(n => (JsonNode?)n).ToArray()) : info[key]) || key == "created" && info[key]!.ToString().StartsWith("2026-11-28T12:00:00"), key);
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }

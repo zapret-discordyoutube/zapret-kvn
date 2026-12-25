@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Kvn.Services;
 using Kvn.Services.Reports;
 using Kvn.Services.Diagnostics;
+using Kvn.Services.Problems;
 namespace Kvn.Core;
 
 /// The install's short code shown everywhere, the «Отправить диагностику» button with its ten-minute live tail, and the automatic triggers (memory far over normal, a frozen window,
@@ -31,7 +32,9 @@ public sealed partial class MainVM
     // ---- the live tail: the journal lines written after the press, redacted like the journal file ----
     readonly ConcurrentQueue<string> _liveLines = new(); long _liveUntilMs;
     // ---- error signatures (app_error schema 2, docs/design/errors-and-auto-logs-v2.md; owner 2026-12-21): every WARN/ERROR line and every crash, grouped per 15 minutes, kept on disk, sent with the reports ----
-    ErrorCollector? _errors; Timer? _errorTimer; readonly object _errorGate = new();
+    ErrorCollector? _errors; Timer? _errorTimer; readonly object _errorGate = new(); int _urgentSoon;
+    /// A new error goes in about ten seconds with everything gathered by then (owner 2026-12-26: «приложение должно сразу отправлять отчёт»), repeats wait for the window; the spread keeps a common outage from bringing every install in one second.
+    void SendErrorsSoon() { if (Interlocked.Exchange(ref _urgentSoon, 1) == 0) _ = Task.Run(async () => { await Task.Delay(TimeSpan.FromSeconds(8 + Random.Shared.NextDouble() * 6)); Interlocked.Exchange(ref _urgentSoon, 0); TakeErrors(); }); }
     void NoteErrorLine(DateTime at, string level, string source, string text)
     {
         if (!_persist || level is not ("WARN" or "ERROR") || ErrorSignatures.Reminder(source, text)) return;
@@ -39,14 +42,15 @@ public sealed partial class MainVM
         {
             var clean = LogRedactor.Shared.Registry.Redact(text);
             lock (_errorGate) { _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errorTimer ??= new Timer(_ => TakeErrors(), null, ErrorSignatures.Window, ErrorSignatures.Window); }
-            var (kind, signed) = ErrorSignatures.Classify(source, clean); _errors.Note(kind, source, level, "", null, signed, $"{at:yyyy-MM-dd HH:mm:ss.fff} {level,-5} {source,-8} {clean}");
+            var (kind, signed) = ErrorSignatures.Classify(source, clean); var problem = ProblemCatalog.Classify(level, source, clean);
+            _errors.Note(kind, source, level, "", null, signed, $"{at:yyyy-MM-dd HH:mm:ss.fff} {level,-5} {source,-8} {clean}", problem.Code, ProblemCatalog.SeverityCode(problem.Severity)); if (NoteProblem(at, problem, kind, source, signed, clean)) SendErrorsSoon();
         }
         catch (Exception) { }   // the journal of errors must never become an error of its own
     }
     void NoteErrorException(AppError e)
     {
         if (!_persist || e.Step != AppErrors.StepCrash) return;
-        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
+        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere)), ProblemCatalog.Crash, "critical"); NoteProblem(DateTime.Now, ProblemCatalog.Exception, "exception", "app", e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); Problems.Save(); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
         catch (Exception) { }
     }
     void TakeErrors() { try { var groups = _errors?.Take(); if (groups is { Count: > 0 }) _reporter.OnErrorGroups(groups); } catch (Exception) { } }

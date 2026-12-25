@@ -1,0 +1,33 @@
+{
+ "schema": 1,
+ "note": "Types of errors and warnings: one file for Zapret KVN on Windows and Android (byte for byte the same, both repositories test its hash); Zapret GUI uses the same codes, titles and severities. First matching rule wins; no rule = other. severity: absent = by the level of the line (WARN warning, ERROR error).",
+ "severities": {"warning":"Внимание","error":"Ошибка","critical":"Критично"},
+ "fixed": {"crash":{"code":"app.crash","title":"Сбой программы","severity":"critical"},"other":{"code":"other","title":"Прочее"}},
+ "rules": [
+  {"code":"core.config","title":"Ядро не приняло выбранный сервер","text":"не принял выбранный сервер|выбранный сервер не подходит","severity":"critical"},
+  {"code":"core.config","title":"Ядро не приняло настройки","text":"не приняло |failed to build (?:outbound|stream)|failed to load config|decode config|initialize (?:outbound|inbound|router|dns)|unknown transport"},
+  {"code":"core.exit","title":"Ядро закрылось","text":"неожиданно завершился|процесс завершился|не подтвердил готовность|^panic:|\\bFATAL\\b","severity":"critical"},
+  {"code":"window.stall","title":"Окно зависало","text":"^интерфейс не отвечал|\\bANR\\b","error_from_ms":5000},
+  {"code":"window.slow","title":"Программа работала медленно","text":"^медленно:|построена за|ждала свободного потока","severity":"warning"},
+  {"code":"rights","title":"Нет прав или мешает защита","text":"отказано в доступе|access is denied|permission denied|UnauthorizedAccess|SecurityException|нужны права администратора|брандмауэр|антивирус"},
+  {"code":"disk","title":"Файл или диск","text":"недостаточно места|not enough space|No space left|being used by another process|занят другим процессом|could not find (?:file|a part of the path)|No such file|ENOSPC"},
+  {"code":"subscription","title":"Подписка","sources":["subs","подписки","subscription"]},
+  {"code":"update","title":"Обновление программы","sources":["update"]},
+  {"code":"service.link","title":"Связь с нашим сервисом","text":"^\\[client-report\\]"},
+  {"code":"service.link","title":"Связь с нашим сервисом","sources":["report","diag"]},
+  {"code":"devices","title":"Устройства и раздача VPN","sources":["share","link","devices","hotspot"]},
+  {"code":"devices","title":"Устройства и раздача VPN","text":"^Вход для телевизора|точк[аи] доступа"},
+  {"code":"zapret","title":"Zapret","sources":["winws2","zapret"]},
+  {"code":"warp","title":"Вход через WARP","text":"\\bwarp\\b"},
+  {"code":"services","title":"Сервисы и свои приложения","sources":["slots"]},
+  {"code":"routing","title":"Маршрутизация","text":"маршрутизац|rule-set|правил[оа] без выхода"},
+  {"code":"server.key","title":"Сервер не принял ключ","text":"authentication (?:failed|error)|auth rejected|unauthorized|invalid (?:user|password)"},
+  {"code":"network.lost","title":"Нет сети у устройства","text":"network is unreachable|unreachable (?:host|network)|нет интернета|сеть пропала|no route to host|ENETUNREACH","severity":"warning"},
+  {"code":"dns","title":"Поиск адреса сайта (DNS)","text":"\\bdns\\b|no such host|\\blookup\\b|NXDOMAIN|SERVFAIL|имя сервера не разрешено"},
+  {"code":"local","title":"Программа сама закрыла соединение","text":"inbound/\\w+\\[[^\\]]*\\]: process connection","severity":"warning"},
+  {"code":"site","title":"Сайт мимо VPN не ответил","text":"outbound/direct\\[","severity":"warning"},
+  {"code":"rule.block","title":"Закрыто правилом маршрута","text":"outbound/block\\[","severity":"warning"},
+  {"code":"server.silent","title":"Сервер не отвечает","text":"outbound/\\w+\\[|i/o timeout|connection (?:refused|reset)|через туннель|сервер не ответил|не удалось подключиться|соединение не поднялось"},
+  {"code":"core.log","title":"Сообщение ядра","sources":["sing-box","xray","hysteria","naive","amnezia","core"]}
+ ]
+}

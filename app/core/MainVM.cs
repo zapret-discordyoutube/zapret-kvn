@@ -209,6 +209,7 @@ public sealed partial class MainVM : Obs
         _conn.Log += e => _post(() => OnSessionLog(e));
         _conn.Traffic += t => _post(() => OnTraffic(t));
         _conn.Dropped += why => _post(() => { _endReason = "lost"; Log("ERROR", "core", why); ShowToast("Соединение оборвалось: " + why); });
+        LoadProblems();
         if (persist) { _conn.RecoverFromCrash(); _conn.Trace = s => Journal.Enqueue(DateTime.Now, new LogLine { Level = "INFO", Source = "app", Text = s }); }
         WireDevices();   // after OnLinkState is subscribed: a phone hears the state the window already shows
         ConnectCmd = Cmd.Async(ToggleConnect, e => ShowToast("Ошибка: " + e.Message));
@@ -626,6 +627,7 @@ public sealed partial class MainVM : Obs
         try { Task.WaitAll(new[] { tunnel, sharing }, TimeSpan.FromSeconds(8)); } catch (AggregateException) { }
         Log("INFO", "app", $"Выход: подключение и Zapret — {(tunnelMs >= 0 ? tunnelMs + " мс" : "не успели за 8 с")}; раздача обновлений — {(sharingMs >= 0 ? sharingMs + " мс" : "не успела за 8 с")}");
         Log("INFO", "app", $"Выход: ядра остановлены ({clock.ElapsedMilliseconds} мс)");
+        if (_persist) { Problems.Save(); TakeErrors(); }
         if (_persist) Journal.FlushAndWait(TimeSpan.FromSeconds(3));   // the last lines (the whole exit) must be on disk before the process ends: the one place that waits
     }
 
@@ -1665,6 +1667,7 @@ public sealed partial class MainVM : Obs
     {
         Interlocked.Exchange(ref _logWork, 0);
         FlushFile();
+        ShowProblems();
         DrainRecent();
         while (_traceQueue.TryDequeue(out var traced)) { _logs.Add(traced); AddRecent(traced); if (!_logPause && Passes(traced)) _pendingVisible.Add(traced); }
         if (_logs.Count > 600) _logs.RemoveRange(0, 100);

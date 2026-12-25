@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Kvn.Services.Reports;
 
 /// One group of the same error in a window: what the server counts per install (app_error schema 2, docs/design/errors-and-auto-logs-v2.md; owner 2026-12-21 «такие же логи, как в Zapret GUI … быстрее находить ошибки»).
-public sealed record ErrorGroup(string Sig, string ErrorKind, string Source, string Level, string Type, IReadOnlyList<string> Where, string Text, int Count, long FirstMs, long LastMs, string Sample);
+public sealed record ErrorGroup(string Sig, string ErrorKind, string Source, string Level, string Type, IReadOnlyList<string> Where, string Text, int Count, long FirstMs, long LastMs, string Sample, string Category = "", string Severity = "");
 
 /// Error signatures: a journal line of level WARN or ERROR, an exception, a core exit, a frozen window or a busy thread becomes ONE group per signature per 15 minutes on the client, so the server can say «how many installs hit this».
 /// The signature is the normalized text (numbers, addresses, names, ids replaced) with the kind, the source, the type and the top frames; the sample keeps one real line (secrets are masked before it gets here).
@@ -16,6 +16,9 @@ public static class ErrorSignatures
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
     /// Sending on: the intake takes schema 2 and compressed batches since 2026-12-22 09:56 MSK (c_m0ioo1n8ee, e1debf1227); the proof is ErrorSignaturesTests.Live_…. KVN_APP_ERROR_V2=0 turns it off (groups are kept, nothing goes).
     public static bool Live { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V2") != "0";
+
+    /// The type and the severity of the error (`Problems.ProblemCatalog`) travel as schema 3; the intake takes it from 28.12.2026 18:00 MSK (c_m0ioo1n8ee), before its «готово» the records go as schema 2 without them. KVN_APP_ERROR_V3=1 turns it on.
+    public static bool CarriesProblem { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V3") == "1";
 
     static readonly Regex Url = new(@"(?i)[a-z][a-z0-9+.-]*://\S+", RegexOptions.Compiled);
     static readonly Regex Ipv6 = new(@"(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])", RegexOptions.Compiled);
@@ -83,6 +86,7 @@ public static class ErrorSignatures
         };
         if (ReportContract.IsNetworkToken(networkToken)) o["network_token"] = networkToken;
         if (g.Sig == "overflow") return o;
+        if (CarriesProblem && g.Category.Length > 0 && g.Severity.Length > 0) { o["schema"] = 3; o["category"] = g.Category; o["severity"] = g.Severity; }
         o["error_kind"] = g.ErrorKind; o["source"] = CleanSource(g.Source); o["level"] = g.Level; if (CleanName(g.Type) is { Length: > 0 } type) o["type"] = type;
         o["where"] = new JsonArray(g.Where.Take(MaxWhere).Select(CleanName).Where(f => f.Length > 0).Select(f => (JsonNode)f).ToArray());
         o["text"] = Printable(g.Text); o["first"] = ReportContract.IsoUtc(g.FirstMs + clockOffsetMs); if (Cut(Printable(g.Sample)) is { Length: > 0 } sample) o["sample"] = sample;
@@ -113,15 +117,15 @@ public sealed class ErrorCollector(Func<long> nowMs)
 {
     readonly object _gate = new(); readonly Dictionary<string, ErrorGroup> _open = new(); int _overflow;
 
-    public void Note(string errorKind, string source, string level, string type, IReadOnlyList<string>? where, string text, string sample)
+    public void Note(string errorKind, string source, string level, string type, IReadOnlyList<string>? where, string text, string sample, string category = "", string severity = "")
     {
         if (Array.IndexOf(ErrorSignatures.Kinds, errorKind) < 0) return;
         var norm = ErrorSignatures.Normalize(text); var frames = (where ?? Array.Empty<string>()).Take(ErrorSignatures.MaxWhere).ToList(); var sig = ErrorSignatures.Sig(errorKind, source, type, norm, frames); var now = nowMs();
         lock (_gate)
         {
-            if (_open.TryGetValue(sig, out var g)) { _open[sig] = g with { Count = g.Count + 1, LastMs = now }; return; }
+            if (_open.TryGetValue(sig, out var g)) { _open[sig] = g with { Count = g.Count + 1, LastMs = now, Severity = severity }; return; }
             if (_open.Count >= ErrorSignatures.MaxGroups) { _overflow++; return; }
-            _open[sig] = new ErrorGroup(sig, errorKind, source, level, type, frames, norm, 1, now, now, ErrorSignatures.Cut(sample));
+            _open[sig] = new ErrorGroup(sig, errorKind, source, level, type, frames, norm, 1, now, now, ErrorSignatures.Cut(sample), category, severity);
         }
     }
 
@@ -164,7 +168,7 @@ public sealed class ErrorGroupStore(string path, Func<long> nowMs)
             foreach (var n in a.OfType<JsonObject>())
             {
                 string S(string k) => n[k]?.GetValue<string>() ?? ""; long L(string k) => n[k]?.GetValue<long>() ?? 0;
-                var g = new ErrorGroup(S("sig"), S("error_kind"), S("source"), S("level"), S("type"), (n["where"] as JsonArray ?? new JsonArray()).Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToList(), S("text"), (int)L("count"), L("first"), L("last"), S("sample"));
+                var g = new ErrorGroup(S("sig"), S("error_kind"), S("source"), S("level"), S("type"), (n["where"] as JsonArray ?? new JsonArray()).Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToList(), S("text"), (int)L("count"), L("first"), L("last"), S("sample"), S("category"), S("severity"));
                 if (g.Sig.Length > 0 && S("id").Length == 32) list.Add(new Pending(S("id"), S("ver"), g));
             }
             return list;
@@ -177,7 +181,7 @@ public sealed class ErrorGroupStore(string path, Func<long> nowMs)
         var data = new JsonObject { ["v"] = 1, ["pending"] = new JsonArray(all.Select(p => (JsonNode)new JsonObject
         {
             ["id"] = p.ReportId, ["ver"] = p.Version, ["sig"] = p.Group.Sig, ["error_kind"] = p.Group.ErrorKind, ["source"] = p.Group.Source, ["level"] = p.Group.Level, ["type"] = p.Group.Type,
-            ["where"] = new JsonArray(p.Group.Where.Select(w => (JsonNode)w).ToArray()), ["text"] = p.Group.Text, ["count"] = p.Group.Count, ["first"] = p.Group.FirstMs, ["last"] = p.Group.LastMs, ["sample"] = p.Group.Sample,
+            ["where"] = new JsonArray(p.Group.Where.Select(w => (JsonNode)w).ToArray()), ["text"] = p.Group.Text, ["count"] = p.Group.Count, ["first"] = p.Group.FirstMs, ["last"] = p.Group.LastMs, ["sample"] = p.Group.Sample, ["category"] = p.Group.Category, ["severity"] = p.Group.Severity,
         }).ToArray()) };
         try { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!); var tmp = path + ".tmp"; File.WriteAllText(tmp, data.ToJsonString()); File.Move(tmp, path, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

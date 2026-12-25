@@ -279,7 +279,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                             throw new SessionException("ConfigRefused", $"Xray не принял выбранный сервер: {XrayControl.RefusalReason(lines)}", lines.ToList(), e);
                         if (e is not CoreExitedException || SingleNodeXray || XrayControl.AfterRefusal(config, tag, plan["selected_outbound_tag"]?.ToString() ?? "", attempt) is not { } next) throw;
                         if (tag.Length > 0) _pruned.Add(tag); await Discard(sidecar); config = next.Config; sc["config"] = config; SingleNodeXray = next.Alone;
-                        Emit("log", next.Alone ? $"[xray] ядро не приняло другие серверы списка: запускаем только с выбранным (попытка {attempt + 2}), смена сервера идёт перезапуском" : $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
+                        Emit("warn", next.Alone ? $"[xray] ядро не приняло другие серверы списка: запускаем только с выбранным (попытка {attempt + 2}), смена сервера идёт перезапуском" : $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
                     }
                 }
                 break;

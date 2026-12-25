@@ -228,6 +228,8 @@ public sealed class LogLine
     /// What the row of the Журнал page draws: a row is one line wide, but a trimmed TextBlock still lays out the WHOLE string to find where to cut it, and core and stall lines run to
     /// hundreds or thousands of characters (owner 2026-12-07: text layout in the samples of the page's hitches). Search, «Сохранить» and the archive keep the full text.
     public string Shown => _shown ??= Text.Length <= ShownMax ? Text : Text[..ShownMax] + " …"; string? _shown;
+    /// The type of an error or a warning (`ProblemCatalog`), empty for every other line.
+    public string Kind => _kind ??= Level is "WARN" or "ERROR" && !Kvn.Services.Reports.ErrorSignatures.Reminder(Source, Text) ? Kvn.Services.Problems.ProblemCatalog.Classify(Level, Source, Text).Title : ""; string? _kind;
     public const int ShownMax = 600;   // wider than any window row (about 330 monospace characters at 2560 px)
 }
 
