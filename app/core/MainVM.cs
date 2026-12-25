@@ -109,7 +109,7 @@ public sealed partial class MainVM : Obs
         });
         _sup.GaveUp += why => _post(() => { _endReason = "lost"; Log("ERROR", "auto", why); ShowToast(why); });
         // Waiting for the network after a failed connect (owner 2026-12-19): the window shows it as a connect in progress («Жду сеть…»), so a click on the sphere cancels it the way it cancels a connect.
-        _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast); });
+        _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast, key: LineToast); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
         {
@@ -475,7 +475,7 @@ public sealed partial class MainVM : Obs
         // A refresh that moved the selection to ANOTHER server is a new line, not a restart of the same one: it goes the way a click does (the short start waits, the next line when it does not come up). On the owner's PC a dead Hysteria2 line selected this way held the connection for 12 s (2026-12-01).
         bool otherLine = _conn.Current is { } now && now.Id != stored.Id;
         try { if (otherLine) await _sup.SwitchAsync(stored, mode, manual: false); else await _sup.ReconnectAsync(stored, mode); }
-        catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось переподключиться: " + e.Message); }
+        catch (Exception e) when (e is SessionException or CoreMissingException or IOException or InvalidOperationException or ArgumentException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось переподключиться: " + e.Message, key: LineToast); }
     }
 
     /// Stops the tunnel and the cores and puts the system proxy back. Called when the app exits.
@@ -992,7 +992,7 @@ public sealed partial class MainVM : Obs
         else if (works) ShowToast("Сеть вернулась, VPN работает", level: "success", key: LineToast);
     }
     /// Screenshot runs only: the connected window of a computer that lost its network.
-    public void PreviewNoNetworkWindow(bool on) { if (on) State = ConnState.On; TellNetwork(on, works: false); if (!on) State = UiState(_conn.State); }
+    public void PreviewNoNetworkWindow(bool on) { if (on) { _since = DateTime.Now; State = ConnState.On; } TellNetwork(on, works: false); if (!on) State = UiState(_conn.State); }
     public void PreviewSilent(bool on) => TellSilence(on ? CurrentServer?.Name ?? "" : null);
     public string StateKey => SilentShown ? "silent" : WaitingShown || NoNetworkShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
     bool WaitingShown => _waitingNet && _state == ConnState.Connecting && _conn.State == LinkState.Off;
@@ -1157,7 +1157,7 @@ public sealed partial class MainVM : Obs
 
     bool _waitingNet;
     /// Render only: the dashboard as it looks while the app waits for the network after a failed connect (and the toast it shows).
-    public void PreviewWaitingForNetwork(bool on) { _waitingNet = on; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (on) ShowToast(WaitingToast); }
+    public void PreviewWaitingForNetwork(bool on) { _waitingNet = on; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (on) ShowToast(WaitingToast, key: LineToast); }
     const string WaitingToast = "Нет интернета: подключусь сам, когда он вернётся";
     ConnState UiState(LinkState s) => s switch { LinkState.Off => _waitingNet ? ConnState.Connecting : ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
     async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _sup.DisconnectAsync(); }
@@ -1172,8 +1172,8 @@ public sealed partial class MainVM : Obs
         CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
         try { await _sup.ConnectAsync(stored, Cfg.Tun ? TunnelMode.Tun : TunnelMode.Proxy); }
         catch (OperationCanceledException) { Log("INFO", "core", "Подключение отменено"); }
-        catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message); }
-        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException or ZapretException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message); }
+        catch (SessionException e) { Log("ERROR", "core", e.Message); foreach (var l in e.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message, key: LineToast); }
+        catch (Exception e) when (e is CoreMissingException or IOException or InvalidOperationException or ArgumentException or NotPortedException or JsonException or ZapretException) { Log("ERROR", "core", e.Message); ShowToast(_sup.WaitingForNetwork ? WaitingToast : "Не удалось подключиться: " + e.Message, key: LineToast); }
     }
     async Task Disconnect() { await _sup.DisconnectAsync(); }
 
@@ -1212,7 +1212,7 @@ public sealed partial class MainVM : Obs
         catch (OperationCanceledException) { Log("INFO", "core", "Переключение отменено: выбран другой сервер"); }   // a later choice took over: only the LAST one is carried out
         catch (Exception e) when (e is SessionException or IOException or InvalidOperationException or ArgumentException or CoreMissingException)
         {   // the attempt on the new server itself failed (the supervisor already restarted onto it): that is the answer, a second try on the same server would only cost the same wait again
-            Log("ERROR", "core", e.Message); if (e is SessionException se) foreach (var l in se.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message);
+            Log("ERROR", "core", e.Message); if (e is SessionException se) foreach (var l in se.Tail.TakeLast(6)) Log("ERROR", "core", l); ShowToast("Не удалось подключиться: " + e.Message, key: LineToast);
         }
         finally { if (mine == _switchSeq) { _switchingTo = null; ApplyActive(); } }
     }
