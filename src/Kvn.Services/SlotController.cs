@@ -16,7 +16,9 @@ public sealed class SlotController(ConnectionService conn, RoutingConfig routing
     public HashSet<string> Enabled() => Modes().Where(kv => kv.Value == ServiceMode.Own).Select(kv => kv.Key).ToHashSet();
 
     /// What every service does in the active JSON (what the page shows).
-    public Dictionary<string, ServiceMode> Modes() { var (doc, _, _) = routing.Load(); return doc is null ? new() : SlotConfig.Modes(doc); }
+    public Dictionary<string, ServiceMode> Modes() { var (doc, _, _) = routing.Load(); return doc is null ? new() : SlotConfig.Modes(doc, Catalog()); }
+    /// The services this controller writes: the built-in ones and the programs the person added (`OwnApps`).
+    public Func<IReadOnlyList<SlotSpec>> Catalog { get; set; } = () => SlotCatalog.BuiltIn;
 
     /// How the routing is set up, for the diagnostics (counts and kinds only); empty when the config cannot be read.
     public JsonObject Facts() { try { var (doc, _, _) = routing.Load(); return doc is null ? new() : RoutingFacts.Of(doc); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); } }
@@ -32,7 +34,7 @@ public sealed class SlotController(ConnectionService conn, RoutingConfig routing
     public string SetModes(IReadOnlyDictionary<string, ServiceMode> modes)
     {
         var (doc, _, notice) = routing.Load(); if (doc is null) return "Конфиг sing-box не читается: " + notice;
-        var wanted = modes.Where(kv => kv.Value != ServiceMode.Off).ToDictionary(kv => kv.Key, kv => kv.Value); var updated = SlotConfig.Apply(doc, wanted);
+        var wanted = modes.Where(kv => kv.Value != ServiceMode.Off).ToDictionary(kv => kv.Key, kv => kv.Value); var updated = SlotConfig.Apply(doc, wanted, Catalog());
         if (JsonNode.DeepEquals(updated, doc)) return "";
         log($"[slots] services: {(wanted.Count == 0 ? "none" : string.Join(", ", wanted.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value.ToString().ToLowerInvariant()}")))}");
         return Write(updated);

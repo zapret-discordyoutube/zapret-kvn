@@ -40,9 +40,9 @@ public static class SlotConfig
     }
 
     /// What every built-in service does in this config: a slot selector = its own server, an app selector with `proxy` = the main server, with `direct` = past the tunnel; a service with neither is not listed (off).
-    public static Dictionary<string, ServiceMode> Modes(JsonObject config)
+    public static Dictionary<string, ServiceMode> Modes(JsonObject config, IReadOnlyList<SlotSpec>? catalog = null)
     {
-        var modes = EnabledSlots(config).ToDictionary(id => id, _ => ServiceMode.Own); var known = SlotCatalog.BuiltIn.Select(s => s.Id).ToHashSet();
+        var modes = EnabledSlots(config, catalog).ToDictionary(id => id, _ => ServiceMode.Own); var known = (catalog ?? SlotCatalog.BuiltIn).Select(s => s.Id).ToHashSet();
         if (config["outbounds"] is JsonArray outbounds)
             foreach (var o in outbounds.OfType<JsonObject>())
             {
@@ -71,10 +71,11 @@ public static class SlotConfig
 
     /// The config with every built-in service in `modes` written as it says (a service not listed, or `Off`, is removed); the input is not changed. Idempotent: a block that is already written keeps its place (the user
     /// may have moved or edited it in the editor); a service that changed between the main server and past the tunnel only changes its selector's member.
-    public static JsonObject Apply(JsonObject config, IReadOnlyDictionary<string, ServiceMode> modes)
+    public static JsonObject Apply(JsonObject config, IReadOnlyDictionary<string, ServiceMode> modes, IReadOnlyList<SlotSpec>? catalog = null)
     {
-        var result = ApplySlots(config, modes.Where(kv => kv.Value == ServiceMode.Own).Select(kv => kv.Key), SlotCatalog.BuiltIn, keepApps: true);
-        var apps = SlotCatalog.BuiltIn.Where(s => modes.TryGetValue(s.Id, out var m) && m is ServiceMode.Main or ServiceMode.Direct).ToList();
+        var specs = catalog ?? SlotCatalog.BuiltIn;
+        var result = ApplySlots(config, modes.Where(kv => kv.Value == ServiceMode.Own).Select(kv => kv.Key), specs, keepApps: true);
+        var apps = specs.Where(s => modes.TryGetValue(s.Id, out var m) && m is ServiceMode.Main or ServiceMode.Direct).ToList();
         RemoveUnwantedApps(result, apps.Select(s => s.Id).ToHashSet());
         if (apps.Count == 0) return result;
         var outbounds = Array(result, "outbounds");

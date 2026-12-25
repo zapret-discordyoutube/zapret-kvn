@@ -1,8 +1,9 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
-    <Grid Margin="0,0,0,10" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid Margin="0,0,0,10" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock Text="Готовые настройки для сервисов и программ: каждый может идти через основной сервер, через свой отдельный сервер или напрямую, мимо VPN. Всё, что здесь не включено, идёт как обычно." Style="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      <Button Grid.Column="1" Command="{Binding Services.TerminalCmd}" Padding="14,6" VerticalAlignment="Center" ToolTipService.ToolTip="PowerShell, из которого Codex CLI, Claude Code, Gemini CLI и другие консольные программы идут через VPN и в режиме «Прокси»"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE756;" FontSize="14"/><TextBlock Text="Терминал через VPN"/></StackPanel></Button>
+      <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Command="{Binding Services.AddAppCmd}" Padding="14,6" VerticalAlignment="Center" ToolTipService.ToolTip="Пустить любую программу через выбранный сервер, а остальное оставить на основном"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE710;" FontSize="14"/><TextBlock Text="Добавить приложение"/></StackPanel></Button>
+      <Button Grid.Column="2" Command="{Binding Services.TerminalCmd}" Padding="14,6" VerticalAlignment="Center" ToolTipService.ToolTip="PowerShell, из которого Codex CLI, Claude Code, Gemini CLI и другие консольные программы идут через VPN и в режиме «Прокси»"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE756;" FontSize="14"/><TextBlock Text="Терминал через VPN"/></StackPanel></Button>
     </Grid>
     <TextBlock Text="Выбор записывается в конфиг sing-box (правила видны в «Маршрутизации»), выключение убирает ровно то, что записало приложение. У «своего сервера» «Авто» само выбирает лучший свободный сервер, закреплённый действует, пока отвечает; WireGuard и AmneziaWG для этого пока не подходят. В режиме «Прокси» программы, которые не смотрят на прокси Windows, идут через VPN, если запустить их кнопкой «Запустить через VPN» или после подключения при включённых переменных прокси." Style="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0,0,14"/>
     <ItemsControl ItemsSource="{Binding Services.Groups}">
@@ -42,6 +43,7 @@
                       </StackPanel>
                       <TextBlock Text="{Binding Note}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Visibility="{Binding HasNote, Converter={StaticResource Vis}}"/>
                     </StackPanel>
+                    <Button Grid.Column="1" Visibility="{Binding IsOwnApp, Converter={StaticResource Vis}}" Command="{Binding RemoveCmd}" Content="Убрать" Padding="12,4"/>
                     <Button Grid.Column="1" Visibility="{Binding CanLaunch, Converter={StaticResource Vis}}" Command="{Binding LaunchCmd}" Padding="12,4" ToolTipService.ToolTip="Программа запустится через VPN даже в режиме «Прокси»: и она, и её агенты (codex.exe и другие), которые не смотрят на прокси Windows"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE768;" FontSize="12"/><TextBlock Text="Запустить через VPN"/></StackPanel></Button>
                   </Grid>
                 </StackPanel>

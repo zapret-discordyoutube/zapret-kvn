@@ -17,6 +17,7 @@ public static class DialogContent
         SimpleRuleVM => new Dialogs.SimpleRuleDialog { DataContext = vm },
         MaskingCustomVM => new Dialogs.MaskingCustomDialog { DataContext = vm },
         MaskingTuneVM => new Dialogs.MaskingTuneDialog { DataContext = vm },
+        AppPickVM => new Dialogs.AppPickDialog { DataContext = vm },
         ServicePickVM => new Dialogs.ServicePickDialog { DataContext = vm },
         ServerPageVM => new Dialogs.ServerPageDialog { DataContext = vm },
         ComplaintVM => new Dialogs.ComplaintDialog { DataContext = vm },

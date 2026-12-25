@@ -424,6 +424,9 @@ public sealed class Settings : Obs
     Dictionary<string, string> _slotCountries = new();
     /// A country per service (slot id -> country code): «Авто» picks the service's own server only from that country (owner 2026-12-18).
     public Dictionary<string, string> ServiceSlotCountries { get => _slotCountries; set => Set(ref _slotCountries, value ?? new()); }
+    List<Kvn.Slots.OwnApp> _ownApps = new();
+    /// The programs the person added to the page «Сервисы» (`Kvn.Slots.OwnApps`); how each goes is in the config, as for the built-in services.
+    public List<Kvn.Slots.OwnApp> OwnApps { get => _ownApps; set => Set(ref _ownApps, value ?? new()); }
     Dictionary<string, string> _launchPaths = new();
     /// Where the person's program of a service lives (found running, or chosen once): the button «Запустить через VPN» of the page «Сервисы» starts it from there.
     public Dictionary<string, string> ServiceLaunchPaths { get => _launchPaths; set => Set(ref _launchPaths, value ?? new()); }

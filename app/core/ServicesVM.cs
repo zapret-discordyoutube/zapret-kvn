@@ -9,7 +9,7 @@ public sealed class ServiceRow : Obs
     readonly ServicesVM _owner; ServiceMode _mode; string _server = "Сервер: Авто", _now = "";
     public ServiceRow(ServicesVM owner, SlotSpec spec)
     {
-        _owner = owner; Spec = spec; PickCmd = new Cmd(() => _owner.Pick(this)); AutoCmd = new Cmd(() => _owner.Unpin(this)); LaunchCmd = new Cmd(() => _owner.Launch(this));
+        _owner = owner; Spec = spec; PickCmd = new Cmd(() => _owner.Pick(this)); AutoCmd = new Cmd(() => _owner.Unpin(this)); LaunchCmd = new Cmd(() => _owner.Launch(this)); RemoveCmd = new Cmd(() => _owner.RemoveApp(this));
     }
     public SlotSpec Spec { get; }
     public string Id => Spec.Id;
@@ -48,6 +48,9 @@ public sealed class ServiceRow : Obs
     public Cmd PickCmd { get; }
     public Cmd AutoCmd { get; }
     public Cmd LaunchCmd { get; }
+    /// A program the person added: the row can be removed.
+    public bool IsOwnApp => Spec.Id.StartsWith(OwnApps.Prefix, StringComparison.Ordinal);
+    public Cmd RemoveCmd { get; }
 }
 
 /// A country in the country picker of a service.
@@ -87,6 +90,20 @@ public sealed class ServicePickVM : Obs
     public PickItem? Selected { get => _sel; set => Set(ref _sel, value); }
 }
 
+/// A program in the picker «Добавить приложение».
+public sealed record AppChoice(string Title, string Exe, string Path);
+
+/// The picker of a program: the running ones, or a file.
+public sealed class AppPickVM : Obs
+{
+    AppChoice? _sel; IReadOnlyList<AppChoice> _items = Array.Empty<AppChoice>();
+    public string Hint => "Весь трафик этой программы пойдёт через сервер, который вы выберете следующим шагом. Программы, которые не смотрят на прокси Windows, так работают только в режиме TUN.";
+    public IReadOnlyList<AppChoice> Items { get => _items; set { if (Set(ref _items, value)) Raise(nameof(IsEmpty)); } }
+    public bool IsEmpty => _items.Count == 0;
+    public AppChoice? Selected { get => _sel; set => Set(ref _sel, value); }
+    public Cmd BrowseCmd { get; init; } = new(() => { });
+}
+
 /// The page «Сервисы» (port of `ui/services_page.py`; docs/SERVICE_SLOTS.md): ready-made settings for services and programs (owner 2026-12-18: «готовые шаблоны приложений», «разные сервера для разных ИИ»).
 /// A service goes through the main server, a server of its own («Авто» picks the best free one, a pinned server wins while it is good) or past the tunnel. Every choice is WRITTEN into the active sing-box JSON
 /// (visible and editable on the routing pages, owner 2026-11-16).
@@ -112,12 +129,13 @@ public sealed class ServicesVM : Obs
     public Func<Dictionary<string, string>> GetCountries { get; set; } = () => new();
     public Action<Dictionary<string, string>> SetCountries { get; set; } = _ => { };
     internal bool Refreshing => _refreshing;
+    public Cmd AddAppCmd { get; }
     public Cmd TerminalCmd { get; }
 
     public ServicesVM(SlotController controller, ConnectionService conn, Func<IDialogs?> dialogs, Func<IReadOnlyList<ServerItem>> servers, Func<Dictionary<string, string>> getPins, Action<Dictionary<string, string>> setPins, Action<string> toast, Action<string, string, string> log, Action<Action> post, Func<Task> reconnect)
     {
         _controller = controller; _conn = conn; _dialogs = dialogs; _servers = servers; _getPins = getPins; _setPins = setPins; _toast = toast; _log = log; _post = post; _reconnect = reconnect;
-        TerminalCmd = new Cmd(OpenTerminal);
+        TerminalCmd = new Cmd(OpenTerminal); AddAppCmd = Cmd.Async(AddAppAsync);
         try { _controller.MigrateLegacyAi(_getPins, _setPins); } catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { _log("WARN", "slots", "[slots] the AI service was not split: " + e.Message); }
         foreach (var spec in SlotCatalog.BuiltIn)
         {
@@ -126,6 +144,63 @@ public sealed class ServicesVM : Obs
         }
         _conn.SlotsChanged += () => _post(Refresh); _conn.StateChanged += _ => _post(Refresh);
         Refresh();
+    }
+
+    // ---- the person's own programs ----
+    Func<List<OwnApp>> _getApps = () => new(); Action<List<OwnApp>> _setApps = _ => { };
+    /// Called once the settings are there: the saved programs become rows, first on the page.
+    public void LoadOwnApps(Func<List<OwnApp>> get, Action<List<OwnApp>> set)
+    {
+        _getApps = get; _setApps = set; _controller.Catalog = () => OwnApps.Catalog(_getApps());
+        foreach (var app in get()) ShowApp(app); Refresh();
+    }
+    ServiceRow ShowApp(OwnApp app)
+    {
+        var row = new ServiceRow(this, OwnApps.SpecOf(app)); Rows.Add(row); var group = Groups.FirstOrDefault(g => g.Title == OwnApps.Group);
+        if (group is null) Groups.Insert(0, group = new ServiceGroup { Title = OwnApps.Group }); group.Rows.Add(row); return row;
+    }
+
+    /// The running programs with a file of their own, one line a program; system processes and this app are left out.
+    static IReadOnlyList<AppChoice> RunningApps(IReadOnlyCollection<OwnApp> have)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var found = new Dictionary<string, AppChoice>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in System.Diagnostics.Process.GetProcesses())
+            using (p)
+                try
+                {
+                    if (p.MainModule?.FileName is not { Length: > 0 } path || windows.Length > 0 && path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)) continue; var exe = Path.GetFileName(path);
+                    if (found.ContainsKey(exe) || OwnApps.Obstacle(exe, have).Length > 0) continue; found[exe] = ChoiceOf(path);
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { }   // a protected process, or it has just ended
+        return found.Values.OrderBy(a => a.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+    static AppChoice ChoiceOf(string path)
+    {
+        var exe = Path.GetFileName(path); string title; try { title = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim() ?? ""; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { title = ""; }
+        return new(title.Length is > 0 and <= 60 ? title : Path.GetFileNameWithoutExtension(exe), exe, path);
+    }
+
+    async Task AddAppAsync()
+    {
+        if (_dialogs() is not { } dialogs) return; AppPickVM vm = null!;
+        vm = new AppPickVM { BrowseCmd = Cmd.Async(async () => { if (PickExe is null || await PickExe() is not { Length: > 0 } path) return; var chosen = ChoiceOf(path); vm.Items = vm.Items.Where(i => !i.Exe.Equals(chosen.Exe, StringComparison.OrdinalIgnoreCase)).Prepend(chosen).ToList(); vm.Selected = chosen; }) };
+        var have = _getApps().ToList(); _ = Task.Run(() => RunningApps(have)).ContinueWith(t => _post(() => { if (vm.Items.Count == 0) vm.Items = t.Result; else vm.Items = vm.Items.Concat(t.Result.Where(r => vm.Items.All(i => i.Exe != r.Exe))).ToList(); }), TaskContinuationOptions.OnlyOnRanToCompletion);
+        if (!await dialogs.Edit("Приложение через свой сервер", vm, "Дальше") || vm.Selected is not { } app) return;
+        if (AddApp(app.Title, app.Exe) is { } row) Pick(row);
+    }
+
+    /// Adds the program and turns it on (a server of its own, «Авто» until the person picks one); null = refused, the reason was said.
+    public ServiceRow? AddApp(string title, string exe)
+    {
+        var apps = _getApps(); if (OwnApps.Obstacle(exe, apps) is { Length: > 0 } why) { _toast(why); return null; }
+        var app = new OwnApp(OwnApps.IdOf(exe), title, exe); _setApps(apps.Append(app).ToList()); var row = ShowApp(app); Refresh(); row.IsOwn = true; _log("INFO", "slots", $"[slots] a program was added: {app.Id}"); return row;
+    }
+
+    internal void RemoveApp(ServiceRow row)
+    {
+        if (!row.IsOwnApp) return; row.Enabled = false; if (row.Enabled) return;   // the config was not written: the reason was said, the row stays
+        _setApps(_getApps().Where(a => a.Id != row.Id).ToList()); Rows.Remove(row); if (Groups.FirstOrDefault(g => g.Title == OwnApps.Group) is { } group) { group.Rows.Remove(row); if (group.Rows.Count == 0) Groups.Remove(group); }
+        var pins = new Dictionary<string, string>(_getPins()); if (pins.Remove(row.Id)) _setPins(pins); var countries = new Dictionary<string, string>(GetCountries()); if (countries.Remove(row.Id)) SetCountries(countries); _toast($"«{row.Title}» убрано");
     }
 
     /// The server list; empty while the main window is still being built (the list is made after this page, and a saved pin used to crash every start on null, 0.9.2-0.9.9).
