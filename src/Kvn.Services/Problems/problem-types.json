@@ -12,6 +12,7 @@
   {"code":"rights","title":"Нет прав или мешает защита","text":"отказано в доступе|access is denied|permission denied|UnauthorizedAccess|SecurityException|нужны права администратора|брандмауэр|антивирус"},
   {"code":"disk","title":"Файл или диск","text":"недостаточно места|not enough space|No space left|being used by another process|занят другим процессом|could not find (?:file|a part of the path)|No such file|ENOSPC"},
   {"code":"subscription","title":"Подписка","sources":["subs","подписки","subscription"]},
+  {"code":"subscription","title":"Подписка","text":"ошибка подписки|загрузить подписку|сервер подписки"},
   {"code":"update","title":"Обновление программы","sources":["update"]},
   {"code":"service.link","title":"Связь с нашим сервисом","text":"^\\[client-report\\]"},
   {"code":"service.link","title":"Связь с нашим сервисом","sources":["report","diag"]},

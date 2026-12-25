@@ -31,7 +31,7 @@ public class ProblemTests
     [Fact]
     public void The_types_are_the_same_file_on_both_platforms()
     {
-        using var s = typeof(ProblemCatalog).Assembly.GetManifestResourceStream("problem-types.json")!; using var r = new StreamReader(s); var text = r.ReadToEnd().Replace("\r\n", "\n"); Assert.Equal("6b2033026da27598970efb5e6e4f8e208ed0b1dfa954977333d1dd006d6ed22e", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant());
+        using var s = typeof(ProblemCatalog).Assembly.GetManifestResourceStream("problem-types.json")!; using var r = new StreamReader(s); var text = r.ReadToEnd().Replace("\r\n", "\n"); Assert.Equal("2009aa022a64edc52aafc9d2be6dcf0f97d6bf7640a752a550fe8d630d628cd9", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant());
     }
 
     [Fact]
