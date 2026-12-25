@@ -461,9 +461,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 if (mode == TunnelMode.Tun) await KeepSlotHelpersOutOfTunAsync(plan, slotPlans, slotNodeCache, _connectCts.Token);   // the slots' own NaiveProxy / Hysteria copies, like the main helper (HelperOutsideTun)
                 if (mode == TunnelMode.Tun) await LetGoOfTunAsync();
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
-                await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают");
+                try { await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают"); }
+                finally { if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server); }   // after a failed start too: the next attempt met the same refused servers from the beginning
                 session.FlushNoticeSummaries();
-                if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server);
                 _session = session; _plan = plan; ActivePhoneUsers = env.PhoneLogins.Select(l => l.User).ToHashSet(); ActiveDevicePassword = env.DeviceLogin?.Password ?? ""; ActiveShareLan = shareLan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
                 if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); TakeProxy(session.HttpPort); }

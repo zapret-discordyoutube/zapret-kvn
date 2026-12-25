@@ -64,7 +64,22 @@ public static class XraySettings
         if (outbound["streamSettings"] is JsonObject stream && stream["network"] is { } network && TransportName(network.ToString()) is var name && name != network.ToString()) stream["network"] = name;
         return outbound;
     }
-    public static string TransportName(string name) => name.Trim().ToLowerInvariant() switch { "" or "none" => "tcp", "websocket" => "ws", _ => name };
+    /// Public lists glue the name of the server to the transport («tcp#🇫🇮84@channel», the `#` came encoded): one such row made Xray refuse the whole pool, so no server of the list connected (intake 2026-12-25). What stands before the first strange character counts when it is a transport.
+    public static string TransportName(string name)
+    {
+        var low = name.Trim().ToLowerInvariant(); int end = 0; while (end < low.Length && (char.IsAsciiLetterOrDigit(low[end]) || low[end] == '-')) end++;
+        if (end > 0 && end < low.Length && (Transports.Contains(low[..end]) || low[..end] == "none")) name = low = low[..end];
+        return low switch { "" or "none" => "tcp", "websocket" => "ws", _ => name };
+    }
+    /// What Xray 26.12.22 can build (`infra/conf/transport_internet.go`, TransportProtocol.Build).
+    public static readonly IReadOnlySet<string> Transports = new HashSet<string> { "raw", "tcp", "xhttp", "splithttp", "kcp", "mkcp", "grpc", "ws", "websocket", "httpupgrade", "hysteria", "masque", "xdrive" };
+    /// The transport of an outbound the core would refuse by its name; null = the core knows it.
+    public static string? UnknownTransport(JsonObject outbound)
+    {
+        if (outbound["streamSettings"] is not JsonObject stream) return null;
+        foreach (var key in new[] { "method", "network" }) if (stream[key] is { } value && TransportName(value.ToString()).Trim().ToLowerInvariant() is var name && !Transports.Contains(name)) return name;
+        return null;
+    }
 
     /// Xray's other names of the same Shadowsocks ciphers; sing-box, which owns Shadowsocks here, knows only the `-ietf-` spelling and skips the server («unknown method: chacha20-poly1305»).
     public static string ShadowsocksMethod(string method) => method.Trim().ToLowerInvariant() switch

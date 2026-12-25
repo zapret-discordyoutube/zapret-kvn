@@ -70,6 +70,7 @@ public static class XrayOutbound
     public static string Incompatibility(JsonObject outbound)
     {
         var plain = PlainTransportReason(outbound); if (plain.Length > 0) return plain;
+        if (Kvn.Domain.XraySettings.UnknownTransport(outbound) is { } transport) return transport is "h2" or "h3" or "http" or "quic" ? $"транспорт «{transport}» удалён в Xray 26.x" : $"Xray не знает транспорта «{(transport.Length > 40 ? transport[..40] + "…" : transport)}»";
         var settings = KcpSettings(outbound); if (settings is null) return "";
         if (Low(settings["seed"]).Length > 0) return "mKCP seed удалён в Xray 26.x (нужен finalmask)";
         var header = KcpHeaderType(settings); return NoHeaderTypes.Contains(header) ? "" : $"mKCP header «{header}» удалён в Xray 26.x (нужен finalmask)";

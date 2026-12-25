@@ -100,7 +100,7 @@ public static partial class LinkParser
     static JsonObject BuildStreamSettings(Dictionary<string, string> p, string defaultNetwork = "tcp", string defaultSecurity = "none", bool xrayOnly = false)
     {
         var network = UrlSplit.GetParam(p, new[] { "type", "net" }, defaultNetwork.Length > 0 ? defaultNetwork : "tcp"); if (network.Length == 0) network = "tcp"; network = network.ToLowerInvariant();
-        if (network == "splithttp") network = "xhttp"; network = Kvn.Domain.XraySettings.TransportName(network);
+        network = Kvn.Domain.XraySettings.TransportName(network); if (network == "splithttp") network = "xhttp";
         var security = UrlSplit.GetParam(p, new[] { "security", "tls" }, defaultSecurity.Length > 0 ? defaultSecurity : "none"); if (security.Length == 0) security = "none"; security = security.ToLowerInvariant();
         if (security == "none" && UrlSplit.GetParam(p, new[] { "tls" }) == "tls") security = "tls";
         if (!KnownSecurity.Contains(security)) throw new LinkParseException($"unsupported security mode: {security}");

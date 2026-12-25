@@ -263,7 +263,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             case "hybrid_xray_sidecar":
             {
                 // The pool holds every Xray server of the library: the core stops parsing at the first outbound it cannot build and names its tag. That server is taken out and the start is repeated
-                // (up to six times); what was refused is reported in `PrunedOutboundTags` so the caller keeps it out of the next pool.
+                // (up to three times), then the selected server starts alone (`XrayControl.AfterRefusal`); what was refused is reported in `PrunedOutboundTags` so the caller keeps it out of the next pool.
                 var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!;
                 for (int attempt = 0; ; attempt++)
                 {
@@ -277,9 +277,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                         // DIRECTLY, and the session reported Connected with the user's traffic outside the tunnel (win10 2026-12-06, a real key the core cannot build).
                         if (tag.Length > 0 && tag == (plan["selected_outbound_tag"]?.ToString() ?? ""))
                             throw new SessionException("StartFailed", $"Xray не принял выбранный сервер: {XrayControl.RefusalReason(lines)}", lines.ToList(), e);
-                        if (tag.Length == 0 || attempt >= XrayControl.MaxPoolPruneRetries || !XrayControl.Prune(config, tag)) throw;
-                        _pruned.Add(tag); await Discard(sidecar);
-                        Emit("log", $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
+                        if (e is not CoreExitedException || SingleNodeXray || XrayControl.AfterRefusal(config, tag, plan["selected_outbound_tag"]?.ToString() ?? "", attempt) is not { } next) throw;
+                        if (tag.Length > 0) _pruned.Add(tag); await Discard(sidecar); config = next.Config; sc["config"] = config; SingleNodeXray = next.Alone;
+                        Emit("log", next.Alone ? $"[xray] ядро не приняло другие серверы списка: запускаем только с выбранным (попытка {attempt + 2}), смена сервера идёт перезапуском" : $"[xray] ядро не приняло outbound {tag}: запускаем без него (попытка {attempt + 2})");
                     }
                 }
                 break;

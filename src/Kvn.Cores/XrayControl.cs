@@ -10,7 +10,7 @@ public static partial class XrayControl
 {
     public const string OutboundPrefix = "__app_proxy_", BalancerTag = "__app_proxy_selector";
     /// The pause inside the call itself (the core's own default is 3 s: on a loaded PC the gRPC handshake with the local API did not fit and the start failed with "failed to dial").
-    public const int ApiCallTimeoutSeconds = 8, DialAttempts = 3, MaxPoolPruneRetries = 6;
+    public const int ApiCallTimeoutSeconds = 8, DialAttempts = 3, MaxPoolPruneRetries = 3;
     static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(ApiCallTimeoutSeconds + 6), DialRetryPause = TimeSpan.FromMilliseconds(500);
 
     [GeneratedRegex(@"failed to build outbound config with tag\s+(?<tag>\S+)", RegexOptions.IgnoreCase)] private static partial Regex FailedOutbound();
@@ -84,6 +84,15 @@ public static partial class XrayControl
         var reduced = (JsonObject)config.DeepClone();
         reduced["outbounds"] = new JsonArray(((JsonArray)reduced["outbounds"]!).Where(o => !(o is JsonObject jo && (jo["tag"]?.ToString() ?? "").StartsWith(OutboundPrefix, StringComparison.Ordinal) && jo["tag"]?.ToString() != selectedTag)).Select(o => o?.DeepClone()).ToArray());
         return reduced;
+    }
+
+    /// What to start after the core refused the config: without the server it named, or, when it named none or too many were refused already, with the selected server alone. The other servers of a list must never keep the
+    /// selected one from connecting: a list with seven rows the core cannot build ended every start (intake 2026-12-25, 51 failed starts of one person). Null: nothing is left to try.
+    public static (JsonObject Config, bool Alone)? AfterRefusal(JsonObject config, string tag, string selected, int attempt)
+    {
+        if (tag.Length > 0 && tag == selected) return null;
+        if (tag.Length > 0 && attempt < MaxPoolPruneRetries) { var pruned = (JsonObject)config.DeepClone(); if (Prune(pruned, tag)) return (pruned, false); }
+        return PoolSize(config) >= 2 && SingleNodeConfig(config, selected) is { } alone ? (alone, true) : null;
     }
 
     /// How many pool servers the config still holds.
