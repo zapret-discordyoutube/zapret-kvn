@@ -1,3 +1,4 @@
+using Kvn.Services;
 using System.Text.Json.Nodes;
 using Kvn.Link;
 using Kvn.Services.Sharing;
@@ -95,7 +96,7 @@ public sealed class DevicesVM : Obs
     public string RemoteState => Vpn switch { "on" => "VPN подключён", "connecting" => "Подключается…", "stopping" => "Отключается…", "off" when Failed => "VPN не подключился", "off" => "VPN выключен", _ => "" };
     /// The device tried the server that is still chosen, and it did not answer (until 1.0.23 the page said only «VPN выключен», owner's PC and phone, 2026-12-25). An older version does not say it.
     bool Failed => _state?.Flag("failed") == true;
-    public string RemoteServer => Current?.Text("name") ?? "Сервер не выбран";
+    public string RemoteServer => Current?.Text("name") is { } name ? ServerNaming.WithoutFlag(name) : "Сервер не выбран";
     public string RemoteSpeed => Vpn == "on" ? $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с" : Vpn == "off" && Failed ? "Выберите другой сервер или попробуйте ещё раз" : "";
     public string RemoteButton => Vpn switch { "on" => "Отключить", "connecting" => "Отменить", _ => "Подключить" }; public bool RemoteReady => RemoteAllowed && Vpn != "stopping";
     public Cmd RemoteToggleCmd => new(() => _ = Command(Vpn is "on" or "connecting" ? "vpn.off" : "vpn.on"));
@@ -113,13 +114,19 @@ public sealed class DevicesVM : Obs
     public string Query { get => _query; set { if (Set(ref _query, value ?? "")) Filter(); } }
     public IReadOnlyList<RemoteServerRow> Servers { get; private set; } = Array.Empty<RemoteServerRow>();
     public string ServersNote => !_listed ? "Список серверов загружается" : _servers.Count == 0 ? "На устройстве нет серверов" : Servers.Count == 0 ? "Ничего не найдено" : $"Серверов: {Servers.Count}";
+    /// «VLESS gRPC TLS · Моя подписка»; a subscription named after its protocol is not said twice («vless · VLESS», owner's picture 2026-12-25). A phone before 0.7.21 sends the bare word of the core.
+    public static string Detail(string proto, string sub)
+    {
+        proto = proto switch { "vless" => "VLESS", "vmess" => "VMess", "trojan" => "Trojan", "hysteria2" => "Hysteria2", "naive" => "NaiveProxy", "shadowsocks" => "Shadowsocks", "wireguard" => "WireGuard", "tuic" => "TUIC", _ => proto };
+        return sub.Length == 0 || proto.StartsWith(sub, StringComparison.OrdinalIgnoreCase) ? proto : proto.Length == 0 ? sub : proto + " · " + sub;
+    }
     void Filter()
     {
         var words = _query.Split(' ', StringSplitOptions.RemoveEmptyEntries); var current = CurrentId;
         Servers = _servers.Where(s => s.Text("id") is not null).Select(s => (Row: s, Sub: _subs.GetValueOrDefault(s.Text("sub") ?? "", ""))).Where(x => words.All(w => $"{x.Row.Text("name")} {x.Row.Text("proto")} {x.Sub}".Contains(w, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(x => x.Row.Text("id") == current).ThenByDescending(x => x.Row.Flag("fav")).Select(x =>
             {
-                var id = x.Row.Text("id")!; var ping = x.Row.Number("ping") ?? 0; return new RemoteServerRow(id, x.Row.Text("name") ?? "", x.Row.Text("country") ?? "", string.Join(" · ", new[] { x.Row.Text("proto"), x.Sub }.Where(t => !string.IsNullOrEmpty(t))),
+                var id = x.Row.Text("id")!; var ping = x.Row.Number("ping") ?? 0; var name = x.Row.Text("name") ?? ""; return new RemoteServerRow(id, ServerNaming.WithoutFlag(name), x.Row.Text("country") is { Length: 2 } country ? country : ServerMapper.Country(name), Detail(x.Row.Text("proto") ?? "", x.Sub),
                     ping is > 0 and < 9999 ? $"{ping} мс" : "", id == current, new Cmd(() => _ = Command("server.select", new JsonObject { ["server"] = id })));
             }).ToList();
         Raise(nameof(Servers), nameof(ServersNote));

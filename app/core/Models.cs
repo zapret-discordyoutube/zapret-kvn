@@ -112,10 +112,11 @@ public sealed class ServerItem : Obs
     public Kvn.Services.Reports.LineState? Service { get => _service; set { if (_service is null && value is null) return; _service = value; Raise(nameof(Service), nameof(HasServiceMark), nameof(HasService), nameof(ServiceWord), nameof(ServiceKind), nameof(ServiceNote), nameof(ServiceState), nameof(ServiceStateKind), nameof(ServiceChecked)); } }
     public bool HasServiceMark => _service is { Marks.Count: > 0 }; public bool HasService => _service is not null;
     /// Every trouble with its own word, the worst first: «Не работает · Теряет пакеты».
-    public string ServiceWord => _service is null ? "" : string.Join(" · ", _service.Marks.Select(m => Kvn.Services.Reports.LineMarkWords.Word(m)));
-    public string ServiceKind => _service is not { Marks.Count: > 0 } s ? "none" : s.Marks[0] == Kvn.Services.Reports.LineMark.Down ? "bad" : "mid";
+    public string ServiceWord => _service is null ? "" : string.Join(" · ", _service.Marks.Select(m => m.Word));
+    public string ServiceKind => _service is not { Marks.Count: > 0 } s ? "none" : s.Marks.Any(m => m.Code == Kvn.Services.Reports.LineMark.Down.Code) ? "bad" : "mid";
     public string ServiceState => HasServiceMark ? ServiceWord : "Хорошо"; public string ServiceStateKind => HasServiceMark ? ServiceKind : "good";
-    public string ServiceChecked => _service is null ? "" : "По данным сервиса, проверено " + PingFreshness.Ago(DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(_service.CheckedAt));
+    public string ServiceChecked => _service is null ? "" : _service.Old(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ? "По данным сервиса от " + Kvn.Services.Reports.LineMark.Moment(_service.CheckedAt, DateTimeOffset.Now)
+        : "По данным сервиса, проверено " + PingFreshness.Ago(DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(_service.CheckedAt));
     public string ServiceNote => HasServiceMark ? ServiceWord + ". " + ServiceChecked + ". Нажмите, чтобы сообщить о проблеме" : "";
     /// The native core that owns the protocol (decided by the runtime layer, not by the label).
     public string Core { get; set; } = "";

@@ -13,7 +13,12 @@ public sealed partial class MainVM
         _reporter.LinesChanged += () => _post(ApplyLines);
         _reporter.ComplaintChanged += (id, state) => _post(() => _complaint?.Moved(id, state));
         WindowVisibleChanged += WatchLines;
+        // What waits on disk goes as soon as there is a way (owner 2026-12-25): the VPN connected, or the addresses of this PC changed. The change is announced before the network answers, so the look comes a little later.
+        _conn.StateChanged += s => { if (s == LinkState.On) _ = _reporter.OnNetwork(); };
+        if (!_persist) return; _ = _reporter.RestoreLines();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => _networkTimer.Change(4000, Timeout.Infinite);
     }
+    readonly Timer _networkTimer;
 
     /// The window opened or left the page with the servers.
     public void SetServersShown(bool shown) { if (_serversShown == shown) return; _serversShown = shown; WatchLines(); }
@@ -31,8 +36,12 @@ public sealed partial class MainVM
     void ApplyLines()
     {
         if (_reporter is not { LinesLive: true }) return; var servers = _lib.State.Servers.ToDictionary(s => s.Id); var subscriptions = _lib.State.Subscriptions;
-        foreach (var row in All) { var line = servers.TryGetValue(row.StoredId, out var stored) ? ReportBridge.ServerRefFor(stored, subscriptions) : null; row.Ours = line is not null; row.Service = line is null ? null : _reporter.LineStateOf(line); }
+        LineState? old = null; long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var row in All) { var line = servers.TryGetValue(row.StoredId, out var stored) ? ReportBridge.ServerRefFor(stored, subscriptions) : null; row.Ours = line is not null; row.Service = line is null ? null : _reporter.LineStateOf(line); if (row.Service?.Old(now) == true) old = row.Service; }
+        MarksFrom = old is null ? "" : "Отметки серверов: данные от " + LineMark.Moment(old.CheckedAt, DateTimeOffset.Now);
     }
+    /// «Отметки серверов: данные от 18:40»: the service was not reached since then; empty = the marks are fresh or there are none.
+    string _marksFrom = ""; public string MarksFrom { get => _marksFrom; private set { if (Set(ref _marksFrom, value)) Raise(nameof(HasMarksFrom)); } } public bool HasMarksFrom => _marksFrom.Length > 0;
 
     public Cmd ComplainCmd => Cmd.Async(async () => { if (Selected is { } s) await ShowComplaint(s); });
 

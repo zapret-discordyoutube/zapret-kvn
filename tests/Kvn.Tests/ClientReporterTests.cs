@@ -21,6 +21,9 @@ public class ClientReporterTests : IDisposable
         public Func<string, byte[]?> OnGet = url => url.Contains("/v1/network") ? Encoding.UTF8.GetBytes("{\"network_token\":\"net.tok-1\"}") : null;
         public Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct) { var json = JsonNode.Parse(body)!; int index; lock (Posts) { index = Posts.Count; Posts.Add((host, json, proxyPort)); } var reply = OnPost(host, json, index); if (reply.Status == 202 && reply.Body is null) reply = (202, VerdictsFor(json), reply.Date); return Task.FromResult(reply); }
         public Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct) { lock (Gets) Gets.Add(url); return Task.FromResult(OnGet(url)); }
+        /// The small question that finds the way: null = this name does not answer on this road.
+        public Func<string, int?, int?> OnLines = (host, port) => 304; public readonly List<string> Asked = new();
+        public Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct) { lock (Asked) Asked.Add(host); return Task.FromResult<(int?, byte[]?, string?)>((OnLines(host, proxyPort), null, null)); }
         static byte[] VerdictsFor(JsonNode body) => Encoding.UTF8.GetBytes(new JsonObject { ["verdicts"] = new JsonArray(((JsonArray)body["reports"]!).Select(_ => (JsonNode)new JsonObject { ["detail"] = "path_blocked", ["level"] = "warning", ["confidence"] = "high", ["text"] = "Сервер недоступен из вашей сети" }).ToArray()) }.ToJsonString());
     }
 
@@ -79,12 +82,11 @@ public class ClientReporterTests : IDisposable
     }
 
     [Fact]
-    public async Task In_a_TUN_session_only_the_tunnel_is_used_and_the_network_is_never_asked_and_a_busy_ingest_keeps_the_queue()
+    public async Task In_a_TUN_session_a_closed_straight_road_leaves_the_tunnel_and_a_busy_ingest_keeps_the_queue()
     {
-        var ingest = new FakeIngest(); var r = Make(ingest, direct: () => false, tunnelPort: 7777);
+        var ingest = new FakeIngest { OnLines = (_, port) => port is null ? null : 304 }; var r = Make(ingest, direct: () => false, tunnelPort: 7777);
         await r.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 1000, target: Target()); await Until(() => ingest.Posts.Count >= 1);
-        Assert.All(ingest.Posts, p => { Assert.Equal(7777, p.Proxy); Assert.Equal("tunnel", ((JsonArray)p.Body["reports"]!)[0]!["sent_via"]!.ToString()); }); Assert.DoesNotContain(ingest.Gets, g => g.Contains("/v1/network"));
-        Assert.Null(((JsonArray)ingest.Posts[0].Body["reports"]!)[0]!["network_token"]);   // no token: it can only be asked while requests are really direct
+        Assert.All(ingest.Posts, p => { Assert.Equal(7777, p.Proxy); Assert.Equal("tunnel", ((JsonArray)p.Body["reports"]!)[0]!["sent_via"]!.ToString()); }); Assert.Contains(ingest.Gets, g => g.Contains("/v1/network"));   // the token is asked straight, past our own TUN (owner 2026-12-25)
         var busy = new FakeIngest { OnPost = (h, b, i) => (429, null, null) }; var r2 = Make(busy, direct: () => true);
         await r2.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 500, target: Target("203.0.113.10")); await Until(() => busy.Posts.Count >= 1); await Task.Delay(300); Assert.Single(busy.Posts); Assert.True(File.Exists(Path.Combine(_dir, "queue.jsonl")));   // 429: kept, one try, no hammering
     }
@@ -93,9 +95,9 @@ public class ClientReporterTests : IDisposable
     public async Task When_no_name_answers_the_feed_of_names_is_asked_and_the_send_goes_on_with_the_learnt_ones()
     {
         var ingest = new FakeIngest(); bool feedAsked = false; var learnt = "{\"domains\":[\"learn.test\"],\"services\":{\"reports\":{\"hosts\":[\"a1.learn.test\",\"b2.learn.test\"]}}}";
-        ingest.OnGet = url => url.Contains("/v1/network") ? null : IngestHosts.Feeds.Contains(url) ? Task.FromResult(feedAsked = true).Result ? Encoding.UTF8.GetBytes(learnt) : null : null; ingest.OnPost = (h, b, i) => (h.EndsWith(".learn.test") ? 202 : null, null, null);
+        ingest.OnGet = url => url.Contains("/v1/network") ? null : IngestHosts.Feeds.Contains(url) ? Task.FromResult(feedAsked = true).Result ? Encoding.UTF8.GetBytes(learnt) : null : null; ingest.OnLines = (h, _) => h.EndsWith(".learn.test") ? 304 : null;
         var r = Make(ingest); await r.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 1000, target: Target()); await Until(() => ingest.Posts.Any(p => p.Host.EndsWith(".learn.test")));
-        Assert.True(feedAsked); Assert.Equal(IngestHosts.TriesPerPath * 2 > 0, true); Assert.Contains(IngestHosts.Seed, h => ingest.Posts.Any(p => p.Host == h));   // the seed names were tried first and were silent
+        Assert.True(feedAsked); Assert.Equal(IngestHosts.TriesPerPath * 2 > 0, true); Assert.Contains(IngestHosts.Seed, h => ingest.Asked.Contains(h)); Assert.Single(ingest.Posts);   // the seed names were tried first and were silent; the report itself went once
         Assert.True(File.Exists(Path.Combine(_dir, "ingest-hosts")));
     }
 

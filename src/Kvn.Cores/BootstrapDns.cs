@@ -74,9 +74,12 @@ public sealed class BootstrapDns
     static bool Usable(string address) { var ip = IPAddress.Parse(address); return !(ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) || IPAddress.IsLoopback(ip) || (ip.AddressFamily == AddressFamily.InterNetwork ? ip.GetAddressBytes()[0] >= 224 : ip.IsIPv6Multicast)); }
 
     /// A then AAAA at one resolver. GET with `?dns=` (RFC 8484), HTTP/1.1, the certificate checked against the resolver's IP.
-    static async Task<HashSet<string>> DohLookupAsync(string server, string host, TimeSpan timeout, CancellationToken ct)
+    static Task<HashSet<string>> DohLookupAsync(string server, string host, TimeSpan timeout, CancellationToken ct) => DohLookupAsync(server, host, timeout, ct, null);
+    /// `prepare`: the way of the connections (`OwnTraffic.GoStraight`: past our own TUN).
+    internal static async Task<HashSet<string>> DohLookupAsync(string server, string host, TimeSpan timeout, CancellationToken ct, Action<SocketsHttpHandler>? prepare)
     {
-        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = timeout }) { Timeout = timeout }; var found = new HashSet<string>();
+        var handler = new SocketsHttpHandler { UseProxy = false, ConnectTimeout = timeout }; prepare?.Invoke(handler);
+        using var http = new HttpClient(handler) { Timeout = timeout }; var found = new HashSet<string>();
         foreach (var qtype in new[] { TypeA, TypeAaaa })
         {
             var encoded = Convert.ToBase64String(BuildQuery(host, qtype)).TrimEnd('=').Replace('+', '-').Replace('/', '_');

@@ -520,7 +520,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             if (lastError is not null) throw new IOException(lastError);
             Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Обход Zapret «{name}» мешал серверу «{server.Name}» (запрос через туннель: {first}); без него ответ за {(int)took.TotalMilliseconds} мс. Для этого сервера обход выключен на {ZapretService.HurtDays} дней"));
-            Notice?.Invoke($"Обход Zapret для сервера «{server.Name}» мешал подключению: без него сервер работает. Для этого сервера обход выключен на {ZapretService.HurtDays} дней");
+            Notice?.Invoke($"Обход Zapret для сервера «{ServerNaming.WithoutFlag(server.Name)}» мешал подключению: без него сервер работает. Для этого сервера обход выключен на {ZapretService.HurtDays} дней");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e) { zapret.ForgetHurt(zapret.LastDropped); Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» не отвечает и без обхода Zapret ({e.Message}): дело не в обходе, обход для него остаётся")); }
@@ -548,7 +548,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         {
             zapret.ConfirmNeeded(ips);
             Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» без обхода Zapret не отвечал ({first}), с обходом ответ за {(int)took.TotalMilliseconds} мс: для этого сервера обход включён на {ZapretService.NeededDays} дней"));
-            Notice?.Invoke($"Сервер «{server.Name}» без обхода Zapret не работал, с обходом работает: для этого сервера обход включён");
+            Notice?.Invoke($"Сервер «{ServerNaming.WithoutFlag(server.Name)}» без обхода Zapret не работал, с обходом работает: для этого сервера обход включён");
         }
         else { try { await zapret.UndoTryAsync(ct); } catch (OperationCanceledException) { } Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Сервер «{server.Name}» не отвечает ни без обхода Zapret ({first}), ни с ним ({lastError})")); }
     }

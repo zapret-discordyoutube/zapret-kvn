@@ -29,7 +29,7 @@ public static class ReleaseRoutes
         HttpClient Make(HttpMessageHandler h) { var c = new HttpClient(h) { Timeout = timeout }; c.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent); return c; }
         var makers = new Dictionary<string, Func<HttpClient>>
         {
-            [Direct] = () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }),
+            [Direct] = () => { var straight = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }; if (Kvn.Cores.OwnTraffic.PastTun) Kvn.Cores.OwnTraffic.GoStraight(straight); return Make(straight); },
             [ViaVpn] = () => Make(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = true, Proxy = new System.Net.WebProxy($"http://127.0.0.1:{vpnProxyPort}") }),
             [Bypass] = () => Make(bypass.NewBypassHandler()),
         };

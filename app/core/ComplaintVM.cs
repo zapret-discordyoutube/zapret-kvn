@@ -51,7 +51,7 @@ public sealed class ComplaintVM : Obs, IClosable
         (AnswerTitle, AnswerText, AnswerKind) = state switch
         {
             ComplaintState.Sending => ("Отправляем…", "", "none"),
-            ComplaintState.Accepted => ("Жалоба принята", Server.Service is { Marks.Count: > 0 } s ? "Мы уже знаем: " + s.Marks[0].Known() : "Сбоев на этом сервере пока не видим, проверим", "good"),
+            ComplaintState.Accepted => ("Жалоба принята", Server.Service is { Marks.Count: > 0 } s ? "Мы уже знаем: " + s.Marks[0].Known : "Сбоев на этом сервере пока не видим, проверим", "good"),
             ComplaintState.Waiting => ("Отправим, когда появится связь", "Жалоба сохранена на этом компьютере", "mid"),
             _ => ("Отправить не получилось", "Напишите об этом в поддержку", "bad"),
         };

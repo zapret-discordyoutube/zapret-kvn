@@ -12,6 +12,14 @@ public sealed record ServerName(string Flag, string Server, string Variant, stri
 
 public static class ServerNaming
 {
+    /// The name as people read it: the flag at its start is taken off. Windows draws a flag emoji as two letters («FI»), so the flag is always a picture beside the name (owner 2026-12-25: «флаги нужны красивые»). A name that is only a flag stays.
+    public static string WithoutFlag(string? name)
+    {
+        var text = (name ?? "").Trim(); if (text.Length < 4 || !Pair(text, 0) || !Pair(text, 2)) return text;
+        var rest = text[4..].Trim(); return rest.Length > 0 ? rest : text;
+        static bool Pair(string t, int at) => char.IsSurrogatePair(t, at) && char.ConvertToUtf32(t, at) is >= 0x1F1E6 and <= 0x1F1FF;
+    }
+
     const RegexOptions O = RegexOptions.CultureInvariant;
     // a regional-indicator pair (a flag) or a black/white flag with an optional joiner sequence; astral characters are written as surrogate pairs
     static readonly Regex Flag = new(@"^(?:\uD83C[\uDDE6-\uDDFF]\uD83C[\uDDE6-\uDDFF]|\uD83C[\uDFF3\uDFF4]\uFE0F?(?:\u200D\S{1,3})?)", O);

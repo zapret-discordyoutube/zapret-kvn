@@ -20,7 +20,7 @@ public static class ServerMapper
         var o = s.Outbound; var proto = Proto(s, o);
         return new ServerItem
         {
-            Id = number, StoredId = s.Id, Manual = s.SubscriptionId.Length == 0, Name = CleanName(s.Name), Core = CoreName(s, o), Group = group, Proto = proto, Address = s.Server, Port = s.Port, LinkText = s.Link, Favorite = s.Favorite,
+            Id = number, StoredId = s.Id, Manual = s.SubscriptionId.Length == 0, Name = ServerNaming.WithoutFlag(s.Name), Core = CoreName(s, o), Group = group, Proto = proto, Address = s.Server, Port = s.Port, LinkText = s.Link, Favorite = s.Favorite,
             Country = Country(s.Name), City = "", Sni = Sni(o), Transport = Transport(o),
         };
     }
@@ -42,14 +42,6 @@ public static class ServerMapper
     {
         ProtocolCore.Xray => "Xray", ProtocolCore.Hysteria => "Hysteria", ProtocolCore.Amnezia => "Amnezia", ProtocolCore.Naive => "Naive", _ => "sing-box",
     };
-
-    /// The flag emoji at the start of a name is drawn by Windows as two letters: the country column shows a real flag image instead.
-    static string CleanName(string name)
-    {
-        var t = (name ?? "").Trim(); if (Country(t) == "—") return t;
-        int skip = 0; for (int i = 0; i < 2 && skip < t.Length; i++) skip += char.IsSurrogatePair(t, skip) ? 2 : 1;
-        var rest = t[skip..].Trim(); return rest.Length > 0 ? rest : t;
-    }
 
     static string Gb(long b) => b >= 1L << 30 ? $"{b / (double)(1L << 30):0.0} ГБ" : $"{b / (double)(1L << 20):0} МБ";
     static string Host(string url) { try { return new Uri(url).Host + "/…"; } catch (UriFormatException) { return "…"; } }

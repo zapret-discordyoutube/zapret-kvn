@@ -12,7 +12,7 @@ public enum SendStatus { Available, Sending, Sent, Queued, NotOurs }
 /// `Line`: the line's name; `Notice`: what the person is told (`FailureNotice`: the local causes at once, otherwise the neutral line until vpnbot's verdict replaces it).
 public sealed record FailureReport(int Attempt, bool Checking, string? DiagnosisText, string? Detail, SendStatus Status, string Line = "", Notice? Notice = null);
 
-/// How the reporter talks to the ingest: one short connection per request, directly or through the app's local HTTP proxy.
+/// How the reporter talks to the ingest: one short connection per request. `proxyPort`: null = straight, past our own TUN too (`OwnTraffic`); a port = through the app's local HTTP proxy; 0 = a TUN session without that proxy, the request goes into the TUN by itself.
 public interface IReportTransport
 {
     /// POST /v1/reports: the status (null when nothing answered), the answer of an accepted batch and the `Date` header of the reply.
@@ -20,8 +20,8 @@ public interface IReportTransport
     Task<byte[]?> GetAsync(string url, int? proxyPort, int maxBytes, CancellationToken ct);
     /// POST /v1/reports with a gzip body (error signatures; the intake takes compressed batches since 2026-12-22). A transport that does not know it answers nothing.
     Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((null, null, null));
-    /// GET /v1/lines with `If-None-Match`: the status, the body of a 200 and the ETag. A transport that does not know the path answers nothing.
-    Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((null, null, null));
+    /// GET /v1/lines with `If-None-Match`: the status, the body of a 200 and the ETag. Also the question that finds the way for a send (`IntakeWays`). A transport that does not know the path says «not changed»: every name of it answers.
+    Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, string?)>((304, null, null));
     /// POST /v1/diagnostics with a gzip body (docs/design/diagnostics-upload.md): the status, the reply and the Retry-After seconds of a 429. A transport that does not know the path answers nothing.
     Task<(int? Status, byte[]? Body, int? RetryAfter)> PostDiagnosticsAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => Task.FromResult<(int?, byte[]?, int?)>((null, null, null));
 }
@@ -29,9 +29,22 @@ public interface IReportTransport
 public sealed class HttpReportTransport : IReportTransport
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15); public const int MaxReplyBytes = 64 * 1024;
-    static HttpClient Client(int? proxyPort) => new(new SocketsHttpHandler { UseProxy = proxyPort is > 0, Proxy = proxyPort is > 0 ? new System.Net.WebProxy($"http://127.0.0.1:{proxyPort}") : null, PooledConnectionLifetime = TimeSpan.Zero, ConnectTimeout = Timeout, AllowAutoRedirect = false }) { Timeout = Timeout };
+    /// Answers are asked packed: the marks are 32 KB plain and 3 KB packed, and part of the networks freeze a straight connection after about 16 KB.
+    static HttpClient Make(int? proxyPort, bool follow = false)
+    {
+        bool tunnel = proxyPort is > 0; var handler = new SocketsHttpHandler { UseProxy = tunnel, Proxy = tunnel ? new System.Net.WebProxy($"http://127.0.0.1:{proxyPort}") : null, PooledConnectionLifetime = tunnel ? TimeSpan.FromMinutes(2) : TimeSpan.Zero, PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30), ConnectTimeout = Timeout, AllowAutoRedirect = follow, AutomaticDecompression = System.Net.DecompressionMethods.GZip };
+        if (proxyPort is null) OwnTraffic.GoStraight(handler); return new(handler) { Timeout = Timeout };
+    }
 
-    /// One short connection per request (`Connection: close`).
+    /// Straight every request has its own connection: the filter counts packets per connection (`IngestHosts.MaxBodyBytes`). Through the VPN the client stays, so a report goes on the connection of the question that found the way: a new one costs seconds on a weak line.
+    static readonly object Gate = new(); static (int Port, HttpClient Http)? _kept;
+    sealed class Lease(HttpClient http, bool own) : IDisposable { public HttpClient Http => http; public void Dispose() { if (own) http.Dispose(); } }
+    static Lease Client(int? proxyPort)
+    {
+        if (proxyPort is not > 0) return new(Make(proxyPort), true);
+        lock (Gate) { if (_kept?.Port != proxyPort) _kept = (proxyPort.Value, Make(proxyPort)); return new(_kept!.Value.Http, false); }
+    }
+
     public Task<(int? Status, byte[]? Body, string? Date)> PostAsync(string host, byte[] body, int? proxyPort, CancellationToken ct) => PostReportsAsync(host, body, false, proxyPort, ct);
     public Task<(int? Status, byte[]? Body, string? Date)> PostGzipAsync(string host, byte[] gzipBody, int? proxyPort, CancellationToken ct) => PostReportsAsync(host, gzipBody, true, proxyPort, ct);
 
@@ -39,7 +52,7 @@ public sealed class HttpReportTransport : IReportTransport
     {
         try
         {
-            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/reports") { Content = new ByteArrayContent(body) }; request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); if (gzip) request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = true;
+            using var lease = Client(proxyPort); var client = lease.Http; using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/reports") { Content = new ByteArrayContent(body) }; request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); if (gzip) request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = proxyPort is not > 0;
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); var date = response.Headers.TryGetValues("Date", out var d) ? d.FirstOrDefault() : null; int status = (int)response.StatusCode; byte[]? reply = null;
             if (status is 200 or 202) { try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length < MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.ToArray(); } catch (IOException) { } }
             return (status, reply, date);
@@ -51,8 +64,8 @@ public sealed class HttpReportTransport : IReportTransport
     {
         try
         {
-            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/diagnostics") { Content = new ByteArrayContent(gzipBody) };
-            request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = true;
+            using var lease = Client(proxyPort); var client = lease.Http; using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{host}/v1/diagnostics") { Content = new ByteArrayContent(gzipBody) };
+            request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json"); request.Content.Headers.TryAddWithoutValidation("Content-Encoding", "gzip"); request.Headers.ConnectionClose = proxyPort is not > 0;
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); int status = (int)response.StatusCode;
             int? retry = response.Headers.RetryAfter?.Delta is { } delta ? (int)delta.TotalSeconds : null;
             byte[]? reply = null; try { await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= MaxReplyBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); reply = all.Length <= MaxReplyBytes ? all.ToArray() : null; } catch (Exception e) when (e is IOException or HttpRequestException) { }
@@ -65,7 +78,7 @@ public sealed class HttpReportTransport : IReportTransport
     {
         try
         {
-            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{host}{LineMarksBook.Path}"); request.Headers.ConnectionClose = true; if (etag is not null) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            using var lease = Client(proxyPort); var client = lease.Http; using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{host}{LineMarksBook.Path}"); request.Headers.ConnectionClose = proxyPort is not > 0; if (etag is not null) request.Headers.TryAddWithoutValidation("If-None-Match", etag);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); int status = (int)response.StatusCode; var tag = response.Headers.TryGetValues("ETag", out var t) ? t.FirstOrDefault() : null; if (status != 200) return (status, null, tag);
             await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= LineMarksBook.MaxBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n);
             return (status, all.Length <= LineMarksBook.MaxBytes ? all.ToArray() : null, tag);
@@ -77,7 +90,8 @@ public sealed class HttpReportTransport : IReportTransport
     {
         try
         {
-            using var client = Client(proxyPort); using var request = new HttpRequestMessage(HttpMethod.Get, url); request.Headers.ConnectionClose = true; using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); if ((int)response.StatusCode != 200) return null;
+            // the entry page answers through a redirect to its own content host
+            using var client = Make(proxyPort, follow: true); using var request = new HttpRequestMessage(HttpMethod.Get, url); request.Headers.ConnectionClose = proxyPort is not > 0; using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); if ((int)response.StatusCode != 200) return null;
             await using var s = await response.Content.ReadAsStreamAsync(ct); var all = new MemoryStream(); var buffer = new byte[8192]; int n; while (all.Length <= maxBytes && (n = await s.ReadAsync(buffer, ct)) > 0) all.Write(buffer, 0, n); return all.Length <= maxBytes ? all.ToArray() : null;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException) { return null; }
@@ -123,7 +137,7 @@ public sealed class ClientReporter
         Func<long, IReadOnlyList<string>>? coreLinesSince = null)
     {
         _coreLinesSince = coreLinesSince ?? (_ => Array.Empty<string>());
-        _root = root; _enabled = enabled; _log = log ?? (_ => { }); _now = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); if (!_enabled) _log("[client-report] off (a Dev build or a test run): nothing is written or sent");
+        _root = root; _marks = new(Path.Combine(root, "service-marks.json")); _ways = new(Path.Combine(root, "intake-way")); _enabled = enabled; _log = log ?? (_ => { }); _now = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); if (!_enabled) _log("[client-report] off (a Dev build or a test run): nothing is written or sent");
         _app = new AppIdentity(AppName, SafeVersion(appVersion), Platform); _queue = new ReportQueue(Path.Combine(root, "queue.jsonl"));
         // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an older version is left behind and a fresh one is asked (the value itself stays opaque)
         _tokens = new ReportContract.NetworkTokenCache(Path.Combine(root, "network-token-2")); _ingest = new IngestHostCache(Path.Combine(root, "ingest-hosts")); _random = random ?? Random.Shared; _tunnelProxyPort = tunnelProxyPort; _directIsDirect = directIsDirect ?? (() => true);
@@ -186,8 +200,8 @@ public sealed class ClientReporter
 
     public Task Flush() => _stoppedUntilNext || !_enabled ? Task.CompletedTask : Spawn(() => FlushAsync());
 
-    /// Ask `GET /v1/network` now, while requests are really direct (no TUN session): app start, the start of a connection, after a disconnect. In TUN mode the token cannot be asked later.
-    public Task PrefetchToken() => !_enabled || !_directIsDirect() || !_tokens.NeedsRefresh(_now()) ? Task.CompletedTask : Spawn(RefreshTokenAsync);
+    /// Ask `GET /v1/network` now: app start, the start of a connection, after a disconnect. Straight, past our own TUN too.
+    public Task PrefetchToken() => !_enabled || !_tokens.NeedsRefresh(_now()) ? Task.CompletedTask : Spawn(RefreshTokenAsync);
 
     async Task Spawn(Func<Task> work) { try { await Task.Run(work); } catch (Exception e) { _log($"[client-report] failed: {e.GetType().Name}"); } }   // never let a report break the app
 
@@ -385,21 +399,15 @@ public sealed class ClientReporter
         }
     }
 
-    async Task<SendAction?> SendErrorGroupsOnceAsync(IReadOnlyList<ErrorGroupStore.Pending> batch)
+    Task<SendAction?> SendErrorGroupsOnceAsync(IReadOnlyList<ErrorGroupStore.Pending> batch)
     {
         var installId = InstallId();
-        foreach (var (via, proxyPort) in Routes())
+        return OverWays<SendAction>(async (via, port, host, ct) =>
         {
-            long offset = _clock.Applied(); var token = _tokens.Current(_now());
-            var body = ErrorSignatures.Body(batch, installId, AppName, Platform, via, token, offset);
-            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
-            {
-                var (status, _, date) = await _transport.PostGzipAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
-                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
-                _log($"[client-report] error signatures {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
-            }
-        }
-        return null;
+            var body = ErrorSignatures.Body(batch, installId, AppName, Platform, via, _tokens.Current(_now()), _clock.Applied());
+            var (status, _, date) = await _transport.PostGzipAsync(host, body, port, ct); LearnClock(date); var action = ReportContract.AfterResponse(status); if (action == SendAction.TryOtherPath) return null;
+            _log($"[client-report] error signatures {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+        });
     }
 
     readonly List<ILineFactRecord> _lineFacts = new(); readonly object _lineFactsLock = new();
@@ -425,7 +433,7 @@ public sealed class ClientReporter
 
     // ---- what the service says about its lines, and the person's own complaints (owner 2026-12-25) ----
 
-    readonly LineMarksBook _marks = new(); long _marksDueAt; int _askingMarks; const long MarksRetryMs = 60_000; ComplaintQueue? _complaints; ComplaintQueue Complaints => _complaints ??= new ComplaintQueue(Path.Combine(_root, "complaints.jsonl"));
+    readonly LineMarksBook _marks; long _marksDueAt; int _askingMarks; const long MarksRetryMs = 60_000; ComplaintQueue? _complaints; ComplaintQueue Complaints => _complaints ??= new ComplaintQueue(Path.Combine(_root, "complaints.jsonl"));
     readonly Dictionary<string, ComplaintState> _complaintStates = new();
     /// The marks may have changed (any thread).
     public event Action? LinesChanged;
@@ -442,17 +450,24 @@ public sealed class ClientReporter
     {
         try
         {
-            int? status = null; byte[]? body = null; string? tag = null;
-            foreach (var (_, proxyPort) in Routes())
-            {
-                foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath)) { (status, body, tag) = await _transport.GetLinesAsync(host, _marks.Etag, proxyPort, CancellationToken.None); if (status is not null) break; NoteFailed(host); }
-                if (status is not null) break;
-            }
-            bool changed = _marks.OnReply(status, body is null ? null : Encoding.UTF8.GetString(body), tag, _now());
-            Volatile.Write(ref _marksDueAt, _now() + (status is not null ? LineMarksBook.AskAgainMs + _random.NextInt64(LineMarksBook.AskSpreadMs) : MarksRetryMs)); _log($"[client-report] marks of the servers: {(status is { } s ? "HTTP " + s : "no answer")}");
-            if (changed) LinesChanged?.Invoke();
+            if (await RaceAsync() is not null) { _ = OnNetwork(sameNetwork: true); return; }
+            // neither our names nor the VPN: the public copy beside the feed of names, the same marks without a word about the person
+            bool copied = await OverRoads(LineMarksBook.Copies, (_, text) => _marks.OnCopy(Encoding.UTF8.GetString(text), _now()) ? "copy" : null) is not null;
+            Volatile.Write(ref _marksDueAt, _now() + (copied ? LineMarksBook.AskAgainMs + _random.NextInt64(LineMarksBook.AskSpreadMs) : MarksRetryMs)); _log($"[client-report] marks of the servers: {(copied ? "from the copy" : "no answer")}");
+            if (copied) LinesChanged?.Invoke(); if (_ingest.FeedDue(_now(), nothingAnswered: true)) await RefreshFeedAsync();
         }
         finally { Volatile.Write(ref _askingMarks, 0); }
+    }
+
+    /// The marks of the last run, up to a day old: without a network after a restart the list still says what was known.
+    public Task RestoreLines() => !LinesLive ? Task.CompletedTask : Spawn(() => { if (_marks.Restore()) LinesChanged?.Invoke(); return Task.CompletedTask; });
+
+    long _wokenAt;
+    /// A network came up, the VPN connected, or the intake answered: what waits on disk goes now, not with the next start (owner 2026-12-25). Called by events, looks at two short files, does nothing when nothing waits.
+    public Task OnNetwork(bool sameNetwork = false)
+    {
+        if (!sameNetwork) _ways.Forget(); long now = _now(); if (!_enabled || _stoppedUntilNext || now - Volatile.Read(ref _wokenAt) is >= 0 and < 5_000) return Task.CompletedTask; Volatile.Write(ref _wokenAt, now);
+        return Spawn(async () => { if ((LinesLive && Complaints.Pending(_now()).Count > 0) || _queue.Pending(_now()).Count > 0) await FlushAsync(); });
     }
 
     /// The person says what is wrong with a line of our service. On disk before it is sent; the way of it comes with `ComplaintChanged`. Null = not a complaint of the contract.
@@ -493,20 +508,15 @@ public sealed class ClientReporter
         }
     }
 
-    async Task<SendAction?> SendLineFactsOnceAsync(IReadOnlyList<ILineFactRecord> batch)
+    Task<SendAction?> SendLineFactsOnceAsync(IReadOnlyList<ILineFactRecord> batch)
     {
         var installId = InstallId();
-        foreach (var (via, proxyPort) in Routes())
+        return OverWays<SendAction>(async (via, port, host, ct) =>
         {
-            long offset = _clock.Applied(); var items = new JsonArray(batch.Select(r => (JsonNode)r.Json(installId, AppName, Platform, via, offset)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
-            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
-            {
-                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
-                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
-                _log($"[client-report] {batch[0].Kind} {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
-            }
-        }
-        return null;
+            long offset = _clock.Applied(); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = new JsonArray(batch.Select(r => (JsonNode)r.Json(installId, AppName, Platform, via, offset)).ToArray()) }, false));
+            var (status, _, date) = await _transport.PostAsync(host, body, port, ct); LearnClock(date); var action = ReportContract.AfterResponse(status); if (action == SendAction.TryOtherPath) return null;
+            _log($"[client-report] {batch[0].Kind} {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+        });
     }
 
     /// App errors after the reports, through the same names, clock and split; a stop leaves them for later.
@@ -520,20 +530,15 @@ public sealed class ClientReporter
         }
     }
 
-    async Task<SendAction?> SendAppErrorsOnceAsync(IReadOnlyList<AppErrorRecord> batch)
+    Task<SendAction?> SendAppErrorsOnceAsync(IReadOnlyList<AppErrorRecord> batch)
     {
         var installId = InstallId();
-        foreach (var (via, proxyPort) in Routes())
+        return OverWays<SendAction>(async (via, port, host, ct) =>
         {
-            long offset = _clock.Applied(); var items = new JsonArray(batch.Select(r => (JsonNode)AppErrors.RecordJson(installId, AppName, Platform, r, via, offset)).ToArray()); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = items }, false));
-            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
-            {
-                var (status, _, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
-                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
-                _log($"[client-report] app errors {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
-            }
-        }
-        return null;
+            long offset = _clock.Applied(); var body = Encoding.UTF8.GetBytes(PyJson.Dumps(new JsonObject { ["reports"] = new JsonArray(batch.Select(r => (JsonNode)AppErrors.RecordJson(installId, AppName, Platform, r, via, offset)).ToArray()) }, false));
+            var (status, _, date) = await _transport.PostAsync(host, body, port, ct); LearnClock(date); var action = ReportContract.AfterResponse(status); if (action == SendAction.TryOtherPath) return null;
+            _log($"[client-report] app errors {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return action;
+        });
     }
 
     /// A refusal right after the ingest's clock was first learnt is sent once more in its time.
@@ -556,42 +561,64 @@ public sealed class ClientReporter
     }
 
     /// One part of a diagnostics upload, over the same hosts and routes as the reports (direct first, then through the tunnel); a host that does not answer, or answers 5xx, is skipped like for a batch.
-    public async Task<(int? Status, string Reply, int? RetryAfter)> SendDiagnosticsPartAsync(byte[] gzipBody, CancellationToken ct = default)
-    {
-        foreach (var (via, proxyPort) in Routes())
-            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
-            {
-                var (status, reply, retry) = await _transport.PostDiagnosticsAsync(host, gzipBody, proxyPort, ct);
-                if (status is null or >= 500) { NoteFailed(host); continue; }
-                _log($"[diagnostics] part {gzipBody.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}");
-                return (status, reply is null ? "" : Encoding.UTF8.GetString(reply), retry);
-            }
-        return (null, "", null);
-    }
-
-    List<(string Via, int? Port)> Routes()
-    {
-        var routes = new List<(string, int?)>(); if (_directIsDirect()) routes.Add((ReportContract.SentDirect, null)); var port = _tunnelProxyPort();
-        if (port is > 0) routes.Add((ReportContract.SentTunnel, port)); else if (!_directIsDirect()) routes.Add((ReportContract.SentTunnel, null));   // a TUN session without a local HTTP inbound: a request without a proxy is captured by the TUN itself; it is still labelled tunnel, and the ingest takes no network from the source of a tunnel report
-        return routes;
-    }
-
-    async Task<SendAction?> SendOnceAsync(IReadOnlyList<AttemptRecord> batch)
-    {
-        var installId = InstallId();
-        foreach (var (via, proxyPort) in Routes())
+    public async Task<(int? Status, string Reply, int? RetryAfter)> SendDiagnosticsPartAsync(byte[] gzipBody, CancellationToken ct = default) =>
+        await OverWays<(int? Status, string Reply, int? RetryAfter)>(async (via, port, host, stop) =>
         {
-            long offset = _clock.Applied(); Dictionary<string, long> sent; lock (_lock) sent = new(_sentOffsets); var body = Encoding.UTF8.GetBytes(ReportContract.BatchJson(installId, _app, batch, via, offset, sent));
-            foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
-            {
-                var (status, reply, date) = await _transport.PostAsync(host, body, proxyPort, CancellationToken.None); LearnClock(date); var action = ReportContract.AfterResponse(status);
-                if (action == SendAction.TryOtherPath) { NoteFailed(host); continue; }
-                _log($"[client-report] batch {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}");
-                if (action == SendAction.Remove) { NoteSentOffsets(batch, offset, sent); NoteVerdicts(batch, ReportContract.ParseReply(reply, batch.Count)); }
-                return action;
-            }
+            var (status, reply, retry) = await _transport.PostDiagnosticsAsync(host, gzipBody, port, stop); if (status is null or >= 500) return null;
+            _log($"[diagnostics] part {gzipBody.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}"); return (status, reply is null ? "" : Encoding.UTF8.GetString(reply), retry);
+        }, ct) ?? (null, "", null);
+
+    readonly IntakeWays _ways; (bool Up, int Port) Tunnel() { var port = _tunnelProxyPort(); return port is > 0 ? (true, port.Value) : (!_directIsDirect(), 0); }   // port 0: a TUN session without a local HTTP inbound, a plain request is captured by the TUN itself
+    static int? PortOf(string via, int tunnel) => via == ReportContract.SentTunnel ? tunnel : null;
+
+    /// The one place every send to the intake goes through (reports, complaints, facts, diagnostics): by the way that answered a moment ago, or by the winner of a new race. The body itself is never raced, so nothing arrives twice. The step returns null when the way did not
+    /// take it; then one more race. Null = nobody answered. Straight means past our own TUN too (`OwnTraffic`): with a dead line that is the only way out.
+    async Task<T?> OverWays<T>(Func<string, int?, string, CancellationToken, Task<T?>> step, CancellationToken ct = default) where T : struct
+    {
+        for (int round = 0; round < 2; round++)
+        {
+            var tunnel = Tunnel(); var way = (round == 0 ? _ways.Proven(tunnel.Up, _now()) : null) ?? (await RaceAsync(ct))?.Way; if (way is null) return null;
+            using (var one = CancellationTokenSource.CreateLinkedTokenSource(ct)) { one.CancelAfter(HttpReportTransport.Timeout); if (await step(way.Via, PortOf(way.Via, tunnel.Port), way.Host, one.Token) is { } answer) { _ways.Answered(way, _now()); return answer; } }
+            _ways.Failed(way); NoteFailed(way.Via, way.Host); ct.ThrowIfCancellationRequested();
         }
         return null;
+    }
+
+    sealed record LinesReply(int Status, byte[]? Body, string? Tag, IntakeWay Way);
+
+    /// The small question all the ways are raced with: the marks of the lines, usually «not changed» in under a kilobyte. The answer is kept.
+    async Task<LinesReply?> RaceAsync(CancellationToken ct = default)
+    {
+        var tunnel = Tunnel(); var starts = _ways.Starts(tunnel.Up, _now(), HostOrder); var etag = _marks.Etag; var clock = System.Diagnostics.Stopwatch.StartNew();
+        var reply = await IntakeWays.FirstAsync<LinesReply>(starts.Select(s => s.At).ToList(), IntakeWays.Race, async (number, stop) =>
+        {
+            var way = starts[number].Way; var (status, body, tag) = await _transport.GetLinesAsync(way.Host, etag, PortOf(way.Via, tunnel.Port), stop);
+            return status is null or (>= 500 and not 503) ? null : new LinesReply(status.Value, body, tag, way);   // 503 is the service's own «I do not know now»; any other 5xx is a door in front of it
+        }, number => NoteFailed(starts[number].Way.Via, starts[number].Way.Host), ct);
+        if (reply is null) return null;
+        _ways.Answered(reply.Way, _now()); bool changed = _marks.OnReply(reply.Status, reply.Body is null ? null : Encoding.UTF8.GetString(reply.Body), reply.Tag, _now()); Volatile.Write(ref _marksDueAt, _now() + LineMarksBook.AskAgainMs + _random.NextInt64(LineMarksBook.AskSpreadMs));
+        _log($"[client-report] marks of the servers: HTTP {reply.Status} ({reply.Way.Via}, {IngestHosts.DomainOf(reply.Way.Host)}, {clock.ElapsedMilliseconds} ms)"); if (changed) LinesChanged?.Invoke(); return reply;
+    }
+
+    /// A page that is not ours (the feed of names, the public copy): both roads overlap too; `read` says whether it is the right one.
+    Task<T?> OverRoads<T>(IReadOnlyList<string> urls, Func<string, byte[], T?> read) where T : class
+    {
+        var tunnel = Tunnel(); var roads = tunnel.Up ? new[] { ReportContract.SentDirect, ReportContract.SentTunnel } : new[] { ReportContract.SentDirect };
+        var tries = urls.SelectMany((url, i) => roads.Select((via, road) => (At: (2 * i + road) * IntakeWays.OtherRoad, Via: via, Url: url))).OrderBy(t => t.At).ToList();
+        return IntakeWays.FirstAsync<T>(tries.Select(t => t.At).ToList(), IntakeWays.Race, async (number, stop) => await _transport.GetAsync(tries[number].Url, PortOf(tries[number].Via, tunnel.Port), IngestHosts.MaxFeedBytes, stop) is { } text ? read(tries[number].Url, text) : null);
+    }
+
+    Task<SendAction?> SendOnceAsync(IReadOnlyList<AttemptRecord> batch)
+    {
+        var installId = InstallId();
+        return OverWays<SendAction>(async (via, port, host, ct) =>
+        {
+            long offset = _clock.Applied(); Dictionary<string, long> sent; lock (_lock) sent = new(_sentOffsets); var body = Encoding.UTF8.GetBytes(ReportContract.BatchJson(installId, _app, batch, via, offset, sent));
+            var (status, reply, date) = await _transport.PostAsync(host, body, port, ct); LearnClock(date); var action = ReportContract.AfterResponse(status); if (action == SendAction.TryOtherPath) return null;
+            _log($"[client-report] batch {batch.Count}, {body.Length} B ({via}, {IngestHosts.DomainOf(host)}) -> HTTP {status}");
+            if (action == SendAction.Remove) { NoteSentOffsets(batch, offset, sent); NoteVerdicts(batch, ReportContract.ParseReply(reply, batch.Count)); }
+            return action;
+        });
     }
 
     void NoteSentOffsets(IReadOnlyList<AttemptRecord> batch, long offset, Dictionary<string, long> sent)
@@ -607,35 +634,30 @@ public sealed class ClientReporter
         if (pending?.Record is not null) { ServerVerdict? v; lock (_lock) v = _verdicts.GetValueOrDefault(pending.Record.ReportId); if (v is not null) { _log($"[client-report] verdict: {v.Detail} ({v.Level}, {v.Confidence})"); pending.Status = StatusOf(pending); Publish(pending); } }
     }
 
-    List<string> HostOrder()
+    List<string> HostOrder(string via)
     {
-        var now = _now(); HashSet<string> failed; lock (_lock) { foreach (var h in _failedHosts.Where(kv => now - kv.Value >= IngestHosts.FailedForMs).Select(kv => kv.Key).ToList()) _failedHosts.Remove(h); failed = _failedHosts.Keys.ToHashSet(); }
+        var now = _now(); HashSet<string> failed; lock (_lock) { foreach (var h in _failedHosts.Where(kv => now - kv.Value >= IngestHosts.FailedForMs).Select(kv => kv.Key).ToList()) _failedHosts.Remove(h); failed = _failedHosts.Keys.Where(k => k.StartsWith(via + "|", StringComparison.Ordinal)).Select(k => k[(via.Length + 1)..]).ToHashSet(); }   // a name closed on the straight way answers through the tunnel
         return IngestHosts.Order(_ingest.Hosts(), failed, list => { for (int i = list.Count - 1; i > 0; i--) { int j = _random.Next(i + 1); (list[i], list[j]) = (list[j], list[i]); } });
     }
 
-    void NoteFailed(string host) { lock (_lock) _failedHosts[host] = _now(); }
+    void NoteFailed(string via, string host) { lock (_lock) _failedHosts[via + "|" + host] = _now(); }
     void LearnClock(string? date) => _clock.Learn(ReportContract.DateHeaderMs(date), _now());
 
     /// Ingest names from the zapret-links feed (entry pages on script.google.com and the gist), directly, then through the tunnel. True when at least one name was learnt.
     async Task<bool> RefreshFeedAsync()
     {
-        _ingest.NoteFeedAttempt(_now());
-        foreach (var (_, proxyPort) in Routes())
-            foreach (var feed in IngestHosts.Feeds)
-            {
-                var text = await _transport.GetAsync(feed, proxyPort, IngestHosts.MaxFeedBytes, CancellationToken.None); var hosts = text is not null ? IngestHosts.ParseFeed(Encoding.UTF8.GetString(text)) : new List<string>();
-                if (hosts.Count > 0) { _ingest.Store(hosts, _now()); _log($"[client-report] ingest names from the feed {new Uri(feed).Host}: {hosts.Count}"); return true; }
-            }
-        _log("[client-report] the feed of ingest names did not answer"); return false;
+        _ingest.NoteFeedAttempt(_now()); var learned = await OverRoads(IngestHosts.Feeds, (feed, text) => IngestHosts.ParseFeed(Encoding.UTF8.GetString(text)) is { Count: > 0 } hosts ? Tuple.Create(feed, hosts) : null);
+        if (learned is null) { _log("[client-report] the feed of ingest names did not answer"); return false; }
+        _ingest.Store(learned.Item2, _now()); _log($"[client-report] ingest names from the feed {new Uri(learned.Item1).Host}: {learned.Item2.Count}"); return true;
     }
 
     /// `GET /v1/network` only directly: through the tunnel the ingest would see the VPN server's network.
     async Task RefreshTokenAsync()
     {
-        if (!_directIsDirect()) return; if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync(); JsonNode? data = null;
-        foreach (var host in HostOrder().Take(IngestHosts.TriesPerPath))
+        if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync(); JsonNode? data = null;
+        foreach (var host in HostOrder(ReportContract.SentDirect).Take(IngestHosts.TriesPerPath))
         {
-            var text = await _transport.GetAsync($"https://{host}/v1/network?install_id={InstallId()}", null, 4096, CancellationToken.None); if (text is null) { NoteFailed(host); continue; }
+            var text = await _transport.GetAsync($"https://{host}/v1/network?install_id={InstallId()}", null, 4096, CancellationToken.None); if (text is null) { NoteFailed(ReportContract.SentDirect, host); continue; }
             try { data = JsonNode.Parse(Encoding.UTF8.GetString(text)); } catch (Exception e) when (e is JsonException or DecoderFallbackException) { data = null; }
             break;
         }

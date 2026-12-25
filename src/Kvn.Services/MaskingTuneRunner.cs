@@ -62,12 +62,12 @@ public sealed class MaskingTuneRunner(MaskingRuntime masking, ITuneHost host, Fu
             for (int i = 0; i < chosen.Count; i++)
             {
                 if (host.UserStopped) { final = new TuneFailed("VPN выключен: подбор остановлен."); restore = false; break; }
-                var candidate = chosen[i]; Set(new TuneRunning(server.Name, i + 1, chosen.Count, candidate.Title));
+                var candidate = chosen[i]; Set(new TuneRunning(ServerNaming.WithoutFlag(server.Name), i + 1, chosen.Count, candidate.Title));
                 masking.BeginTrial(server.Id, candidate.Override, candidate.Title);
                 bool ok = await host.ReconnectAsync(ct);
                 if (host.UserStopped) { final = new TuneFailed("VPN выключен: подбор остановлен."); restore = false; break; }
                 if (!ok) { measurements.Add(new Measurement(candidate, Array.Empty<Transfer>(), null, false)); continue; }
-                if (host.Connected?.Id != server.Id) { final = new TuneFailed($"Во время подбора VPN перешёл на другой сервер: результаты были бы не про «{server.Name}»."); break; }
+                if (host.Connected?.Id != server.Id) { final = new TuneFailed($"Во время подбора VPN перешёл на другой сервер: результаты были бы не про «{ServerNaming.WithoutFlag(server.Name)}»."); break; }
                 var transfers = new List<Transfer>(); var firstBytes = new List<int>();
                 foreach (var step in steps.Where(s => s.Candidate == candidate))
                 {
@@ -76,7 +76,7 @@ public sealed class MaskingTuneRunner(MaskingRuntime masking, ITuneHost host, Fu
                 }
                 measurements.Add(new Measurement(candidate, transfers, firstBytes.Count > 0 ? firstBytes.Min() : null));
             }
-            final ??= new TuneDone(server.Name, server.Id, JudgeRun(measurements));
+            final ??= new TuneDone(ServerNaming.WithoutFlag(server.Name), server.Id, JudgeRun(measurements));
         }
         catch (OperationCanceledException) { final = new TuneIdle(); }
         finally

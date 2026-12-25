@@ -183,7 +183,7 @@ public sealed class SubscriptionHttp(string appVersion)
         foreach (var route in proxyPort > 0 ? new[] { "tunnel", "direct", "bypass" } : new[] { "direct", "bypass" })
         {
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5), UseProxy = route == "tunnel", Proxy = route == "tunnel" ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
-            if (route == "bypass") handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
+            if (route == "direct") Kvn.Cores.OwnTraffic.GoStraight(handler); else if (route == "bypass") handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
             if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
             using var client = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan }; using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct); attempt.CancelAfter(TimeSpan.FromSeconds(8));
             try
@@ -208,13 +208,13 @@ public sealed class SubscriptionHttp(string appVersion)
     async ValueTask<Stream> BypassConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var host = context.DnsEndPoint.Host; int port = context.DnsEndPoint.Port;
-        var addresses = System.Net.IPAddress.TryParse(host, out var literal) ? new[] { literal } : (await Dns.ResolveAsync(host, TimeSpan.FromSeconds(6), ct)).Addresses.Select(System.Net.IPAddress.Parse).OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).Take(4).ToArray();
+        var addresses = System.Net.IPAddress.TryParse(host, out var literal) ? new[] { literal } : (Kvn.Cores.OwnTraffic.PastTun ? await Kvn.Cores.OwnTraffic.ResolveAsync(host, ct) : (await Dns.ResolveAsync(host, TimeSpan.FromSeconds(6), ct)).Addresses.Select(System.Net.IPAddress.Parse)).OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).Take(4).ToArray();
         Exception? last = null;
         foreach (var address in addresses)
         {
             using var connect = CancellationTokenSource.CreateLinkedTokenSource(ct); connect.CancelAfter(TimeSpan.FromSeconds(6));
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try { await socket.ConnectAsync(new System.Net.IPEndPoint(address, port), connect.Token); return new Kvn.Cores.ClientHelloSplit(new NetworkStream(socket, ownsSocket: true), host); }
+            try { Kvn.Cores.OwnTraffic.Bind(socket); await socket.ConnectAsync(new System.Net.IPEndPoint(address, port), connect.Token); return new Kvn.Cores.ClientHelloSplit(new NetworkStream(socket, ownsSocket: true), host); }
             catch (Exception e) when (e is SocketException or OperationCanceledException && !ct.IsCancellationRequested) { socket.Dispose(); last = e; }
         }
         throw last ?? new IOException("для имени не нашлось адреса");
@@ -279,7 +279,7 @@ public sealed class SubscriptionHttp(string appVersion)
     {
         var clock = Stopwatch.StartNew();
         using var handler = new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = viaProxy, Proxy = viaProxy ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
-        if (bypass) handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
+        if (bypass) handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token); else if (!viaProxy) Kvn.Cores.OwnTraffic.GoStraight(handler);
         if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
         using var http = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan };
         var headers = RequestHeaders(request);

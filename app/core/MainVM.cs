@@ -105,7 +105,7 @@ public sealed partial class MainVM : Obs
         _sup.Switched += (to, why) => _post(() =>
         {
             _endReason = "switched"; ApplyActive();   // the reason is told to the person, not only written to the journal (owner decisions 2026-11-29: leaving a line is never silent)
-            ShowToast(SwitchToastText(why, to.Name));
+            ShowToast(SwitchToastText(why, ServerNaming.WithoutFlag(to.Name)));
         });
         _sup.GaveUp += why => _post(() => { _endReason = "lost"; Log("ERROR", "auto", why); ShowToast(why); });
         // Waiting for the network after a failed connect (owner 2026-12-19): the window shows it as a connect in progress («Жду сеть…»), so a click on the sphere cancels it the way it cancels a connect.
@@ -140,15 +140,16 @@ public sealed partial class MainVM : Obs
         _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
         _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
-        _reporter.FailureChanged += f => _post(() => SetFailure(f));
+        _reporter.FailureChanged += f => _post(() => SetFailure(Shown(f)));
         // the red mark of a line that does not connect from this PC (owner 2026-12-22): only our own attempts and checks put it, the first success takes it away
         _marks.Changed += forgot => _post(() => ApplyMarks(forgot));
+        _networkTimer = new Timer(_ => _ = _reporter.OnNetwork()); if (persist) Kvn.Cores.OwnTraffic.TunNow = () => _conn.TunInterface;   // the program's own requests past our TUN: with a dead line they had no way out
         StartLines(); _marks.Follow(_conn, _sup); _reporter.InternetProven += () => _marks.InternetWorks(); _marks.Start();
         // the server of the running session went silent: the service learns it by itself (owner 2026-12-22), the window stops saying «Подключено»
         _sup.SilenceChanged += s =>
         {
             if (s is not null) try { _ = ReportBridge.ReportSilence(_reporter, s, _conn.AttemptNumber, _lib.State.Subscriptions.ToList()); } catch (Exception) { }
-            if (s is not { Leaving: true }) _post(() => TellSilence(s?.Server.Name));
+            if (s is not { Leaving: true }) _post(() => TellSilence(s is null ? null : ServerNaming.WithoutFlag(s.Server.Name)));
         };
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } if (!a.Succeeded && !a.Cancelled) NoteAttemptFailed(); };
         if (persist) { AppErrors.SetSink(e => { _reporter.OnAppError(e); NoteErrorException(e); }); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = Task.Run(async () => { TellNativeCrashes(); await _reporter.Flush(); }); }
@@ -966,6 +967,12 @@ public sealed partial class MainVM : Obs
     void SetSilent(bool on) { if (_silent == on) return; _silent = on; Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(TrayTitle), nameof(PingNowText), nameof(ServerPingText), nameof(HasServerPing)); }
     /// Screenshot runs only: the connected window with a silent server.
     /// The server of the running session went silent (its name) or answers again (null): told once each way.
+    /// The report keeps the name as the provider wrote it, the screen shows it without the flag letters.
+    static FailureReport? Shown(FailureReport? f)
+    {
+        if (f is null || f.Line.Length == 0) return f; var name = ServerNaming.WithoutFlag(f.Line); return name == f.Line ? f : f with { Line = name, Notice = f.Notice is { } n ? n with { Text = n.Text.Replace(f.Line, name) } : null };
+    }
+
     void TellSilence(string? server)
     {
         bool was = _silent; SetSilent(server is not null); if (was == _silent) return;
