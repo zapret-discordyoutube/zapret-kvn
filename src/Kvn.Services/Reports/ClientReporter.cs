@@ -553,9 +553,9 @@ public sealed class ClientReporter
     /// Directly, then through the tunnel; up to `TriesPerPath` ingest names on each path. When no name answered, the feed of names is asked once and the send repeated.
     async Task<SendAction> SendAsync<T>(IReadOnlyList<T> batch, Func<IReadOnlyList<T>, Task<SendAction?>> once)
     {
-        if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync();
         var action = await once(batch);
         if (action is null && _ingest.FeedDue(_now(), nothingAnswered: true) && await RefreshFeedAsync()) action = await once(batch);
+        if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync();   // the names of the day are learnt after the send, never before it
         if (action is null) { _log($"[client-report] batch {batch.Count} not sent: no ingest name answered"); return SendAction.TryOtherPath; }
         return action.Value;
     }
@@ -637,7 +637,9 @@ public sealed class ClientReporter
     List<string> HostOrder(string via)
     {
         var now = _now(); HashSet<string> failed; lock (_lock) { foreach (var h in _failedHosts.Where(kv => now - kv.Value >= IngestHosts.FailedForMs).Select(kv => kv.Key).ToList()) _failedHosts.Remove(h); failed = _failedHosts.Keys.Where(k => k.StartsWith(via + "|", StringComparison.Ordinal)).Select(k => k[(via.Length + 1)..]).ToHashSet(); }   // a name closed on the straight way answers through the tunnel
-        return IngestHosts.Order(_ingest.Hosts(), failed, list => { for (int i = list.Count - 1; i > 0; i--) { int j = _random.Next(i + 1); (list[i], list[j]) = (list[j], list[i]); } });
+        var names = IngestHosts.Order(_ingest.Hosts(), failed, list => { for (int i = list.Count - 1; i > 0; i--) { int j = _random.Next(i + 1); (list[i], list[j]) = (list[j], list[i]); } });
+        // Inside the VPN nobody cuts by name: the fixed one answers there best (measured on Android 2026-12-25: 1 s, the pool names 3 s on the same line).
+        return via == ReportContract.SentTunnel && !failed.Contains(IngestHosts.Fixed) ? names.OrderBy(h => h == IngestHosts.Fixed ? 0 : 1).ToList() : names;
     }
 
     void NoteFailed(string via, string host) { lock (_lock) _failedHosts[via + "|" + host] = _now(); }
@@ -654,13 +656,15 @@ public sealed class ClientReporter
     /// `GET /v1/network` only directly: through the tunnel the ingest would see the VPN server's network.
     async Task RefreshTokenAsync()
     {
-        if (_ingest.FeedDue(_now(), nothingAnswered: false)) await RefreshFeedAsync(); JsonNode? data = null;
-        foreach (var host in HostOrder(ReportContract.SentDirect).Take(IngestHosts.TriesPerPath))
-        {
-            var text = await _transport.GetAsync($"https://{host}/v1/network?install_id={InstallId()}", null, 4096, CancellationToken.None); if (text is null) { NoteFailed(ReportContract.SentDirect, host); continue; }
-            try { data = JsonNode.Parse(Encoding.UTF8.GetString(text)); } catch (Exception e) when (e is JsonException or DecoderFallbackException) { data = null; }
-            break;
-        }
+        // A report never waits for a silent straight road (15 s a name until 1.0.22): the race finds the way first, and when the straight one is closed the token is asked beside the report, for the next one.
+        if (_ways.Proven(Tunnel().Up, _now()) is null) await RaceAsync(); if (_ways.StraightClosed(_now())) _ = Spawn(FetchTokenAsync); else await FetchTokenAsync();
+    }
+
+    async Task FetchTokenAsync()
+    {
+        var hosts = HostOrder(ReportContract.SentDirect).Take(IngestHosts.TriesPerPath).ToList(); JsonNode? data = null;
+        var text = await IntakeWays.FirstAsync<byte[]>(hosts.Select((_, i) => i * IntakeWays.NextName).ToList(), IntakeWays.Token, (n, stop) => _transport.GetAsync($"https://{hosts[n]}/v1/network?install_id={InstallId()}", null, 4096, stop), n => NoteFailed(ReportContract.SentDirect, hosts[n]));
+        try { if (text is not null) data = JsonNode.Parse(Encoding.UTF8.GetString(text)); } catch (Exception e) when (e is JsonException or DecoderFallbackException) { }
         if (data is JsonObject o && o["network_token"] is JsonValue v && v.TryGetValue<string>(out var token) && ReportContract.IsNetworkToken(token)) { _tokens.Store(new ReportContract.NetworkToken(token, _now())); _log("[client-report] network token received"); } else Interlocked.Exchange(ref _tokenFailedAt, _now());
     }
 

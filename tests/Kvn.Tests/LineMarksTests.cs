@@ -71,7 +71,7 @@ public class LineMarksTests
     public void The_way_that_answered_begins_for_half_an_hour_and_needs_no_race_for_a_minute()
     {
         var ways = new IntakeWays(); string[] straight = { "direct", "tunnel" }; var starts = ways.Starts(true, Now, _ => Names); Assert.Equal(new IntakeStart(TimeSpan.Zero, new("direct", "a.one")), starts[0]); Assert.Equal(8, starts.Count); Assert.Equal(IntakeWays.OtherRoad, starts.First(s => s.Way.Via == "tunnel").At);
-        Assert.Equal(new[] { "direct" }, Roads(ways, false, Now)); Assert.Null(ways.Proven(true, Now)); var good = new IntakeWay("tunnel", "c.one"); ways.Answered(good, Now); Assert.Equal(good, ways.Proven(true, Now + 59_000)); Assert.Null(ways.Proven(true, Now + Minute)); Assert.Null(ways.Proven(false, Now + 1));
+        Assert.Equal(new[] { "direct" }, Roads(ways, false, Now)); Assert.Null(ways.Proven(true, Now)); var good = new IntakeWay("tunnel", "c.one"); ways.Answered(good, Now); Assert.Equal(good, ways.Proven(true, Now + 59_000)); Assert.Null(ways.Proven(true, Now + Minute)); Assert.Null(ways.Proven(false, Now + 1)); Assert.True(ways.StraightClosed(Now + Minute)); Assert.False(ways.StraightClosed(Now + 31 * Minute));
         Assert.Equal(new IntakeStart(TimeSpan.Zero, good), ways.Starts(true, Now + 29 * Minute, _ => Names)[0]); ways.Answered(good, Now + 20 * Minute); Assert.Equal(straight, Roads(ways, true, Now + 30 * Minute));
         ways.Answered(good, Now + 40 * Minute); ways.Forget(); Assert.Equal(straight, Roads(ways, true, Now + 41 * Minute)); ways.Answered(good, Now); ways.Failed(good); Assert.Null(ways.Proven(true, Now + 1));
     }

@@ -9,7 +9,7 @@ public sealed record IntakeWay(string Via, string Host); public sealed record In
 public sealed class IntakeWays(string? file = null)
 {
     public const long ProvenMs = 60_000, RememberMs = 30 * 60_000;
-    public static readonly TimeSpan OtherRoad = TimeSpan.FromSeconds(1), NextName = TimeSpan.FromSeconds(0.7), OneRequest = TimeSpan.FromSeconds(8), Race = TimeSpan.FromSeconds(9);
+    public static readonly TimeSpan OtherRoad = TimeSpan.FromSeconds(1), NextName = TimeSpan.FromSeconds(0.7), OneRequest = TimeSpan.FromSeconds(8), Race = TimeSpan.FromSeconds(9), Token = TimeSpan.FromSeconds(3);
     readonly object _gate = new(); IntakeWay? _last; long _roadAt, _provenAt; bool _loaded = file is null;
 
     void Load()
@@ -31,6 +31,8 @@ public sealed class IntakeWays(string? file = null)
 
     /// The half hour is counted from the moment this road was found, not from the last request: the straight one gets its turn again in time.
     public void Answered(IntakeWay way, long now) { lock (_gate) { Load(); var before = (_last, _roadAt); if (way.Via != _last?.Via || now - _roadAt is < 0 or >= RememberMs) _roadAt = now; _last = way; _provenAt = now; if (before != (_last, _roadAt)) Save(); } }
+    /// The straight road was found closed less than half an hour ago.
+    public bool StraightClosed(long now) { lock (_gate) { Load(); return _last?.Via == ReportContract.SentTunnel && now - _roadAt is >= 0 and < RememberMs; } }
     /// A way that was proven did not take the send: the next one races again.
     public void Failed(IntakeWay way) { lock (_gate) if (_last == way) _last = null; }
     /// Another network: what was found out about the ways is of no use.
