@@ -45,6 +45,8 @@ public class MaskingTests
             {
                 var outbound = (JsonObject)nodes[n]["outbound"]!; var input = (JsonObject)outbound.DeepClone(); var want = (JsonObject)results[n]!; cells++;
                 var (masked, notes) = Apply.ApplyServer(outbound, settings, $"n{n}");
+                // Since 2026-12-25 a config with junk of its own is left alone (MaskingOwnTests); the Python program put the common set over it.
+                if (notes.Contains(Apply.OwnMasking)) { if (!ReferenceEquals(masked, outbound) || S(nodes[n]["outbound"]!["type"]) is not ("wireguard" or "awg")) failures.Add($"n{n}: its own masking was not kept"); continue; }
                 string where = $"[{S(docs[d]["label"])}] x [{S(nodes[n]["label"])}]";
                 if (!Same(input, outbound)) failures.Add($"{where}: the input was modified");
                 if (!notes.SequenceEqual(((JsonArray)want["notes"]!).Select(x => x!.GetValue<string>()))) failures.Add($"{where}: notes {string.Join(" | ", notes)} != {want["notes"]!.ToJsonString()}");

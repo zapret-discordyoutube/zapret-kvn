@@ -70,6 +70,7 @@ public static class Apply
         }
         else if (shape.Core == MaskCore.Amnezia && masking.WireGuard is not null)
         {
+            if (KeepsOwn(outbound["amnezia"] as JsonObject) && settings.OverrideFor(serverKey).Kind != OverrideKind.Custom) { notes.Add(OwnMasking); return (outbound, notes); }
             var copy = (JsonObject)outbound.DeepClone(); copy["amnezia"] = WireGuardRules.ApplyTo(outbound["amnezia"] as JsonObject, masking.WireGuard); return (copy, notes);
         }
         else if (shape.Core == MaskCore.Singbox && masking.Singbox is not null)
@@ -78,6 +79,11 @@ public static class Apply
         }
         return (outbound, notes);
     }
+
+    /// A WireGuard config that came with junk packets or signatures of its own keeps them: whoever made it matched them to its server and to the filters on the way, and the common set put over them broke configs that work in AmneziaWG
+    /// (a TV box with WARP configs, 2026-12-25). A set chosen for exactly this server still wins. The same rule as Android `MaskingApplier`.
+    static bool KeepsOwn(JsonObject? own) => own is not null && (new[] { "i1", "i2", "i3", "i4", "i5" }.Any(k => J.StrOr(own[k], "").Trim().Length > 0) || long.TryParse(J.StrOr(own["jc"], "0"), out var jc) && jc > 0);
+    public const string OwnMasking = "В конфиге есть своя маскировка, общая к нему не применяется.";
 
     /// One compact line per connect; nothing when masking is off and did nothing.
     public static string? LogLine(bool enabled, int changed, IEnumerable<string> notes)

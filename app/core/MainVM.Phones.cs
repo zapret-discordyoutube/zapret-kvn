@@ -26,6 +26,7 @@ public sealed partial class MainVM
         _conn.PhoneLogins = () => Share.On || Cfg.ShareVpn is null && Devices is { HasPeers: true } ? PhoneShare.CoreLogins(Cfg.SharedPhones, Cfg.PhoneSpare, _lib.State.PhoneShareDevices) : Array.Empty<(string, string)>();
         _conn.RequestedPhonesPort = Cfg.PhonesPort;
         EnsurePhoneSpare(); RefreshPhones();
+        Share.DoorAllowed = _persist; if (Cfg.TvDns) _ = Share.ApplyDoorAsync();
     }
 
     void EnsurePhoneSpare() { if (Cfg.PhoneSpare is null) Cfg.PhoneSpare = PhoneShare.NewLogin("", DateTimeOffset.UtcNow); }

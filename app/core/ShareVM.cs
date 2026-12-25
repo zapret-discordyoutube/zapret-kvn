@@ -37,7 +37,7 @@ public sealed class ShareVM : Obs
     {
         _cfg = cfg; _conn = conn; _toast = toast; _log = log; _copy = copy; _post = post; _reconnect = reconnect;
         conn.DeviceLogin = () => On && cfg.DeviceLogin is { } l ? (l.User, l.Password) : null; conn.RequestedDevicesPort = cfg.DevicesPort;
-        cfg.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Settings.ShareVpn) or nameof(Settings.LanProxy) or nameof(Settings.Tun) or nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy)) Refresh(); };
+        cfg.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Settings.ShareVpn) or nameof(Settings.LanProxy) or nameof(Settings.Tun) or nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy)) Refresh(); if (e.PropertyName == nameof(Settings.TvDns)) _ = ApplyDoorAsync(); };
     }
 
     IHotspot? _spot;
@@ -106,6 +106,37 @@ public sealed class ShareVM : Obs
             _log("INFO", value ? "Раздача VPN устройствам сети включена" : "Раздача VPN устройствам сети выключена"); Refresh();
         }
     }
+    // ---- the way in for a TV that has only a DNS field ----
+    TvDoor? _door; string _doorError = ""; readonly SemaphoreSlim _dooring = new(1, 1); bool _doorWatches;
+    /// Picture and test runs never open ports: the running program says so once at its start.
+    public bool DoorAllowed { get; set; }
+    public string DoorButton => _cfg.TvDns ? "Выключить вход для телевизора" : "Включить вход для телевизора"; public Cmd DoorCmd => new(() => _cfg.TvDns = !_cfg.TvDns);
+
+    /// Opens, moves (the address of the PC changed) or closes the door, as the setting says. Off the window thread: the firewall is slow.
+    public async Task ApplyDoorAsync(TimeSpan delay = default)
+    {
+        if (!DoorAllowed) { _post(Refresh); return; }
+        if (!_doorWatches) { _doorWatches = true; System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) => { if (_cfg.TvDns) _ = ApplyDoorAsync(TimeSpan.FromSeconds(2)); }; }
+        if (delay > TimeSpan.Zero) await Task.Delay(delay).ConfigureAwait(false);
+        await _dooring.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            bool on = _cfg.TvDns; var addresses = await Task.Run(() => LanFirewall.LanAddresses(_conn.TunInterface)).ConfigureAwait(false); var address = addresses.FirstOrDefault() ?? "";
+            if (on && _door?.Address?.ToString() == address) return; if (_door is { } old) { _door = null; await old.DisposeAsync().ConfigureAwait(false); }
+            var error = "";
+            if (on && address.Length > 0) { var door = new TvDoor(() => _conn.State == LinkState.On ? _conn.HttpPort : 0); error = door.Open(System.Net.IPAddress.Parse(address)); if (error.Length == 0) _door = door; else await door.DisposeAsync().ConfigureAwait(false); }
+            var wall = await Task.Run(() => TvFirewall(on && error.Length == 0)).ConfigureAwait(false);
+            _post(() => { _addresses = addresses; _doorError = error; if (error.Length > 0) { _log("ERROR", "Вход для телевизора: " + error); _toast(error); } else _log("INFO", !on ? "Вход для телевизора закрыт" : address.Length == 0 ? "Вход для телевизора ждёт домашнюю сеть" : "Вход для телевизора открыт"); if (wall.Length > 0) _log("ERROR", "Вход для телевизора, правило брандмауэра: " + wall); Refresh(); });
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("ERROR", "Вход для телевизора: " + e.Message)); }
+        finally { _dooring.Release(); }
+    }
+    /// The three ports of the door, for this program and the home network only.
+    static string TvFirewall(bool on) => !OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe ? "" : string.Join("; ", new[]
+    {
+        LanFirewall.Apply(on, new[] { exe }, udp: true, ruleName: "Zapret KVN TV DNS", tcpPort: TvDoor.DnsPort, udpPort: TvDoor.DnsPort), LanFirewall.Apply(on, new[] { exe }, ruleName: "Zapret KVN TV HTTP", tcpPort: TvDoor.HttpPort), LanFirewall.Apply(on, new[] { exe }, ruleName: "Zapret KVN TV HTTPS", tcpPort: TvDoor.HttpsPort),
+    }.Where(e => e.Length > 0));
+
     void EnsureLogin() { if (_cfg.DeviceLogin is null) _cfg.DeviceLogin = Kvn.Services.Sharing.LanDevices.NewLogin(DateTimeOffset.UtcNow); }
 
     /// The ports without a password (a TV or a console cannot type one): only the home network reaches them (the firewall rule names the local subnet).
@@ -115,18 +146,18 @@ public sealed class ShareVM : Obs
     /// Without a Wi-Fi adapter the way «by the Wi-Fi of this PC» is the way by address.
     public string Kind { get => _cfg.ShareKind == ShareKinds.Wifi && !_hotspot.Possible ? ShareKinds.Tv : _cfg.ShareKind; set { if (_cfg.ShareKind == value || !ShareKinds.All.Contains(value)) return; _cfg.ShareKind = value; Refresh(); } }
     public Cmd PickCmd => new(p => { var asked = p as string ?? ShareKinds.Phone; if (asked != "other") Kind = asked; else if (IsApp) Kind = ShareKinds.Wifi; });   // «other» = the tile of a device without the program: the access point first
-    public bool IsApp => Kind == ShareKinds.Phone; public bool IsOther => !IsApp; public bool IsWifi => Kind == ShareKinds.Wifi; public bool ByAddress => IsOther && !IsWifi; public bool WifiInstead => ByAddress && _hotspot.Possible;
-    public string AddressNote => _hotspot.Possible ? "По адресу: через VPN пойдут только программы, которые умеют работать через прокси" : _hotspot.Why + ", поэтому устройство подключается по адресу. Через VPN пойдут только программы, которые умеют работать через прокси";
+    public bool IsApp => Kind == ShareKinds.Phone; public bool IsOther => !IsApp; public bool IsWifi => Kind == ShareKinds.Wifi; public bool ByAddress => IsOther && !IsWifi; public bool IsDns => Kind == ShareKinds.Dns; public bool WifiInstead => ByAddress && _hotspot.Possible;
+    public string AddressNote => IsDns ? "Через VPN пойдут сайты и видео. Прокси и программы на телевизоре не нужны" : _hotspot.Possible ? "По адресу: через VPN пойдут только программы, которые умеют работать через прокси" : _hotspot.Why + ", поэтому устройство подключается по адресу. Через VPN пойдут только программы, которые умеют работать через прокси";
     public bool IsIPhone => Kind == ShareKinds.IPhone; public bool IsComputer => Kind == ShareKinds.Computer; public bool IsTv => Kind == ShareKinds.Tv;
     /// The access point needs the TUN mode: one press switches it on, and a running connection starts again in it.
     public bool NeedsTun => ShareGuide.NeedsTun(Kind, Facts); public Cmd TunCmd => new(() => { _cfg.Tun = true; if (_conn.State == LinkState.On) { _toast("Включаю режим TUN: VPN прервётся на пару секунд"); _reconnect(); } });
 
-    ShareFacts Facts => new(_conn.State == LinkState.On, _cfg.Tun, _hotspot.Possible, _hotspot.On, _cfg.LanProxy, _cfg.ProxyAuthEnabled && _cfg.ProxyAuthPassword.Length > 0 && (_cfg.Tun || !_cfg.SystemProxy));
+    ShareFacts Facts => new(_conn.State == LinkState.On, _cfg.Tun, _hotspot.Possible, _hotspot.On, _cfg.LanProxy, _cfg.ProxyAuthEnabled && _cfg.ProxyAuthPassword.Length > 0 && (_cfg.Tun || !_cfg.SystemProxy), _cfg.TvDns && _doorError.Length == 0);
     public IReadOnlyList<ShareStep> Steps { get; private set; } = Array.Empty<ShareStep>();
     public IReadOnlyList<ShareField> Fields { get; private set; } = Array.Empty<ShareField>();
     public bool HasFields => Fields.Count > 0;
     /// What the right card says while there is nothing to type (see ShareGuide.Missing), and the button that opens the ports for a TV.
-    public string Missing { get; private set; } = ""; public bool HasMissing => Missing.Length > 0; public bool ShowOpenButton => IsTv && !Open; public bool ShowEnableButton => ByAddress && !IsTv && !On; public Cmd EnableCmd => new(() => On = true);
+    public string Missing { get; private set; } = ""; public bool HasMissing => Missing.Length > 0; public bool ShowOpenButton => IsTv && !Open; public bool ShowEnableButton => ByAddress && !IsTv && !IsDns && !On; public Cmd EnableCmd => new(() => On = true);
     public Cmd OpenCmd => new(() => Open = true);
     public string Obstacle { get; private set; } = ""; public bool HasObstacle => Obstacle.Length > 0;
     /// A second address of this PC, for the case the first is not the home network's; empty when there is one.
@@ -162,7 +193,7 @@ public sealed class ShareVM : Obs
     public async Task<string> SetHotspotAsync(bool on) { if (_busy) return "Windows ещё занята прошлым переключением, попробуйте через несколько секунд"; if (_hotspot.On != on) await SwitchHotspotAsync(); return _hotspot.On == on ? "" : _hotspotError; }
     public async Task ReadHotspotAsync() { if (Hotspot is null || _busy) return; try { var now = await Hotspot.ReadAsync(); _post(() => { _hotspot = now; if (now.Clients.Count > 0) _refused = false; Refresh(); HotspotChanged?.Invoke(); }); } catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("WARN", "Точка доступа Wi-Fi: " + e.Message)); } }
     string _hotspotError = "";
-    void RaiseHotspot() => Raise(nameof(HotspotButton), nameof(HotspotIdle), nameof(HotspotNote), nameof(IsApp), nameof(IsOther), nameof(IsWifi), nameof(ByAddress), nameof(WifiInstead), nameof(AddressNote), nameof(NeedsTun), nameof(Missing), nameof(HasMissing), nameof(ShowOpenButton), nameof(ShowEnableButton));
+    void RaiseHotspot() => Raise(nameof(HotspotButton), nameof(HotspotIdle), nameof(HotspotNote), nameof(IsApp), nameof(IsOther), nameof(IsWifi), nameof(ByAddress), nameof(WifiInstead), nameof(AddressNote), nameof(NeedsTun), nameof(Missing), nameof(HasMissing), nameof(ShowOpenButton), nameof(ShowEnableButton), nameof(IsDns), nameof(DoorButton));
 
     // ---- who is connected ----
     public IReadOnlyList<ShareDeviceRow> Devices { get; private set; } = Array.Empty<ShareDeviceRow>();
@@ -196,11 +227,11 @@ public sealed class ShareVM : Obs
     public void Refresh()
     {
         if (On) EnsureLogin(); var facts = Facts; int n = 0; Steps = ShareGuide.Steps(Kind, facts).Select(t => new ShareStep(++n, t)).ToList();
-        var address = _addresses.FirstOrDefault() ?? ""; Obstacle = !On && ByAddress ? "" : ShareGuide.Obstacle(Kind, facts, address.Length > 0);
-        OtherAddresses = ByAddress && On && _addresses.Count > 1 ? "Если не подключается, попробуйте другой адрес этого компьютера: " + string.Join(", ", _addresses.Skip(1)) : "";
-        NeedsReconnect = On && _conn.State == LinkState.On && ByAddress && (IsTv ? _conn.ActiveShareLan != _cfg.LanProxy : _conn.DevicesPort == 0 || (_cfg.DeviceLogin is { } l && _conn.ActiveDevicePassword != l.Password));
+        var address = _addresses.FirstOrDefault() ?? ""; Obstacle = IsDns && _doorError.Length > 0 ? _doorError + ". Закройте её и включите вход ещё раз" : (IsDns ? !_cfg.TvDns : !On && ByAddress) ? "" : ShareGuide.Obstacle(Kind, facts, address.Length > 0);
+        OtherAddresses = ByAddress && !IsDns && On && _addresses.Count > 1 ? "Если не подключается, попробуйте другой адрес этого компьютера: " + string.Join(", ", _addresses.Skip(1)) : "";
+        NeedsReconnect = On && _conn.State == LinkState.On && ByAddress && !IsDns && (IsTv ? _conn.ActiveShareLan != _cfg.LanProxy : _conn.DevicesPort == 0 || (_cfg.DeviceLogin is { } l && _conn.ActiveDevicePassword != l.Password));
         Missing = ShareGuide.Missing(Kind, facts, On, address.Length > 0);
-        Fields = !On && !IsWifi ? Array.Empty<ShareField>() : FieldsFor(address);
+        Fields = !On && !IsWifi && !IsDns ? Array.Empty<ShareField>() : FieldsFor(address);
         Raise(nameof(On), nameof(Open), nameof(Kind), nameof(IsIPhone), nameof(IsComputer), nameof(IsTv), nameof(Steps), nameof(Fields), nameof(HasFields), nameof(Obstacle), nameof(HasObstacle), nameof(OtherAddresses), nameof(HasOtherAddresses), nameof(NeedsReconnect));
         RaiseHotspot(); RefreshDevices();
     }
@@ -210,6 +241,7 @@ public sealed class ShareVM : Obs
         if (IsApp) return Array.Empty<ShareField>();
         if (IsWifi) return _hotspot.On ? new[] { F("Сеть Wi-Fi", _hotspot.Name), F("Пароль сети", _hotspot.Password) } : Array.Empty<ShareField>();
         if (address.Length == 0) return Array.Empty<ShareField>();
+        if (IsDns) return Facts.Door ? new[] { F("DNS-сервер", _door?.Address?.ToString() ?? address) } : Array.Empty<ShareField>();
         if (IsTv) return _cfg.LanProxy ? new[] { F("Адрес", address), F("Порт", (_conn.State == LinkState.On && _conn.UserHttpPort > 0 ? _conn.UserHttpPort : _cfg.ProxyHttpPort).ToString()) } : Array.Empty<ShareField>();
         if (_cfg.DeviceLogin is not { } login) return Array.Empty<ShareField>();
         int port = _conn.DevicesPort > 0 ? _conn.DevicesPort : _cfg.DevicesPort;
@@ -218,7 +250,7 @@ public sealed class ShareVM : Obs
 
     void RefreshDevices()
     {
-        var now = DateTimeOffset.UtcNow; var own = _addresses.ToHashSet(); var paired = Paired(); var seen = _conn.LanDevices.Snapshot().Where(d => !own.Contains(d.Address)).ToList();
+        var now = DateTimeOffset.UtcNow; var own = _addresses.ToHashSet(); var paired = Paired(); var seen = _conn.LanDevices.Snapshot().Concat((_door?.Guests ?? Array.Empty<TvGuest>()).Where(g => now - g.LastSeen < Kvn.Services.Sharing.LanDevices.Window).Select(g => new LanDevice(g.Address, LanDeviceWay.Dns, g.LastSeen, g.Connections))).Where(d => !own.Contains(d.Address)).DistinctBy(d => d.Address).ToList();
         _live = seen.Where(d => d.Connections > 0 || now - d.LastSeen < Kvn.Services.Sharing.LanDevices.Fresh).Select(d => d.Address).ToHashSet();
         var rows = seen.Where(d => !paired.Contains(d.Address)).Select(d => { bool live = d.Connections > 0 || now - d.LastSeen < Kvn.Services.Sharing.LanDevices.Fresh; return new ShareDeviceRow(d.Address, ShareGuide.WayText(d.Way), live ? "подключено" : ShareGuide.Ago(now - d.LastSeen), live); }).ToList();
         var key = string.Join("|", rows) + "/" + string.Join("|", paired.Where(_live.Contains).Order()); if (key == _deviceKey && Devices.Count == rows.Count) return; _deviceKey = key; Devices = rows; Raise(nameof(Devices), nameof(HasDevices)); DevicesChanged?.Invoke();

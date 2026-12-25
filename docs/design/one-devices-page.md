@@ -47,3 +47,15 @@ Nothing of the cores changes: the ports, the logins, the firewall rules, the TUN
 ## Decisions
 
 - 2026-12-24 20:28 MSK, the owner about this plan: «Да, объединяй по этому плану». The internet through the PC is switched on by a button on the phone, never by the pairing itself (named to the owner in the plan).
+
+## A TV with nothing but a DNS field (2026-12-25)
+
+Owner, about a Hisense with VIDAA (no proxy in its settings, no APK): «там много чего нет, а надо, чтобы работало». The best way stays the access point (everything goes through the VPN); it needs a Wi-Fi adapter in the PC. Without one: `Kvn.Services.Sharing.TvDoor`, switch `Settings.TvDns`, kind `dns` on the page.
+
+- The person types the address of this PC as the DNS server of the TV. The door listens on that one address: 53 UDP and TCP, 80, 443. Every site gets the address of the PC as its A record (TTL 60), AAAA and HTTPS records are «none», names of clocks (`ntp`, `time.`) keep their real address because the clock goes over UDP and a TV with a wrong clock opens nothing.
+- A connection is read until the name of the site is known (SNI of the TLS hello, `Host` of a plain request) and is handed to the running core as `CONNECT name:port` on its internal HTTP port. Nothing is decrypted. The routes, the DNS and the server stay the core's work: the door knows no rules.
+- VPN off: the door goes to the site directly, so the TV keeps its internet. PC off: the TV has none; the page says so.
+- Only addresses of the home network are admitted (in the code and in three firewall rules for this program, LocalSubnet). Names of the home network and bare addresses are refused.
+- Not carried: UDP (calls, games, QUIC: the TV falls back to TCP) and other ports. A program with its own DNS server inside goes past the door.
+- The core could not do it alone: `sniff` reads the name but nothing puts it in place of the destination of a `direct` inbound since `sniff_override_destination` was removed. A phone cannot do it: ports under 1024 need root on Android.
+- Proof: `TvDoorTests.Live_…` with `KVN_TV_DOOR_CORE` (Linux, real ports, real core, real AmneziaWG server): YouTube, a plain page, another exit address, 48 Mbit/s, 40 connections at once, VPN off. NOT proven: a real TV.

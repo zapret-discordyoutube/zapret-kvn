@@ -3,8 +3,8 @@ using System.Text.Json;
 using Kvn.Runtime;
 namespace Kvn.Services.Sharing;
 
-/// How a device came in: with the QR code of a phone, with the login of the other devices, through the ports without a password, or through the Wi-Fi hotspot of this PC.
-public enum LanDeviceWay { Phone, Login, Open, Hotspot }
+/// How a device came in: with the QR code of a phone, with the login of the other devices, through the ports without a password, through the Wi-Fi hotspot of this PC, or by its DNS field (`TvDoor`).
+public enum LanDeviceWay { Phone, Login, Open, Hotspot, Dns }
 /// One device of the network that uses this PC's VPN: its address, how it came in, when it was last seen and how many connections it has now.
 public sealed record LanDevice(string Address, LanDeviceWay Way, DateTimeOffset LastSeen, int Connections);
 

@@ -1,10 +1,10 @@
 namespace Kvn.Services.Sharing;
 
 /// What is being connected on the page «Устройства»: a device with Zapret KVN («phone», the word of older settings), a device without it over the Wi-Fi of this PC («wifi»), or one that is given an address by hand (iPhone, computer, TV).
-public static class ShareKinds { public const string Phone = "phone", Wifi = "wifi", IPhone = "iphone", Computer = "computer", Tv = "tv"; public static readonly string[] All = { Phone, Wifi, IPhone, Computer, Tv }; }
+public static class ShareKinds { public const string Phone = "phone", Wifi = "wifi", IPhone = "iphone", Computer = "computer", Tv = "tv", Dns = "dns"; public static readonly string[] All = { Phone, Wifi, IPhone, Computer, Tv, Dns }; }
 
 /// What the page knows when it writes the steps: is the PC connected, is its Wi-Fi hotspot possible and on, does the TUN mode carry the hotspot's traffic, are the ports without a password open, and does the setting «Пароль для локального прокси» ask for one there after all.
-public sealed record ShareFacts(bool Connected, bool Tun, bool HotspotPossible, bool HotspotOn, bool OpenPorts, bool PortPassword = false);
+public sealed record ShareFacts(bool Connected, bool Tun, bool HotspotPossible, bool HotspotOn, bool OpenPorts, bool PortPassword = false, bool Door = false);
 
 /// The steps for a person who has never typed a proxy address (owner 2026-12-21: «инструкция в приложении, понятная новичку»): one action a step, in the words that stand on the screen of that device. Pure text rules.
 public static class ShareGuide
@@ -38,7 +38,15 @@ public static class ShareGuide
             "Подключите телевизор, приставку или консоль к той же сети, что и этот компьютер.",
             f.OpenPorts ? "Доступ без пароля включён: такие устройства не умеют вводить пароль прокси." : "Нажмите «Включить доступ без пароля»: такие устройства не умеют вводить пароль прокси.",
             "На устройстве откройте настройки сети, найдите пункт «Прокси» и выберите «Вручную».",
-            "Впишите адрес и порт с этого экрана и сохраните. Если пункта «Прокси» нет, устройству нужна точка доступа: её может раздать компьютер с Wi-Fi.",
+            "Впишите адрес и порт с этого экрана и сохраните. Если пункта «Прокси» нет, выберите на этой странице «Телевизор, где есть только DNS».",
+        },
+        ShareKinds.Dns => new[]
+        {
+            "Подключите телевизор к той же сети, что и этот компьютер. Пока вы смотрите, компьютер должен быть включён.",
+            f.Door ? "Вход для телевизора включён." : "Нажмите «Включить вход для телевизора».",
+            "На телевизоре откройте настройки сети и найдите «DNS». Часто он спрятан в пункте «Дополнительно» или «Настройка IP». Выберите «Вручную».",
+            "Впишите адрес с этого экрана. Если полей DNS два, впишите его в оба, и сохраните.",
+            "Выключите телевизор из розетки на несколько секунд и включите снова. Сайты и видео пойдут через VPN этого компьютера, а звонки и сетевые игры так не работают.",
         },
         _ => new[]
         {
@@ -54,6 +62,7 @@ public static class ShareGuide
     public static string Obstacle(string kind, ShareFacts f, bool hasAddress) =>
         !hasAddress && kind != ShareKinds.Wifi ? "Этот компьютер не подключён к домашней сети: другим устройствам не к чему подключаться."
         : kind == ShareKinds.Phone ? ""   // pairing and control work without the VPN
+        : kind == ShareKinds.Dns && !f.Connected ? "VPN на этом компьютере выключен. Телевизор выходит в интернет мимо него."
         : !f.Connected ? "VPN на этом компьютере выключен. Подключите его: без него устройства останутся без интернета через этот компьютер."
         : NeedsTun(kind, f) ? "Точка доступа раздаёт VPN только в режиме TUN, а сейчас включён режим прокси."
         : kind == ShareKinds.Tv && f.OpenPorts && f.PortPassword ? "На порты прокси поставлен пароль, а телевизор его не введёт. Выключите в настройках «Пароль для локального прокси» и подключитесь заново."
@@ -66,11 +75,12 @@ public static class ShareGuide
     public static string Missing(string kind, ShareFacts f, bool on, bool hasAddress) =>
         kind is ShareKinds.Phone or ShareKinds.Wifi ? ""
         : kind == ShareKinds.Tv && !f.OpenPorts ? "Телевизоры, приставки и консоли не умеют вводить пароль прокси. Им нужен доступ без пароля: он работает только в вашей домашней сети. Не включайте его в чужой сети: в гостинице, кафе, общежитии."
+        : kind == ShareKinds.Dns ? f.Door ? !hasAddress ? "Адрес появится, когда этот компьютер подключится к домашней сети" : "" : "Для телевизоров, где нет ни прокси, ни своих программ, например Hisense с VIDAA. Компьютер ответит на вопросы телевизора о сайтах и откроет их через VPN."
         : !on ? "Компьютер откроет вход для устройств вашей домашней сети и покажет адрес и пароль."
         : !hasAddress ? "Адрес появится, когда этот компьютер подключится к домашней сети" : "";
 
     /// «только что», «5 мин назад», «3 ч назад».
     public static string Ago(TimeSpan passed) => passed < TimeSpan.FromMinutes(1) ? "только что" : passed < TimeSpan.FromHours(1) ? $"{(int)passed.TotalMinutes} мин назад" : $"{(int)passed.TotalHours} ч назад";
 
-    public static string WayText(LanDeviceWay way) => way switch { LanDeviceWay.Phone => "телефон с Zapret KVN", LanDeviceWay.Login => "по логину и паролю", LanDeviceWay.Hotspot => "через точку доступа", _ => "без пароля" };
+    public static string WayText(LanDeviceWay way) => way switch { LanDeviceWay.Phone => "телефон с Zapret KVN", LanDeviceWay.Login => "по логину и паролю", LanDeviceWay.Hotspot => "через точку доступа", LanDeviceWay.Dns => "по адресу DNS", _ => "без пароля" };
 }

@@ -767,8 +767,9 @@ public sealed partial class MainWindow : Window
         { bool lanBefore = _vm.Cfg.LanProxy; var shareBefore = _vm.Cfg.ShareVpn; var phonesBefore = _vm.Cfg.SharedPhones; var kindBefore = _vm.Cfg.ShareKind; bool moreBefore = _vm.Devices.MoreShown;
           _vm.ClearToastsForRender(); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-devices.png"));
           _vm.Cfg.ShareVpn = false; _vm.Share.Kind = "tv"; Open("devices"); await Task.Delay(1500); _vm.ClearToastsForRender(); await Task.Delay(400);
-          foreach (var kind in new[] { "tv", "iphone" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-{kind}-off.png")); }
+          foreach (var kind in new[] { "tv", "dns", "iphone" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-{kind}-off.png")); }
           _vm.Share.On = true; foreach (var kind in new[] { "iphone", "computer" }) { _vm.Share.Kind = kind; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-{kind}.png")); }
+          _vm.Cfg.TvDns = true; _vm.Share.Kind = "dns"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-dns.png")); _vm.Cfg.TvDns = false;
           _vm.Share.Open = true; _vm.Share.Kind = "tv"; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-devices-tv.png"));
           _vm.Cfg.SharedPhones = new List<Kvn.Services.Sharing.SharedPhone> { Kvn.Services.Sharing.PhoneShare.NewLogin("Телефон 1", DateTimeOffset.UtcNow) }; _vm.RefreshPhones(); if (!_vm.Devices.MoreShown) _vm.Devices.MoreCmd.Execute(null);
           await Task.Delay(500); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-devices-more.png")); if (_vm.Devices.MoreShown != moreBefore) _vm.Devices.MoreCmd.Execute(null);

@@ -356,6 +356,8 @@ public sealed class Settings : Obs
     /// The access point has the connection sharing of Windows now; still true at a start = the last run was killed, and the start puts the sharing back.
     bool _hotspotShared; public bool HotspotShared { get => _hotspotShared; set => Set(ref _hotspotShared, value); }
     // «Устройства» (owner 2026-12-22): paired devices may command this PC. The devices themselves and the key are in the protected file `devices.dat`.
+    /// The way in for a TV that has only a DNS field (`Kvn.Services.Sharing.TvDoor`): this PC answers its DNS questions and takes its sites.
+    bool _tvDns; public bool TvDns { get => _tvDns; set => Set(ref _tvDns, value); }
     bool _allowControl = true; public bool AllowControl { get => _allowControl; set => Set(ref _allowControl, value); }
     /// To the VPN server over IPv6 first when the network has it (the cores fall back to IPv4 by themselves).
     public bool ServerIpv6First { get => _v6; set { if (Set(ref _v6, value)) Raise(nameof(ServerFamilyMode), nameof(ServerFamilyIndex)); } }
