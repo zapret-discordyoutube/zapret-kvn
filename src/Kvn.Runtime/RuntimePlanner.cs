@@ -360,6 +360,7 @@ public static class RuntimePlanner
         if (unsupported.Count > 0) throw new ArgumentException("Amnezia client relay does not support endpoint fields: " + string.Join(", ", unsupported));
         var endpoint = new JsonObject(); foreach (var key in AmneziaEndpointFields) if (raw[key] is { } v) endpoint[key] = v.DeepClone();
         if (!endpoint.ContainsKey("mtu")) endpoint["mtu"] = 1280;
+        WireGuardAllowedIps.Widen(endpoint);
         int relayPort = env.FindFreePort(11819, null, Taken(sel, clash), true);
         int dnsPort = env.FindFreePort(11829, null, Taken(sel, clash, relayPort), true);
         var (user, password) = env.LoopbackCredentials("amnezia-relay", 32);

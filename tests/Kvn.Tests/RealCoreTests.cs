@@ -80,6 +80,8 @@ public class RealCoreTests
     [RealCoreFact] public Task Real_VLESS_server_brings_a_real_page_through_Xray_and_sing_box_in_proxy_mode() => PageThroughTunnel("vless", true);
     [RealCoreFact] public Task Real_Hysteria2_server_brings_a_real_page_through_Hysteria_and_sing_box_in_proxy_mode() => PageThroughTunnel("hysteria2", false);
     [RealCoreFact] public Task Real_AmneziaWG_server_brings_a_real_page_through_Amnezia_and_sing_box_in_proxy_mode() => PageThroughTunnel("awg", false);
+    /// A config whose AllowedIPs is a list of networks: the page is outside the list and still comes, the routes decide what goes into the VPN.
+    [RealCoreFact] public Task Real_AmneziaWG_server_with_a_list_of_networks_still_brings_a_page() => PageThroughTunnel("awg", PlanNode.From(Kvn.Import.LinkParser.ParseSingle(WireGuardAllowedIpsTests.WithList()), "real-awg-list"));
 
     /// The same REAL Hysteria2 key with ONE value changed (the password): the client's listener opens at once and the server is only asked on the first request, so only the functional readiness probe can tell. The connect must fail with the probe's own message instead of reporting «connected».
     [RealCoreFact]
