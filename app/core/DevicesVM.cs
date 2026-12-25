@@ -97,7 +97,7 @@ public sealed class DevicesVM : Obs
     /// The device tried the server that is still chosen, and it did not answer (until 1.0.23 the page said only «VPN выключен», owner's PC and phone, 2026-12-25). An older version does not say it.
     bool Failed => _state?.Flag("failed") == true;
     public string RemoteServer => Current?.Text("name") is { } name ? ServerNaming.WithoutFlag(name) : "Сервер не выбран";
-    public string RemoteSpeed => Vpn == "on" ? $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с" : Vpn == "off" && Failed ? "Выберите другой сервер или попробуйте ещё раз" : "";
+    public string RemoteSpeed => Vpn == "on" ? $"↓ {SpeedFormat.Number(_down, _cfg.SpeedUnitIndex)} · ↑ {SpeedFormat.WithUnit(_up, _cfg.SpeedUnitIndex)}" : Vpn == "off" && Failed ? "Выберите другой сервер или попробуйте ещё раз" : "";
     public string RemoteButton => Vpn switch { "on" => "Отключить", "connecting" => "Отменить", _ => "Подключить" }; public bool RemoteReady => RemoteAllowed && Vpn != "stopping";
     public Cmd RemoteToggleCmd => new(() => _ = Command(Vpn is "on" or "connecting" ? "vpn.off" : "vpn.on"));
     public Cmd RemotePingCmd => new(() => _ = Command("ping.start"));

@@ -63,6 +63,7 @@ public sealed partial class MainVM : Obs
         {
             SaveSettings(); if (e.PropertyName == nameof(Settings.ListMode)) _trail.Clear(); if (e.PropertyName == nameof(Settings.FreshAnswerSeconds)) FreshSecondsForToast = Cfg.FreshAnswerSeconds;
             if (e.PropertyName is nameof(Settings.GroupBy) or nameof(Settings.GroupSmart) or nameof(Settings.SortBy) or nameof(Settings.ListMode)) { if (e.PropertyName == nameof(Settings.GroupBy)) _trail.Clear(); Rebuild(); RaiseMarks(); } if (e.PropertyName == nameof(Settings.Tun)) Raise(nameof(ModeText), nameof(ModeHint));
+            if (e.PropertyName is nameof(Settings.SpeedDial) or nameof(Settings.SpeedUnitIndex)) { Raise(nameof(SpeedLook), nameof(DownTitle), nameof(UpTitle), nameof(AvgDownSub), nameof(AvgUpSub), nameof(DownText), nameof(UpText)); RaiseStats(); }
             if (e.PropertyName == nameof(Settings.AutoSwitch)) _sup?.AutoSwitchToggled(Cfg.AutoSwitch);
             if (e.PropertyName == nameof(Settings.LaunchOnStartup) && _persist) ApplyAutostart();
             if (e.PropertyName is nameof(Settings.ProxyAuthEnabled) or nameof(Settings.SystemProxy) or nameof(Settings.Tun)) Raise(nameof(ProxyAuthHint));
@@ -1020,7 +1021,10 @@ public sealed partial class MainVM : Obs
     public string ModeHint => Cfg.Tun ? "Весь трафик компьютера идёт через туннель" : Cfg.SystemProxy ? "Через туннель идут программы с прокси Windows" : "Windows программы не направляет: через туннель идут только программы, где прокси указан вручную";
     public string ServerLine => CurrentServer is null ? "сервер не выбран" : (CurrentProto.Length > 0 ? CurrentProto : CurrentName) + (CurrentCore.Length > 0 && !string.Equals(CurrentCore, CurrentProto, StringComparison.OrdinalIgnoreCase) ? " · " + CurrentCore : "");
     public string Uptime { get => _uptime; private set => Set(ref _uptime, value); }
-    public string DownText => $"{_down:0.0}"; public string UpText => $"{_up:0.0}";
+    public string DownText => Speed(_down); public string UpText => Speed(_up);
+    /// The live speed in the unit of the settings (`SpeedFormat`). `SpeedLook` changes when the unit or the dial does: the picture and the chart draw again.
+    string Speed(double mbit) => SpeedFormat.Number(mbit, Cfg.SpeedUnitIndex); string SpeedUnitText => SpeedFormat.Unit(Cfg.SpeedUnitIndex); public (bool Dial, int Unit) SpeedLook => (Cfg.SpeedDial, Cfg.SpeedUnitIndex);
+    public string DownTitle => $"Загрузка, {SpeedUnitText}"; public string UpTitle => $"Отдача, {SpeedUnitText}"; public string AvgDownSub => $"{SpeedUnitText} · за выбранное окно"; public string AvgUpSub => SpeedUnitText;
     public string TotalDownText => FormatBytes(_totDown); public string TotalUpText => FormatBytes(_totUp);
     public string PingNowText => _state == ConnState.On && _ping > 0 && !SilentShown ? $"{_ping} мс" : "—";
     /// The small line under the server's name on the connection picture: the measured delay while connected, otherwise nothing at all (a lone «—» there read as a stray underscore, owner 2026-12-06).
@@ -1334,7 +1338,7 @@ public sealed partial class MainVM : Obs
             try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings"); var enabled = k?.GetValue("ProxyEnable") is int i && i == 1; var server = k?.GetValue("ProxyServer") as string ?? ""; return enabled ? (true, "включён в Windows: " + server) : (false, "в Windows выключен: приложения не используют прокси"); }
             catch (Exception e) when (e is System.Security.SecurityException or IOException) { return (null, "не удалось прочитать настройку Windows"); }
         }),
-        ("Трафик идёт", () => on ? (true, $"↓ {_down:0.0} · ↑ {_up:0.0} Мбит/с") : (null, "VPN выключен: проверка не применима")),
+        ("Трафик идёт", () => on ? (true, $"↓ {Speed(_down)} · ↑ {Speed(_up)} {SpeedUnitText}") : (null, "VPN выключен: проверка не применима")),
     };
     public Cmd RunDiagCmd => Cmd.Async(async () =>
     {
@@ -1409,13 +1413,13 @@ public sealed partial class MainVM : Obs
     public bool ChartOpen { get => _chartOpen; private set => Set(ref _chartOpen, value); }
     public Cmd OpenChartCmd => new(() => ChartOpen = true); public Cmd CloseChartCmd => new(() => ChartOpen = false);
     void RaiseStats() => RaiseChanged(nameof(PeakDownLine), nameof(PeakUpLine), nameof(PeakDownSub), nameof(PeakUpSub), nameof(SessionDownText), nameof(SessionUpText), nameof(LaunchesLine), nameof(PeakDownText), nameof(PeakUpText), nameof(PeakDownWhen), nameof(PeakUpWhen), nameof(AvgDownText), nameof(AvgUpText), nameof(SessionText), nameof(SessionPeakText), nameof(LaunchesText), nameof(LaunchesSince), nameof(TotalText));
-    public string PeakDownSub => $"Мбит/с · {Stats.PeakDownWhen}"; public string PeakUpSub => $"Мбит/с · {Stats.PeakUpWhen}";
+    public string PeakDownSub => $"{SpeedUnitText} · {Stats.PeakDownWhen}"; public string PeakUpSub => $"{SpeedUnitText} · {Stats.PeakUpWhen}";
     public string SessionDownText => $"↓ {TrafficStats.Bytes(Stats.SessionDownMb)}"; public string SessionUpText => $"↑ {TrafficStats.Bytes(Stats.SessionUpMb)}";
-    public string PeakDownLine => $"Пик {Stats.PeakDown:0.0} · {Stats.PeakDownWhen}"; public string PeakUpLine => $"Пик {Stats.PeakUp:0.0} · {Stats.PeakUpWhen}";
+    public string PeakDownLine => $"Пик {Speed(Stats.PeakDown)} · {Stats.PeakDownWhen}"; public string PeakUpLine => $"Пик {Speed(Stats.PeakUp)} · {Stats.PeakUpWhen}";
     public string LaunchesLine => $"Запусков приложения: {Stats.Launches} · с {Stats.FirstLaunch:dd.MM.yyyy}";
-    public string PeakDownText => $"{Stats.PeakDown:0.0}"; public string PeakUpText => $"{Stats.PeakUp:0.0}"; public string PeakDownWhen => Stats.PeakDownWhen; public string PeakUpWhen => Stats.PeakUpWhen;
-    public string AvgDownText => $"{Stats.Average(RangeSeconds).down:0.0}"; public string AvgUpText => $"{Stats.Average(RangeSeconds).up:0.0}";
-    public string SessionText => $"↓ {TrafficStats.Bytes(Stats.SessionDownMb)}  ↑ {TrafficStats.Bytes(Stats.SessionUpMb)}"; public string SessionPeakText => $"Пик сеанса: ↓ {Stats.SessionPeakDown:0.0}  ↑ {Stats.SessionPeakUp:0.0}";
+    public string PeakDownText => Speed(Stats.PeakDown); public string PeakUpText => Speed(Stats.PeakUp); public string PeakDownWhen => Stats.PeakDownWhen; public string PeakUpWhen => Stats.PeakUpWhen;
+    public string AvgDownText => Speed(Stats.Average(RangeSeconds).down); public string AvgUpText => Speed(Stats.Average(RangeSeconds).up);
+    public string SessionText => $"↓ {TrafficStats.Bytes(Stats.SessionDownMb)}  ↑ {TrafficStats.Bytes(Stats.SessionUpMb)}"; public string SessionPeakText => $"Пик сеанса: ↓ {Speed(Stats.SessionPeakDown)}  ↑ {Speed(Stats.SessionPeakUp)}";
     public string LaunchesText => Stats.Launches.ToString(); public string LaunchesSince => $"с {Stats.FirstLaunch:dd.MM.yyyy}"; public string TotalText => $"↓ {TrafficStats.Bytes(Stats.TotalDownMb)}  ↑ {TrafficStats.Bytes(Stats.TotalUpMb)}";
     public double DownValue => _down; public double UpValue => _up;
 

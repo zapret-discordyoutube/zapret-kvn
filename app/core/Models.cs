@@ -267,6 +267,9 @@ public sealed class Settings : Obs
 {
     int _theme, _subsMinutes = 15; bool _min, _tray = true, _notif = true, _autoConn, _tun, _launch, _lan, _v6 = true, _autoReconnect = true, _netChange = true, _autoSwitch = true, _subsAuto = true, _subsStartup = true;
     public int ThemeIndex { get => _theme; set => Set(ref _theme, value); }
+    // The dashboard (a user's wish, owner 2026-12-25 «сделаем эту опцию настройкой»): the dial can be hidden so that only the numbers stay, and the live speed can be written in kilobits (`SpeedFormat`).
+    bool _speedDial = true; public bool SpeedDial { get => _speedDial; set => Set(ref _speedDial, value); }
+    int _speedUnit; public int SpeedUnitIndex { get => _speedUnit; set => Set(ref _speedUnit, value == SpeedFormat.Kbit ? SpeedFormat.Kbit : SpeedFormat.Mbit); }
     // The accent colour of the app: the Windows one by default, or any colour the person picks.
     bool _accentSystem = true; string _accentHex = "#0078D4";
     public bool AccentFollowsSystem { get => _accentSystem; set { if (Set(ref _accentSystem, value)) Raise(nameof(AccentCustom)); } }

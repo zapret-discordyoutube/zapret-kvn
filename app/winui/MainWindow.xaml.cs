@@ -636,6 +636,13 @@ public sealed partial class MainWindow : Window
                 for (int k = 0; k < 14; k++) { if (down >= 6 && _vm.Flows.Count == 0) _vm.ShowRecordedFlowsForRender(Environment.GetEnvironmentVariable("KVN_SHOT_FLOWS")); _vm.PreviewTraffic(down, up); await Task.Delay(220); }   // the recorded connections are put back whenever a reconnect cleared them   // the dashboard samples the VM every frame: hold the preview for a few seconds so the smoothing settles
                 await Save(Path.Combine(dir, $"{theme}-scene-{name}.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"{name}: down={down} up={up} state={_vm.State}\n");
             }
+            // the two settings of the picture (2026-12-25): kilobits at 40 kbit/s and at full speed, then only the numbers without the dial
+            foreach (var (name, dial, unit, down, up) in new[] { ("6-kbit-slow", true, 1, 0.04, 0.012), ("7-kbit-fast", true, 1, 943.0, 40.0), ("8-numbers-kbit", false, 1, 0.04, 0.012), ("9-numbers-mbit", false, 0, 60.0, 4.0) })
+            {
+                _vm.Cfg.SpeedDial = dial; _vm.Cfg.SpeedUnitIndex = unit; for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(down, up); await Task.Delay(220); }
+                await Save(Path.Combine(dir, $"{theme}-scene-{name}.png"));
+            }
+            _vm.Cfg.SpeedDial = true; _vm.Cfg.SpeedUnitIndex = 0;
             // the server stopped answering under this connection (owner 2026-12-22): the header, the scene, the hint, the notice and the tray popup
             _vm.PreviewSilent(true); for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(0, 0); await Task.Delay(220); }
             await Save(Path.Combine(dir, $"{theme}-scene-5-silent.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"5-silent: key={_vm.StateKey} text={_vm.StateText}\n");

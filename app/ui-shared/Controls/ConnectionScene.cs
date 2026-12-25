@@ -32,11 +32,13 @@ public sealed class ConnectionScene : UserControl
     }
 
     // The button is the HUB of the gauge (owner 2026-12-01: it hung between the line and the gauge, "not in the middle and not all the way at the bottom"): the needle starts under it; the line above has its own gate marker where the wave turns from raw to locked.
-    const double SceneH = 316, LineY = 104, BtnY = 266, BtnR = 36, DialR = 112, DialCy = 266, NodeHalf = 26, LevelCap = 125_000_000, LevelFloor = 2.0, BurstS = 0.9;
+    // Without the dial (Settings.SpeedDial, a user's wish 2026-12-25: only the numbers) the button comes up to the line and the picture is lower: no empty arc is left where the dial was.
+    bool _dialOn = true; double SceneH => _dialOn ? 316 : 250; double BtnY => _dialOn ? 266 : 200;
+    const double LineY = 104, BtnR = 36, DialR = 112, DialCy = 266, NodeHalf = 26, LevelCap = 125_000_000, LevelFloor = 2.0, BurstS = 0.9;
     const int DialTicks = 61, BtnTicks = 60, Cells = 20, WavePts = 110, MaxBeads = 14;
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
-    readonly Canvas _c = new() { Height = SceneH };
+    readonly Canvas _c = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
     MainVM? _vm; string _state = "off"; double _lastS, _level, _phase, _burstAt = -10, _w, _lastDraw;
     bool _silent;   // connected, but the server answers nothing: the scene of a connection without its «ПОДКЛЮЧЕНО»
@@ -49,7 +51,7 @@ public sealed class ConnectionScene : UserControl
     readonly Rectangle _pcBox = new(), _pcFill = new(), _srvBox = new(); readonly Border _flagBox = new() { Width = 36, Height = 36, Visibility = Visibility.Collapsed }; readonly Image _flagImg = new() { Stretch = Stretch.UniformToFill }; readonly FontIcon _srvGlyph = new() { Glyph = "\uE774", FontSize = 20 };
     readonly TextBlock _capL = new() { Text = "ЭТОТ ПК", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center }, _capR = new() { Text = "СЕРВЕР", FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _stateText = new() { FontFamily = Mono, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold }, _num = new() { FontSize = 54, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "—" }, _unit = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Text = "МБИТ/С ↓" }, _up = new() { FontFamily = Mono, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.Bold };
-    readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; static readonly double[] LabelMbit = { 0, 1, 10, 50, 100, 250, 500, 1000 }; readonly TextBlock[] _dialLabels = new TextBlock[LabelMbit.Length]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
+    readonly Rectangle[] _cells = new Rectangle[Cells]; readonly Line[] _dial = new Line[DialTicks], _btn = new Line[BtnTicks]; readonly TextBlock[] _dialLabels = new TextBlock[SpeedFormat.DialMarks(SpeedFormat.Mbit).Count]; readonly Line _needle = new(); readonly Ellipse _pivot = new(), _ring = new(), _disc = new(), _focus = new();
     readonly Canvas _icon = new(); readonly WPath _iconArc = new(), _iconLine = new();
     // The button (disc, ring, ticks, icon, focus ring) sits in three nested canvases so the calm loop can move it as one piece: the outer one carries the perspective, the middle one the rock in the plane of the screen, the inner one the lean.
     readonly Canvas _hubHost = new(), _hubRock = new(), _hub = new(); Microsoft.UI.Dispatching.DispatcherQueueTimer? _idleTimer; double _idleAmount, _idleTarget, _idleLast; bool _idleOn; static readonly Windows.UI.ViewManagement.UISettings SysUi = new();
@@ -69,7 +71,7 @@ public sealed class ConnectionScene : UserControl
 
     public ConnectionScene()
     {
-        Content = _c; Height = SceneH; IsTabStop = true; UseSystemFocusVisuals = false;
+        Content = _c; Height = _c.Height = SceneH; IsTabStop = true; UseSystemFocusVisuals = false;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, "Кнопка подключения");
         _line.StrokeThickness = 1; _line.Stroke = _faint; _c.Children.Add(_line);
         // the wave and the live connections ride under everything else
@@ -85,7 +87,7 @@ public sealed class ConnectionScene : UserControl
         _capL.Foreground = _ink; _capR.Foreground = _ink; _stateText.Foreground = _muted; _num.Foreground = _ink; _unit.Foreground = _ink; _up.Foreground = _muted; foreach (var t in new[] { _stateText, _num, _unit, _up }) _c.Children.Add(t);
         for (int i = 0; i < Cells; i++) { _cells[i] = new Rectangle { Width = 5, Height = 8, Fill = _muted }; _c.Children.Add(_cells[i]); }
         for (int i = 0; i < DialTicks; i++) { _dial[i] = new Line { StrokeThickness = i % 10 == 0 ? 2 : 1.2, Stroke = _muted }; _c.Children.Add(_dial[i]); }
-        for (int i = 0; i < _dialLabels.Length; i++) { _dialLabels[i] = new TextBlock { FontFamily = Mono, FontSize = 9, Foreground = _muted, Width = 34, TextAlignment = TextAlignment.Center }; _c.Children.Add(_dialLabels[i]); }
+        for (int i = 0; i < _dialLabels.Length; i++) { _dialLabels[i] = new TextBlock { FontFamily = Mono, FontSize = 9, Foreground = _muted, Width = 48, TextAlignment = TextAlignment.Center }; _c.Children.Add(_dialLabels[i]); }
         _needle.StrokeThickness = 2.4; _needle.Stroke = _ink; _needle.StrokeStartLineCap = _needle.StrokeEndLineCap = PenLineCap.Round; _pivot.Width = _pivot.Height = 14; _pivot.Fill = _ink; _c.Children.Add(_needle); _c.Children.Add(_pivot);
         _ring.StrokeThickness = 2.5; _ring.Stroke = _ink; _disc.Fill = _discFill; _disc.Stroke = _stroke; _disc.StrokeThickness = 1.2; _c.Children.Add(_hubHost); _hubHost.Children.Add(_hubRock); _hubRock.Children.Add(_hub); _hub.Children.Add(_disc); _hub.Children.Add(_ring);
         for (int i = 0; i < BtnTicks; i++) { _btn[i] = new Line { StrokeThickness = i % 5 == 0 ? 1.8 : 1.2, Stroke = _muted }; _hub.Children.Add(_btn[i]); }
@@ -109,9 +111,18 @@ public sealed class ConnectionScene : UserControl
         vm.PropertyChanged += (_, e) => Safely(() =>
         {
             if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
+            if (e.PropertyName == nameof(MainVM.SpeedLook)) ApplyLook();
             if (e.PropertyName is nameof(MainVM.DownValue) or nameof(MainVM.UpValue) && !_running && _state == "on") Kick();
         });
-        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; Kick();
+        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; ApplyLook(); Kick();
+    }
+    int SpeedUnit => _vm?.Cfg.SpeedUnitIndex ?? SpeedFormat.Mbit;
+    /// The two settings of the picture: the dial (with its cells) shown or not, and the unit of the numbers.
+    void ApplyLook()
+    {
+        _dialOn = _vm?.Cfg.SpeedDial ?? true; Height = _c.Height = SceneH; var seen = _dialOn ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var e in _dial.Concat<UIElement>(_dialLabels).Concat(_cells).Append(_needle).Append(_pivot)) e.Visibility = seen;
+        _unit.Text = SpeedFormat.Unit(SpeedUnit).ToUpperInvariant() + " ↓"; Layout(_w);
     }
     void SetServer(string name) => _capR.Text = string.IsNullOrWhiteSpace(name) ? "СЕРВЕР НЕ ВЫБРАН" : name.ToUpperInvariant();
     void SetFlag(string cc) { var img = Kvn.Ui.FlagImageConverter.For(cc); _flagImg.Source = img; _flagBox.Visibility = img != null ? Visibility.Visible : Visibility.Collapsed; _srvGlyph.Visibility = img != null ? Visibility.Collapsed : Visibility.Visible; }
@@ -132,25 +143,26 @@ public sealed class ConnectionScene : UserControl
         _waveGlow.StrokeThickness = Dark ? 7 : 4; _beadEdge.Color = Dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 255, 255, 255); _amber.Color = Dark ? Color.FromArgb(255, 255, 176, 32) : Color.FromArgb(255, 214, 112, 0);   /* a bead is a different colour from both halves of the wave (white/ice on white/blue was invisible on a real run, 2026-12-01) */   // a thin ring in the colour of the card keeps a bead readable on the wave
         _red.Color = Dark ? Color.FromArgb(255, 255, 99, 97) : Color.FromArgb(255, 200, 40, 45); _ink.Color = _inkC; _muted.Color = _mutedC; _blue.Color = _blueC; _ice.Color = _iceC; _faint.Color = Color.FromArgb(Dark ? (byte)70 : (byte)90, _inkC.R, _inkC.G, _inkC.B); _discFill.Color = Color.FromArgb(Dark ? (byte)120 : (byte)30, _inkC.R, _inkC.G, _inkC.B); _stroke.Color = Color.FromArgb(60, _inkC.R, _inkC.G, _inkC.B);
     }
-    void ResetCaches() { _lastDialOn = _lastBtnOn = _lastCells = _lastBtnHead = -1; _lastNeedle = _lastNum = _lastUp = -999; _lastStateText = ""; }
+    void ResetCaches() { _lastDialOn = _lastBtnOn = _lastCells = _lastBtnHead = -1; _lastNeedle = _lastNum = _lastUp = -999; _lastStateText = ""; }   // the numbers are written again too: their unit may have changed
 
     // ---- geometry ----
     readonly HashSet<FrameworkElement> _translated = new();
     /// An element is moved with its composition translation, not with Canvas.Left/Top (a layout property makes the canvas lay out again every frame).
     void Move(FrameworkElement e, double x, double y) { if (_translated.Add(e)) { ElementCompositionPreview.SetIsTranslationEnabled(e, true); Canvas.SetLeft(e, 0); Canvas.SetTop(e, 0); } e.Translation = new Vector3((float)x, (float)y, 0); }
     static double Level(double bps) { if (bps <= 0) return 0; double span = Math.Log10(LevelCap) - LevelFloor; double lp = (Math.Log10(1 + bps) - LevelFloor) / span, rp = Math.Sqrt(bps / LevelCap); return Math.Clamp(0.5 * Math.Max(0, lp) + 0.5 * rp, 0, 1); }
-    static string Pretty(double mbit) => mbit < 0.05 ? "0" : mbit < 10 ? mbit.ToString("0.#") : Math.Round(mbit).ToString("0");
+    /// The top of the big number: both sizes stand on one line.
+    double NumTop => SceneH - 74 + (_num.FontSize < 54 ? 15 : 0);
     void Layout(double w)
     {
         if (w < 50) return; _w = w; double cx = w / 2; double side = Math.Max(64, Math.Min(w * 0.09, 110)); _l = new Point(side, LineY); _r = new Point(w - side, LineY);
         Move(_pcBox, _l.X - NodeHalf, LineY - NodeHalf); Move(_pcFill, _l.X - 14, LineY - 14); Move(_srvBox, _r.X - NodeHalf, LineY - NodeHalf); Move(_flagBox, _r.X - 18, LineY - 18); Move(_srvGlyph, _r.X - 10, LineY - 12);
         double cw = Math.Min(260, Math.Max(100, Math.Min(_l.X * 2 - 8, (w - _r.X) * 2 + 80))); _capL.Width = cw; _capR.Width = cw; Move(_capL, _l.X - cw / 2, LineY + NodeHalf + 10); Move(_capR, _r.X - cw / 2, LineY + NodeHalf + 10);
         double x0 = _l.X + 40, x1 = _r.X - 40; _x0 = x0; _x1 = x1; _line.X1 = x0; _line.X2 = x1; _line.Y1 = _line.Y2 = LineY; Move(_directLabel, x0, LineY + 40); Move(_gate, cx - 1.5, LineY - 17);
-        Move(_stateText, 24, 14); Move(_num, 20, SceneH - 74); Move(_unit, 24 + 8 + 0, SceneH - 84 + 2); Move(_up, 24 + 8 + 0, SceneH - 34);
+        Move(_stateText, 24, 14); Move(_num, 20, NumTop); Move(_unit, 24 + 8 + 0, SceneH - 84 + 2); Move(_up, 24 + 8 + 0, SceneH - 34);
         for (int i = 0; i < Cells; i++) Move(_cells[i], w - 24 - 160 + i * 8, 16);
         // the dial under the button
         for (int i = 0; i < DialTicks; i++) { double a = Math.PI + i * Math.PI / 60, len = i % 10 == 0 ? 14 : 6; var t = _dial[i]; t.X1 = cx + DialR * Math.Cos(a); t.Y1 = DialCy + DialR * Math.Sin(a); t.X2 = cx + (DialR - len) * Math.Cos(a); t.Y2 = DialCy + (DialR - len) * Math.Sin(a); }
-        for (int k = 0; k < _dialLabels.Length; k++) { double a = Math.PI + Level(LabelMbit[k] * 125_000) * Math.PI; _dialLabels[k].Text = Pretty(LabelMbit[k]); Move(_dialLabels[k], cx + (DialR + 16) * Math.Cos(a) - 17, DialCy + (DialR + 16) * Math.Sin(a) - 7); }   // round speeds at the places where the needle really points for them
+        for (int k = 0; k < _dialLabels.Length; k++) { double mark = SpeedFormat.DialMarks(SpeedUnit)[k], a = Math.PI + Level(mark * 125_000) * Math.PI; _dialLabels[k].Text = SpeedFormat.DialMark(mark, SpeedUnit); Move(_dialLabels[k], cx + (DialR + 16) * Math.Cos(a) - 24, DialCy + (DialR + 16) * Math.Sin(a) - 7); }   // round speeds at the places where the needle really points for them
         Move(_pivot, cx - 7, DialCy - 7); _needle.X1 = cx; _needle.Y1 = DialCy;
         // the button
         Move(_disc, cx - (BtnR - 4), BtnY - (BtnR - 4)); _disc.Width = _disc.Height = (BtnR - 4) * 2; Move(_ring, cx - (BtnR - 4), BtnY - (BtnR - 4)); _ring.Width = _ring.Height = (BtnR - 4) * 2; Move(_focus, cx - BtnR - 12, BtnY - BtnR - 12); _focus.Width = _focus.Height = (BtnR + 12) * 2;
@@ -309,12 +321,15 @@ public sealed class ConnectionScene : UserControl
         if (_w < 50) return; Interlocked.Increment(ref FramesDrawn); double now = _clock.Elapsed.TotalSeconds, dt = Math.Min(0.2, Math.Max(0, now - _lastS)); _lastS = now; double cx = _w / 2;
         bool on = _state == "on", conn = _state is "connecting" or "stopping", silent = on && _silent;   /* a silent server: this PC still lives, everything after the button is still and red */ double down = on && _vm != null ? _vm.DownValue : 0, upv = on && _vm != null ? _vm.UpValue : 0;
         double target = on ? Level(Math.Max(down, upv) * 125_000) : 0; _level += (target - _level) * Math.Min(1, dt * 3.0); if (Math.Abs(_level - target) < 0.002) _level = target;
+        if (_dialOn)
+        {
         // the needle: the live level, eased (never a jump)
         double ang = Math.PI + _level * Math.PI, nx = cx + (DialR - 8) * Math.Cos(ang), ny = DialCy + (DialR - 8) * Math.Sin(ang); double key = Math.Round(_level * 600);
         if (key != _lastNeedle) { _lastNeedle = key; _needle.X2 = nx; _needle.Y2 = ny; }
         // the dial and the cells light up to the level
         int dialOn = (int)Math.Round(_level * 60); if (dialOn != _lastDialOn) { for (int i = 0; i < DialTicks; i++) SetB(_dial[i], i <= dialOn && _level > 0.004 ? _blue : _muted); _lastDialOn = dialOn; }
         int cellsOn = (int)Math.Round(_level * Cells); if (cellsOn != _lastCells) { for (int i = 0; i < Cells; i++) SetF(_cells[i], i < cellsOn ? _blue : _muted); _lastCells = cellsOn; }
+        }
         // the button: its ticks show the level, or a travelling light while connecting
         int head = conn ? (int)(now * 80) % BtnTicks : -1, btnOn = conn ? -2 : (int)Math.Round(_level * BtnTicks);
         if (btnOn != _lastBtnOn || head != _lastBtnHead) { for (int i = 0; i < BtnTicks; i++) SetB(_btn[i], conn ? (((i - head + BtnTicks) % BtnTicks) < 14 ? _blue : _muted) : (i < btnOn && _level > 0.004 ? _blue : _muted)); _lastBtnOn = btnOn; _lastBtnHead = head; }
@@ -334,8 +349,12 @@ public sealed class ConnectionScene : UserControl
         double bp = (now - _burstAt) / BurstS;
         // texts
         if (!ReferenceEquals(_stateText.Foreground, silent ? _red : _muted)) _stateText.Foreground = silent ? _red : _muted; string st = silent ? "СЕРВЕР НЕ ОТВЕЧАЕТ" : on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? "ЖДУ СЕТЬ…" : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
-        if (Math.Abs(down - _lastNum) > 0.04 || (!on && _lastNum != -2)) { _lastNum = on ? down : -2; SetText(_num, on ? $"{down:0.0}" : "—"); double w = on ? 24 + _num.Text.Length * 31 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
-        if (Math.Abs(upv - _lastUp) > 0.04 || (!on && _lastUp != -2)) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{upv:0.0} ↑" : ""); }
+        // a reading that changed is written again however small it is: a threshold of 0.04 Mbit/s hid everything below 40 kbit/s
+        if (on ? down != _lastNum : _lastNum != -2)
+        {
+            _lastNum = on ? down : -2; SetText(_num, on ? SpeedFormat.Number(down, SpeedUnit) : "—"); double size = _num.Text.Length > 5 ? 40 : 54; if (_num.FontSize != size) _num.FontSize = size;   // «943 000» in the big size would reach the dial
+            Move(_num, 20, NumTop); double w = on ? 24 + _num.Text.Length * 31 * size / 54 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
+        if (on ? upv != _lastUp : _lastUp != -2) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{SpeedFormat.Number(upv, SpeedUnit)} ↑" : ""); }
         SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, silent ? _red : on || conn ? _blue : _muted);
         var iconBrush = _ink; if (_iconArc.Stroke != iconBrush) { _iconArc.Stroke = iconBrush; _iconLine.Stroke = iconBrush; }
         if (!force && _state is "off" or "waiting" && bp > 1 && !_hover && !_pressed && !_inBand && _hoverAmp < 0.05 && _ripples.Count == 0 && _level < 0.002) Stop();

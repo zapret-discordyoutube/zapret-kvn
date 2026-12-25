@@ -26,14 +26,16 @@ public sealed class TrafficChart : UserControl
         _c.PointerExited += (_, _) => { _hover = null; Refresh(); };
     }
     /// Test hook: place the hover crosshair at a fraction of the plot width (used by the render script).
-    public void ShowHoverAt(double fraction) { double L = _full ? 58 : 0, R = _full ? 20 : 0; _hover = new Point(L + (ActualWidth - L - R) * fraction, ActualHeight * 0.4); Refresh(); }
+    public void ShowHoverAt(double fraction) { double L = Left, R = _full ? 20 : 0; _hover = new Point(L + (ActualWidth - L - R) * fraction, ActualHeight * 0.4); Refresh(); }
     public void Attach(MainVM vm)
     {
         _vm = vm; vm.SeriesChanged += Refresh; vm.WindowVisibleChanged += () => { if (vm.WindowVisible && _stale) Refresh(); };
-        vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainVM.ChartRange) or nameof(MainVM.ShowDown) or nameof(MainVM.ShowUp)) Refresh(); };
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(MainVM.ChartRange) or nameof(MainVM.ShowDown) or nameof(MainVM.ShowUp) or nameof(MainVM.SpeedLook)) Refresh(); };
         Refresh();
     }
 
+    int Unit => _vm?.Cfg.SpeedUnitIndex ?? SpeedFormat.Mbit; bool Kbit => Unit == SpeedFormat.Kbit;
+    double Left => !_full ? 0 : Kbit ? 74 : 58;   // «1 000 000» needs more room than «1000»
     bool Dark => ActualTheme == ElementTheme.Dark;
     Color Text => Dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 27, 27, 27);
     Color Muted => Dark ? Color.FromArgb(255, 190, 190, 196) : Color.FromArgb(255, 96, 96, 102);
@@ -53,22 +55,22 @@ public sealed class TrafficChart : UserControl
         if (_vm == null) return;
         if (!_vm.WindowVisible) { _stale = true; return; }   // a hidden or minimised window draws nothing: the chart was rebuilt every second in the tray (10-36 ms of the window thread each time, owner journal 2026-12-06); drawn once when it is seen again
         _stale = false; double W = ActualWidth, H = ActualHeight; if (W < 40 || H < 30) return; _c.Children.Clear(); _c.Width = W; _c.Height = H;
-        double L = _full ? 58 : 0, R = _full ? 20 : 0, T = _full ? 30 : 6, B = _full ? 32 : 6, pw = W - L - R, ph = H - T - B;
+        double L = Left, R = _full ? 20 : 0, T = _full ? 30 : 6, B = _full ? 32 : 6, pw = W - L - R, ph = H - T - B;
         double range = _full ? _vm.RangeSeconds : 90; var now = DateTime.Now; var from = now.AddSeconds(-range);
         var all = _vm.Stats.Samples; int first = all.Count; for (int i = all.Count - 1; i >= 0 && all[i].At >= from; i--) first = i;
         int n = all.Count - first; bool showD = !_full || _vm.ShowDown, showU = !_full || _vm.ShowUp;
-        double max = 10; for (int i = first; i < all.Count; i++) { if (showD) max = Math.Max(max, all[i].Down); if (showU) max = Math.Max(max, all[i].Up); }
+        double max = Kbit ? 0.1 : 10; for (int i = first; i < all.Count; i++) { if (showD) max = Math.Max(max, all[i].Down); if (showU) max = Math.Max(max, all[i].Up); }
         double step = Nice(max * 1.08 / 4); int steps = (int)Math.Ceiling(max * 1.08 / step); double ymax = step * steps;
         double X(DateTime t) => L + (t - from).TotalSeconds / range * pw; double Y(double v) => T + ph - v / ymax * ph;
         // grid + value labels
         for (int i = 0; i <= steps; i++)
         {
             double y = Y(i * step); _c.Children.Add(new Line { X1 = L, X2 = L + pw, Y1 = y, Y2 = y, Stroke = new SolidColorBrush(A(Muted, i == 0 ? 90 : 38)), StrokeThickness = 1 });
-            if (_full) Label(i * step % 1 == 0 ? $"{i * step:0}" : $"{i * step:0.0}", L - 8, y - 8, Muted, 11, right: true);
+            if (_full) Label(Kbit ? SpeedFormat.Number(i * step, Unit) : i * step % 1 == 0 ? $"{i * step:0}" : $"{i * step:0.0}", L - 8, y - 8, Muted, 11, right: true);
         }
         if (_full)
         {
-            Label("Мбит/с", L - 52, T - 30, Muted, 11);
+            Label(SpeedFormat.Unit(Unit), L - 52, T - 30, Muted, 11);
             for (int i = 0; i <= 6; i++) { double x = L + pw * i / 6; var t = from.AddSeconds(range * i / 6); _c.Children.Add(new Line { X1 = x, X2 = x, Y1 = T, Y2 = T + ph, Stroke = new SolidColorBrush(A(Muted, 22)), StrokeThickness = 1 }); Label(t.ToString(range <= 900 ? "HH:mm:ss" : "HH:mm"), x, T + ph + 8, Muted, 11, center: true); }
         }
         if (n < 2) { Label("Нет данных: подключитесь, чтобы увидеть график", L + pw / 2, T + ph / 2 - 8, Muted, 13, center: true); return; }
@@ -93,8 +95,8 @@ public sealed class TrafficChart : UserControl
         Reading? pd = null, pu = null; for (int i = first; i < all.Count; i++) { if (pd == null || all[i].Down > pd.Down) pd = all[i]; if (pu == null || all[i].Up > pu.Up) pu = all[i]; }
         void Mark(Reading s, double v, Color col, string tx) { double x = X(s.At), y = Y(v); _c.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(A(col, 60)), Stroke = new SolidColorBrush(col), StrokeThickness = 2, Margin = new Thickness(x - 5, y - 5, 0, 0) });
             var tb = Label(tx, Math.Min(Math.Max(x, L + 40), L + pw - 40), Math.Max(T - 4, y - 24), col, 11, center: true, bold: true); }
-        if (showD && pd != null && pd.Down > 0) Mark(pd, pd.Down, DownC, $"пик ↓ {pd.Down:0.0}");
-        if (showU && pu != null && pu.Up > 0) Mark(pu, pu.Up, UpC, $"пик ↑ {pu.Up:0.0}");
+        if (showD && pd != null && pd.Down > 0) Mark(pd, pd.Down, DownC, $"пик ↓ {SpeedFormat.Number(pd.Down, Unit)}");
+        if (showU && pu != null && pu.Up > 0) Mark(pu, pu.Up, UpC, $"пик ↑ {SpeedFormat.Number(pu.Up, Unit)}");
     }
 
     void Hover(IReadOnlyList<Reading> all, int first, Point h, DateTime from, double range, double L, double pw, double T, double ph, bool showD, bool showU, Func<DateTime, double> X, Func<double, double> Y, double W)
@@ -107,8 +109,8 @@ public sealed class TrafficChart : UserControl
         if (showD) Dot(s.Down, DownC); if (showU) Dot(s.Up, UpC);
         var sp = new StackPanel { Spacing = 3 };
         sp.Children.Add(new TextBlock { Text = s.At.ToString("dd.MM.yyyy HH:mm:ss"), FontSize = 11, Foreground = new SolidColorBrush(Muted) });
-        if (showD) sp.Children.Add(new TextBlock { Text = $"↓ Загрузка  {s.Down:0.0} Мбит/с", FontSize = 13, Foreground = new SolidColorBrush(DownC), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        if (showU) sp.Children.Add(new TextBlock { Text = $"↑ Отдача  {s.Up:0.0} Мбит/с", FontSize = 13, Foreground = new SolidColorBrush(UpC), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (showD) sp.Children.Add(new TextBlock { Text = $"↓ Загрузка  {SpeedFormat.WithUnit(s.Down, Unit)}", FontSize = 13, Foreground = new SolidColorBrush(DownC), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (showU) sp.Children.Add(new TextBlock { Text = $"↑ Отдача  {SpeedFormat.WithUnit(s.Up, Unit)}", FontSize = 13, Foreground = new SolidColorBrush(UpC), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         sp.Children.Add(new TextBlock { Text = $"Пинг  {s.Ping} мс", FontSize = 12, Foreground = new SolidColorBrush(Text) });
         var tip = new Border { Child = sp, Padding = new Thickness(12, 8, 12, 9), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(A(Muted, 90)), Background = new SolidColorBrush(Dark ? Color.FromArgb(245, 44, 44, 44) : Color.FromArgb(245, 255, 255, 255)) };
         tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); double tw = tip.DesiredSize.Width, th = tip.DesiredSize.Height;

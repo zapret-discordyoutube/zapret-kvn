@@ -146,7 +146,7 @@ public sealed partial class MainVM
     {
         if (_hub is not { } hub) return; var state = (JsonObject)StateForDevices()!; var text = state.ToJsonString(); if (text == _toldState) return; _toldState = text; hub.Tell("state", state);
     }
-    void TellTraffic() { if (_hub is { Watched: true } hub) hub.Tell("live", new JsonObject { ["down"] = Math.Round(_down, 2), ["up"] = Math.Round(_up, 2) }, live: true); }
+    void TellTraffic() { if (_hub is { Watched: true } hub) hub.Tell("live", new JsonObject { ["down"] = Math.Round(_down, 4), ["up"] = Math.Round(_up, 4) }, live: true); }
     void CloseDevices() { _announceTimer?.Dispose(); if (_hub is { } hub) try { hub.DisposeAsync().AsTask().Wait(1000); } catch (AggregateException) { } }
     void TellPings(bool finished) { if (finished && _hub is { Watched: true } hub) hub.Tell("servers", new JsonObject(), live: true); }
 }
