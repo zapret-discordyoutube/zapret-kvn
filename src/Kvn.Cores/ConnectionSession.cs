@@ -160,7 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
-            var front = Write("sing-box.json", plan["singbox_config"]!);
+            var front = Write("sing-box.json", Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!));
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
             SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); InternalSocksPort = plan["internal_socks_port"]?.GetValue<int>() ?? SocksPort; InternalHttpPort = plan["internal_http_port"]?.GetValue<int>() ?? HttpPort; int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; ClashApiPort = clash;
