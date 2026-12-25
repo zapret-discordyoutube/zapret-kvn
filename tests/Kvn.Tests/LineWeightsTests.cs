@@ -63,7 +63,9 @@ public class LineWeightsTests
         await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var probe = new LatencyProbe(new CoreBundle(paths.CoreDirectory), Path.Combine(d, "speedtest"), svc.Dns); var gate = new ProbeGate(); var check = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => false);
         // three real lines of different entries that work from here
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)); var works = new List<StoredServer>();
-        foreach (var s in lib.State.Servers.Where(s => s.Scheme == "vless").GroupBy(Entry).Select(g => g.First())) { if ((await check(s, cts.Token)).Ok) works.Add(s); if (works.Count == 3) break; }
+        // «exit-entry · Entry · port»: two entries may lead to one exit, and then the address seen from outside says nothing about the line
+        static string ExitOf(StoredServer s) => s.Name.Split('·')[0].Split('-')[0].Trim();
+        foreach (var s in lib.State.Servers.Where(s => s.Scheme == "vless").GroupBy(s => (Entry(s), ExitOf(s))).Select(g => g.First())) { if (works.Any(w => Entry(w) == Entry(s) || ExitOf(w) == ExitOf(s))) continue; if ((await check(s, cts.Token)).Ok) works.Add(s); if (works.Count == 3) break; }
         Assert.True(works.Count == 3, "fewer than three real lines answer"); var (pick, full, free) = (works[0], works[1], works[2]); string? fullId = null; svc.PoolProvider = () => works;
         using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings { CooldownSeconds = 1 }) { NetworkPoll = TimeSpan.FromMinutes(5), ReturnProbe = check, LineWeight = s => s.Id == fullId || s.Id == pick.Id ? 0 : s.Id == free.Id ? 100 : fullId is null ? null : 0 };
         var log = new List<string>(); sup.Log += l => { lock (log) log.Add(DateTime.UtcNow.ToString("HH:mm:ss") + " " + l); }; string Lines() { lock (log) return string.Join(" | ", log); }
@@ -76,7 +78,7 @@ public class LineWeightsTests
         await Until(() => svc.Current?.Id == free.Id, 150, "the full line was not left"); Assert.Contains("открытые не обрываются", Lines()); Assert.Equal(pick.Id, lib.State.PickedServerId);
         Assert.Equal(before, await Exit());   // the same kept connection, the same exit
         using var fresh = new HttpClient(new SocketsHttpHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(20) };
-        var after = (await fresh.GetStringAsync("https://www.cloudflare.com/cdn-cgi/trace", cts.Token)).Split('\n').First(l => l.StartsWith("ip=")); Assert.NotEqual(before, after);
+        var after = (await fresh.GetStringAsync("https://www.cloudflare.com/cdn-cgi/trace", cts.Token)).Split('\n').First(l => l.StartsWith("ip=")); Assert.True(before != after, $"new connections still leave through {before}: {string.Join(", ", works.Select(ExitOf))} | {Lines()}");
         await sup.DisconnectAsync();
     }
 }
