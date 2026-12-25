@@ -32,21 +32,24 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <ctl:SlideHost x:Name="Host" Grid.Row="1"/>
         <ContentControl x:Name="Overlay" Grid.RowSpan="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-        <ItemsControl x:Name="ToastStack" Grid.RowSpan="2" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Width="420">
-          <ItemsControl.ItemTemplate><DataTemplate>
-            <Border Margin="0,0,0,8" Padding="14,10" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="0" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-              <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <FontIcon Glyph="{Binding Glyph}" FontSize="16" Foreground="{Binding Kind, Converter={StaticResource ToastBrush}}" VerticalAlignment="Top" Margin="0,2,0,0"/>
-                <TextBlock Grid.Column="1" Text="{Binding FullText}" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"/>
-                <Button Grid.Column="2" Content="{Binding ActionText}" Command="{Binding ActionCmd}" Visibility="{Binding HasAction, Converter={StaticResource Vis}}" Padding="12,4" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
-              </Grid>
-            </Border>
-          </DataTemplate></ItemsControl.ItemTemplate>
-        </ItemsControl>
       </Grid>
     </Grid>
     <Grid x:Name="PageLayer" Grid.Row="1" Visibility="Collapsed" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"/>
+    <!-- the notifications: the lower right corner, over every page and every full-window page. The buttons of a page stand in its upper row, so nothing up there may be covered (a person's report, 2026-12-25) -->
+    <ItemsControl x:Name="ToastStack" Grid.Row="1" ItemsSource="{Binding Toasts.Items}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20,0,20,12" MaxWidth="420">
+      <ItemsControl.ItemTemplate><DataTemplate>
+        <Border Margin="0,8,0,0" Padding="14,8,8,8" CornerRadius="8" Opacity="{Binding Opacity}" BorderThickness="0" Translation="0,0,24" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+          <Border.Shadow><ThemeShadow/></Border.Shadow>
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <FontIcon Glyph="{Binding Glyph}" FontSize="16" Foreground="{Binding Kind, Converter={StaticResource ToastBrush}}" VerticalAlignment="Top" Margin="0,7,0,0"/>
+            <TextBlock Grid.Column="1" Text="{Binding FullText}" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center" Margin="0,4"/>
+            <Button Grid.Column="2" Content="{Binding ActionText}" Command="{Binding ActionCmd}" Visibility="{Binding HasAction, Converter={StaticResource Vis}}" Padding="12,4" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+            <Button Grid.Column="3" Style="{StaticResource GhostButton}" Command="{Binding CloseCmd}" Padding="0" MinWidth="30" MinHeight="30" VerticalAlignment="Top" ToolTipService.ToolTip="Закрыть" AutomationProperties.Name="Закрыть уведомление"><FontIcon Glyph="&#xE711;" FontSize="11"/></Button>
+          </Grid>
+        </Border>
+      </DataTemplate></ItemsControl.ItemTemplate>
+    </ItemsControl>
     <Grid x:Name="PairLayer" Grid.RowSpan="2" Visibility="Collapsed" Background="#99000000">
       <Border Width="460" Padding="28,24" CornerRadius="12" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
         <StackPanel Spacing="14">

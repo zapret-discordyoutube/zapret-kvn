@@ -33,13 +33,15 @@ public static class ToastPolicy
 public sealed class ToastItem : Obs
 {
     int? _remaining; bool _closing, _hovered; internal int ClosingFor;
-    public ToastItem(string level, string title, string message, int? durationMs, string actionText = "", Action? action = null) { Level = level; Title = title; Message = message; _remaining = durationMs; ActionText = actionText; Action = action; ActionCmd = new Cmd(() => { var a = Action; Action = null; a?.Invoke(); Dismiss(); }); }
+    public ToastItem(string level, string title, string message, int? durationMs, string actionText = "", Action? action = null) { Level = level; Title = title; Message = message; _remaining = durationMs; ActionText = actionText; Action = action; ActionCmd = new Cmd(() => { var a = Action; Action = null; a?.Invoke(); Dismiss(); }); CloseCmd = new Cmd(Dismiss); }
     public string Level { get; } public string Title { get; } public string Message { get; } public string ActionText { get; } public Action? Action { get; private set; }
     public bool HasAction => ActionText.Length > 0;
     /// The icon of the level (Segoe Fluent Icons).
     public string Glyph => Level switch { "success" => "\uE73E", "warning" => "\uE7BA", "error" => "\uEA39", _ => "\uE946" };
     public string FullText => Title.Length > 0 && Level != "info" ? Title + ": " + Message : Message;
     public Cmd ActionCmd { get; }
+    /// The cross of the notification: closes it and does nothing else.
+    public Cmd CloseCmd { get; }
     /// Level word for the icon and the colour (the UI maps it).
     public string Kind => Level;
     public int? RemainingMs => _remaining;

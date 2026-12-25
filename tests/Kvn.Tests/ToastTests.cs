@@ -40,6 +40,14 @@ public class ToastTests
     }
 
     [Fact]
+    public void The_cross_closes_a_notification_without_doing_its_action_and_a_progress_one_too()
+    {
+        var q = new ToastQueue(); bool done = false; var t = q.Show("info", "есть обновление", actionText: "Обновить", action: () => done = true);
+        t.CloseCmd.Execute(null); Assert.True(t.Closing); Assert.False(done); q.Tick(ToastPolicy.FadeMs, true); Assert.Empty(q.Items);
+        var sticky = q.Show("info", "прогресс", sticky: true); sticky.CloseCmd.Execute(null); Assert.True(sticky.Closing);
+    }
+
+    [Fact]
     public void A_fading_notification_caught_by_the_mouse_comes_back()
     {
         var q = new ToastQueue(); var t = q.Show("error", "boom"); t.ExpireIn(100); q.Tick(200, true); Assert.True(t.Closing);

@@ -718,6 +718,14 @@ public sealed partial class MainWindow : Window
             File.WriteAllLines(Path.Combine(dir, "pages.log"), PageTimings.Select(p => $"{p.Key}\t{(p.First ? "first" : "again")}\tbuild {p.BuildMs:0}\tframe {p.TotalMs:0}"));
             Environment.Exit(0);
         }
+        if (Environment.GetEnvironmentVariable("KVN_SHOT_TOAST") == "1")   // where the notifications stand: over the server list, over a page that fills the window, over the lowest rows of the settings
+        {
+            void Three() { _vm.ShowToast("Подключено · " + _vm.CurrentServer?.Name); _vm.ShowToast("Серверов, измеренных меньше часа назад: 12. Их числа оставлены как есть: сервер проверяется не чаще раза в час"); _vm.ShowToast("Ссылка скопирована", "Открыть", () => { }); }
+            Open("servers/list"); await Task.Delay(2000); Three(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-toast-list.png")); _vm.ClearToastsForRender();
+            _vm.SelectedRow = _vm.Rows.FirstOrDefault(r => r.Server != null); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); Three(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-toast-full-page.png")); _vm.ClearToastsForRender(); CloseFullPage(); await Task.Delay(400);
+            foreach (var (key, name) in new[] { ("dashboard", "dashboard"), ("routing/structure", "structure"), ("settings/general", "settings") }) { Open(key); await Task.Delay(1300); Three(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-toast-{name}.png")); _vm.ClearToastsForRender(); }
+            EndProcess(); return;
+        }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_LINES") == "1")   // only the pictures with the marks of the service and the complaint
         {
             Open("servers/list"); await Task.Delay(2000); await ShootLines(dir, theme);
