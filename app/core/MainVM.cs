@@ -1033,7 +1033,7 @@ public sealed partial class MainVM : Obs
     int RequestPings(IReadOnlyList<StoredServer> servers, bool announceEach)
     {
         bool viaTunnel = TunnelProbes(); var go = new List<StoredServer>(); int refused = 0; string reason = "";
-        int skippedFresh = 0; if (!announceEach) _silentStreak.Reset();
+        int skippedFresh = 0;
         foreach (var s in servers)
         {
             var row = All.FirstOrDefault(x => x.StoredId == s.Id);
@@ -1058,7 +1058,7 @@ public sealed partial class MainVM : Obs
         if (o.Result.State != ProbeResult.Unmeasured) Book.Add(row.StoredId, Kvn.Services.Measurements.MeasureKind.Ping, o.Result.State == ProbeResult.Ok ? o.Result.PingMs ?? 0 : 0, o.Result.State == ProbeResult.Ok, o.Result.ViaTunnel ? "tunnel" : "direct", o.Result.State == ProbeResult.Ok ? "" : o.Result.Reason);
         if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && _lib.State.Servers.FirstOrDefault(x => x.Id == row.StoredId) is { } line)
         {   // the red mark: an unanswered check counts only when the internet is known to work (a live connection, or a server name the resolver itself says is gone)
-            if (o.Result.State == ProbeResult.NoAnswer && (_conn.State == LinkState.On && !_silent || SilentStreak.ProvesNetwork(o.Result.State, o.Result.Reason))) _marks.InternetWorks();
+            if (o.Result.State == ProbeResult.NoAnswer && (_conn.State == LinkState.On && !_silent || NetworkProof.Of(o.Result.State, o.Result.Reason))) _marks.InternetWorks();
             _marks.Note(line, o.Result.State == ProbeResult.Ok ? Kvn.Outage.LineSign.Worked : Kvn.Outage.LineSign.NoAnswer);
         }
         if (o.Result.State == ProbeResult.Ok)
@@ -1069,11 +1069,6 @@ public sealed partial class MainVM : Obs
         }
         else if (o.Result.State == ProbeResult.NoAnswer) { row.PingNote = ""; row.LastGoodNote = LastGoodNoteOf(row.StoredId); row.Ping = 9999; _lib.SetMeasured(row.StoredId, 9999, null); Log("WARN", "ping", $"«{row.Name}»: {o.Result.Reason}"); if (_announceEach) ShowToast($"{row.Name}: нет ответа"); }
         else { row.PingNote = o.Result.Reason; Log("INFO", "ping", $"«{row.Name}»: не измерен ({o.Result.Reason})"); if (_announceEach) ShowToast($"{row.Name}: н/д. {o.Result.Reason}"); }
-        if (o.Result.State is ProbeResult.Ok or ProbeResult.NoAnswer && !_announceEach && _silentStreak.Note(SilentStreak.ProvesNetwork(o.Result.State, o.Result.Reason)) && _pinger.Busy)
-        {   // a mass check where server after server stays silent: the network, the VPN or a block, not the servers one by one; going on only burns the pause between probes
-            int left = _pinger.Cancel(); Log("WARN", "ping", $"проверка остановлена: {PingFreshness.SilentStreakStops} серверов подряд не ответили, не проверено {left}");
-            ShowToast($"Первые {PingFreshness.SilentStreakStops} серверов подряд не ответили, остальные ({left}) не проверяю. Проверьте интернет, VPN или Zapret и повторите.");
-        }
         RefreshTop();
     }
     readonly Kvn.Services.Servers.LineMarkStore _marks;
@@ -1085,7 +1080,6 @@ public sealed partial class MainVM : Obs
     }
     /// Screenshot runs only: the red mark on some rows.
     public void PreviewMarks(params int[] rows) { var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); foreach (var i in rows) if (i < shown.Count) shown[i].DeadAt = DateTime.UtcNow.AddMinutes(-7); }
-    readonly SilentStreak _silentStreak = new();
     /// «последний ответ 142 мс, 7 мин назад» from the measurement book, or empty.
     string LastGoodNoteOf(string storedId)
     {

@@ -26,31 +26,16 @@ public class PingFreshnessTests
     {
         Assert.Equal("", PingFreshness.SilentTogetherHint(2, 0)); Assert.Equal("", PingFreshness.SilentTogetherHint(3, 3)); Assert.Equal("", PingFreshness.SilentTogetherHint(3, 5));
         var hint = PingFreshness.SilentTogetherHint(4, 1);
-        Assert.Equal("Серверы, отвечавшие раньше, молчат сейчас (4): похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных", hint);
+        Assert.Equal("Серверы, отвечавшие раньше, молчат сейчас (4). Так бывает при белых списках, без сети или когда сервер или провайдер ограничил запросы с вашего адреса", hint);
     }
 
     [Fact]
-    public void A_long_silent_streak_stops_a_pass_and_any_answer_restarts_the_count()
+    public void A_dead_domain_of_a_real_pass_proves_the_network_and_plain_silence_does_not()
     {
-        var s = new SilentStreak(); for (int i = 0; i < PingFreshness.SilentStreakStops - 1; i++) Assert.False(s.Note(false));
-        Assert.True(s.Note(false), "the last silent server of the streak stops the pass"); Assert.False(s.Note(false), "the count starts over after a stop");
-        for (int i = 0; i < PingFreshness.SilentStreakStops - 2; i++) s.Note(false); Assert.False(s.Note(true)); for (int i = 0; i < PingFreshness.SilentStreakStops - 1; i++) Assert.False(s.Note(false));   // an answer in between resets it
-    }
-
-    [Fact]
-    public void Dead_domains_do_not_stop_a_real_pass()
-    {
-        // the real pass of 2026-12-21 (owner's PC): it stopped itself after the 8th dead domain in a row of measured results while the live connection answered every round
+        // the real pass of 2026-12-21 (owner's PC): 26 servers whose names are gone, while the live connection answered every round
         var results = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "corpus", "mass-check-owner-pc-2026-12-21.real.txt")).Where(l => l.Length > 0 && !l.StartsWith('#')).ToList();
-        Assert.Equal(221, results.Count); Assert.Equal(26, results.Count(r => r == "name_missing"));
-        static (string State, string Reason) Of(string code) => code switch { "ok" => (Kvn.Cores.ProbeResult.Ok, ""), "name_missing" => (Kvn.Cores.ProbeResult.NoAnswer, Kvn.Cores.LatencyProbe.NameMissing), _ => (Kvn.Cores.ProbeResult.Unmeasured, "") };
-        int StopsAt(Func<string, string, bool> answered)
-        {
-            var s = new SilentStreak(); for (int i = 0; i < results.Count; i++) { var (state, reason) = Of(results[i]); if (state is Kvn.Cores.ProbeResult.Ok or Kvn.Cores.ProbeResult.NoAnswer && s.Note(answered(state, reason))) return i; } return -1;
-        }
-        Assert.Equal(results.Count - 1, StopsAt((state, _) => state == Kvn.Cores.ProbeResult.Ok));   // the old rule: the last result of the file is the one that stopped the pass
-        Assert.Equal(-1, StopsAt(SilentStreak.ProvesNetwork));   // the new one: a resolver that answers «no such name» proves the network, the pass goes on
-        Assert.False(SilentStreak.ProvesNetwork(Kvn.Cores.ProbeResult.NoAnswer, "сервер не ответил за 8 с"), "plain silence still counts");
+        Assert.Equal(221, results.Count); Assert.Equal(26, results.Count(r => r == "name_missing" && NetworkProof.Of(Kvn.Cores.ProbeResult.NoAnswer, Kvn.Cores.LatencyProbe.NameMissing)));
+        Assert.True(NetworkProof.Of(Kvn.Cores.ProbeResult.Ok, "")); Assert.False(NetworkProof.Of(Kvn.Cores.ProbeResult.NoAnswer, "сервер не ответил за 8 с"));
     }
 
     [Fact]

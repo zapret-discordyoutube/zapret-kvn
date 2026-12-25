@@ -7,8 +7,7 @@ public static class PingFreshness
     /// A server measured this recently, WHETHER IT ANSWERED OR NOT, is not measured again by a repeated «Ping all» (a single, named check always runs): the owner's rule that a server is probed at most once per 10 minutes (the probes must not make the servers
     /// conspicuous), and it makes a stopped round resumable: the next press goes straight to the servers not yet tried instead of probing the same silent ones again. Same number as the Android app.
     public static readonly TimeSpan SkipIfMeasuredWithin = TimeSpan.FromMinutes(10);
-    /// This many silent servers IN A ROW stop a mass check: the problem is the network, the VPN or the block, not the servers one by one.
-    public const int SilentStreakStops = 8;
+    /// Silent servers never stop a mass check (owner 2026-12-25: behind a white list almost every server is silent, and the few that work are found only by checking them all). Until 1.0.22 eight in a row ended it. Only the person ends a round. Same rule on Android.
 
     public static string Ago(TimeSpan age)
         => age < TimeSpan.FromMinutes(1) ? "только что" : age < TimeSpan.FromHours(1) ? $"{(int)age.TotalMinutes} мин назад" : age < TimeSpan.FromDays(2) ? $"{(int)age.TotalHours} ч назад" : $"{(int)age.TotalDays} дн назад";
@@ -25,18 +24,13 @@ public static class PingFreshness
     /// at least 3 such servers AND they outnumber the servers that answer now. Empty when there is nothing to say.
     public static string SilentTogetherHint(int silentThatAnsweredBefore, int answeringNow)
         => silentThatAnsweredBefore >= 3 && silentThatAnsweredBefore > answeringNow
-            ? $"Серверы, отвечавшие раньше, молчат сейчас ({silentThatAnsweredBefore}): похоже, сервер или провайдер ограничил запросы с вашего адреса, либо пропала сеть. Подождите несколько минут, повторная проверка продолжит с непроверенных"
+            ? $"Серверы, отвечавшие раньше, молчат сейчас ({silentThatAnsweredBefore}). Так бывает при белых списках, без сети или когда сервер или провайдер ограничил запросы с вашего адреса"
             : "";
 }
 
-/// Counts silent servers in a row during one mass check.
-public sealed class SilentStreak
+/// What one result of a check says about the network, not about the server.
+public static class NetworkProof
 {
-    /// What one result says about the network (not about the server): an answer proves it works, and so does «имя сервера не существует» (a resolver ANSWERED that the name is gone: the server is dead, the network is fine).
-    /// 2026-12-21 owner's PC, 1714 servers of 19 subscriptions: 26 servers with dead domains, counted as silent, stopped the pass after about 250 servers while every round of the live connection answered.
-    public static bool ProvesNetwork(string state, string reason) => state == Kvn.Cores.ProbeResult.Ok || state == Kvn.Cores.ProbeResult.NoAnswer && reason == Kvn.Cores.LatencyProbe.NameMissing;
-    int _run;
-    public void Reset() => _run = 0;
-    /// `true` when this answer completes a streak long enough to stop the pass.
-    public bool Note(bool answered) { if (answered) { _run = 0; return false; } return ++_run >= PingFreshness.SilentStreakStops && (_run = 0) == 0; }
+    /// An answer proves the network works, and so does «имя сервера не существует» (a resolver ANSWERED that the name is gone: the server is dead, the network is fine).
+    public static bool Of(string state, string reason) => state == Kvn.Cores.ProbeResult.Ok || state == Kvn.Cores.ProbeResult.NoAnswer && reason == Kvn.Cores.LatencyProbe.NameMissing;
 }
