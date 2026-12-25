@@ -117,6 +117,26 @@ public class XrayPoolTests
         finally { try { if (!server.HasExited) server.Kill(true); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (IOException) { } }
     }
 
+    /// Neither too much nor too little is left out of the pool by the name of its transport: the real core is asked about every Xray server of the link corpus.
+    [XrayFact]
+    public void The_planner_refuses_exactly_the_transports_the_real_core_refuses()
+    {
+        var records = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "plans.golden.json")))!["records"]!.AsArray(); int removed = 0, taken = 0;
+        foreach (var link in records.Where(r => r!["error"] is null).Select(r => r!["link"]!.ToString()).Distinct())
+        {
+            var node = PlanNode.From(LinkParser.ParseSingle(link), "x"); if (node.Core != Kvn.Domain.ProtocolCore.Xray) continue;
+            var path = Path.Combine(Path.GetTempPath(), "kvn-xname-" + Guid.NewGuid().ToString("N")[..8] + ".json"); var outbound = XrayOutbound.ForCore(node.Outbound);
+            try
+            {
+                File.WriteAllText(path, new JsonObject { ["outbounds"] = new JsonArray(outbound) }.ToJsonString()); var psi = new ProcessStartInfo(XrayFactAttribute.Exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }; foreach (var a in new[] { "run", "-test", "-c", path }) psi.ArgumentList.Add(a);
+                using var p = Process.Start(psi)!; var errors = p.StandardError.ReadToEndAsync(); var text = p.StandardOutput.ReadToEnd() + errors.GetAwaiter().GetResult(); p.WaitForExit(); bool byName = System.Text.RegularExpressions.Regex.IsMatch(text, "feature \\w+ transport .*has been removed|unknown transport protocol");   // other removed settings (allowInsecure) are not a name
+                Assert.True((Kvn.Domain.XraySettings.UnknownTransport(node.Outbound) is not null) == byName, $"{node.Scheme} over {outbound["streamSettings"]?["network"]}: the core says otherwise"); if (byName) removed++; else taken++;
+            }
+            finally { File.Delete(path); }
+        }
+        Assert.True(removed >= 2 && taken >= 8, $"removed {removed}, taken {taken}");
+    }
+
     /// The same list against the real core alone, without the session (it needs Windows): `KVN_XRAY_EXE` names the core, so this runs on Linux too.
     [XrayFact]
     public async Task The_real_core_starts_with_the_selected_server_after_it_refused_the_rows_of_a_list()
