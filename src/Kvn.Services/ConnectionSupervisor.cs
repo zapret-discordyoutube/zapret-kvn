@@ -360,7 +360,7 @@ public sealed class ConnectionSupervisor : IDisposable
         var now = DateTime.UtcNow; if (now < _leaveFullNext || LineWeight is null || ReturnProbe is null || _lastTarget is not { } from || LineWeight(from) != 0) return;
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) return;
         lock (_failback) if (_failback.PickId.Length == 0 || _failback.PickId == from.Id) return;
-        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
+        var hot = _conn.HotIds; List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.Where(x => x.Id == from.Id || hot.Contains(x.Id)).ToList();
         var better = PickNext(servers, from.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (better is null || LineWeight(better) == 0) return;
         _leaveFullNext = now + LeaveFullRetry;
         var (ok, detail) = await ReturnProbe(better, ct); if (!ok) { Log?.Invoke($"[auto-switch] сервис просит разгрузить «{from.Name}», но «{better.Name}» не ответил ({detail}): остаёмся"); return; }

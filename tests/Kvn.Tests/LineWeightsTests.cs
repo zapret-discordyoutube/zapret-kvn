@@ -64,7 +64,7 @@ public class LineWeightsTests
         // three real lines of different entries that work from here
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)); var works = new List<StoredServer>();
         foreach (var s in lib.State.Servers.Where(s => s.Scheme == "vless").GroupBy(Entry).Select(g => g.First())) { if ((await check(s, cts.Token)).Ok) works.Add(s); if (works.Count == 3) break; }
-        Assert.True(works.Count == 3, "fewer than three real lines answer"); var (pick, full, free) = (works[0], works[1], works[2]); string? fullId = null;
+        Assert.True(works.Count == 3, "fewer than three real lines answer"); var (pick, full, free) = (works[0], works[1], works[2]); string? fullId = null; svc.PoolProvider = () => works;
         using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings { CooldownSeconds = 1 }) { NetworkPoll = TimeSpan.FromMinutes(5), ReturnProbe = check, LineWeight = s => s.Id == fullId || s.Id == pick.Id ? 0 : s.Id == free.Id ? 100 : fullId is null ? null : 0 };
         var log = new List<string>(); sup.Log += l => { lock (log) log.Add(DateTime.UtcNow.ToString("HH:mm:ss") + " " + l); }; string Lines() { lock (log) return string.Join(" | ", log); }
         async Task Until(Func<bool> what, int seconds, string why) { var clock = System.Diagnostics.Stopwatch.StartNew(); while (!what()) { Assert.True(clock.Elapsed < TimeSpan.FromSeconds(seconds), why + ": " + Lines()); await Task.Delay(200, cts.Token); } }

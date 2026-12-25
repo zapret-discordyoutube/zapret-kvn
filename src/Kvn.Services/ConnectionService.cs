@@ -707,6 +707,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         Current = server; return true;
     }
 
+    /// The servers a switch reaches without a restart in the running session (the pool of its core); empty = none.
+    public IReadOnlySet<string> HotIds => State == LinkState.On && _plan?["selector_tags"] is JsonObject tags ? tags.Select(kv => kv.Key).ToHashSet() : new HashSet<string>();
+
     /// A server that went silent in the running session is not dialled any more (see `ConnectionSession.PauseServerDialsAsync`); false = this connection has nothing to pause.
     public bool ServerDialsPaused => _session?.ServerDialsPaused ?? false;
     public bool CanPauseServerDials => _session?.CanPauseServerDials ?? false;
