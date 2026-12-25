@@ -17,8 +17,8 @@ public static class ErrorSignatures
     /// Sending on: the intake takes schema 2 and compressed batches since 2026-12-22 09:56 MSK (c_m0ioo1n8ee, e1debf1227); the proof is ErrorSignaturesTests.Live_…. KVN_APP_ERROR_V2=0 turns it off (groups are kept, nothing goes).
     public static bool Live { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V2") != "0";
 
-    /// The type and the severity of the error (`Problems.ProblemCatalog`) travel as schema 3; the intake takes it from 28.12.2026 18:00 MSK (c_m0ioo1n8ee), before its «готово» the records go as schema 2 without them. KVN_APP_ERROR_V3=1 turns it on.
-    public static bool CarriesProblem { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V3") == "1";
+    /// The type and the severity of the error (`Problems.ProblemCatalog`) travel as schema 3; the intake takes it since 26.12.2026 01:53 MSK (c_m0ioo1n8ee). A record without them (kept by an older version) goes as schema 2: the two fields in schema 2 are refused. KVN_APP_ERROR_V3=0 turns it off.
+    public static bool CarriesProblem { get; set; } = Environment.GetEnvironmentVariable("KVN_APP_ERROR_V3") != "0";
 
     static readonly Regex Url = new(@"(?i)[a-z][a-z0-9+.-]*://\S+", RegexOptions.Compiled);
     static readonly Regex Ipv6 = new(@"(?i)(?<![0-9a-f:.])(?=[0-9a-f:]*(?:::|[a-f]|(?:[0-9a-f]*:){3}))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-f:.])", RegexOptions.Compiled);

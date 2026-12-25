@@ -58,7 +58,7 @@ public class ErrorSignaturesTests
 
     static List<ErrorGroup> Groups(Func<long> now)
     {
-        var c = new ErrorCollector(now); foreach (var l in Real()) { var (level, source, text) = Split(l); var (kind, signed) = ErrorSignatures.Classify(source, text); c.Note(kind, source, level, "", null, signed, l); } return c.Take();
+        var c = new ErrorCollector(now); foreach (var l in Real()) { var (level, source, text) = Split(l); var (kind, signed) = ErrorSignatures.Classify(source, text); var p = Kvn.Services.Problems.ProblemCatalog.Classify(level, source, text); c.Note(kind, source, level, "", null, signed, l, p.Code, Kvn.Services.Problems.ProblemCatalog.SeverityCode(p.Severity)); } return c.Take();
     }
 
     /// The filter freezes a connection after about 16 KB: every request of the real journal's signatures stays under 8 KB compressed, and each signature arrives once.
@@ -108,14 +108,14 @@ public class ErrorSignaturesTests
     public void The_record_has_the_agreed_fields_and_survives_the_disk()
     {
         var line = Real().First(l => l.Contains("неожиданно завершился")); var (level, source, text) = Split(line);
-        long now = 1_798_000_000_000; var c = new ErrorCollector(() => now); c.Note("log", source, level, "", new[] { "Kvn.Cores.ConnectionSession.WatchAsync:668" }, text, line); var g = c.Take().Single();
+        long now = 1_798_000_000_000; var c = new ErrorCollector(() => now); c.Note("log", source, level, "", new[] { "Kvn.Cores.ConnectionSession.WatchAsync:668" }, text, line, "core.exit", "critical"); var g = c.Take().Single();
         var dir = Path.Combine(Path.GetTempPath(), "kvn-err-" + Guid.NewGuid().ToString("N")[..8]); var store = new ErrorGroupStore(Path.Combine(dir, "error-groups.json"), () => now);
         store.Add(new[] { g }, "1.0.1"); var back = new ErrorGroupStore(Path.Combine(dir, "error-groups.json"), () => now).Due(10).Single();
         Assert.Equal(g with { Where = back.Group.Where }, back.Group); Assert.Equal(g.Where, back.Group.Where); Assert.Equal("1.0.1", back.Version);   // every field round-trips (Zapret KVN once lost a field for ten releases)
         var o = ErrorSignatures.RecordJson("3f9ac21b7e04d5a6b7c8d9e0f1a2b3c4", "zapret-kvn-next", "windows", back.Version, back.Group, "direct", "", 0, back.ReportId);
-        var want = new[] { "kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "where", "text", "first", "sample" };   // no exception here: the type is left out, not sent empty
+        var want = new[] { "kind", "schema", "install_id", "report_id", "app", "sig", "count", "occurred_at", "sent_via", "error_kind", "source", "level", "where", "text", "first", "sample", "category", "severity" };   // no exception here: the type is left out, not sent empty
         Assert.Equal(want.OrderBy(x => x), o.Select(kv => kv.Key).OrderBy(x => x));
-        Assert.Equal("app_error", (string)o["kind"]!); Assert.Equal(2, (int)o["schema"]!); Assert.Equal("log", (string)o["error_kind"]!); Assert.Equal("core", (string)o["source"]!);
+        Assert.Equal("app_error", (string)o["kind"]!); Assert.Equal(3, (int)o["schema"]!); Assert.Equal(("core.exit", "critical"), ((string)o["category"]!, (string)o["severity"]!)); Assert.Equal("log", (string)o["error_kind"]!); Assert.Equal("core", (string)o["source"]!);
         Assert.Equal("naive неожиданно завершился (код #)", (string)o["text"]!); Assert.Matches("^[0-9a-f]{16}$", (string)o["sig"]!);
         store.Sent(new[] { back }); Assert.Equal(0, store.Size());
         Directory.Delete(dir, true);
