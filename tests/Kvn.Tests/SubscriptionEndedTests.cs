@@ -20,6 +20,9 @@ public class SubscriptionEndedTests
         // the same word with 200 and a list (other clients get dead rows that way from 28.12.2026): the list is not taken
         server.Status = null; await Assert.ThrowsAsync<SubscriptionEndedException>(() => fetch.FetchAsync(server.Url)); server.Status = 403;
         server.ExtraHeaders = "X-VPnBot-Outcome: something_else\r\n"; var other = await Assert.ThrowsAsync<SubscriptionFetchException>(() => fetch.FetchAsync(server.Url)); Assert.Contains("403", other.Message);
+        // the word was taken off on the way (nginx of the service did it, found 2026-12-26), the page of the payment is there; with a good status the page alone says nothing
+        server.ExtraHeaders = "X-VPnBot-Renew: https://bot.example/renew-vless\r\n"; Assert.Equal("https://bot.example/renew-vless", (await Assert.ThrowsAsync<SubscriptionEndedException>(() => fetch.FetchAsync(server.Url))).Renew);
+        Assert.Null(SubscriptionEndedException.Of(200, new Dictionary<string, string> { ["x-vpnbot-renew"] = "https://bot.example/renew" }));
     }
 
     [RealDataFact]
@@ -37,6 +40,25 @@ public class SubscriptionEndedTests
         Assert.False(Library.IsDueOnOpen(sub, DateTime.UtcNow)); Assert.True(Library.IsDueOnOpen(sub, DateTime.UtcNow.AddMinutes(2))); Assert.False(Library.IsDue(sub, DateTime.UtcNow.AddMinutes(2)));
         server.Status = null; server.ExtraHeaders = Service; await lib.UpdateSubscriptionAsync(sub.Id, force: true);
         Assert.Null(sub.EndedAt); Assert.Equal("", sub.LastError); Assert.Equal(before.Count, lib.State.Servers.Count); Assert.False(Library.IsDueOnOpen(sub, DateTime.UtcNow.AddMinutes(2)));
+    }
+
+    /// A replaced link answers 200 with one row that leads nowhere and may carry no word in the headers: the row is the message, never the new list.
+    [RealDataFact]
+    public async Task A_list_of_dead_rows_never_replaces_the_servers()
+    {
+        using var server = new RealBodyServer(RealData.Body("vless")) { ExtraHeaders = Service }; var lib = NewLibrary(out _); var sub = await lib.AddSubscriptionAsync("", server.Url); var before = lib.State.Servers.Select(s => s.Id).ToList(); Assert.NotEmpty(before);
+        using var replaced = new RealBodyServer(Encoding.UTF8.GetBytes(DeadRow(1))) { ExtraHeaders = Service }; sub.Url = replaced.Url;
+        await Assert.ThrowsAnyAsync<Exception>(() => lib.UpdateSubscriptionAsync(sub.Id, force: true)); Assert.Equal(before, lib.State.Servers.Select(s => s.Id)); Assert.Contains("Ссылка заменена", sub.LastError);
+    }
+
+    static string DeadRow(int port) => $"vless://00000000-0000-0000-0000-000000000000@127.0.0.1:{port}?encryption=none&type=tcp&security=none#" + Uri.EscapeDataString("Ссылка заменена");
+
+    [Fact]
+    public void Only_port_1_of_this_computer_is_a_dead_row()
+    {
+        var said = Assert.Throws<Kvn.Import.SubscriptionParseException>(() => Kvn.Import.SubscriptionPayload.Parse(Encoding.UTF8.GetBytes(DeadRow(1)))); Assert.Equal("Провайдер сообщает: Ссылка заменена", said.Message);
+        Assert.Throws<Kvn.Import.SubscriptionParseException>(() => Kvn.Import.SubscriptionPayload.Parse(Encoding.UTF8.GetBytes(DeadRow(443).Replace("127.0.0.1", "notice.invalid"))));
+        Assert.Single(Kvn.Import.SubscriptionPayload.Parse(Encoding.UTF8.GetBytes(DeadRow(1080))).nodes);   // a program of the person's own
     }
 
     [RealDataFact]

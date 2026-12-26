@@ -83,10 +83,13 @@ public static partial class SubscriptionPayload
         return (kept, warnings, skipped);
     }
 
+    /// Our own key service puts such rows at 127.0.0.1:1 or at a name in `.invalid` (a replaced link, no keys yet). Port 1 only: a program of the person's own on this computer is a real server.
+    static bool DeadRow(ImportedNode n) => n.Server.Trim() is var host && (host == UnroutableServer || host == "127.0.0.1" && n.Port == 1 || host.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase));
+
     /// A placeholder answer instead of a list: panels report a revoked subscription or a device limit with HTTP 200 and servers at 0.0.0.0, the text in their names.
     static string? ProviderNotice(List<ImportedNode> nodes)
     {
-        if (!nodes.All(n => n.Server.Trim() == UnroutableServer)) return null;
+        if (!nodes.All(DeadRow)) return null;
         var text = string.Join(" ", nodes.Select(n => string.Join(" ", n.Name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(l => l.Length > 0)); if (text.Length > 300) text = text[..300]; text = text.Trim();
         return text.Length == 0 ? "Провайдер вернул только серверы-заглушки 0.0.0.0 вместо подписки" : $"Провайдер сообщает: {text}";
     }
