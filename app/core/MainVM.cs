@@ -153,6 +153,7 @@ public sealed partial class MainVM : Obs
             if (s is not null) try { _ = ReportBridge.ReportSilence(_reporter, s, _conn.AttemptNumber, _lib.State.Subscriptions.ToList()); } catch (Exception) { }
             if (s is not { Leaving: true }) _post(() => TellSilence(s is null ? null : ServerNaming.WithoutFlag(s.Server.Name)));
         };
+        _conn.Attempt += WaitForeignProof;
         _conn.Attempt += a => { try { _ = ReportBridge.Report(_reporter, a, _lib.State.Subscriptions.ToList()); } catch (Exception) { } if (!a.Succeeded && !a.Cancelled) NoteAttemptFailed(); };
         if (persist) { AppErrors.SetSink(e => { _reporter.OnAppError(e); NoteErrorException(e); }); AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) { AppErrors.NoteCrash(x); if (e.IsTerminating) SendCrashSummary(x); } }; TaskScheduler.UnobservedTaskException += (_, e) => { AppErrors.NoteCrash(e.Exception, survived: true); e.SetObserved(); try { var inner = AppErrors.Innermost(e.Exception); var frames = string.Join(" ← ", AppErrors.FramesOf(inner).Take(3)); var what = "забытая задача завершилась ошибкой: " + inner.GetType().Name + (frames.Length > 0 ? " в " + frames : " (без стека: сбой асинхронной операции сокета) ") + (inner.Message.Length > 0 ? ": " + (inner.Message.Length > 140 ? inner.Message[..140] : inner.Message) : ""); _post(() => Log("WARN", "app", what)); } catch (Exception) { } }; _ = _reporter.PrefetchToken(); _ = Task.Run(async () => { TellNativeCrashes(); await _reporter.Flush(); }); }
         // Sharing of the update files with other copies of the program (the page «Кто подключается»); a test run or a photo run never opens a port.
@@ -197,7 +198,7 @@ public sealed partial class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); };
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); ForeignProofRead(root); };
         _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
@@ -338,6 +339,26 @@ public sealed partial class MainVM : Obs
     {
         var slots = _conn.Slots; var slot = slots?.ActiveSlots.FirstOrDefault(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));
         return (slot is null ? null : slots!.ServerOf(slot)) ?? _conn.Current?.Id;
+    }
+
+    readonly Kvn.Services.Reports.ServerProof _foreignProof = new();
+
+    /// A server of the person's own connected: what is left is the proof that it carries data. One of our service has its own report of every attempt.
+    void WaitForeignProof(ConnectAttempt a)
+    {
+        if (!Kvn.Services.Reports.ReportChecks.ForeignConnectedLive) return;
+        try
+        {
+            if (a.Succeeded && ReportBridge.ServerRefFor(a.Server, _lib.State.Subscriptions.ToList()) is null && ReportBridge.ProbeTargetFor(a.Server) is { } target) _foreignProof.Wait(target.Protocol, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            else _foreignProof.Stop();
+        }
+        catch (Exception) { _foreignProof.Stop(); }   // never let a report break a connection
+    }
+
+    void ForeignProofRead(System.Text.Json.JsonElement root)
+    {
+        if (_conn.Current is not { } server) return;
+        if (_foreignProof.Observe(root, chain => VideoServerOf(chain) == server.Id) is { } protocol) _reporter.OnForeignConnected(protocol);
     }
 
     void TellVideoNodes(IReadOnlyList<Kvn.Services.Reports.VideoNodesWindow> windows)

@@ -24,6 +24,8 @@ public static class ReportChecks
     public static bool ZeroDownLive { get; set; }
     /// `video_nodes` records (speed and answers of the YouTube cache nodes, owner 2026-12-25), fields agreed with the intake the same day; a batch of its own, so a refusal costs nothing else. A real run turns this on with V4Live.
     public static bool VideoNodesLive { get; set; }
+    /// `foreign_connected` records (a server of the person's own that worked: protocol and version only, owner 2026-12-26). Off until the intake says it takes them. Same flag as Android `foreignConnectedLive`.
+    public static bool ForeignConnectedLive { get; set; }
     /// `complaint` records and `GET /v1/lines` (owner 2026-12-25): the button, the marks and both requests stay out until the intake says both are live. Same flag as Android `lineMarksLive`.
     public static bool LineMarksLive { get; set; }
     public const string TunnelC = "tunnel_c", TunnelDns = "tunnel_dns";

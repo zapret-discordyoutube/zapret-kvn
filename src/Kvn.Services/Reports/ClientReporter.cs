@@ -264,7 +264,7 @@ public sealed class ClientReporter
 
     AttemptRecord? WriteFailure(Pending p, bool flush = true, bool? complete = null, string reportId = "")
     {
-        var foreign = p.Ref is null ? ForeignOf(p) : null; if (p.Ref is null && foreign is null) return null;
+        var foreign = p.Ref is null ? ForeignOf(p) : null; if (p.Ref is null && foreign is null) return null; if (foreign is not null) _foreignGate.Failed(foreign.Protocol);
         // the core's error class: what it printed from the start of the attempt on (the no-data check's own flow included), the start's error last
         var coreErr = ReportChecks.V4Live ? CoreErrClass.Of(_coreLinesSince(p.AttemptedAtMs).Concat(p.StartError.Length > 0 ? new[] { p.StartError } : Array.Empty<string>())) : "";
         return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete,
@@ -429,6 +429,16 @@ public sealed class ClientReporter
         var record = new VideoNodesRecord(ReportContract.NewReportId(), line, keyFp, _now(), window.WindowSec, window.Nodes, _app.Version, _tokens.Current(_now()));
         if (!record.IsValid) return;
         KeepLineFact(record); _log($"[client-report] video_nodes: {window.Nodes.Count} node(s), {window.Nodes.Sum(n => n.Requests)} request(s), {window.Nodes.Sum(n => n.Unanswered)} without an answer"); _stoppedUntilNext = false; _ = Flush();
+    }
+
+    readonly ForeignConnectedGate _foreignGate = new();
+
+    /// A server of the person's own carried data (`ServerProof`): the protocol and the version of the app, nothing about the server.
+    public void OnForeignConnected(string protocol)
+    {
+        if (!_enabled || !ReportChecks.ForeignConnectedLive) return; var record = new ForeignConnectedRecord(ReportContract.NewReportId(), protocol, _now(), _app.Version);
+        if (!record.IsValid || !_foreignGate.Take(protocol, _now())) return;
+        KeepLineFact(record); _log($"[client-report] foreign_connected: {protocol}, no address and no name"); _stoppedUntilNext = false; _ = Flush();
     }
 
     // ---- what the service says about its lines, and the person's own complaints (owner 2026-12-25) ----

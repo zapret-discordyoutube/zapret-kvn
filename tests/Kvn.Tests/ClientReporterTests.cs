@@ -57,6 +57,23 @@ public class ClientReporterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_foreign_server_that_works_is_said_by_protocol_alone_and_again_right_after_its_failure()
+    {
+        ReportChecks.ForeignConnectedLive = true;
+        try
+        {
+            var ingest = new FakeIngest(); var r = Make(ingest); List<string> Worked() { lock (ingest.Posts) return ingest.Posts.Select(p => p.Body.ToJsonString()).Where(b => b.Contains("foreign_connected")).ToList(); }
+            r.OnForeignConnected("awg"); await Until(() => Worked().Count == 1); r.OnForeignConnected("awg");
+            var item = JsonNode.Parse(Worked()[0])!["reports"]!.AsArray().Single()!.AsObject(); Assert.Equal(new[] { "app", "install_id", "kind", "observed_at", "protocol", "report_id", "schema", "sent_via" }, item.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
+            await r.OnAttempt(null, "awg", new ReportContract.AttemptFacts(TrafficFailed: true), 15000, _now - 15000, target: new ProbeTarget("203.0.113.7", 51820, null, false, true, "awg", "udp", "none", "udp"), name: "Мой дом NL");
+            r.OnForeignConnected("awg"); await Until(() => Worked().Count == 2); await Task.Delay(200); Assert.Equal(2, Worked().Count);
+            Assert.All(Worked(), b => { foreach (var secret in new[] { "203.0.113.7", "51820", "дом", "server_ip", "host", "network_token" }) Assert.DoesNotContain(secret, b); });
+            ReportChecks.ForeignConnectedLive = false; r.OnForeignConnected("vless"); await Task.Delay(200); Assert.Equal(2, Worked().Count);
+        }
+        finally { ReportChecks.ForeignConnectedLive = false; }
+    }
+
+    [Fact]
     public async Task A_failure_goes_at_once_as_a_first_copy_and_whole_after_the_path_check_with_the_same_report_id_and_vpnbots_verdict_on_the_notice()
     {
         var ingest = new FakeIngest(); var seen = new List<FailureReport?>();
