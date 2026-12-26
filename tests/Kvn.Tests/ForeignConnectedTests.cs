@@ -33,6 +33,21 @@ public class ForeignConnectedTests
         foreach (var wrong in new[] { "", "nl.node.example", "203.0.113.7", "NL Amsterdam", "awg\n" }) Assert.False((record with { Protocol = wrong }).IsValid);
     }
 
+    /// The live intake (KVN_LIVE_FOREIGN=1, by hand, only after its owner said it takes the kind): the record through the app's own reporter must be taken. The protocol is «test», so it never mixes with a real one.
+    [Fact]
+    public async Task Live_the_record_is_taken_by_the_intake()
+    {
+        if (Environment.GetEnvironmentVariable("KVN_LIVE_FOREIGN") != "1") return;
+        var root = Path.Combine(Path.GetTempPath(), "kvn-live-foreign-" + Guid.NewGuid().ToString("N")[..8]); var log = new List<string>(); string Said() { lock (log) return string.Join(Environment.NewLine, log); } ReportChecks.ForeignConnectedLive = true;
+        try
+        {
+            var reporter = new ClientReporter(root, "1.0.26", () => null, enabled: true, log: s => { lock (log) log.Add(s); }); reporter.OnForeignConnected("test");
+            for (int i = 0; i < 600 && !Said().Contains("-> HTTP"); i++) await Task.Delay(100);
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "kvn-live-foreign.log"), Said()); Assert.Contains("HTTP 202", Said()); Assert.DoesNotContain("refused", Said());
+        }
+        finally { ReportChecks.ForeignConnectedLive = false; try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
     [Fact]
     public void Once_an_hour_per_protocol_and_at_once_after_a_failure()
     {
