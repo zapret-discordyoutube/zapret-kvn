@@ -266,7 +266,7 @@ public class SupervisorTests
         Assert.Equal(all[2].Id, ConnectionSupervisor.PickNext(all, all[0].Id, id => id == all[2].Id ? new(10, true, null) : id == all[5].Id ? new(70, true, null) : null)!.Id);
     }
 
-    /// What tells a server of the person's own that works from one that is silent, in the running program: the same real AmneziaWG server, and the same one asked on a port where nobody listens. The program connects to both.
+    /// What tells a server of the person's own that works from one that is silent, in the running program: the same real AmneziaWG server, and the same one asked on a port where nobody listens. The start already waits for the answer to the handshake, so the silent one is refused and says nothing.
     [RealCoreFact]
     public async Task Only_a_server_that_carried_data_proves_itself_in_the_running_service()
     {
@@ -279,7 +279,9 @@ public class SupervisorTests
             await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
             svc.Attempt += a => { if (a.Succeeded) proof.Wait(Kvn.Services.Reports.ReportBridge.ProbeTargetFor(a.Server)!.Protocol, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); };
             svc.ConnectionsRead += (root, _, _) => { readings++; if (proof.Observe(root, _ => true) is { } protocol) told = protocol; };
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90)); await svc.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90)); 
+            if (expected is null) { var refused = await Assert.ThrowsAsync<Kvn.Cores.SessionException>(() => svc.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token)); Assert.Contains("рукопожатие", refused.Message); Assert.NotEqual(LinkState.On, svc.State); Assert.Null(told); continue; }
+            await svc.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(LinkState.On, svc.State);
             using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(12) };
             var until = DateTime.UtcNow.AddSeconds(25); while (told is null && DateTime.UtcNow < until) { try { using var page = await http.GetAsync("https://www.gstatic.com/generate_204", cts.Token); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cts.IsCancellationRequested) { } await Task.Delay(500, cts.Token); }
             await svc.DisconnectAsync(); Assert.True(readings > 0, "the list of connections was never read"); Assert.Equal(expected, told);

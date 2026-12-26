@@ -28,7 +28,7 @@ public sealed class ForeignConnectedGate
     public void Failed(string protocol) { lock (_gate) _told.Remove(protocol); }
 }
 
-/// When a server has proven itself: a connection opened after the connect went through it and brought something back. «Connected» alone proves nothing: the AmneziaWG core runs just as well when the server never answers.
+/// When a server has proven itself: a connection opened after the connect went through it and brought something back. «Connected» alone is not the proof: a TLS or a handshake that was answered may still carry nothing.
 /// Reads the list of connections the app already takes every two seconds, no request of its own.
 public sealed class ServerProof
 {
