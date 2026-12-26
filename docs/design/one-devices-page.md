@@ -58,4 +58,5 @@ Owner, about a Hisense with VIDAA (no proxy in its settings, no APK): «там �
 - Only addresses of the home network are admitted (in the code and in three firewall rules for this program, LocalSubnet). Names of the home network and bare addresses are refused.
 - Not carried: UDP (calls, games, QUIC: the TV falls back to TCP) and other ports. A program with its own DNS server inside goes past the door.
 - The core could not do it alone: `sniff` reads the name but nothing puts it in place of the destination of a `direct` inbound since `sniff_override_destination` was removed. A phone cannot do it: ports under 1024 need root on Android.
+- Marks: the journal says once per open door that a device asked for an address, that the first site opened through the VPN, or that it opened past it (`TvStep`). No address of the device and no site. Without them an empty journal meant both «it works» and «nobody tried».
 - Proof: `TvDoorTests.Live_…` with `KVN_TV_DOOR_CORE` (Linux, real ports, real core, real AmneziaWG server): YouTube, a plain page, another exit address, 48 Mbit/s, 40 connections at once, VPN off. NOT proven: a real TV.

@@ -61,7 +61,7 @@ public class TvDoorTests
     public async Task Live_a_TV_with_nothing_but_the_DNS_field_opens_real_sites_through_the_VPN()
     {
         if (!int.TryParse(Environment.GetEnvironmentVariable("KVN_TV_DOOR_CORE"), out var core)) return;
-        var home = IPAddress.Parse("127.0.0.2"); int port = core; await using var door = new TvDoor(() => port, allowLoopback: true); Assert.Equal("", door.Open(home));
+        var home = IPAddress.Parse("127.0.0.2"); int port = core; var steps = new System.Collections.Concurrent.ConcurrentQueue<TvStep>(); await using var door = new TvDoor(() => port, allowLoopback: true) { Reached = steps.Enqueue }; Assert.Equal("", door.Open(home));
         using var tv = new HttpClient(new SocketsHttpHandler { UseProxy = false, PooledConnectionLifetime = TimeSpan.Zero, ConnectCallback = async (c, ct) => { var to = await LookUpAsync(home, c.DnsEndPoint.Host); Assert.Equal(new[] { home }, to); var s = new Socket(SocketType.Stream, ProtocolType.Tcp); await s.ConnectAsync(new IPEndPoint(to[0], c.DnsEndPoint.Port), ct); return new NetworkStream(s, true); } }) { Timeout = TimeSpan.FromSeconds(40) };
         using var past = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(40) };
         static string Exit(string trace) => trace.Split('\n').First(l => l.StartsWith("ip=")); const string Trace = "https://www.cloudflare.com/cdn-cgi/trace";
@@ -69,8 +69,8 @@ public class TvDoorTests
         var direct = Exit(await past.GetStringAsync(Trace)); Assert.True(Exit(await tv.GetStringAsync(Trace)) != direct, "the TV must leave through the VPN");
         var clock = System.Diagnostics.Stopwatch.StartNew(); var bytes = (await tv.GetByteArrayAsync("https://dl.google.com/go/go1.22.0.linux-amd64.tar.gz")).Length; Assert.True(bytes > 60_000_000); var mbit = bytes * 8 / 1e6 / clock.Elapsed.TotalSeconds;
         var pages = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => tv.GetAsync("https://www.gstatic.com/generate_204"))); Assert.All(pages, p => Assert.Equal(HttpStatusCode.NoContent, p.StatusCode));
-        Assert.DoesNotContain(home, await LookUpAsync(home, "pool.ntp.org")); Assert.Empty(await LookUpAsync(home, "www.youtube.com", 65)); Assert.Empty(await LookUpAsync(home, "www.youtube.com", 28)); Assert.NotEmpty(door.Guests);
-        port = 0; Assert.True(Exit(await tv.GetStringAsync(Trace)) == direct, "with the VPN off the TV goes past it");
+        Assert.DoesNotContain(home, await LookUpAsync(home, "pool.ntp.org")); Assert.Empty(await LookUpAsync(home, "www.youtube.com", 65)); Assert.Empty(await LookUpAsync(home, "www.youtube.com", 28)); Assert.NotEmpty(door.Guests); Assert.Equal(new[] { TvStep.Asked, TvStep.OpenedByVpn }, steps);   // each once, whatever the number of sites
+        port = 0; Assert.True(Exit(await tv.GetStringAsync(Trace)) == direct, "with the VPN off the TV goes past it"); Assert.Equal(new[] { TvStep.Asked, TvStep.OpenedByVpn, TvStep.OpenedPast }, steps);
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "kvn-tv-door.txt"), FormattableString.Invariant($"youtube 204, http page, exit differs, {mbit:0} Mbit/s, 40 at once, VPN off = direct"));
     }
 }

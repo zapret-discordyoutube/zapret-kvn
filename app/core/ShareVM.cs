@@ -124,13 +124,14 @@ public sealed class ShareVM : Obs
             bool on = _cfg.TvDns; var addresses = await Task.Run(() => LanFirewall.LanAddresses(_conn.TunInterface)).ConfigureAwait(false); var address = addresses.FirstOrDefault() ?? "";
             if (on && _door?.Address?.ToString() == address) return; if (_door is { } old) { _door = null; await old.DisposeAsync().ConfigureAwait(false); }
             var error = "";
-            if (on && address.Length > 0) { var door = new TvDoor(() => _conn.State == LinkState.On ? _conn.HttpPort : 0); error = door.Open(System.Net.IPAddress.Parse(address)); if (error.Length == 0) _door = door; else await door.DisposeAsync().ConfigureAwait(false); }
+            if (on && address.Length > 0) { var door = new TvDoor(() => _conn.State == LinkState.On ? _conn.HttpPort : 0) { Reached = step => _post(() => _log("INFO", "Вход для телевизора: " + StepText(step))) }; error = door.Open(System.Net.IPAddress.Parse(address)); if (error.Length == 0) _door = door; else await door.DisposeAsync().ConfigureAwait(false); }
             var wall = await Task.Run(() => TvFirewall(on && error.Length == 0)).ConfigureAwait(false);
             _post(() => { _addresses = addresses; _doorError = error; if (error.Length > 0) { _log("ERROR", "Вход для телевизора: " + error); _toast(error); } else _log("INFO", !on ? "Вход для телевизора закрыт" : address.Length == 0 ? "Вход для телевизора ждёт домашнюю сеть" : "Вход для телевизора открыт"); if (wall.Length > 0) _log("ERROR", "Вход для телевизора, правило брандмауэра: " + wall); Refresh(); });
         }
         catch (Exception e) when (e is not OutOfMemoryException) { _post(() => _log("ERROR", "Вход для телевизора: " + e.Message)); }
         finally { _dooring.Release(); }
     }
+    static string StepText(TvStep step) => step switch { TvStep.Asked => "устройство спросило адрес сайта", TvStep.OpenedByVpn => "первый сайт открылся через VPN", _ => "первый сайт открылся мимо VPN, подключение выключено" };
     /// The three ports of the door, for this program and the home network only.
     static string TvFirewall(bool on) => !OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe ? "" : string.Join("; ", new[]
     {

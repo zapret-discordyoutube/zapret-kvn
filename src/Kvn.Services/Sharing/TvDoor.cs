@@ -88,6 +88,9 @@ public static class TvWire
     public static bool IsClock(string name) => name.Split('.').Any(l => l is "time" or "ntp" or "sntp" || l.StartsWith("ntp", StringComparison.Ordinal) || l.StartsWith("time-", StringComparison.Ordinal) || l.EndsWith("ntp", StringComparison.Ordinal));
 }
 
+/// How far a device got since the door was opened: it asked for an address, a site answered it through the VPN, a site answered it past the VPN (which is off).
+public enum TvStep { Asked, OpenedByVpn, OpenedPast }
+
 /// A device of the home network that came through the door.
 public sealed record TvGuest(string Address, DateTimeOffset LastSeen, int Connections);
 
@@ -108,6 +111,11 @@ public sealed class TvDoor : IAsyncDisposable
     }
 
     public IPAddress? Address { get; private set; }
+
+    /// Each step once per open door, no address and no site in it. Without it an empty journal means both «it works» and «nobody tried» (2026-12-26: 14 journals with no word about a TV).
+    public Action<TvStep>? Reached { get; set; }
+    int _reached;
+    void Reach(TvStep step) { int bit = 1 << (int)step; if ((Volatile.Read(ref _reached) & bit) == 0 && (Interlocked.Or(ref _reached, bit) & bit) == 0) Reached?.Invoke(step); }
     public IReadOnlyList<TvGuest> Guests => _guests.Select(g => new TvGuest(g.Key, g.Value.Seen, g.Value.Count)).OrderByDescending(g => g.LastSeen).ToList();
 
     /// Opens the door on this address of the PC. Empty = it is open, else the reason in words (another program holds a port).
@@ -150,7 +158,7 @@ public sealed class TvDoor : IAsyncDisposable
 
     async Task<byte[]?> ReplyAsync(byte[] packet)
     {
-        if (TvWire.Question(packet) is not { } q) return null; IReadOnlyList<IPAddress> addresses = Array.Empty<IPAddress>();
+        if (TvWire.Question(packet) is not { } q) return null; Reach(TvStep.Asked); IReadOnlyList<IPAddress> addresses = Array.Empty<IPAddress>();
         if (q.Type == TvWire.A && TvWire.IsSite(q.Name))
         {
             if (!TvWire.IsClock(q.Name)) addresses = new[] { Address! };
@@ -198,8 +206,8 @@ public sealed class TvDoor : IAsyncDisposable
                 var (state, name) = read(first.AsSpan(0, have)); if (state == FirstBytes.NoName) return; if (state == FirstBytes.Name) { site = name; break; }
             }
         }
-        using var way = await ConnectAsync(site, port, ct).ConfigureAwait(false); await way.SendAsync(first.AsMemory(0, have), SocketFlags.None, ct).ConfigureAwait(false);
-        await Task.WhenAll(PumpAsync(guest, way, ct), PumpAsync(way, guest, ct)).ConfigureAwait(false);
+        bool vpn = _coreHttpPort() > 0; using var way = await ConnectAsync(site, port, ct).ConfigureAwait(false); await way.SendAsync(first.AsMemory(0, have), SocketFlags.None, ct).ConfigureAwait(false);
+        await Task.WhenAll(PumpAsync(guest, way, ct), PumpAsync(way, guest, ct, () => Reach(vpn ? TvStep.OpenedByVpn : TvStep.OpenedPast))).ConfigureAwait(false);
     }
 
     /// Through the core by the name of the site; past the VPN while it is off.
@@ -216,10 +224,10 @@ public sealed class TvDoor : IAsyncDisposable
         catch { s.Dispose(); throw; }
     }
 
-    static async Task PumpAsync(Socket from, Socket to, CancellationToken ct)
+    static async Task PumpAsync(Socket from, Socket to, CancellationToken ct, Action? answered = null)
     {
         var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(64 * 1024);
-        try { int n; while ((n = await from.ReceiveAsync(buffer, SocketFlags.None, ct).ConfigureAwait(false)) > 0) for (int sent = 0; sent < n;) sent += await to.SendAsync(buffer.AsMemory(sent, n - sent), SocketFlags.None, ct).ConfigureAwait(false); to.Shutdown(SocketShutdown.Send); }
+        try { int n; while ((n = await from.ReceiveAsync(buffer, SocketFlags.None, ct).ConfigureAwait(false)) > 0) { for (int sent = 0; sent < n;) sent += await to.SendAsync(buffer.AsMemory(sent, n - sent), SocketFlags.None, ct).ConfigureAwait(false); answered?.Invoke(); answered = null; } to.Shutdown(SocketShutdown.Send); }
         catch (Exception e) when (e is SocketException or OperationCanceledException or ObjectDisposedException) { from.Dispose(); to.Dispose(); }   // one side is gone: the other must not wait for it
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
     }
