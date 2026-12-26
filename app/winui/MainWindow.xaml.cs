@@ -502,7 +502,7 @@ public sealed partial class MainWindow : Window
     {
         using var span = Kvn.Domain.Tracing.Begin("окно", NameOf(a), detailMs: 30);   // what the window thread runs for the view model: a slow one names itself, and so does the one a stall finds it in
         try { a(); }
-        catch (Exception e) { try { Kvn.Services.Reports.AppErrors.NoteCrash(e); _vm?.Log("ERROR", "app", "ошибка в обработчике окна: " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); } catch (Exception) { } }
+        catch (Exception e) { try { Kvn.Services.Reports.AppErrors.NoteCrash(e, survived: true); _vm?.Log("ERROR", "app", "ошибка в обработчике окна: " + e.GetType().Name + ": " + e.Message + " | " + string.Join(" < ", (e.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))); } catch (Exception) { } }
     }
 
     async Task ShootAll(string dir)

@@ -10,7 +10,8 @@ namespace Kvn.Services.Reports;
 
 /// Only with step `subscription`: whether it is our service's subscription and which way it was fetched.
 public sealed record SubscriptionFact(bool Ours, string Route);
-public sealed record AppError(string Step, string Code, IReadOnlyList<string>? Frames = null, SubscriptionFact? Subscription = null) { public IReadOnlyList<string> FramesOrEmpty => Frames ?? Array.Empty<string>(); }
+/// `Survived`: the exception was caught and the program goes on, so it is an error and not a critical one. It stays on this computer: only the severity of the error's group is made of it.
+public sealed record AppError(string Step, string Code, IReadOnlyList<string>? Frames = null, SubscriptionFact? Subscription = null, bool Survived = false) { public IReadOnlyList<string> FramesOrEmpty => Frames ?? Array.Empty<string>(); }
 public sealed record AppErrorRecord(string ReportId, AppError Error, int Count, long OccurredAtMs, string AppVersion, string NetworkToken = "", AttemptDetails? Details = null) { public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails(); }
 
 /// App errors not about any server (port of `client_reports/app_errors.py`; vpnbot «app_error live» 2026-11-20, owner's decision). A code from a closed set of steps, how often it happened and, for a crash, only the frames - never a message, a path, an
@@ -139,7 +140,7 @@ public static class AppErrors
         Call(sink, error);
     }
 
-    public static void NoteCrash(Exception error) { try { Note(CrashOf(error)); } catch (Exception) { } }
+    public static void NoteCrash(Exception error, bool survived = false) { try { Note(CrashOf(error) is { } e ? e with { Survived = survived } : null); } catch (Exception) { } }
     static void Call(Action<AppError> sink, AppError e) { try { sink(e); } catch (Exception) { } }
 
     /// Pending app errors on disk (one small JSON file): the same error while unsent adds to its count; after a send the next one of the same code and version waits `SendEveryMs`; at most `MaxPending`, dropped after the ingest's 7 days.

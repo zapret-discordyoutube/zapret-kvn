@@ -17,6 +17,8 @@ public static class ProblemCatalog
     sealed record Rule(ProblemKind Kind, bool ByLevel, Regex? Text, string[] Sources, long ErrorFromMs);
     static readonly Rule[] Rules; static readonly ProblemKind OtherKind; static readonly Dictionary<ProblemSeverity, string> SeverityNames;
     public static ProblemKind Exception { get; }
+    /// An exception: critical when it ended the program, an error when it was caught and the program goes on.
+    public static ProblemKind ExceptionOf(bool survived) => survived ? Exception with { Severity = ProblemSeverity.Error } : Exception;
     /// Every code with its title.
     public static IReadOnlyDictionary<string, string> Titles { get; }
 

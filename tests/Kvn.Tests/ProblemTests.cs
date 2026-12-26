@@ -59,6 +59,15 @@ public class ProblemTests
         Assert.Equal(ProblemJournal.UrgentPerHour - 1, urgent); Assert.Equal(ProblemJournal.MaxKept, j.Snapshot().Count); Assert.Equal("core.exit", j.Snapshot()[0].Code);
     }
 
+    /// The first two «critical» reports of 1.0.25 (26.12.2026) came from tasks nobody awaited: the program had not even noticed them.
+    [Fact]
+    public void An_exception_the_program_survived_is_an_error_and_not_a_crash()
+    {
+        var seen = new List<AppError>(); AppErrors.SetSink(seen.Add);
+        try { AppErrors.NoteCrash(new ObjectDisposedException("x"), survived: true); AppErrors.NoteCrash(new ObjectDisposedException("x")); } finally { AppErrors.SetSink(null); }
+        Assert.Equal(new[] { "error", "critical" }, seen.Where(e => e.Code == "crash:ObjectDisposedException").Select(e => ProblemCatalog.SeverityCode(ProblemCatalog.ExceptionOf(e.Survived).Severity))); Assert.Equal(ProblemCatalog.Crash, ProblemCatalog.ExceptionOf(true).Code);
+    }
+
     /// Schema 2 as the intake has it now; with the switch on the two fields go as schema 3 (from 28.12.2026).
     [Fact]
     public void The_two_fields_travel_only_when_the_intake_takes_them()

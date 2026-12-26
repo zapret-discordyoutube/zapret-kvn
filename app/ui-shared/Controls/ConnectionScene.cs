@@ -260,7 +260,7 @@ public sealed class ConnectionScene : UserControl
         try { draw(); }
         catch (Exception e)
         {
-            _errors++; _broken = _errors >= MostErrors; Kvn.Services.Reports.AppErrors.NoteCrash(e);
+            _errors++; _broken = _errors >= MostErrors; Kvn.Services.Reports.AppErrors.NoteCrash(e, survived: true);
             Kvn.Domain.Tracing.Write("ERROR", "окно", $"ошибка картинки подключения ({_errors}), {(_broken ? "картинка остановлена" : "дальше простая")}: {e.GetType().Name} " + string.Join(" < ", Kvn.Services.Reports.AppErrors.FramesOf(e).Take(4)));
             try { Stop(); _idleTimer?.Stop(); if (_broken) foreach (var t in new UIElement[] { _stateText, _num, _unit, _up }) t.Visibility = Visibility.Collapsed; else Kick(); } catch (Exception) { }
         }

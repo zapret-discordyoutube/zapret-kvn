@@ -99,6 +99,22 @@ public class LineMarksTests
         Assert.Null(await IntakeWays.FirstAsync<string>(late, TimeSpan.FromSeconds(9), (_, _) => Task.FromResult<string?>(null))); Assert.True(clock.ElapsedMilliseconds < 2500);
     }
 
+    /// A field report of 1.0.25 (26.12.2026): an attempt that got its thread only after the race was won asked the closed race for its token, and the forgotten ObjectDisposedException went to the service as a crash.
+    [Fact]
+    public async Task An_attempt_that_starts_after_the_race_is_over_leaves_no_forgotten_error()
+    {
+        var forgotten = new List<string>(); EventHandler<UnobservedTaskExceptionEventArgs> note = (_, e) => { if (e.Exception.ToString().Contains(nameof(IntakeWays))) lock (forgotten) forgotten.Add(e.Exception.ToString()); };
+        TaskScheduler.UnobservedTaskException += note;
+        try
+        {
+            async Task Races() { var together = new TimeSpan[4]; for (int i = 0; i < 5000; i++) Assert.NotNull(await IntakeWays.FirstAsync<string>(together, TimeSpan.FromSeconds(60), (_, _) => Task.FromResult<string?>("taken"))); }
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(Races))); await Task.Delay(300);
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            lock (forgotten) Assert.True(forgotten.Count == 0, $"{forgotten.Count} forgotten, the first: {forgotten.FirstOrDefault()}");
+        }
+        finally { TaskScheduler.UnobservedTaskException -= note; }
+    }
+
     /// The straight road is closed, the VPN's own is not (owner 2026-12-25).
     [Fact]
     public async Task What_is_closed_straight_goes_through_the_vpn_at_once_and_a_waiting_complaint_goes_when_a_network_comes()

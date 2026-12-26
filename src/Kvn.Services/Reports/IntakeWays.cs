@@ -41,8 +41,9 @@ public sealed class IntakeWays(string? file = null)
     /// Overlapping attempts; the first answer wins, the others are cancelled. An attempt that failed at once lets the next one begin at once. Null = nobody answered in time. `failed`: an attempt that ended without an answer before the race was over.
     public static async Task<T?> FirstAsync<T>(IReadOnlyList<TimeSpan> starts, TimeSpan deadline, Func<int, CancellationToken, Task<T?>> attempt, Action<int>? failed = null, CancellationToken ct = default) where T : class
     {
-        using var over = CancellationTokenSource.CreateLinkedTokenSource(ct); var clock = System.Diagnostics.Stopwatch.StartNew(); var running = new Dictionary<Task<T?>, int>(); int next = 0;
-        async Task<T?> One(int number) { using var one = CancellationTokenSource.CreateLinkedTokenSource(over.Token); one.CancelAfter(OneRequest); try { return await attempt(number, one.Token); } catch (Exception e) when (e is OperationCanceledException or IOException or HttpRequestException or InvalidOperationException) { return null; } }
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(ct); var stop = over.Token; var clock = System.Diagnostics.Stopwatch.StartNew(); var running = new Dictionary<Task<T?>, int>(); int next = 0;
+        // `stop` is taken beforehand: an attempt may get its thread only after the race is over, and a closed source gives its token to nobody.
+        async Task<T?> One(int number) { if (stop.IsCancellationRequested) return null; using var one = CancellationTokenSource.CreateLinkedTokenSource(stop); one.CancelAfter(OneRequest); try { return await attempt(number, one.Token); } catch (Exception e) when (e is OperationCanceledException or IOException or HttpRequestException or InvalidOperationException) { return null; } }
         try
         {
             while (clock.Elapsed < deadline)

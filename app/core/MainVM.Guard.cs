@@ -28,7 +28,7 @@ public sealed partial class MainVM
     {
         if (_faults.GoOn(DateTime.UtcNow))
         {
-            AppErrors.NoteCrash(e); Kvn.Domain.Tracing.Write("ERROR", "app", "ошибка окна, программа работает дальше: " + Flat(e)); return true;
+            AppErrors.NoteCrash(e, survived: true); Kvn.Domain.Tracing.Write("ERROR", "app", "ошибка окна, программа работает дальше: " + Flat(e)); return true;
         }
         try { Kvn.Domain.Tracing.Write("ERROR", "app", "ошибки окна идут подряд, программа закрывается: " + Flat(e)); if (_persist) Journal.FlushAndWait(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         AppErrors.NoteCrash(e); try { _conn.ReleaseProxyForSessionEnd(); } catch (Exception) { }

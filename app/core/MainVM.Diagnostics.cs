@@ -50,7 +50,8 @@ public sealed partial class MainVM
     void NoteErrorException(AppError e)
     {
         if (!_persist || e.Step != AppErrors.StepCrash) return;
-        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere)), ProblemCatalog.Crash, "critical"); NoteProblem(DateTime.Now, ProblemCatalog.Exception, "exception", "app", e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); Problems.Save(); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
+        var problem = ProblemCatalog.ExceptionOf(e.Survived);
+        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere)), problem.Code, ProblemCatalog.SeverityCode(problem.Severity)); NoteProblem(DateTime.Now, problem, "exception", "app", e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); Problems.Save(); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
         catch (Exception) { }
     }
     void TakeErrors() { try { var groups = _errors?.Take(); if (groups is { Count: > 0 }) _reporter.OnErrorGroups(groups); } catch (Exception) { } }
