@@ -55,6 +55,8 @@ public sealed class StoredSubscription
     public Dictionary<string, Kvn.Services.Reports.ServerRef> ServerIds { get; set; } = new();
     /// How much of the load the service wants on a line, by the line's name (`LineWeights`); a line without an entry is chosen as before.
     public Dictionary<string, int> LineWeights { get; set; } = new();
+    /// Where a line leads, by the line's name (`LineNote`): the lines only the person may choose, and the words about them.
+    public Dictionary<string, LineNote> LineNotes { get; set; } = new();
     /// `zapret-row-caps` of the last reply: the catalogue server ids whose row carries IPv6. Empty = the header did not come (every row IPv4 only).
     public HashSet<string> RowsWithIpv6 { get; set; } = new();
     /// zapret | happ | incy | v2raytun | custom: the headers the request imitates.
@@ -219,7 +221,7 @@ public sealed class Library
     static void NoteReportHeaders(StoredSubscription sub, IReadOnlyDictionary<string, string> headers)
     {
         string? Get(string name) => headers.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
-        var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) { sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids); sub.LineWeights = Get(SubscriptionService.ServiceHeader) is not null ? Kvn.Services.Reports.ReportContract.ParseLineWeights(ids) : new(); }
+        var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) { sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids); sub.LineWeights = Get(SubscriptionService.ServiceHeader) is not null ? Kvn.Services.Reports.ReportContract.ParseLineWeights(ids) : new(); sub.LineNotes = Get(SubscriptionService.ServiceHeader) is not null ? Kvn.Services.Reports.ReportContract.ParseLineNotes(ids) : new(); }
         sub.RowsWithIpv6 = Kvn.Services.Reports.ReportContract.ParseRowCaps(Get(Kvn.Services.Reports.ReportContract.RowCapsHeader));   // absent = no row carries IPv6
     }
 
@@ -355,7 +357,7 @@ public sealed class Library
         }
         var removed = old.Where(s => !used.Contains(s.Id)).ToList(); bool selectedRemoved = selectedBefore is not null && removed.Any(s => s.Id == selectedBefore.Id);
         State.Servers = others.Concat(reconciled).ToList();
-        if (selectedRemoved) State.SelectedServerId = reconciled.FirstOrDefault()?.Id ?? others.FirstOrDefault()?.Id ?? "";
+        if (selectedRemoved) State.SelectedServerId = (reconciled.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)) ?? others.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)))?.Id ?? "";   // a line only the person may choose is not where the app puts them
         ApplySuccess(sub, fetch);
         return new UpdateOutcome(sub.Id, true, $"Серверов: {reconciled.Count}", added, updated, removed.Count, fetch.Skipped, fetch.Warnings.Take(20).ToList(), false, selectedChanged || selectedRemoved);
     }

@@ -16,6 +16,7 @@
                 <Border Style="{StaticResource Pill}" Visibility="{Vis Server.IsDead}" Background="#33E5484D" ToolTipService.ToolTip="{Binding Server.DeadNote}"><TextBlock Text="Не подключается с этого компьютера" Foreground="#E5484D"/></Border>
                 <Border Style="{StaticResource Pill}" Visibility="{Vis Server.HasService}" ToolTipService.ToolTip="{Binding Server.ServiceChecked}"><TextBlock Text="{Binding Server.ServiceState}" Foreground="{Brush PingBrush Server.ServiceStateKind}"/></Border>
               </StackPanel>
+              <TextBlock Text="{Binding Server.NoteFull}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Vis Server.HasNoteFull}"/>
             </StackPanel>
             <StackPanel Grid.Column="2" HorizontalAlignment="Right" Spacing="2"><TextBlock Text="Задержка" Style="{StaticResource Muted}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingBig}" FontSize="30" FontWeight="SemiBold" Foreground="{Brush PingBrush Server.PingKind}" HorizontalAlignment="Right"/><TextBlock Text="{Binding Server.PingWords}" Style="{StaticResource Muted}" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap"/><TextBlock Text="{Binding Server.SpeedText}" Style="{StaticResource Muted}" HorizontalAlignment="Right"/></StackPanel>
           </Grid>

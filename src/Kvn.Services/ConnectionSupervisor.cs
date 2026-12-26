@@ -87,6 +87,13 @@ public sealed class ConnectionSupervisor : IDisposable
     public Func<IReadOnlyList<StoredServer>, IReadOnlySet<string>>? MarkedLines { get; set; }
     /// How much of the load the service wants on a line (`LineWeights`); null = said nothing.
     public Func<StoredServer, int?>? LineWeight { get; set; }
+    /// The lines only the person may choose (`LineNote.ByHand`): never the next server, even when nothing else answers.
+    public Func<StoredServer, bool>? OnlyByHand { get; set; }
+    IReadOnlySet<string>? Skipped(IReadOnlyList<StoredServer> servers)
+    {
+        var marked = MarkedLines?.Invoke(servers); if (OnlyByHand is not { } byHand || !servers.Any(byHand)) return marked;
+        return servers.Where(byHand).Select(s => s.Id).Concat(marked ?? (IEnumerable<string>)Array.Empty<string>()).ToHashSet();
+    }
     static readonly TimeSpan ServerCheckTimeout = TimeSpan.FromSeconds(8);
     readonly OutageWatch _outage = new();
 
@@ -155,7 +162,7 @@ public sealed class ConnectionSupervisor : IDisposable
                     {
                         await RefreshAfterFailureAsync(server, ct);
                         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                        var next = PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (next is null) throw;
+                        var next = PickNext(servers, server.Id, _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
                         Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
                         Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); NoteLeftFailed(server, next); server = next; manual = false;
@@ -215,7 +222,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
-        return PickNext(servers, server.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight) is not null;
+        return PickNext(servers, server.Id, _health, _book, marked: Skipped(servers), weight: LineWeight) is not null;
     }
 
     bool StartFallbackPossible(Exception e, int lines)
@@ -356,7 +363,7 @@ public sealed class ConnectionSupervisor : IDisposable
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
         if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
-        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
+        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
@@ -375,7 +382,7 @@ public sealed class ConnectionSupervisor : IDisposable
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) return;
         lock (_failback) if (_failback.PickId.Length == 0 || _failback.PickId == from.Id) return;
         var hot = _conn.HotIds; List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.Where(x => x.Id == from.Id || hot.Contains(x.Id)).ToList();
-        var better = PickNext(servers, from.Id, _health, _book, marked: MarkedLines?.Invoke(servers), weight: LineWeight); if (better is null || LineWeight(better) == 0) return;
+        var better = PickNext(servers, from.Id, _health, _book, marked: Skipped(servers), weight: LineWeight); if (better is null || LineWeight(better) == 0) return;
         _leaveFullNext = now + LeaveFullRetry;
         var (ok, detail) = await ReturnProbe(better, ct); if (!ok) { Log?.Invoke($"[auto-switch] сервис просит разгрузить «{from.Name}», но «{better.Name}» не ответил ({detail}): остаёмся"); return; }
         await _busy.WaitAsync(ct);
