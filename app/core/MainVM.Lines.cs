@@ -35,6 +35,7 @@ public sealed partial class MainVM
 
     void ApplyLines()
     {
+        { var stored = _lib.State.Servers.ToDictionary(s => s.Id); foreach (var row in All) row.Note = stored.TryGetValue(row.StoredId, out var s) ? LineNote.Of(s, _lib.State.Subscriptions) : null; }   // an unchanged list (304) can bring new words
         if (_reporter is not { LinesLive: true }) return; var servers = _lib.State.Servers.ToDictionary(s => s.Id); var subscriptions = _lib.State.Subscriptions;
         LineState? old = null; long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var row in All) { var line = servers.TryGetValue(row.StoredId, out var stored) ? ReportBridge.ServerRefFor(stored, subscriptions) : null; row.Ours = line is not null; row.Service = line is null ? null : _reporter.LineStateOf(line); if (row.Service?.Old(now) == true) old = row.Service; }
@@ -69,6 +70,7 @@ public sealed partial class MainVM
         var shown = Rows.Select(r => r.Server).OfType<ServerItem>().ToList(); long at = DateTimeOffset.UtcNow.AddMinutes(old ? -190 : -3).ToUnixTimeMilliseconds(); foreach (var r in shown) r.Ours = true;
         void Put(int row, params LineMark[] marks) { if (row < shown.Count) shown[row].Service = new LineState(marks, at); }
         var dated = new LineLeaving("Скоро уйдёт", DateTimeOffset.UtcNow.AddDays(3).ToUnixTimeMilliseconds()); if (shown.Count > 6) { shown[2].Service = new LineState(Array.Empty<LineMark>(), at, dated); shown[5].Service = new LineState(new[] { LineMark.Loses }, at, dated); shown[6].Service = new LineState(Array.Empty<LineMark>(), at, new LineLeaving("Скоро уйдёт", null), Known: false); }
+        if (shown.Count > 7) shown[7].Note = new LineNote(true, "только российские сайты, YouTube и ChatGPT не откроются", "Для сайтов, которым нужен российский адрес: банки, РЖД, доставка. YouTube, Instagram, ChatGPT и другие сайты, которые не работают в России, здесь не откроются. Для них выберите другую страну.");
         Put(0); Put(1, LineMark.Loses); Put(3, LineMark.Down); Put(4, LineMark.Slow, LineMark.Loses); MarksFrom = shown.Count > 0 && shown[0].Service is { } first ? AgeOf(first) : "";
     }
     public Task PreviewComplaint(ServerItem s, ComplaintState? answer = null, bool resources = false)

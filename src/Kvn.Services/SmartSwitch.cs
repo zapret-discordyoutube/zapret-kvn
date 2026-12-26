@@ -2,7 +2,7 @@ using Kvn.Domain;
 namespace Kvn.Services;
 
 /// What the smart check knows about a server of the list.
-public sealed record SmartNode(string Id, string Name, string Server, double? SpeedMbps = null, int? PingMs = null, bool? IsAlive = null, int SortOrder = 0, bool Maintenance = false, bool Measurable = true, int? Weight = null);
+public sealed record SmartNode(string Id, string Name, string Server, double? SpeedMbps = null, int? PingMs = null, bool? IsAlive = null, int SortOrder = 0, bool Maintenance = false, bool Measurable = true, int? Weight = null, bool OnlyByHand = false);
 
 /// The app as the smart check sees it. A "worker" is any object the host hands out when a probe starts: its identity tells the check which answer is current (an answer of an older probe is ignored).
 public interface ISmartHost
@@ -113,7 +113,7 @@ public sealed class SmartSwitch(ISmartHost host)
         var eligible = new List<SmartNode>();
         foreach (var n in nodes)
         {
-            if (n.Id == currentId || n.IsAlive == false) continue;
+            if (n.Id == currentId || n.IsAlive == false || n.OnlyByHand) continue;
             if (IsSlowMarked(state, n.Id, now)) continue;
             if (n.Maintenance || !n.Measurable) continue;
             eligible.Add(n);

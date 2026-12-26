@@ -183,6 +183,7 @@ public sealed partial class MainVM : Obs
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0, viaSocksPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.SocksPort : 0);
         _speed = new SpeedService(probe, gate);
         // The way back to the person's own server: one real request through the pick's own core, from the person's own network (outside the tunnel), in the shared probe turn and journal.
+        _sup.OnlyByHand = s => { lock (_lib.State) return LineNote.OnlyByHand(s, _lib.State.Subscriptions); };
         _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
         _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4");
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
@@ -300,7 +301,7 @@ public sealed partial class MainVM : Obs
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0; var plan = PlanNode.From(s.ToImported(), s.Id);
             bool maintenance = new[] { s.Name, s.Group }.Any(v => (v ?? "").Trim().ToLowerInvariant() is "maintenance" or "техработы" or "обслуживание");
-            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0, LineWeights.Of(s, _lib.State.Subscriptions));
+            return new SmartNode(s.Id, s.Name, s.Server, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, order++, maintenance, LatencyProbe.UnmeasurableReason(plan).Length == 0, LineWeights.Of(s, _lib.State.Subscriptions), LineNote.OnlyByHand(s, _lib.State.Subscriptions));
         }).ToList();
     }
 
@@ -311,7 +312,7 @@ public sealed partial class MainVM : Obs
         return _lib.State.Servers.Select(s =>
         {
             rows.TryGetValue(s.Id, out var row); int ping = row?.Ping ?? 0;
-            return new SlotCandidate(s, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "", LineWeights.Of(s, _lib.State.Subscriptions) == 0);
+            return new SlotCandidate(s, marked.ContainsKey(s.Id) ? false : ping <= 0 ? null : ping < 9999, row is { Speed: > 0 } ? row.Speed : null, ping is > 0 and < 9999 ? ping : null, row?.Country ?? "", LineWeights.Of(s, _lib.State.Subscriptions) == 0 || LineNote.OnlyByHand(s, _lib.State.Subscriptions));
         }).ToList();
     }
 
@@ -542,7 +543,7 @@ public sealed partial class MainVM : Obs
     {
         if (_findCts is not null) { _findCts.Cancel(); return; }
         if (_pinger.Busy || _speed.Busy) { ShowToast("Идёт другая проверка серверов: дождитесь конца или остановите её"); return; }
-        var servers = _lib.State.Servers.ToList(); if (servers.Count == 0 || _probe is null) { ShowToast("Серверов нет: добавьте подписку или сервер"); return; }
+        var servers = _lib.State.Servers.Where(s => !LineNote.OnlyByHand(s, _lib.State.Subscriptions)).ToList(); if (servers.Count == 0 || _probe is null) { ShowToast("Серверов нет: добавьте подписку или сервер"); return; }
         var cts = _findCts = new CancellationTokenSource(); var ct = cts.Token; var vm = new FindWorkingVM { StopCmd = new Cmd(() => cts.Cancel()) };
         _ = Task.Run(async () =>
         {
@@ -1195,7 +1196,7 @@ public sealed partial class MainVM : Obs
     Func<ServerItem, Task>? ConnectToAsyncImpl;
     async Task Connect(ServerItem? chosen = null)
     {
-        var s = chosen ?? Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault();
+        var s = chosen ?? Selected ?? CurrentServer ?? (_lib.Selected is { } last ? All.FirstOrDefault(x => x.StoredId == last.Id) : null) ?? All.FirstOrDefault(x => !x.OnlyByHand) ?? All.FirstOrDefault();
         if (s == null) { ShowToast("Сначала добавьте подписку или сервер"); Navigate?.Invoke("servers/subs"); return; }
         var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); if (stored == null) { ShowToast("Сервер не найден"); return; }
         CurrentServer = s; _lib.Select(stored.Id); Log("INFO", "core", $"Сервер «{s.Name}»: протокол {s.Proto}, ядро {s.Core}, режим {(Cfg.Tun ? "TUN" : "системный прокси")}");
@@ -1596,7 +1597,7 @@ public sealed partial class MainVM : Obs
         foreach (var st in _lib.State.Servers)
         {
             var item = ServerMapper.From(st, st.SubscriptionId.Length > 0 && subName.TryGetValue(st.SubscriptionId, out var sn) ? sn : st.Group.Length > 0 ? st.Group : "Свои", ++n); item.Ping = st.PingMs; item.PingViaTunnel = st.PingViaTunnel; item.PingLeg = st.PingViaTunnel ? st.PingLegMs : 0; item.ToServer = st.ToServerMs; item.Speed = st.SpeedMbps; if (pings.TryGetValue(st.Id, out var p) && p != 0) item.Ping = p; if (item.Ping >= 9999) item.LastGoodNote = LastGoodNoteOf(st.Id);   // what was measured is remembered with the server, a fresher value of this run wins; a timeout keeps the last real answer in its hover text
-            ApplyStability(item); All.Add(item);
+            ApplyStability(item); item.Note = LineNote.Of(st, _lib.State.Subscriptions); All.Add(item);
         }
         ApplyLines();
         CurrentServer = curId != null ? All.FirstOrDefault(s => s.StoredId == curId) : (_lib.Selected is { } sel ? All.FirstOrDefault(s => s.StoredId == sel.Id) : null);

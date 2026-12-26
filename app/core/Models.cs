@@ -107,6 +107,9 @@ public sealed class ServerItem : Obs
     public string DeadNote => _deadAt is { } at ? $"Не подключается с этого компьютера, последняя попытка {PingFreshness.Ago(DateTime.UtcNow - at)}. Программа сама её не выберет, вручную можно. Отметка снимется после первого удачного подключения или проверки" : "";
     /// A line of our service that the intake takes complaints about: the menu has «Сообщить о проблеме».
     bool _ours; public bool Ours { get => _ours; set => Set(ref _ours, value); }
+    /// Where the line leads, in the words of the service (`LineNote`): grey, because it is no trouble. A line `OnlyByHand` is never chosen by the app.
+    Kvn.Services.LineNote? _note; public Kvn.Services.LineNote? Note { get => _note; set { if (_note == value) return; _note = value; Raise(nameof(Note), nameof(NoteShort), nameof(NoteFull), nameof(HasNote), nameof(HasNoteFull), nameof(OnlyByHand)); } }
+    public string NoteShort => _note?.Short ?? ""; public bool HasNote => NoteShort.Length > 0; public string NoteFull => _note is null ? "" : _note.Full.Length > 0 ? _note.Full : _note.Short; public bool HasNoteFull => NoteFull.Length > 0; public bool OnlyByHand => _note is { ByHand: true };
     /// What the service itself says about this line (owner 2026-12-25); null = nothing. Not the red mark above, which is this PC's own experience.
     Kvn.Services.Reports.LineState? _service;
     public Kvn.Services.Reports.LineState? Service { get => _service; set { if (_service is null && value is null) return; _service = value; Raise(nameof(Service), nameof(HasServiceMark), nameof(HasService), nameof(ServiceWord), nameof(ServiceKind), nameof(ServiceNote), nameof(ServiceState), nameof(ServiceStateKind), nameof(ServiceChecked)); } }

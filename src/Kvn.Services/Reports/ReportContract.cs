@@ -270,6 +270,20 @@ public static class ReportContract
         return result;
     }
 
+    /// What the service says about where a line leads, in the same header (vpnbot 2026-12-27): `egress_scope` = "ru_only" is a line with a Russian exit, and `note` {code, short, full} are the words for the person. The app has no words of its own for it.
+    public static Dictionary<string, LineNote> ParseLineNotes(string? value)
+    {
+        var result = new Dictionary<string, LineNote>(); if (ServerIdRoot(value) is not { } map) return result;
+        static string Words(JsonNode? n, int limit) { var t = string.Join(' ', (Plain(n) as string ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)); return t.Length > limit ? t[..(limit - 1)].TrimEnd() + "…" : t; }
+        foreach (var kv in map)
+        {
+            if (kv.Key.Trim().Length == 0 || kv.Value is not JsonObject entry || ServerIdEntry(entry) is null) continue;
+            bool byHand = Plain(entry["egress_scope"]) is string scope && scope == LineNote.RussiaOnly; var note = entry["note"] as JsonObject; var said = new LineNote(byHand, Words(note?["short"], 120), Words(note?["full"], 600));
+            if (byHand || said.Short.Length > 0) result[kv.Key] = said;
+        }
+        return result;
+    }
+
     /// `base64.urlsafe_b64decode` of Python (`binascii.a2b_base64`, non-strict): `-` and `_` are `+` and `/`; characters outside the alphabet are skipped; a pad ends the input once it completes a quad; a rest that does not make whole bytes is an error.
     static byte[] PyUrlsafeB64Decode(string text)
     {

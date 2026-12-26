@@ -46,7 +46,7 @@ public sealed class SmartSwitchService : ISmartHost, IDisposable
     // ---- ISmartHost ----
     public bool AutoSwitchEnabled => _flags().Auto;
     public bool AutoReconnectEnabled => _flags().Reconnect;
-    public bool LowSpeedEnabled => true;   // the app has one switch for automatic switching; Python's separate «at low speed» switch is on by default
+    public bool LowSpeedEnabled => SelectedNode is not { OnlyByHand: true };   // the app has one switch for automatic switching; a line only the person may choose (`LineNote.ByHand`: YouTube does not open there at all) is not left for speed
     public bool Connected => _conn.State == LinkState.On;
     public bool Switching => false;
     public bool Reconnecting => false;
