@@ -15,8 +15,8 @@ public class SubscriptionServerResponseException(string message, int? status = n
 /// without Telegram: the service may name both (`X-VPnBot-Renew`, `X-VPnBot-Renew-Web`), only https is taken. Same rules as Android `SubscriptionSourceStore.noteEnded`.
 public sealed class SubscriptionEndedException(string renew = "", string renewWeb = "") : SubscriptionServerResponseException(LinkDevices.AccessEnded, 403)
 {
-    /// The label says only which program the person came from.
-    public const string Bot = "https://telegram.me/zapretvpns_bot?start=renew_kvn_windows", Cabinet = "https://lk.zapret.moe/tariffs";
+    /// The label says only which program the person came from. The web page opens without a login (the tariffs page of the cabinet did not).
+    public const string Bot = "https://telegram.me/zapretvpns_bot?start=renew_kvn_windows", Cabinet = "https://lk.zapret.moe/bot/renew_kvn_windows";
     public string Renew { get; } = Page(renew, Bot); public string RenewWeb { get; } = Page(renewWeb, Cabinet);
     static string Page(string raw, string spare) => raw.Trim() is { Length: > 0 and <= 300 } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : spare;
 
