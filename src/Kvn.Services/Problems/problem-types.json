@@ -26,7 +26,7 @@
   {"code":"network.lost","title":"Нет сети у устройства","text":"network is unreachable|unreachable (?:host|network)|нет интернета|сеть пропала|no route to host|ENETUNREACH","severity":"warning"},
   {"code":"dns","title":"Поиск адреса сайта (DNS)","text":"\\bdns\\b|no such host|\\blookup\\b|NXDOMAIN|SERVFAIL|имя сервера не разрешено"},
   {"code":"local","title":"Программа сама закрыла соединение","text":"inbound/\\w+\\[[^\\]]*\\]: process connection","severity":"warning"},
-  {"code":"site","title":"Сайт мимо VPN не ответил","text":"outbound/direct\\[","severity":"warning"},
+  {"code":"site","title":"Сайт мимо VPN не ответил","text":"outbound/direct\\[(?!__app_server\\])","severity":"warning"},
   {"code":"rule.block","title":"Закрыто правилом маршрута","text":"outbound/block\\[","severity":"warning"},
   {"code":"server.silent","title":"Сервер не отвечает","text":"outbound/\\w+\\[|i/o timeout|connection (?:refused|reset)|через туннель|сервер не ответил|не удалось подключиться|соединение не поднялось"},
   {"code":"core.log","title":"Сообщение ядра","sources":["sing-box","xray","hysteria","naive","amnezia","core"]}

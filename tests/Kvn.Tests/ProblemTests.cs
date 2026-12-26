@@ -16,6 +16,7 @@ public class ProblemTests
     [InlineData("WARN", "запуск", "медленно: список серверов в таблицу — 640 мс", "window.slow", "warning")]
     [InlineData("ERROR", "subs", "Подписка «А»: Не удалось загрузить подписку. Виноват: сервер подписки (бот).", "subscription", "error")]
     [InlineData("ERROR", "sing-box", "[1f2e3d4c 12.3s] connection: open connection to example.com:443 using outbound/direct[direct]: dial tcp 203.0.113.1:443: i/o timeout", "site", "warning")]
+    [InlineData("ERROR", "sing-box", "[1f2e3d4c 5.0s] connection: open connection to 203.0.113.1:443 using outbound/direct[__app_server]: dial tcp 203.0.113.1:443: i/o timeout", "server.silent", "error")]   // the door of the server gate leads to OUR server
     [InlineData("ERROR", "sing-box", "[1f2e3d4c 1ms] connection: open connection to example.com:443 using outbound/socks[proxy]: EOF", "server.silent", "error")]
     [InlineData("ERROR", "sing-box", "[1f2e3d4c 1ms] inbound/http[http-in]: process connection from 127.0.0.1:5: read http request: EOF", "local", "warning")]
     [InlineData("ERROR", "sing-box", "[1f2e3d4c 1ms] connection: open connection to example.com:443 using outbound/block[block]: operation not permitted", "rule.block", "warning")]
@@ -31,7 +32,7 @@ public class ProblemTests
     [Fact]
     public void The_types_are_the_same_file_on_both_platforms()
     {
-        using var s = typeof(ProblemCatalog).Assembly.GetManifestResourceStream("problem-types.json")!; using var r = new StreamReader(s); var text = r.ReadToEnd().Replace("\r\n", "\n"); Assert.Equal("2009aa022a64edc52aafc9d2be6dcf0f97d6bf7640a752a550fe8d630d628cd9", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant());
+        using var s = typeof(ProblemCatalog).Assembly.GetManifestResourceStream("problem-types.json")!; using var r = new StreamReader(s); var text = r.ReadToEnd().Replace("\r\n", "\n"); Assert.Equal("7293c3ef777815bd6e75d4c271ac0cea6c9d4e6a621adfa159419d5a4add94f7", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant());
     }
 
     [Fact]
