@@ -36,8 +36,8 @@ public sealed record DevicesAnswer(DevicesReply Reply, IReadOnlyList<DeviceLink>
 /// Now the app is bound to the person once, by the link that works at that moment, gets a credential of its own and asks for the working links before every refresh. The rules, without the network; the exact doors are in `docs/design/link-devices.md`.
 public static class LinkDevices
 {
-    /// The service opens the doors on 2026-12-30 (D2); until then nothing is sent and nothing is replaced.
-    public static bool Live { get; set; }
+    /// The switch of the whole feature: false = nothing is sent and nothing is replaced. On since the doors of the service are public (2026-12-26).
+    public static bool Live { get; set; } = true;
 
     public const string BindAgain = "Ссылка больше не действует, а это устройство отвязано. Откройте бота или личный кабинет, скопируйте новую ссылку и добавьте подписку заново";
     public const string AccessEnded = "Подписка закончилась. Продлите её в боте или личном кабинете";

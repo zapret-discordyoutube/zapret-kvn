@@ -9,13 +9,13 @@ using Kvn.Services.Sharing;
 using Xunit;
 namespace Kvn.Tests;
 
-/// The subscription link follows the bot (`LinkDevices`, contract with the owner of the links of 2026-12-21). The doors of the service open on 2026-12-30: until then a stand-in on loopback answers as the contract says, over real TLS and with a real recorded
-/// subscription body. What this does NOT prove is the live service; that run is on the test person of vpnbot once the doors are there.
+/// The subscription link follows the bot (`LinkDevices`, contract with the owner of the links of 2026-12-21). A stand-in on loopback answers as the contract says, over real TLS and with a real recorded
+/// subscription body. The live service is asked by `LinkDevicesLiveTests` (the test person of vpnbot).
 [Collection("LinkDevices")]
 public class LinkDevicesTests : IDisposable
 {
     public LinkDevicesTests() => LinkDevices.Live = true;
-    public void Dispose() => LinkDevices.Live = false;
+    public void Dispose() => LinkDevices.Live = true;
 
     static string Token() => Convert.ToHexString(Guid.NewGuid().ToByteArray()) + "abcdef0123456789";
 
@@ -131,7 +131,7 @@ public class LinkDevicesTests : IDisposable
     }
 
     [RealDataFact]
-    public async Task Until_the_service_opens_the_doors_nothing_is_asked()
+    public async Task With_the_switch_off_nothing_is_asked()
     {
         LinkDevices.Live = false; using var service = new Service(RealData.Body("vless")); var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A")); await lib.UpdateSubscriptionAsync(sub.Id); Assert.DoesNotContain(service.Seen, s => s.Contains("/devices/"));
     }

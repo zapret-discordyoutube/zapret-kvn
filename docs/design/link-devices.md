@@ -3,8 +3,16 @@
 Owner, 2026-12-21: «чтобы само KVN тоже обновляло все подписки, без участия человека», «речь ТОЛЬКО о наших подписках!».
 A person who changed the link in the bot left the app with an address that answers 404 and had to paste the new one by hand.
 
-State: written in both apps and switched off (`LinkDevices.Live` on Windows, `LinkDevices.LIVE` on Android). The service opens the doors on
-2026-12-30. The switch is turned on after a run on the test person of vpnbot against the live service; until then the live part is unproven.
+State: on in both apps (`LinkDevices.Live` on Windows, `LinkDevices.LIVE` on Android). The doors of the service are public since 2026-12-26.
+Proven against the live service with the test person of vpnbot, 2026-12-26: a made-up link is `401 link_not_current`, a made-up key is `401 unknown` (the
+word is in the field `reason`), three subscriptions of one person are one device, the answer names the product and the slot of each link. Then the links were changed
+on the service: the bound program took all three new ones at its next refresh and lost no server, a program without a binding said «Ссылка заменена» and kept
+its servers too. The Android app was held to the same in the emulator (key store, browser transport). The runs are
+`LinkDevicesLiveTests` (Windows) and `LinkDevicesLiveInstrumentedTest` (Android): `bind`, a change of the links, `follow`.
+
+A key outlives a change of the link: a stranger's device that was bound by a leaked link takes the new one too. So after a leak the devices are unbound first
+and the link is changed second; the bot says so where the link is changed. The bot tells the person about every new binding (owner 2026-12-26: in calm words,
+because after the update everybody gets it once).
 
 ## The idea
 
