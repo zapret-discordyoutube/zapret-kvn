@@ -4,8 +4,9 @@ namespace Kvn.Core;
 /// «Подписка закончилась» (owner 2026-12-26 01:03, 01:09): a plain word instead of an error, «Продлить» opens the payment, «Обновить» asks at once whether it went through. The servers, the choice and the favourites are not touched.
 public sealed partial class MainVM
 {
-    StoredSubscription? EndedSub => _lib is null || CurrentServer is not { } current ? null
-        : _lib.State.Servers.FirstOrDefault(s => s.Id == current.StoredId) is { SubscriptionId.Length: > 0 } stored && _lib.State.Subscriptions.FirstOrDefault(s => s.Id == stored.SubscriptionId) is { EndedAt: not null } sub ? sub : null;
+    /// The server the big button would connect to: the current one, else the last used, else the first of the list (the same order as in `Connect`). A person who has not chosen anything yet must see the word before the press, not a failure after it.
+    StoredSubscription? EndedSub => _lib is null || (CurrentServer?.StoredId ?? _lib.Selected?.Id ?? All.FirstOrDefault()?.StoredId) is not { } next ? null
+        : _lib.State.Servers.FirstOrDefault(s => s.Id == next) is { SubscriptionId.Length: > 0 } stored && _lib.State.Subscriptions.FirstOrDefault(s => s.Id == stored.SubscriptionId) is { EndedAt: not null } sub ? sub : null;
     bool _previewEnded;
     /// The subscription of the chosen server ended: the panel says so, whatever the state of the connection.
     public bool HasEnded => _previewEnded || EndedSub is not null;
