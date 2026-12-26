@@ -1,0 +1,219 @@
+{
+ "note": "Quick links: what a tapped or pasted link asks the app to do. Held by both apps (Android QuickLinkTest, Windows QuickLinkTests). «kind»: Import = a subscription address (url, name), Raw = a link the importer of the app reads itself (text), Open = a page.",
+ "schemes": {
+  "own": "zapretkvn",
+  "clientsRaw": [
+   "happ",
+   "incy",
+   "v2raytun"
+  ],
+  "clients": [
+   "v2rayng",
+   "v2box",
+   "hiddify",
+   "sing-box",
+   "streisand",
+   "karing"
+  ],
+  "servers": [
+   "vless",
+   "vmess",
+   "trojan",
+   "ss",
+   "hysteria",
+   "hysteria2",
+   "hy2",
+   "tuic",
+   "naive+https"
+  ]
+ },
+ "pages": [
+  "home",
+  "subscriptions",
+  "servers",
+  "services",
+  "routing",
+  "devices",
+  "masking",
+  "diagnostics",
+  "updates",
+  "settings"
+ ],
+ "cases": [
+  {
+   "name": "our link with an encoded address",
+   "link": "zapretkvn://import?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "the name of the subscription",
+   "link": "zapretkvn://import?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk&name=%D0%9C%D0%BE%D0%B9%20VPN",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "title": "Мой VPN"
+  },
+  {
+   "name": "name first",
+   "link": "zapretkvn://import?name=A%2BB&url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "title": "A+B"
+  },
+  {
+   "name": "a slash after the command, upper case",
+   "link": "ZapretKVN://Import/?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "the address was not encoded",
+   "link": "zapretkvn://import?url=https://panel.example/sub?token=1&flag=meta&name=Home",
+   "kind": "Import",
+   "url": "https://panel.example/sub?token=1&flag=meta",
+   "title": "Home"
+  },
+  {
+   "name": "the name of the profile in the address stays with it",
+   "link": "zapretkvn://import?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk%23%D0%9C%D0%BE%D0%B9",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk#Мой"
+  },
+  {
+   "name": "a server inside our link",
+   "link": "zapretkvn://import?url=trojan%3A%2F%2Fsecret%40one.example%3A443%23One",
+   "kind": "Raw",
+   "text": "trojan://secret@one.example:443#One"
+  },
+  {
+   "name": "a link of Happ inside our link",
+   "link": "zapretkvn://import?url=happ%3A%2F%2Fadd%2Fhttps%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Raw",
+   "text": "happ://add/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "an address without encryption is refused",
+   "link": "zapretkvn://import?url=http%3A%2F%2Fpanel.example%2Fsub",
+   "kind": "Unknown"
+  },
+  {
+   "name": "a login in the address is refused",
+   "link": "zapretkvn://import?url=https%3A%2F%2Fa%3Ab%40panel.example%2Fsub",
+   "kind": "Unknown"
+  },
+  {
+   "name": "a file is refused",
+   "link": "zapretkvn://import?url=file%3A%2F%2F%2Fsdcard%2Fx",
+   "kind": "Unknown"
+  },
+  {
+   "name": "nothing to import",
+   "link": "zapretkvn://import",
+   "kind": "Unknown"
+  },
+  {
+   "name": "our link inside our link",
+   "link": "zapretkvn://import?url=zapretkvn%3A%2F%2Fdisconnect",
+   "kind": "Unknown"
+  },
+  {
+   "name": "connect",
+   "link": "zapretkvn://connect",
+   "kind": "Connect"
+  },
+  {
+   "name": "disconnect with a slash",
+   "link": "zapretkvn://disconnect/",
+   "kind": "Disconnect"
+  },
+  {
+   "name": "toggle",
+   "link": "zapretkvn://toggle",
+   "kind": "Toggle"
+  },
+  {
+   "name": "update",
+   "link": "zapretkvn://update",
+   "kind": "Update"
+  },
+  {
+   "name": "a page",
+   "link": "zapretkvn://open?page=diagnostics",
+   "kind": "Open",
+   "page": "diagnostics"
+  },
+  {
+   "name": "a page in the path",
+   "link": "zapretkvn://open/subscriptions",
+   "kind": "Open",
+   "page": "subscriptions"
+  },
+  {
+   "name": "a page that does not exist",
+   "link": "zapretkvn://open?page=../../etc",
+   "kind": "Unknown"
+  },
+  {
+   "name": "a command that does not exist",
+   "link": "zapretkvn://uninstall",
+   "kind": "Unknown"
+  },
+  {
+   "name": "Happ",
+   "link": "happ://add/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Raw",
+   "text": "happ://add/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "v2RayTun",
+   "link": "v2raytun://import/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Raw",
+   "text": "v2raytun://import/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "v2rayNG",
+   "link": "v2rayng://install-sub?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk&name=x",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "title": "x"
+  },
+  {
+   "name": "Hiddify, the address in the path",
+   "link": "hiddify://import/https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "sing-box",
+   "link": "sing-box://import-remote-profile?url=https%3A%2F%2Flinks.example%2Fvless%2Fv1%2FAbCdEfGh%2Fkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk#Name",
+   "kind": "Import",
+   "url": "https://links.example/vless/v1/AbCdEfGh/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+  },
+  {
+   "name": "a client link without an address",
+   "link": "hiddify://settings",
+   "kind": "Unknown"
+  },
+  {
+   "name": "a server",
+   "link": "hy2://secret@one.example:443#One",
+   "kind": "Raw",
+   "text": "hy2://secret@one.example:443#One"
+  },
+  {
+   "name": "an ordinary page is no quick link",
+   "link": "https://example.com/",
+   "kind": "Unknown"
+  },
+  {
+   "name": "a space inside",
+   "link": "zapretkvn://connect now",
+   "kind": "Unknown"
+  },
+  {
+   "name": "nothing",
+   "link": "",
+   "kind": "Unknown"
+  }
+ ]
+}

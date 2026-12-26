@@ -7,6 +7,14 @@ public partial class App : Application
 {
     public static Window? Main;
     static Mutex? _single; static EventWaitHandle? _show;
+    /// The link this start was asked to open (`--link`, checked by the launcher and here again), and the box in memory through which a second start hands its link to the running copy: a link holds a personal key, so it never touches the disk.
+    internal static string? StartLink; static System.IO.MemoryMappedFiles.MemoryMappedFile? _mailbox; const int MailboxBytes = 40000;
+    static void WriteMailbox(string link) { var bytes = Encoding.UTF8.GetBytes(link); if (bytes.Length > MailboxBytes - 4) return; using var v = _mailbox!.CreateViewAccessor(); v.WriteArray(4, bytes, 0, bytes.Length); v.Write(0, bytes.Length); }
+    static string? TakeMailbox()
+    {
+        if (_mailbox is null) return null; using var v = _mailbox.CreateViewAccessor(); int n = v.ReadInt32(0); if (n <= 0 || n > MailboxBytes - 4) return null;
+        var bytes = new byte[n]; v.ReadArray(4, bytes, 0, n); v.WriteArray(4, new byte[n], 0, n); v.Write(0, 0); return Kvn.Swap.LinkSchemes.Safe(Encoding.UTF8.GetString(bytes));
+    }
     public App() { InitializeComponent(); UnhandledException += (_, e) => { e.Handled = true; OnError(e.Exception ?? new InvalidOperationException(e.Message)); }; Kvn.Ui.UiQueue.Fault = OnError; }
 
     /// An exception of the window: one the framework caught in a XAML handler or a binding (UnhandledException), or one caught at the door of the window's queue (UiQueue: timers, posted work, the rest of an `async void` handler), which the framework would not catch. Until 1.0.3 each one closed the program, with no trace outside crash.txt; now it is written to the journal and to the reports and the
@@ -32,13 +40,16 @@ public partial class App : Application
     /// while the old copy is still closing waits a few seconds for it. Screenshot runs (`--shot`) and the installer's own checks are not touched. The name carries the install folder, so two different installations can still run side by side.
     static bool BecomePrimary(string[] args)
     {
+        StartLink = Kvn.Swap.LinkSchemes.Arguments(args.SkipWhile(a => a != Kvn.Swap.LinkSchemes.Switch).ToArray()) is { Length: 2 } l ? l[1] : null;
         if (args.Contains("--shot")) return true;
         var id = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(AppContext.BaseDirectory.TrimEnd('\\', '/').ToLowerInvariant())))[..16];
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\KvnNext-show-{id}"); _single = new Mutex(false, $@"Local\KvnNext-{id}");
         bool Own() { try { return _single.WaitOne(0); } catch (AbandonedMutexException) { return true; } }   // the previous copy was killed (Task Manager): its mutex is ours now
+        _mailbox = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateOrOpen($@"Local\KvnNext-link-{id}", MailboxBytes);
         if (Own()) return true;
+        if (StartLink is not null) WriteMailbox(StartLink);
         if (!args.Contains("--tray")) { ForegroundWindow.AllowAnyProcess(); try { _show.Set(); } catch { } }   /* hand the foreground right over BEFORE signalling: the person just started this copy, the running one may not raise its window without it */   // a login start in the tray stays silent, a hand start brings the window of the running copy forward
-        for (int i = 0; i < 12; i++) { Thread.Sleep(250); if (Own()) return true; }   // the old copy may be closing right now
+        for (int i = 0; i < 12; i++) { Thread.Sleep(250); if (Own()) { if (StartLink is not null && TakeMailbox() is null) StartLink = null; return true; } }   // the old copy may be closing right now; it may have taken the link before that
         return false;
     }
 
@@ -51,7 +62,7 @@ public partial class App : Application
         if (_show is not null)
         {
             var wait = _show; var window = (MainWindow)Main;
-            new Thread(() => { while (true) { try { wait.WaitOne(); } catch { return; } window.DispatcherQueue.Post(window.ShowFromSecondLaunch); } }) { IsBackground = true, Name = "show-signal" }.Start();
+            new Thread(() => { while (true) { try { wait.WaitOne(); } catch { return; } var link = TakeMailbox(); window.DispatcherQueue.Post(() => window.ShowFromSecondLaunch(link)); } }) { IsBackground = true, Name = "show-signal" }.Start();
         }
     }
 }

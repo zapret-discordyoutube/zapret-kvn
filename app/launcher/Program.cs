@@ -12,6 +12,8 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // started by a link: the text of the link is not to be trusted, so of the whole command line only a clean link stays, and no other switch is looked at
+        if (Kvn.Swap.LinkSchemes.Arguments(args) is { } byLink) args = byLink;
         if (args.Contains("--do-uninstall")) return DoUninstall(args);
         if (args.Contains("--uninstall")) return StartUninstall(args);
         // A verified update waits in update\files with its plan: the launcher is the only part outside app\, so it puts the new files in place before the app starts (and puts the old ones back for a build that never confirmed itself). --apply-update: the app has just asked for it and is closing, so wait for it.
@@ -78,6 +80,7 @@ static class Program
             if (!portable) foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory })
                 try { var lnk = Path.Combine(Environment.GetFolderPath(folder), "Zapret KVN.lnk"); if (File.Exists(lnk)) File.Delete(lnk); } catch { }
             try { if (!portable || Kvn.Services.Autostart.RegisteredCommand()?.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase) == true) Kvn.Services.Autostart.Disable(); } catch { }   // the app's own sign-in task
+            if (!portable) try { Kvn.Swap.LinkSchemes.Unregister(dir); } catch { }
             if (!portable)
             {
             try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch { }   // the Run entry of the 0.9.x installer

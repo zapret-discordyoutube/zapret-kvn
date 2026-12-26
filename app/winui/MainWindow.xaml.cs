@@ -125,7 +125,7 @@ public sealed partial class MainWindow : Window
         _tour = new TourLayer(Root, _vm.Tour, path => { if (path != null) Open(path); return Task.CompletedTask; }, LocateTarget);
         InitWindowMemory(Arg("--shot") == null); Go("dashboard"); if (Arg("--shot") == null || Environment.GetEnvironmentVariable("KVN_SHOT_PAGES_WARM") == "1") Root.Loaded += async (_, _) => { await Task.Delay(2500); if (!_vm.SimpleStart) WarmPages(); }; 
         if (Arg("--shot") is { } dir) Root.Loaded += async (_, _) => { try { await ShootAll(dir); } catch (Exception ex) { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash.txt"), ex.ToString()); Environment.Exit(2); } };
-        else { if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.Post(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.Post(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
+        else { if (Spike.App.StartLink is { } startLink) Root.Loaded += async (_, _) => { await Task.Delay(1200); OpenLink(startLink); }; else if (_vm.Cfg.StartMinimized || _args.Contains("--tray")) DispatcherQueue.Post(() => AppWindow.Hide()); else if (!_vm.Cfg.TourDone) Root.Loaded += async (_, _) => { await Task.Delay(1500); if (!_vm.Cfg.TourDone && !_vm.Tour.Active) _vm.Tour.Start(); }; if (_vm.Cfg.AutoConnect || _args.Contains("--reconnect")) DispatcherQueue.Post(() => _vm.ConnectCmd.Execute(null)); }   // --reconnect: a silent update restarted the app while the VPN was on
     }
 
     /// Everything that matters is already done (cores stopped, system proxy restored, data saved, tray icon removed). The framework's own teardown then dies in
@@ -489,12 +489,19 @@ public sealed partial class MainWindow : Window
     /// Everything the view model posts to the window runs here: an exception in one callback is written to the journal and to the app-error queue and the window carries on,
     /// instead of escaping into the message loop (that ends the whole app with a stowed exception and no trace).
     /// Another start of the program found this copy running: show the window (also from the tray or when minimised) instead of starting a second program.
-    public void ShowFromSecondLaunch()
+    public void ShowFromSecondLaunch(string? link = null)
     {
-        _vm?.Log("INFO", "app", "Повторный запуск программы: показываю окно уже работающей копии");
+        _vm?.Log("INFO", "app", link is null ? "Повторный запуск программы: показываю окно уже работающей копии" : "Нажата быстрая ссылка: показываю окно уже работающей копии");
         AppWindow.Show(); if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } p) p.Restore(); Activate();
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this); ForegroundWindow.Bring(hwnd);   // a bare Activate() from a background signal does nothing visible: the foreground is taken the way Windows allows (the second start handed the right over)
         _vm?.Log("INFO", "app", $"Окно показано{(ForegroundWindow.IsForeground(hwnd) ? " и стало активным" : ", но Windows не отдала ему передний план")}");
+        if (link is not null) OpenLink(link);
+    }
+    /// A tapped link: the window is on the screen and nothing of the introduction covers it.
+    async void OpenLink(string link)
+    {
+        try { if (_vm!.Tour.Active) _vm.Tour.Close(); await _vm.OpenLinkAsync(link); }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { _vm?.Log("WARN", "app", "Быстрая ссылка не открыта: на экране уже есть вопрос. " + e.Message); _vm?.ShowToast("Закройте открытый вопрос и нажмите ссылку ещё раз"); }
     }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, string> CallbackNames = new();
     static string NameOf(Action a) => CallbackNames.GetOrAdd(a.Method, m => { var t = m.DeclaringType; while (t?.DeclaringType is not null && t.Name.StartsWith('<')) t = t.DeclaringType; return $"{t?.Name}.{m.Name}"; });

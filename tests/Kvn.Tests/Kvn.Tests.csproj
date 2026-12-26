@@ -14,6 +14,7 @@
     <None Include="corpus\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\app\assets\templates\sing-box\default.json" Link="shipped\default.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\link-devices-cases.json" Link="shipped\link-devices-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\quick-links-cases.json" Link="shipped\quick-links-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\device-link-cases.json" Link="shipped\device-link-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\outage-cases.json" Link="shipped\outage-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\always-proxy-domains.json" Link="shipped\always-proxy-domains.json" CopyToOutputDirectory="PreserveNewest" />

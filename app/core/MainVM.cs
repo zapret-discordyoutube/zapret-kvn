@@ -404,7 +404,7 @@ public sealed partial class MainVM : Obs
         var exe = Environment.ProcessPath; if (exe is null) return; var target = Autostart.DefaultTarget(Path.GetDirectoryName(exe)!); bool on = Cfg.LaunchOnStartup;
         _ = Task.Run(() =>
         {
-            if (repairOnly) { Autostart.Repair(on, target, m => _post(() => Log("WARN", "app", m))); return; }
+            if (repairOnly) { Autostart.Repair(on, target, m => _post(() => Log("WARN", "app", m))); RegisterLinks(Path.GetDirectoryName(exe)!); return; }
             try { Autostart.Apply(on, target); _post(() => Log("INFO", "app", on ? "Автозапуск с Windows включён" : "Автозапуск с Windows выключен")); }
             catch (AutostartException e) { _post(() => { Log("ERROR", "app", "Автозапуск: " + e.Message); ShowToast("Не удалось изменить автозапуск: " + e.Message); }); }
         });
@@ -860,13 +860,14 @@ public sealed partial class MainVM : Obs
     /// Returns true when the text was something to add (the caller then marks the key press handled).
     public async Task<bool> PasteAsync(string? clipboard)
     {
+        // our own link and the links of other clients: the address inside
+        clipboard = QuickLink.Parse(clipboard) switch { QuickLink.Import i => i.Url, QuickLink.Raw r => r.Text, _ => clipboard };
         var offer = ClipboardImport.Classify(clipboard); if (offer.Kind == ClipboardKind.None || Dialogs is null) return false;
         if (offer.Kind == ClipboardKind.Subscription)
         {
-            if (_lib.State.Subscriptions.Any(x => string.Equals(x.Url.Trim(), offer.Text, StringComparison.Ordinal))) { ShowToast("Эта подписка уже добавлена"); return true; }
-            await AddSubscriptionFlow(new SubVM { Url = offer.Text }, "Добавить подписку из буфера обмена"); return true;
+            await OfferSubscription(offer.Text, "", "Добавить подписку"); return true;
         }
-        await AddServersFlow(new AddServerVM { Link = offer.Text }, offer.Count == 1 ? "Добавить сервер из буфера обмена" : $"Добавить серверы из буфера обмена ({offer.Count})"); return true;
+        await AddServersFlow(new AddServerVM { Link = offer.Text }, offer.Count == 1 ? "Добавить сервер" : $"Добавить серверы ({offer.Count})"); return true;
     }
 
     async Task AddServersFlow(AddServerVM vm, string title)

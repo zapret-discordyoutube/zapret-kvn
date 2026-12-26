@@ -112,6 +112,7 @@ static class Program
             k.SetValue("EstimatedSize", (int)(OwnFiles.ReadLedger(dir).Select(f => Path.Combine(dir, f)).Where(File.Exists).Sum(f => new FileInfo(f).Length) / 1024), RegistryValueKind.DWord);
         }
         try { using var k = Registry.CurrentUser.OpenSubKey(RunKey, true); k?.DeleteValue("ZapretKVN", false); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }   // the 0.9.x Run entry never worked for an elevated app
+        try { LinkSchemes.Register(dir); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }   // links that open the program; the program writes them again at its start
         progress?.Report((96, "Автозапуск…"));
         // the app's own sign-in task (the same code the app uses), pointed at this launcher; the app's setting is told through update\autostart.txt so it agrees at the next start
         try { var target = new Kvn.Services.Autostart.Target(exe, "--tray", dir); if (autostart) Kvn.Services.Autostart.Enable(target); else Kvn.Services.Autostart.Disable(); }
