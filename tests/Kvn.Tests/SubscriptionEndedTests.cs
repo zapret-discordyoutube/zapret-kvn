@@ -28,6 +28,7 @@ public class SubscriptionEndedTests
         server.Status = 403; server.ExtraHeaders = Service + Lost;
         await Assert.ThrowsAsync<SubscriptionEndedException>(() => lib.UpdateSubscriptionAsync(sub.Id));
         Assert.NotNull(sub.EndedAt); Assert.Equal(SubscriptionEndedException.Bot, sub.RenewUrl); Assert.Equal(before, lib.State.Servers.Select(s => s.Id)); Assert.True(lib.State.Servers[1].Favorite); Assert.Equal(before[2], lib.Selected?.Id);
+        lib.Flush();   // the state file is written off the caller's thread
         // the next start of the program knows it
         if (OperatingSystem.IsWindows()) Assert.NotNull(new Library(new StateStore(file), new SubscriptionService()).State.Subscriptions.Single().EndedAt);
         // paid from the phone: every opening of the window asks, without the pause of a failure and without the hour of a fresh list, but not twice in a minute
