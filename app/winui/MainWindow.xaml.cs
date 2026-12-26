@@ -643,6 +643,8 @@ public sealed partial class MainWindow : Window
                 await Save(Path.Combine(dir, $"{theme}-scene-{name}.png"));
             }
             _vm.Cfg.SpeedDial = true; _vm.Cfg.SpeedUnitIndex = 0;
+            Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("Единицы скорости"); await Save(Path.Combine(dir, $"{theme}-settings-speed.png"));   // the rows of these two settings
+            Open("logs"); await Task.Delay(900); _vm.ShowProblemsForShot(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-logs.png")); Open("dashboard"); await Task.Delay(900);
             // the server stopped answering under this connection (owner 2026-12-22): the header, the scene, the hint, the notice and the tray popup
             _vm.PreviewSilent(true); for (int k = 0; k < 14; k++) { _vm.PreviewTraffic(0, 0); await Task.Delay(220); }
             await Save(Path.Combine(dir, $"{theme}-scene-5-silent.png")); File.AppendAllText(Path.Combine(dir, "scene.log"), $"5-silent: key={_vm.StateKey} text={_vm.StateText}\n");
@@ -768,6 +770,7 @@ public sealed partial class MainWindow : Window
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
         Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
+        await ShowTextOnPage("Единицы скорости"); await Save(Path.Combine(dir, $"{theme}-settings-speed.png"));
         await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-off.png"));
         _vm.Cfg.ProxyAuthEnabled = true; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-on.png")); bool sysBefore = _vm.Cfg.SystemProxy; _vm.Cfg.SystemProxy = false; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-active.png")); _vm.Cfg.SystemProxy = sysBefore; _vm.Cfg.ProxyAuthEnabled = false; _vm.Cfg.ProxyAuthPassword = "";
         // The page «Устройства»: every way to connect a device without the program, then the paired phone (DeviceShots); everything is undone after (a picture run never saves settings).

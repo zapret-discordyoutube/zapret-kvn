@@ -353,7 +353,7 @@ public sealed class ConnectionScene : UserControl
         if (on ? down != _lastNum : _lastNum != -2)
         {
             _lastNum = on ? down : -2; SetText(_num, on ? SpeedFormat.Number(down, SpeedUnit) : "—"); double size = _num.Text.Length > 5 ? 40 : 54; if (_num.FontSize != size) _num.FontSize = size;   // «943 000» in the big size would reach the dial
-            Move(_num, 20, NumTop); double w = on ? 24 + _num.Text.Length * 31 * size / 54 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
+            Move(_num, 20, NumTop); double w = on ? 20 + size * SpeedFormat.WidthInEm(_num.Text) + 20 : 24 + 60; Move(_unit, w, SceneH - 52); Move(_up, w, SceneH - 34); }
         if (on ? upv != _lastUp : _lastUp != -2) { _lastUp = on ? upv : -2; SetText(_up, on ? $"{SpeedFormat.Number(upv, SpeedUnit)} ↑" : ""); }
         SetB(_pcBox, on ? _ink : _muted); SetF(_pcFill, on ? _ink : _muted); SetB(_srvBox, silent ? _red : on || conn ? _blue : _muted);
         var iconBrush = _ink; if (_iconArc.Stroke != iconBrush) { _iconArc.Stroke = iconBrush; _iconLine.Stroke = iconBrush; }

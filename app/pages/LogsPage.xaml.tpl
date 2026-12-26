@@ -42,7 +42,7 @@
             <TextBlock Grid.Column="1" Text="{Binding Level}" Style="{StaticResource Mono}" FontWeight="SemiBold" Foreground="{Brush LevelBrush Level}" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="2" Text="{Binding Source}" Style="{StaticResource Mono}" Opacity="0.65" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <TextBlock Grid.Column="3" Text="{Binding Kind}" Style="{StaticResource Mono}" Foreground="{Brush LevelBrush Level}" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="4" Text="{Binding Shown}" Style="{StaticResource Mono}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid>
+            <TextBlock Grid.Column="4" Margin="-10,0,0,0" Text="{Binding ShownAfterKind}" Style="{StaticResource Mono}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid>
         </DataTemplate></ListView.ItemTemplate>
       </ListView>
     </Border>

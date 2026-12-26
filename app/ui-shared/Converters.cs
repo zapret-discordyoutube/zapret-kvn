@@ -13,6 +13,8 @@ static class B
     public static SolidColorBrush Rgb(byte r, byte g, byte b) => new(Windows.UI.Color.FromArgb(255, r, g, b));
 #endif
     public static readonly SolidColorBrush Green = Rgb(46, 194, 126), Amber = Rgb(245, 166, 35), Red = Rgb(232, 76, 61), Grey = Rgb(142, 142, 147), Blue = Rgb(76, 160, 255);
+    /// The amber of WORDS: the bright one of the dots is almost invisible as text on the white card (2:1), this one is read in both themes.
+    public static readonly SolidColorBrush AmberText = Rgb(214, 126, 0);
 }
 
 public abstract class ConverterBase : IValueConverter
@@ -94,7 +96,7 @@ public sealed class DiagBrushConverter : ConverterBase
 }
 public sealed class LevelBrushConverter : ConverterBase
 {
-    public override object Conv(object? v, object? p) => (v as string) switch { "ERROR" => B.Red, "WARN" => B.Amber, "INFO" => B.Blue, _ => B.Grey };
+    public override object Conv(object? v, object? p) => (v as string) switch { "ERROR" => B.Red, "WARN" => B.AmberText, "INFO" => B.Blue, _ => B.Grey };
 }
 public sealed class ToastBrushConverter : ConverterBase
 {

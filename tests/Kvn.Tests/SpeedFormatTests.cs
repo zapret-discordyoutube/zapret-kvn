@@ -21,9 +21,14 @@ public class SpeedFormatTests
     public void Both_dials_have_the_same_places_and_rise()
     {
         Assert.Equal(SpeedFormat.DialMarks(SpeedFormat.Mbit).Count, SpeedFormat.DialMarks(SpeedFormat.Kbit).Count);
-        Assert.Equal(new[] { "0", "10", "100", "1000", "10000", "100000", "500000", "1000000" }, SpeedFormat.DialMarks(SpeedFormat.Kbit).Select(m => SpeedFormat.DialMark(m, SpeedFormat.Kbit)));
+        Assert.Equal(new[] { "0", "10", "100", "1к", "10к", "100к", "500к", "1000к" }, SpeedFormat.DialMarks(SpeedFormat.Kbit).Select(m => SpeedFormat.DialMark(m, SpeedFormat.Kbit)));
         Assert.Equal(new[] { "0", "1", "10", "50", "100", "250", "500", "1000" }, SpeedFormat.DialMarks(SpeedFormat.Mbit).Select(m => SpeedFormat.DialMark(m, SpeedFormat.Mbit)));
     }
+
+    /// The widths are the ones measured on the pictures of the real window (26.12.2026): the unit stands after the number with one gap for all of them.
+    [Theory]
+    [InlineData("40", 54, 61)] [InlineData("0.0", 54, 76)] [InlineData("943 000", 40, 148)]
+    public void The_unit_stands_right_after_the_number(string number, double size, double seen) => Assert.InRange(size * SpeedFormat.WidthInEm(number), seen - 4, seen + 4);
 
     /// Settings of an older version have neither key: the dial stays and the unit is megabits, as before.
     [Fact]

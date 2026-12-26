@@ -230,6 +230,8 @@ public sealed class LogLine
     public string Shown => _shown ??= Text.Length <= ShownMax ? Text : Text[..ShownMax] + " …"; string? _shown;
     /// The type of an error or a warning (`ProblemCatalog`), empty for every other line.
     public string Kind => _kind ??= Level is "WARN" or "ERROR" && !Kvn.Services.Reports.ErrorSignatures.Reminder(Source, Text) ? Kvn.Services.Problems.ProblemCatalog.Classify(Level, Source, Text).Title : ""; string? _kind;
+    /// The text as the row draws it after the type: the gap is at its START (WinUI throws spaces at the end of a text away), so a line without a type starts at the very same place as the types.
+    public string ShownAfterKind => Kind.Length > 0 ? new string((char)0xA0, 2) + Shown : Shown;
     public const int ShownMax = 600;   // wider than any window row (about 330 monospace characters at 2560 px)
 }
 

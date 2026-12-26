@@ -20,5 +20,8 @@ public static class SpeedFormat
     /// The marks of the dial, in megabits: the kilobit dial has more of them at its slow end.
     public static IReadOnlyList<double> DialMarks(int unit) => unit == Kbit ? KbitMarks : MbitMarks;
     static readonly double[] MbitMarks = [0, 1, 10, 50, 100, 250, 500, 1000], KbitMarks = [0, 0.01, 0.1, 1, 10, 100, 500, 1000];
-    public static string DialMark(double mbit, int unit) => InUnit(mbit, unit).ToString("0", CultureInfo.InvariantCulture);
+    /// Thousands of kilobits are written short («10к»): «1000000» ran over the ticks and nobody could count its zeros.
+    public static string DialMark(double mbit, int unit) { double v = InUnit(mbit, unit); return unit == Kbit && v >= 1000 ? (v / 1000).ToString("0", CultureInfo.InvariantCulture) + "к" : v.ToString("0", CultureInfo.InvariantCulture); }
+    /// How wide a written number is, in parts of its font size: all digits are equally wide and the separators are narrow. The unit stands after the number by this width, so the gap is the same for «40», «0,0» and «943 000», and it does not shake while the digits change.
+    public static double WidthInEm(string number) { int digits = number.Count(char.IsAsciiDigit); return 0.565 * digits + 0.28 * (number.Length - digits); }
 }

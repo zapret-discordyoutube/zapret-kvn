@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Plays a TV that knows nothing but a DNS server: asks ADDRESS for every name and opens real sites at the answer.
-Usage: tv_door_client.py ADDRESS      (the computer with «Включить вход для телевизора», see tools/win10_tv_door.ps1)"""
+Usage: tv_door_client.py ADDRESS      (the computer with «Включить вход для телевизора», see tools/win10_tv_door.ps1)
+Run it OUTSIDE a panel chat: the network of a chat answers every question to port 53 itself, whatever the address (seen 26.12.2026: even an address without a computer «answered»), and the sites then open past the door.
+So the first thing checked is that the answer is the door's own address; anything else ends the run."""
 import socket, struct, subprocess, sys, time
 HOME = sys.argv[1]
 
@@ -24,7 +26,9 @@ def curl(url, *more):
     return subprocess.run(["curl", "-s", "--noproxy", "*", "--max-time", "60", "--resolve", f"{host}:{port}:{at[0]}", *more, url], capture_output=True, text=True).stdout
 
 
-print("udp", ask("www.youtube.com"), "tcp", ask("www.youtube.com", tcp=True), "ipv6", ask("www.youtube.com", 28), "clock past us", ask("pool.ntp.org") not in ([], [HOME]))
+udp, tcp, six, clock = ask("www.youtube.com"), ask("www.youtube.com", tcp=True), ask("www.youtube.com", 28), ask("pool.ntp.org")
+print("udp", udp, "tcp", tcp, "ipv6", six, "clock past us", clock not in ([], [HOME]))
+if udp != [HOME] or tcp != [HOME] or six: sys.exit(f"NOT THE DOOR: every site must have the one address {HOME} and no IPv6; somebody else answers port 53 here")
 print("youtube", curl("https://www.youtube.com/generate_204", "-o", "/dev/null", "-w", "%{http_code}"), "http page", "Example Domain" in curl("http://example.com/"))
 trace = dict(l.split("=", 1) for l in curl("https://www.cloudflare.com/cdn-cgi/trace").splitlines() if "=" in l); print("exit country", trace.get("loc"))
 t = time.time(); size = int(curl("https://dl.google.com/go/go1.22.0.linux-amd64.tar.gz", "-o", "/dev/null", "-w", "%{size_download}") or 0); print(f"{size} bytes, {size * 8 / 1e6 / (time.time() - t):.0f} Mbit/s")
