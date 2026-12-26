@@ -21,7 +21,8 @@ public sealed record ZapretPlan(string Preset, ServerRule? Rule = null, IReadOnl
 /// THAT plan is up (and has not died at once), `StopAsync` leaves no process. The process lives in a job object, so it dies with the app and WinDivert releases its handles.
 public sealed class ZapretManager : IAsyncDisposable
 {
-    public static readonly TimeSpan ApplyTimeout = TimeSpan.FromSeconds(5), StartGrace = TimeSpan.FromMilliseconds(600);
+    public static readonly TimeSpan ApplyTimeout = TimeSpan.FromSeconds(5), StartGrace = TimeSpan.FromMilliseconds(600), RetryPause = TimeSpan.FromMilliseconds(1500);
+    const int BadArguments = 2;
     static readonly Dictionary<int, string> ExitHints = new() { [1] = "общая ошибка (другой экземпляр / не удалось открыть WinDivert)", [2] = "ошибка аргументов командной строки", [3] = "не удалось загрузить WinDivert драйвер (нужны права администратора)" };
     readonly string _dir; readonly SemaphoreSlim _gate = new(1, 1); readonly JobObject _job = new();
     Process? _process; ZapretPlan? _plan, _processPlan; List<string> _args = new(); readonly SecretRedactor _redactor = new(); TaskCompletionSource<int>? _exited;
@@ -95,21 +96,31 @@ public sealed class ZapretManager : IAsyncDisposable
             var args = Command.BuildArguments(presetArgs, plan.Rule, plan.PoolRules, _dir, w => LogLine?.Invoke("[zapret] " + w));
             if (args.Count == 0) return Fail($"Пресет пустой: {plan.Preset}");
 
-            var psi = new ProcessStartInfo(Exe) { WorkingDirectory = _dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            var process = new Process { StartInfo = psi, EnableRaisingEvents = true }; var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously); var tail = new List<string>();
-            void OnData(object _, DataReceivedEventArgs e) { if (string.IsNullOrWhiteSpace(e.Data)) return; var line = e.Data.Trim(); lock (tail) { tail.Add(line); if (tail.Count > 40) tail.RemoveAt(0); } LogLine?.Invoke("[zapret] " + line); }
-            process.OutputDataReceived += OnData; process.ErrorDataReceived += OnData;
-            process.Exited += (_, _) => { try { exited.TrySetResult(process.ExitCode); } catch (InvalidOperationException) { exited.TrySetResult(-1); } };
-            LogLine?.Invoke($"[zapret] Запуск: {(plan.Preset.Length > 0 ? plan.Preset : "только правило VPN-сервера")} ({args.Count} аргументов)");
-            try { process.Start(); _job.Assign(process); process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return Fail($"Не удалось запустить winws2.exe: {e.Message}"); }
-            _process = process; _processPlan = plan; _args = args; _exited = exited;
-            _ = WatchAsync(process, exited.Task, plan, tail);
-            // "Started" is not "working": the process must live through a short grace (it exits at once on a refused driver or bad arguments).
-            var done = await Task.WhenAny(exited.Task, Task.Delay(StartGrace, ct));
-            if (done == exited.Task) { await Task.Delay(50, ct); return false; }   // WatchAsync has reported the failure
-            return true;
+            // A start refused at once is tried once more: Windows may still be letting go of the packet driver of the previous copy (a restart of the program, an update, another Zapret), and with a server that has a rule the person would stay without the VPN (win10, 2026-12-26).
+            for (bool again = false; ; again = true)
+            {
+                var psi = new ProcessStartInfo(Exe) { WorkingDirectory = _dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+                foreach (var a in args) psi.ArgumentList.Add(a);
+                var process = new Process { StartInfo = psi, EnableRaisingEvents = true }; var exited = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously); var tail = new List<string>();
+                void OnData(object _, DataReceivedEventArgs e) { if (string.IsNullOrWhiteSpace(e.Data)) return; var line = e.Data.Trim(); lock (tail) { tail.Add(line); if (tail.Count > 40) tail.RemoveAt(0); } LogLine?.Invoke("[zapret] " + line); }
+                process.OutputDataReceived += OnData; process.ErrorDataReceived += OnData;
+                process.Exited += (_, _) => { try { exited.TrySetResult(process.ExitCode); } catch (InvalidOperationException) { exited.TrySetResult(-1); } };
+                LogLine?.Invoke($"[zapret] Запуск: {(plan.Preset.Length > 0 ? plan.Preset : "только правило VPN-сервера")} ({args.Count} аргументов)");
+                try { process.Start(); _job.Assign(process); process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return Fail($"Не удалось запустить winws2.exe: {e.Message}"); }
+                _process = process; _processPlan = plan; _args = args; _exited = exited;
+                // "Started" is not "working": the process must live through a short grace (it exits at once on a refused driver or bad arguments).
+                var done = await Task.WhenAny(exited.Task, Task.Delay(StartGrace, ct));
+                if (done == exited.Task && !again && exited.Task.Result is not (0 or BadArguments or Kvn.Domain.SessionEnd.ExitCode))
+                {
+                    await Task.Delay(50, ct); string said; lock (tail) said = tail.LastOrDefault() ?? ""; _process = null; _processPlan = null; process.Dispose();
+                    LogLine?.Invoke($"[zapret] winws2 сразу завершился (код {exited.Task.Result}{(ExitHints.TryGetValue(exited.Task.Result, out var why) ? ": " + why : "")}), пробую ещё раз{(said.Length > 0 ? ". Последняя строка: " + said : "")}");
+                    await Task.Delay(RetryPause, ct); continue;
+                }
+                _ = WatchAsync(process, exited.Task, plan, tail);
+                if (done == exited.Task) { await Task.Delay(50, ct); return false; }   // WatchAsync has reported the failure
+                return true;
+            }
         }
         finally { _gate.Release(); }
     }
