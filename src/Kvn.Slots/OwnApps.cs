@@ -10,6 +10,9 @@ public static class OwnApps
     /// Programs of this app and of Windows itself: a route of their own would cut the tunnel or the system off.
     static readonly HashSet<string> Refused = new(StringComparer.OrdinalIgnoreCase) { "ZapretKVN.exe", "sing-box.exe", "xray.exe", "hysteria.exe", "naive.exe", "zapret-amnezia.exe", "winws.exe", "winws2.exe", "svchost.exe", "System", "lsass.exe", "services.exe", "wininit.exe", "winlogon.exe", "csrss.exe", "smss.exe" };
 
+    /// Programs of torrents: their traffic never goes through a server (owner 2026-12-25), the shipped template sends exactly these directly. A server of their own would only be a promise that is not kept, or a torrent on the server.
+    static readonly HashSet<string> Torrents = new(StringComparer.OrdinalIgnoreCase) { "qbittorrent.exe", "utorrent.exe", "bittorrent.exe", "deluge.exe", "transmission-qt.exe", "tixati.exe", "vuze.exe", "biglybt.exe", "bitcomet.exe", "webtorrent.exe", "FrostWire.exe" };
+
     /// The same program always gets the same id, so a server pinned for it is found again after it was removed and added.
     public static string IdOf(string exe)
     {
@@ -22,6 +25,7 @@ public static class OwnApps
     public static string Obstacle(string exe, IEnumerable<OwnApp> have) =>
         !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "Нужен файл программы .exe"
         : Refused.Contains(exe) ? "Это служебная программа, её трафик должен идти как обычно"
+        : Torrents.Contains(exe) ? "Торрент-программы всегда идут мимо VPN, свой сервер им не назначить"
         : have.Any(a => a.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)) ? "Эта программа уже добавлена"
         : SlotCatalog.BuiltIn.FirstOrDefault(s => s.ProcessNames.Contains(exe, StringComparer.OrdinalIgnoreCase)) is { } known ? $"Эта программа уже есть в готовых настройках: «{known.Title}»" : "";
 

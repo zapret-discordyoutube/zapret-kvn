@@ -31,6 +31,14 @@ public class OwnAppsTests
         Assert.Equal("", OwnApps.Obstacle("firefox.exe", Array.Empty<OwnApp>())); foreach (var exe in new[] { "firefox.exe", "sing-box.exe", "ZapretKVN.exe", "Telegram.exe", "notes.txt" }) Assert.NotEqual("", OwnApps.Obstacle(exe, new[] { Firefox }));
     }
 
+    /// The list of torrent programs is the one of the shipped template: a program added there is refused here too.
+    [Fact]
+    public void A_torrent_program_gets_no_server_of_its_own()
+    {
+        var torrents = ((JsonArray)Shipped()["route"]!["rules"]!).OfType<JsonObject>().Single(r => r["process_name"] is JsonArray names && names.Any(n => n!.ToString() == "qbittorrent.exe")); Assert.Equal("direct", torrents["outbound"]!.ToString());
+        foreach (var exe in ((JsonArray)torrents["process_name"]!).Select(n => n!.ToString())) Assert.Contains("мимо VPN", OwnApps.Obstacle(exe, Array.Empty<OwnApp>()));
+    }
+
     /// Two copies of curl under two names, one of them added on the page: the logs of the two real servers say which way each went.
     [RealCoreFact]
     public async Task A_program_of_the_person_goes_through_its_own_server_and_the_others_through_the_main_one()
