@@ -193,6 +193,7 @@ public class PasteFlowTests
 
 /// The freeze the owner saw: a core that fails in a loop speaks hundreds of lines a second, and every line rebuilt the whole list of the Logs page. The lines here are the shape of the real ones from the owner's journal (naive connection lines);
 /// the view model runs on one "window thread" like in the app, and the test shows logging stays fast, the list keeps its window and ends on the newest line.
+[Xunit.Collection("KVN_SHOT_DATA")]   // the data folder variable is process-wide: one after another, never in parallel
 public class LogFloodTests
 {
     [Fact]
@@ -203,10 +204,10 @@ public class LogFloodTests
         void Run(Action a) { using var done = new ManualResetEventSlim(); Exception? error = null; queue.Add(() => { try { a(); } catch (Exception e) { error = e; } finally { done.Set(); } }); Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "the window thread did not answer"); if (error != null) throw error; }
         try
         {
-            MainVM vm = null!; Run(() => vm = new MainVM(a => queue.Add(a), persist: false));
+            MainVM vm = null!; Run(() => vm = new MainVM(a => { try { queue.Add(a); } catch (InvalidOperationException) { } }, persist: false));   // work posted after the end of the test is nobody's: an exception on a timer thread took the whole run down (2026-12-27)
             long ms = 0; Run(() => { var sw = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 20000; i++) vm.Log("INFO", "naive", $"[1129/000413.{i % 1000:000}:INFO:net\\tools\\naive\\naive_proxy.cc:288] Connection {i} closed: ERR_SOCKS_CONNECTION_FAILED"); ms = sw.ElapsedMilliseconds; });
-            Thread.Sleep(900);   // the flushes of the timer run on the window thread after the burst
-            int count = 0; string last = ""; Run(() => { count = vm.LogVisible.Count; last = vm.LogVisible[^1].Text; });
+            // the flushes of the timer run on the window thread after the burst: waited for, not guessed (a loaded host needed more than the 0.9 s that stood here)
+            int count = 0; string last = ""; for (int i = 0; i < 600 && !(count == 300 && last.Contains("Connection 19999 ")); i++) { Thread.Sleep(100); Run(() => { count = vm.LogVisible.Count; last = count == 0 ? "" : vm.LogVisible[^1].Text; }); }
             Assert.True(ms < 1500, $"20000 log calls took {ms} ms on the window thread");
             Assert.Equal(300, count); Assert.Contains("Connection 19999 ", last);
             Run(() => vm.Shutdown());
