@@ -17,6 +17,8 @@ public class SubscriptionEndedTests
         using var server = new RealBodyServer(Array.Empty<byte>()) { Status = 403, ExtraHeaders = Lost + "X-VPnBot-Renew: https://bot.example/renew\r\nX-VPnBot-Renew-Web: javascript:alert(1)\r\n" }; var fetch = new SubscriptionService();
         var ended = await Assert.ThrowsAsync<SubscriptionEndedException>(() => fetch.FetchAsync(server.Url)); Assert.StartsWith("Подписка закончилась", ended.Message); Assert.DoesNotContain("403", ended.Message);
         Assert.Equal("https://bot.example/renew", ended.Renew); Assert.Equal(SubscriptionEndedException.Cabinet, ended.RenewWeb);
+        // the same word with 200 and a list (other clients get dead rows that way from 28.12.2026): the list is not taken
+        server.Status = null; await Assert.ThrowsAsync<SubscriptionEndedException>(() => fetch.FetchAsync(server.Url)); server.Status = 403;
         server.ExtraHeaders = "X-VPnBot-Outcome: something_else\r\n"; var other = await Assert.ThrowsAsync<SubscriptionFetchException>(() => fetch.FetchAsync(server.Url)); Assert.Contains("403", other.Message);
     }
 

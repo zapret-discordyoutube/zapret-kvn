@@ -11,7 +11,7 @@ public class SubscriptionServerResponseException(string message, int? status = n
     public int? Status { get; } = status; public bool ViaProxy { get; set; }
 }
 
-/// Our own service said that the access ended: 403 with `X-VPnBot-Outcome: access_lost` (agreed 2026-12-26). A plain word, not an error (owner 2026-12-26 01:03); the servers, the choice and the favourites stay. `Renew` is the payment in the bot, `RenewWeb` the cabinet for a PC
+/// Our own service said that the access ended: 403 with `X-VPnBot-Outcome: access_lost` (agreed 2026-12-26), or a good status with it: other clients get a list of dead rows that way, and it must never replace the servers here. A plain word, not an error (owner 2026-12-26 01:03); the servers, the choice and the favourites stay. `Renew` is the payment in the bot, `RenewWeb` the cabinet for a PC
 /// without Telegram: the service may name both (`X-VPnBot-Renew`, `X-VPnBot-Renew-Web`), only https is taken. Same rules as Android `SubscriptionSourceStore.noteEnded`.
 public sealed class SubscriptionEndedException(string renew = "", string renewWeb = "") : SubscriptionServerResponseException(LinkDevices.AccessEnded, 403)
 {
@@ -22,7 +22,7 @@ public sealed class SubscriptionEndedException(string renew = "", string renewWe
 
     /// null = another answer.
     public static SubscriptionEndedException? Of(int status, IReadOnlyDictionary<string, string> headers) =>
-        status == 403 && string.Equals(headers.GetValueOrDefault("x-vpnbot-outcome", ""), "access_lost", StringComparison.OrdinalIgnoreCase) ? new(headers.GetValueOrDefault("x-vpnbot-renew", ""), headers.GetValueOrDefault("x-vpnbot-renew-web", "")) : null;
+        status is 403 or (>= 200 and < 300) && string.Equals(headers.GetValueOrDefault("x-vpnbot-outcome", ""), "access_lost", StringComparison.OrdinalIgnoreCase) ? new(headers.GetValueOrDefault("x-vpnbot-renew", ""), headers.GetValueOrDefault("x-vpnbot-renew-web", "")) : null;
 }
 
 /// A route that got no answer from the server, in plain words.
