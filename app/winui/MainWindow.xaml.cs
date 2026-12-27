@@ -781,7 +781,9 @@ public sealed partial class MainWindow : Window
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
-        Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
+        Open("settings/general"); await Task.Delay(1500); await ShowTextOnPage("Код установки"); await Save(Path.Combine(dir, $"{theme}-settings-code.png"));   // the row of the install code: its words name what support sees
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760)); await Task.Delay(900); await ShowTextOnPage("Код установки"); await Save(Path.Combine(dir, $"{theme}-settings-code-narrow.png")); AppWindow.Resize(new Windows.Graphics.SizeInt32(1300, 850)); await Task.Delay(600);
+        await ShowTextOnPage("IPv6 к серверу первым"); await Save(Path.Combine(dir, $"{theme}-settings-ipv6.png"));
         await ShowTextOnPage("Единицы скорости"); await Save(Path.Combine(dir, $"{theme}-settings-speed.png"));
         await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-off.png"));
         _vm.Cfg.ProxyAuthEnabled = true; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-on.png")); bool sysBefore = _vm.Cfg.SystemProxy; _vm.Cfg.SystemProxy = false; await Task.Delay(800); await ShowTextOnPage("Порты локального прокси"); await Save(Path.Combine(dir, $"{theme}-settings-proxy-auth-active.png")); _vm.Cfg.SystemProxy = sysBefore; _vm.Cfg.ProxyAuthEnabled = false; _vm.Cfg.ProxyAuthPassword = "";
