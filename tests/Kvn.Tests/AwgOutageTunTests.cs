@@ -13,8 +13,9 @@ public class AwgOutageTunTests
     static readonly string[] Pages = { "http://cp.cloudflare.com/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace", "http://example.com/cdn-cgi/trace" };
     static async Task<string> OuterAsync(int n)
     {
-        using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(6) };   // a new connection every time, no proxy: only the adapter can carry it
-        try { return (await http.GetStringAsync(Pages[n % Pages.Length])).Split('\n').FirstOrDefault(l => l.StartsWith("ip="))?[3..].Trim() ?? ""; } catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return ""; }
+        // another PROGRAM asks (curl of Windows): our own process is let through while the traffic is held, as the app itself must be. A new connection every time, no proxy: only the adapter can carry it
+        using var p = Process.Start(new ProcessStartInfo("curl.exe", $"-s -m 6 --noproxy * {Pages[n % Pages.Length]}") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
+        var text = await p.StandardOutput.ReadToEndAsync(); await p.WaitForExitAsync(); return text.Split('\n').FirstOrDefault(l => l.StartsWith("ip="))?[3..].Trim() ?? "";
     }
 
     [RealTunFact]
@@ -54,7 +55,7 @@ public class AwgOutageTunTests
     }
 
     /// The whole story of issue 16 with its setting on: an own AmneziaWG server chosen by hand is the main one, real VLESS and Hysteria2 lines are the reserve. The server is closed by the firewall after its first minute: a reserve line takes
-    /// over, the server is opened again: the app returns to it by itself, and no request leaves past the VPN while the program says «Connected». The minutes of the way back (`FailbackPlan`) are six times shorter here.
+    /// over, the server is opened again: the app returns to it by itself, and no request of another program leaves past the VPN at any moment, the two moves between the cores included (`TrafficHold`). The minutes of the way back (`FailbackPlan`) are six times shorter here.
     [RealTunFact]
     public async Task A_silent_AmneziaWG_server_chosen_by_hand_gives_way_to_a_reserve_line_and_is_returned_to()
     {
@@ -73,10 +74,10 @@ public class AwgOutageTunTests
         async Task<List<string>> WatchAsync(string phase, TimeSpan time, Func<bool>? until = null)
         {
             var seen = new List<string>(); var t = Stopwatch.StartNew(); int n = 0;
-            while (t.Elapsed < time) { var a = await OuterAsync(n++); var k = a.Length == 0 ? "нет ответа" : own.Contains(a) ? "СВОЙ" : "vpn"; seen.Add(k); if (k == "СВОЙ" && svc.State == LinkState.On) ownWhileOn++; if (k == "СВОЙ") Tell("запрос ушёл со своего адреса, состояние " + svc.State); if (until?.Invoke() == true) break; await Task.Delay(1500); }
+            while (t.Elapsed < time) { var a = await OuterAsync(n++); var k = a.Length == 0 ? "нет ответа" : own.Contains(a) ? "СВОЙ" : "vpn"; seen.Add(k); if (k == "СВОЙ" && svc.State == LinkState.On) ownWhileOn++; if (k == "СВОЙ") Tell("запрос ушёл со своего адреса, состояние " + svc.State); if (until?.Invoke() == true) break; await Task.Delay(400); }
             Note($"{phase}: " + string.Join(", ", seen.GroupBy(x => x).Select(g => $"{g.Key} {g.Count()}"))); return seen;
         }
-        // TODAY a move between two cores closes one adapter before the other one stands: for these seconds Windows sends requests straight. They are counted and told; while the program says «Connected» there must be none.
+        // A move between two cores closes one adapter before the other one stands: up to 1.0.30 Windows sent 3 to 4 requests straight in these seconds.
         bool On(bool main) => svc.State == LinkState.On && svc.Current is { } c && (c.Id == server.Id) == main;
         List<string> before, away, reserve, back, after; bool left, returned;
         try
@@ -95,6 +96,6 @@ public class AwgOutageTunTests
         Assert.True(before.Count(x => x == "vpn") >= 5, "the VPN carries the machine first: " + told); Assert.True(left, "the silent server chosen by hand was kept: " + told);
         Assert.True(reserve.Count(x => x == "vpn") > reserve.Count / 2, "the reserve line does not carry the machine: " + told); Assert.True(returned, "the app did not return to the person's own server: " + told);
         Assert.True(after.Count(x => x == "vpn") > after.Count / 2, "the VPN is not steady after the return: " + told);
-        Assert.True(ownWhileOn == 0, "a request went past the VPN while the program said «Connected»: " + told);
+        Assert.True(before.Concat(away).Concat(reserve).Concat(back).Concat(after).All(x => x != "СВОЙ"), $"a request went past the VPN ({ownWhileOn} of them while the program said «Connected»): " + told);
     }
 }

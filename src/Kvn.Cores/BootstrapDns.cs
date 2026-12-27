@@ -121,7 +121,7 @@ public sealed class BootstrapDns
 
     static async Task<HashSet<string>> SystemLookupAsync(string host, CancellationToken ct)
     {
-        var resolved = new HashSet<string>(); foreach (var a in await Dns.GetHostAddressesAsync(host, ct)) { var s = a.ToString(); if (Usable(s)) resolved.Add(s); } return resolved;
+        using var let = TrafficHold.LetSystemDnsOut(); var resolved = new HashSet<string>(); foreach (var a in await Dns.GetHostAddressesAsync(host, ct)) { var s = a.ToString(); if (Usable(s)) resolved.Add(s); } return resolved;
     }
 
     // ---- the cache of trusted answers ----

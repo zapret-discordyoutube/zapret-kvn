@@ -3,9 +3,9 @@ namespace Kvn.Services;
 
 /// The user's switches that govern what the app does by itself.
 /// What the person switched on and how he tuned it (Settings → «Автоматика»): the main switches, and for each automatic way of leaving a server its own switch and numbers. The defaults are the values the app always had.
-/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`). `ReplaceHandPicked`: a server the person chose is replaced like any other, also after its first minute (issue 16, off by default).
+/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`). `ReplaceHandPicked`: a server the person chose is replaced like any other, also after its first minute (issue 16, off by default). `HoldTraffic`: nothing leaves past the VPN while the app restarts the connection of the TUN mode (owner 2026-12-27).
 public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60,
-    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true, bool ReplaceHandPicked = false);
+    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true, bool ReplaceHandPicked = false, bool HoldTraffic = true);
 
 /// What is known about a server's health (filled by the ping service; null = not measured).
 public sealed record ServerHealth(double? PingMs, bool? Alive, double? SpeedMbps);
@@ -295,7 +295,7 @@ public sealed class ConnectionSupervisor : IDisposable
             if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
             _desired = true; _mode = mode; _lastTarget = server;
             if (await _conn.TrySwitchAsync(server, mineCts.Token)) { BeginWarmup(server); Log?.Invoke($"переключено без перезапуска: {server.Name}"); return; }
-            await _conn.DisconnectAsync(); await ConnectCoreAsync(server, mode, false, mineCts.Token);
+            using var hold = _conn.State == LinkState.Off ? null : HoldTraffic(mode); await _conn.DisconnectAsync(); await ConnectCoreAsync(server, mode, false, mineCts.Token);
         }
         finally { _switchGate.Release(); lock (_switchLock) { if (ReferenceEquals(_switchCts, mineCts)) _switchCts = null; } mineCts.Dispose(); }
     }
@@ -308,10 +308,13 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         await _busy.WaitAsync(ct);
         StopWaiting();
-        try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+        try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); using var hold = HoldTraffic(mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
         catch (Exception e) when (e is not OperationCanceledException && WaitIfNoNetwork(server, mode, "переподключение не удалось: " + e.Message)) { throw; }
         finally { _busy.Release(); }
     }
+
+    /// Around every restart the app makes under a running connection of the TUN mode: between two adapters nothing leaves past the VPN (`TrafficHold`). Not around the first connect (nothing was protected yet) and not after the person ended the connection.
+    IDisposable? HoldTraffic(TunnelMode mode) => mode == TunnelMode.Tun && _settings().HoldTraffic ? _conn.HoldTraffic() : null;
 
     /// The person chose this server and did not allow replacing such a one («Менять и выбранный вручную»). Asked at every decision, so the switch counts for a running connection too.
     bool Held(SupervisorSettings s) => _manualHold && !s.ReplaceHandPicked;
@@ -371,7 +374,7 @@ public sealed class ConnectionSupervisor : IDisposable
     void OnDropped(string why) => _ = Task.Run(async () =>
     {
         if (!_desired || !_settings().AutoReconnect || _lastTarget is null) return;
-        await _busy.WaitAsync();
+        using var hold = HoldTraffic(_mode); await _busy.WaitAsync();
         try
         {
             Log?.Invoke($"[supervisor] соединение оборвалось ({why}): запускаю заново");
@@ -408,6 +411,7 @@ public sealed class ConnectionSupervisor : IDisposable
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
+        using var hold = HoldTraffic(_mode);   // also over the next try, when this server does not come up
         try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
@@ -449,7 +453,7 @@ public sealed class ConnectionSupervisor : IDisposable
             if (!_desired || _conn.State != LinkState.On) return;
             _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); NoteMoved(target); _lastTarget = target;
             if (await _conn.TrySwitchAsync(target, _cts.Token)) { BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}"); return; }
-            await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token); BeginWarmup(target);
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token); BeginWarmup(target);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
         finally { _busy.Release(); }
@@ -607,7 +611,7 @@ public sealed class ConnectionSupervisor : IDisposable
             _lib.Select(pick.Id); _lastTarget = pick; lock (_failback) _failback.Returned(DateTime.UtcNow); SavePick();
             ResetCycle(true); _manualHold = true;   // the person's own choice again: held exactly as when they chose it
             if (await _conn.TrySwitchAsync(pick, _cts.Token)) { BeginWarmup(pick); Log?.Invoke($"[auto-switch] переключено без перезапуска: {pick.Name}"); return; }
-            await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token); BeginWarmup(pick);
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token); BeginWarmup(pick);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[failback] вернуться не удалось: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); }
         finally { _busy.Release(); }
@@ -647,7 +651,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (previous.Length == 0 || previous == current || !_desired || _conn.State != LinkState.On || _lastTarget is null || !s.ReconnectOnNetworkChange || !s.AutoReconnect) continue;
                 Log?.Invoke($"[network] изменилась: перезапускаю соединение");
                 await _busy.WaitAsync(ct);
-                try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+                try { using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
                 catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[network] не удалось переподключиться: " + e.Message); WaitIfNoNetwork(_lastTarget, _mode, "переподключение после смены сети не удалось"); }
                 finally { _busy.Release(); }
             }

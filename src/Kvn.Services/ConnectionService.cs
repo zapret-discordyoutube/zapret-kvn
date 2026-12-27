@@ -606,6 +606,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     Sharing.TailscaleWay? _tailscale;
     async Task LetGoOfTunAsync() { if (BeforeTunChanges is not { } before) return; try { await before().WaitAsync(TimeSpan.FromSeconds(8)); } catch (Exception e) when (e is not OutOfMemoryException) { Log?.Invoke(new SessionEvent(DateTime.Now, "log", "Общий доступ Windows не отпущен: " + e.Message)); } }
 
+    /// The other programs wait while the app moves the connection between two adapters (`TrafficHold`); our own program and the cores go on.
+    public IDisposable HoldTraffic() => TrafficHold.Begin((Directory.Exists(paths.CoreDirectory) ? Directory.GetFiles(paths.CoreDirectory, "*.exe") : []).Append(Environment.ProcessPath ?? ""), line => Log?.Invoke(new SessionEvent(DateTime.Now, "log", line)));
+
     /// Cancels a start in progress, or stops a running tunnel. Safe to call twice. Runs on the thread pool, so a caller that blocks a UI thread on it cannot deadlock it.
     public Task DisconnectAsync() => Task.Run(DisconnectCoreAsync);
 

@@ -101,7 +101,7 @@ public sealed partial class MainVM : Obs
         _lib.Fetched += f => Log("INFO", "subs", $"Подписка «{f.Name}»: ответ за {(int)f.Elapsed.TotalMilliseconds} мс ({RouteWords(f.Route)}), {(f.NotModified ? "не изменилась" : $"серверов {f.Nodes}")}");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
-        _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch, Cfg.CooldownSeconds, Cfg.FastLeave, Cfg.FreshAnswerSeconds, Cfg.FreshWindowSeconds, Cfg.MaxLinesPerClick, Cfg.DeadLinkSeconds, Cfg.StartFallback, Cfg.NaiveStartSeconds, Cfg.AmneziaStartSeconds, Cfg.ReturnToPick, Cfg.ReplaceHandPicked));
+        _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch, Cfg.CooldownSeconds, Cfg.FastLeave, Cfg.FreshAnswerSeconds, Cfg.FreshWindowSeconds, Cfg.MaxLinesPerClick, Cfg.DeadLinkSeconds, Cfg.StartFallback, Cfg.NaiveStartSeconds, Cfg.AmneziaStartSeconds, Cfg.ReturnToPick, Cfg.ReplaceHandPicked, Cfg.HoldTraffic));
         _sup.Log += l => _post(() => Log("INFO", "auto", l));
         _sup.Switched += (to, why) => _post(() =>
         {

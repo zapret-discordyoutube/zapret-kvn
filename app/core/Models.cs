@@ -464,7 +464,7 @@ public sealed class Settings : Obs
     /// Replace a DEAD server by the next one (never a slow one). A server the user chose by hand is not replaced after its first minute, unless `ReplaceHandPicked` allows it.
     public bool AutoSwitch { get => _autoSwitch; set { if (Set(ref _autoSwitch, value)) Raise(nameof(ShowDeadServerRules)); } }
     // The automatic ways the app acts by itself, each with its own switch and numbers (Settings → «Автоматика»; the defaults are what the app always did).
-    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true, _returnToPick = true, _replaceHandPicked;
+    int _cooldown = 60, _freshAnswer = 5, _freshWindow = 60, _maxLines = 3, _deadLink = 15, _naiveStart = 5, _amneziaStart = 8, _selfMin = 5, _selfMax = 12; bool _fastLeave = true, _startFallback = true, _smart = true, _selfPing = true, _passiveRtt = true, _returnToPick = true, _replaceHandPicked, _holdTraffic = true;
     /// Seconds between two automatic switches of the settled line (the anti-flutter).
     public int CooldownSeconds { get => _cooldown; set => Set(ref _cooldown, Math.Clamp(value, 10, 600)); }
     /// A line connected a moment ago that answers nothing through the tunnel is left at once.
@@ -481,6 +481,8 @@ public sealed class Settings : Obs
     public bool ReturnToPick { get => _returnToPick; set => Set(ref _returnToPick, value); }
     /// A server the person chose by hand is replaced too once it went silent, not only in its first minute (issue 16: an own AmneziaWG server with paid lines as the reserve). Off by default (owner 2026-12-27).
     public bool ReplaceHandPicked { get => _replaceHandPicked; set => Set(ref _replaceHandPicked, value); }
+    /// While the app moves the connection of the TUN mode from one server to another, the other programs wait instead of going out from the person's own address (owner 2026-12-27).
+    public bool HoldTraffic { get => _holdTraffic; set => Set(ref _holdTraffic, value); }
     /// The smart check: a server that is slow under real demand, or whose YouTube cluster is dead, is left for a better one (needs «Менять мёртвый сервер»).
     public bool SmartSwitch { get => _smart; set => Set(ref _smart, value); }
     /// The connected server is measured now and then through its own connection (the ping of the connected server).
