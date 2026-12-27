@@ -26,14 +26,26 @@ public class SilentServerTests
         async Task PipeAsync(TcpClient inbound)
         {
             var outbound = new TcpClient(); lock (_held) _held.Add(outbound);
-            try { await outbound.ConnectAsync(_server, _port, _cts.Token); var a = inbound.GetStream(); var b = outbound.GetStream(); await Task.WhenAny(a.CopyToAsync(b, _cts.Token), b.CopyToAsync(a, _cts.Token)); } catch (Exception) { }
+            try { await outbound.ConnectAsync(_server, _port, _cts.Token); var a = inbound.GetStream(); var b = outbound.GetStream(); int born = Volatile.Read(ref _frozenBefore); await Task.WhenAny(CopyAsync(a, b, born), CopyAsync(b, a, born)); } catch (Exception) { }
             finally { inbound.Dispose(); outbound.Dispose(); }
+        }
+        /// The open connections go dead: what is sent vanishes, nothing comes back, nobody closes anything. New ones work (2026-12-27).
+        public void Freeze() => Interlocked.Increment(ref _frozenBefore);
+        int _frozenBefore; const int Buffer = 65536;
+        async Task CopyAsync(NetworkStream from, NetworkStream to, int born)
+        {
+            var b = new byte[Buffer]; int n;
+            while ((n = await from.ReadAsync(b, _cts.Token)) > 0) if (Volatile.Read(ref _frozenBefore) == born) await to.WriteAsync(b.AsMemory(0, n), _cts.Token);
         }
         public void Cut() { _open = false; Drop(); }
         public void Restore() { _open = true; Drop(); }
         void Drop() { lock (_held) { foreach (var c in _held) c.Dispose(); _held.Clear(); } }
         public void Dispose() { _cts.Cancel(); _l.Stop(); Drop(); }
     }
+
+    /// An address this machine really has: the name of a container may resolve to one of its host.
+    static IPAddress MyAddress() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus is System.Net.NetworkInformation.OperationalStatus.Up or System.Net.NetworkInformation.OperationalStatus.Unknown)
+        .OrderBy(n => n.GetIPProperties().GatewayAddresses.Count == 0).SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).First(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
 
     [RealNaiveFact]
     public Task A_NaiveProxy_server_that_dies_under_a_working_connection_is_left_alone_told_once_and_taken_back_without_a_reconnect() => Outage(lib => lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()));
@@ -46,13 +58,41 @@ public class SilentServerTests
         return lib.State.Servers.First(s => s.Scheme == "vless");
     }, viaLink: true);
 
+    /// The owner's phone, 2026-12-27: every request of NaiveProxy lives in one connection, it went dead under 4 MB/s and the line looked dead for good, while the server took new connections. The real key, client and server.
+    [RealNaiveFact]
+    public async Task A_stuck_NaiveProxy_connection_is_replaced_on_the_same_server_and_nobody_is_told_that_it_is_silent()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-stuck-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim());
+        var real = (await new BootstrapDns().ResolveAsync(server.Server)).Addresses.First(a => !a.Contains(':'));
+        var here = MyAddress();
+        using var way = new CuttableWay(here, real, server.Port);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(null, (_, _, _, _) => Task.FromResult(new HashSet<string> { here.ToString() })) };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings { AutoSwitch = false }) { NetworkPoll = TimeSpan.FromMinutes(5) };
+        var clock = System.Diagnostics.Stopwatch.StartNew(); var log = new List<string>(); void Note(string l) { lock (log) log.Add($"{clock.Elapsed.TotalSeconds,6:0.0} {l}"); } string Lines() { lock (log) return string.Join(Environment.NewLine, log); }
+        int silences = 0, answered = 0; sup.Log += Note; svc.StateChanged += s => Note("state " + s); sup.SilenceChanged += s => { if (s is not null) Interlocked.Increment(ref silences); }; sup.LineAnswered += _ => Interlocked.Increment(ref answered);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        await sup.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token);
+        async Task<bool> Page(double seconds) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(seconds) }; try { using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204"); return (int)r.StatusCode == 204; } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; } }
+        Assert.True(await Page(20), "no page before\n" + Lines());
+        while (Volatile.Read(ref answered) == 0 || clock.Elapsed < TimeSpan.FromSeconds(65)) await Task.Delay(200, cts.Token);   // a settled line: the first minute has rules of its own
+        way.Freeze(); var frozen = clock.Elapsed; Note("frozen"); Assert.False(await Page(5), "the dead connection answered: the test does not reproduce the case");
+        bool back = false; while (!back && clock.Elapsed < frozen + TimeSpan.FromSeconds(60)) back = await Page(5);
+        var took = clock.Elapsed - frozen; Note($"back after {took.TotalSeconds:0.0} s");
+        Assert.True(back, "the line did not come back\n" + Lines()); Assert.True(took < TimeSpan.FromSeconds(40), Lines()); Assert.Equal(0, silences); Assert.False(svc.ServerDialsPaused);
+        lock (log) { Assert.Equal(1, log.Count(l => l.EndsWith("state On"))); Assert.Contains(log, l => l.Contains("застрявшее соединение заменено")); }
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"stuck naive connection: back after {took.TotalSeconds:0.0} s\n" + Lines() + "\n");
+        await sup.DisconnectAsync();
+    }
+
     static async Task Outage(Func<Library, StoredServer> pick, bool viaLink = false)
     {
         var d = Path.Combine(Path.GetTempPath(), "kvn-silent-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
         var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
         var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = pick(lib);
         var real = (await new BootstrapDns().ResolveAsync(server.Server)).Addresses.First(a => !a.Contains(':'));
-        var here = Dns.GetHostAddresses(Dns.GetHostName()).First(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a));
+        var here = MyAddress();
         using var way = new CuttableWay(here, real, server.Port);
         if (viaLink) server = lib.AddLink(System.Text.RegularExpressions.Regex.Replace(server.Link, @"@[^:/?#]+:", $"@{here}:"));   // Xray takes the address from the link; the name of the TLS handshake stays the server's own
         await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(null, (_, _, _, _) => Task.FromResult(new HashSet<string> { here.ToString() })) };

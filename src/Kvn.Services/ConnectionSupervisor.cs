@@ -107,6 +107,17 @@ public sealed class ConnectionSupervisor : IDisposable
         Log?.Invoke($"[supervisor] сервер «{server.Name}» молчит {down.TotalSeconds:0} с: {_probeWhy}; проверка самого сервера: {check switch { ServerCheck.NoConnection => "не открывается соединение", ServerCheck.NoHandshake => "соединение открывается, TLS обрывается", ServerCheck.Answered => "TLS отвечает, данные не идут", _ => "не проводилась" }}{(_conn.ServerDialsPaused ? "; новые подключения к нему остановлены" : "")}");
         SilenceChanged?.Invoke(Silence);
     }
+    DateTime _renewNext = DateTime.MinValue; public static readonly TimeSpan RenewEvery = TimeSpan.FromSeconds(60);
+    /// The first thing done about a settled NaiveProxy line that went silent: a new connection to the same server, before the line is judged. Only when nothing flows (the caller has checked) and at most once a minute, so a line that is
+    /// really dead is left or held on the ordinary limit.
+    async Task<bool> RenewStuckConnectionAsync(bool fresh, DateTime now, CancellationToken ct)
+    {
+        if (fresh || now < _renewNext || !_conn.CanRenewServerConnection) return false;
+        _renewNext = now + RenewEvery;
+        try { if (!await _conn.RenewServerConnectionAsync(ServerCheckTimeout, ct)) return false; }
+        catch (Exception e) when (!ct.IsCancellationRequested) { Log?.Invoke("[supervisor] новое соединение с сервером не открылось: " + e.Message); return false; }
+        Log?.Invoke($"[supervisor] проверка через туннель не прошла ({_probeWhy}), сам сервер отвечает: застрявшее соединение заменено новым"); return true;
+    }
     void ClearSilence(string? why) { _outage.Reset(); if (Silence is not { } was) return; Silence = null; if (why is not null) Log?.Invoke($"[supervisor] сервер «{was.Server.Name}» снова отвечает: {why}"); SilenceChanged?.Invoke(null); }
 
     /// While the dials to a silent server are held back: true = they are let through again and the request through the tunnel decides next.
@@ -437,7 +448,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; if (_conn.State != LinkState.On) { ClearSilence(null); SetNoNetwork(false); } continue; }
                 // no network: the dials to the server are held (1610 of them in 13 s failed on the owner's PC, 2026-12-25) and are let through again as soon as a card has an address and a gateway; the request below then says whether the VPN works
                 if (NoNetwork) { if (NetworkGone()) { await _conn.PauseServerDialsAsync(); continue; } if (_conn.ServerDialsPaused && !await _conn.ResumeServerDialsAsync(ct)) continue; _freshUntil = DateTime.MinValue; fresh = false; /* the first requests after a return may still fail: that is no trial of a new line, the ordinary limit counts from now */ }
-                else if (_conn.ServerDialsPaused) { try { if (!await HeldTickAsync(ct)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
+                else if (_conn.ServerDialsPaused) { try { if (!(_outage.Silent ? await HeldTickAsync(ct) : await _conn.ResumeServerDialsAsync(ct) /* a new connection that did not come up, see RenewStuckConnectionAsync */)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
                 // Traffic proves the line: a probe that fails while data flows keeps the line anyway (the rule below), so while it flows the probe only feeds the journal, once a minute instead of every
                 // ten seconds (owner 2026-12-07: less useless background work). An idle line and a fresh one keep their cadence: that is where a probe decides.
                 if (!fresh && _linkDownSince is null && _downBps >= IdleBps && now - _lastProbe < BusyProbeEvery) continue;
@@ -454,7 +465,9 @@ public sealed class ConnectionSupervisor : IDisposable
                     _linkDownSince = null; if (alive && !fresh) try { await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
                     continue;
                 }
-                now = DateTime.UtcNow; _linkDownSince ??= now; var down = now - _linkDownSince.Value;
+                now = DateTime.UtcNow; _linkDownSince ??= now;
+                if (await RenewStuckConnectionAsync(fresh, now, ct)) continue;   // the next request, 3 s later, says whether that was it
+                now = DateTime.UtcNow; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
                 var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
                 // a settled UDP line is never LEFT for a silent probe, but the person and the service are told that it carries nothing

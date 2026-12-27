@@ -714,6 +714,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ServerDialsPaused => _session?.ServerDialsPaused ?? false;
     public bool CanPauseServerDials => _session?.CanPauseServerDials ?? false;
     public Task<bool> PauseServerDialsAsync() => _session?.PauseServerDialsAsync() ?? Task.FromResult(false);
+    public bool CanRenewServerConnection => _session?.CanRenewServerConnection ?? false;
+    public Task<bool> RenewServerConnectionAsync(TimeSpan timeout, CancellationToken ct) => _session?.RenewServerConnectionAsync(timeout, ct) ?? Task.FromResult(false);
     public Task<bool> ResumeServerDialsAsync(CancellationToken ct) => _session?.ResumeServerDialsAsync(ct) ?? Task.FromResult(false);
     /// Where a check of the server itself ends (`ConnectionSession.CheckServerAsync`); not done under the WARP entry, whose point is that the server is never touched from here.
     public Task<Kvn.Outage.ServerCheck> CheckServerAsync(TimeSpan timeout, CancellationToken ct) => _hop is not null || _session is null ? Task.FromResult(Kvn.Outage.ServerCheck.NotPossible) : _session.CheckServerAsync(timeout, ct);

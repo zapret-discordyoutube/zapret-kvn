@@ -480,6 +480,26 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         finally { _relayGate.Release(); }
     }
 
+    /// NaiveProxy keeps every request in one connection to the server; when that connection goes dead on a lossy path the whole line looks dead although a new one works (field case 2026-12-27). True = the server answered a handshake of its
+    /// own and the relay was started again on the same port: the stuck connections are closed, naive keeps running and opens a new one. A server that does not answer changes nothing.
+    public bool CanRenewServerConnection => State == SessionState.Connected && _relayRoute is not null && !ServerDialsPaused;
+    public async Task<bool> RenewServerConnectionAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        if (!CanRenewServerConnection || await CheckServerAsync(timeout, ct) != ServerCheck.Answered) return false;
+        await _relayGate.WaitAsync(ct);
+        try
+        {
+            if (!CanRenewServerConnection || _relayRoute is not { } route || _relayNow is not { } stuck) return false;
+            ServerDialsPaused = true; _relayNow = null; await Discard(stuck.Process); CoresChanged();   // the same order as a pause; if the new relay does not come up, the session is left as a paused one, which the supervisor resumes
+            var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port);
+            try { await relay.Ready; } catch { await Discard(relay.Process); throw; }
+            if (State != SessionState.Connected) { await Discard(relay.Process); return false; }
+            _relayNow = relay; ServerDialsPaused = false; CoresChanged();
+            Emit("log", "[naive][stage=renewed] соединение с сервером замолчало, сервер отвечает: застрявшее закрыто, открывается новое"); return true;
+        }
+        finally { _relayGate.Release(); }
+    }
+
     public async Task<bool> ResumeServerDialsAsync(CancellationToken ct)
     {
         await _relayGate.WaitAsync(ct);
