@@ -136,7 +136,8 @@ public class RealCoreTests
             finally { seconds = clock.Elapsed.TotalSeconds; family = session.PinnedFamily; await session.StopAsync(); }
             lock (log) return (log.ToList(), family, seconds, page);
         }
-        finally { try { if (!server.HasExited) server.Kill(true); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (IOException) { } }
+        // the program file can be deleted only after the process has really ended: on a loaded computer the delete came first and «xray.exe is denied» failed a test whose page had come back (2026-12-28)
+        finally { try { if (!server.HasExited) server.Kill(true); server.WaitForExit(10000); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 
     [RealCoreFact]
@@ -189,7 +190,8 @@ public class RealCoreTests
             var node = PlanNode.From(LinkParser.ParseSingle(link), "local-socks-tls"); Assert.Equal(ProtocolCore.Xray, node.Core);
             await PageThroughTunnel("socks-tls (local real Xray server)", node);
         }
-        finally { try { if (!server.HasExited) server.Kill(true); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (IOException) { } }
+        // the program file can be deleted only after the process has really ended: on a loaded computer the delete came first and «xray.exe is denied» failed a test whose page had come back (2026-12-28)
+        finally { try { if (!server.HasExited) server.Kill(true); server.WaitForExit(10000); } catch (InvalidOperationException) { } try { Directory.Delete(work, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 
     /// A single Hysteria line with no spare to try and nothing listening (the real client against a port where no server runs): the connect gives up with the probe's own message after the full 15 s, never hangs and never reports «connected».
