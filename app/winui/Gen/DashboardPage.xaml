@@ -25,7 +25,7 @@
             <Button Content="{Binding ReportButtonText}" Command="{Binding SendReportCmd}" IsEnabled="{Binding CanSendReport}" Visibility="{Binding ShowReportButton, Converter={StaticResource Vis}}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080"/>
             <Button Content="{Binding PathTestButtonText}" Command="{Binding PathTestCmd}" HorizontalAlignment="Left" Padding="18,7" Background="#22808080" ToolTipService.ToolTip="Покажет, где обрывается путь до сервера. Проверяется выбранный сервер, один журнал можно отправить целиком"/>
             <TextBlock Text="{Binding ReportNote}" Visibility="{Binding HasReportNote, Converter={StaticResource Vis}}" Style="{StaticResource Muted}" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding InstallCodeLine}" Style="{StaticResource Muted}" FontSize="12" IsTextSelectionEnabled="True" ToolTipService.ToolTip="Пришлите этот код поддержке или снимок экрана: по нему находятся отчёты этой программы"/>
+            <TextBlock Text="{Binding InstallCodeLine}" Style="{StaticResource Muted}" FontSize="12" IsTextSelectionEnabled="True" ToolTipService.ToolTip="Пришлите этот код поддержке или снимок экрана: по нему находятся отчёты этой программы. Если подписка из бота Zapret VPN, поддержка видит их и на карточке вашего аккаунта."/>
           </StackPanel>
           <StackPanel Margin="36,0,36,22" Visibility="{Binding HasRecentLines, Converter={StaticResource Vis}}" Spacing="6">
             <TextBlock Text="Последние попытки" Style="{StaticResource Muted}"/>
