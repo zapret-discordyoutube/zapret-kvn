@@ -172,9 +172,18 @@ def head_of_pointer_branch(host: Host) -> str | None:
 
 
 def public_size(url: str) -> int:
+    # A broken connection is asked again, an answer never is: the file host of GitHub cut about every third TLS start from here (2026-12-27), and one cut in six files left a complete copy out of the pointer.
     request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "kvn-release"})
-    with urllib.request.urlopen(request, timeout=120) as reply:
-        return int(reply.headers.get("Content-Length", "-1"))
+    for left in range(5, -1, -1):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as reply:
+                return int(reply.headers.get("Content-Length", "-1"))
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError):
+            if left == 0:
+                raise
+            time.sleep(3)
 
 
 def main() -> int:
