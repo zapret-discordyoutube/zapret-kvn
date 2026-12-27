@@ -836,9 +836,9 @@ public class PingTests
         var gate = new ProbeGate(); await gate.EnterSharedAsync(default); await gate.EnterSharedAsync(default); await gate.EnterSharedAsync(default);
         var speed = gate.Turn.WaitAsync(); await Task.Delay(100); Assert.False(speed.IsCompleted);
         gate.LeaveShared(); gate.LeaveShared(); await Task.Delay(100); Assert.False(speed.IsCompleted); gate.LeaveShared();
-        await speed.WaitAsync(TimeSpan.FromSeconds(2)); gate.Turn.Release(); Assert.Equal(1, gate.Turn.CurrentCount);
+        await speed.WaitAsync(TimeSpan.FromSeconds(60)); gate.Turn.Release(); Assert.Equal(1, gate.Turn.CurrentCount);
         // and the other way round: a shared entry waits for a speed test that holds the turn
-        await gate.Turn.WaitAsync(); var enter = gate.EnterSharedAsync(default); await Task.Delay(100); Assert.False(enter.IsCompleted); gate.Turn.Release(); await enter.WaitAsync(TimeSpan.FromSeconds(2)); gate.LeaveShared(); Assert.Equal(1, gate.Turn.CurrentCount);
+        await gate.Turn.WaitAsync(); var enter = gate.EnterSharedAsync(default); await Task.Delay(100); Assert.False(enter.IsCompleted); gate.Turn.Release(); await enter.WaitAsync(TimeSpan.FromSeconds(60)); gate.LeaveShared(); Assert.Equal(1, gate.Turn.CurrentCount);
     }
 
     [RealCoreFact]

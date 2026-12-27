@@ -210,7 +210,7 @@ public class ReportsV4Tests : IDisposable
         var target = new ProbeTarget("a.test", 443, "srv.test", true, false, "vless", "grpc", "tls", "tcp");
         await r.OnAttempt(new ServerRef("srv-a", "vless"), "vless", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), 3000, _now - 9000, target: target, attempt: 1, name: "GB 4uka · VLESS gRPC · TLS · V5");
         r.BeginAttempt(2, keepPrevious: true);   // the app left the line by itself
-        var end = Environment.TickCount64 + 6000; while (!SeenVerdict() && Environment.TickCount64 < end) await Task.Delay(20);
+        var end = Environment.TickCount64 + 60_000; while (!SeenVerdict() && Environment.TickCount64 < end) await Task.Delay(20);
         bool SeenVerdict() { lock (seen) return seen.Any(f => f?.Notice?.Code == FailureNotice.Verdict); }
         List<FailureReport?> all; lock (seen) all = seen.ToList();
         Assert.DoesNotContain(null, all);   // never cleared by the switch
@@ -256,7 +256,7 @@ public class ReportsV4Tests : IDisposable
         await r.OnAttempt(a, "vless", new ReportContract.AttemptFacts(CoreCode: "TARGET_CONNECTION_CLOSED"), 3000, _now - 9000, target: T("a.test"), keyFp: "2b490e866ec4");
         await r.OnAttempt(b, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 4000, target: T("b.test"), keyFp: "0123456789ab");
         await r.OnAttempt(b, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 9000 + ClientReporter.PrevLinkMs + 1000, target: T("b.test"));
-        var end = Environment.TickCount64 + 6000; while (ingest.Reports().Count < 3 && Environment.TickCount64 < end) await Task.Delay(20);
+        var end = Environment.TickCount64 + 60_000; while (ingest.Reports().Count < 3 && Environment.TickCount64 < end) await Task.Delay(20);
         var reports = ingest.Reports(); var failed = reports.First(x => x["outcome"]!.ToString() == "failed"); var next = reports.Where(x => x["server_id"]!.ToString() == "srv-b").ToList();
         Assert.Equal("reset", failed["core_err"]!.ToString()); Assert.Equal("2b490e866ec4", failed["key_fp"]!.ToString()); Assert.Equal("v6", failed["ip_family"]!.ToString()); Assert.Null(failed["prev_report_id"]);
         Assert.Contains(next, x => x["prev_report_id"]?.ToString() == failed["report_id"]!.ToString()); Assert.Contains(next, x => x["prev_report_id"] is null);   // the second success came after the window

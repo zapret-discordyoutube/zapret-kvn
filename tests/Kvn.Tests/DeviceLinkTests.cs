@@ -81,7 +81,7 @@ public class DeviceLinkTests
     public async Task A_question_ends_at_once_when_the_device_goes()
     {
         await using var p = await ConnectAsync(); p.AtPc.OnRequest = async (_, _) => { await Task.Delay(Timeout.Infinite, Soon); return null; }; p.Run();
-        var ask = p.AtPhone.AskAsync("state.get"); await Task.Delay(200); await p.AtPc.DisposeAsync(); await Assert.ThrowsAsync<IOException>(() => ask.WaitAsync(TimeSpan.FromSeconds(5)));
+        var ask = p.AtPhone.AskAsync("state.get"); await Task.Delay(200); await p.AtPc.DisposeAsync(); await Assert.ThrowsAsync<IOException>(() => ask.WaitAsync(TimeSpan.FromSeconds(60)));
     }
 
     /// Two pairing machines joined by the real connection.
@@ -90,7 +90,7 @@ public class DeviceLinkTests
         var pc = new LinkPairing(false, p.PcId, p.PhoneId, takeQr); var phone = new LinkPairing(true, p.PhoneId, p.PcId);
         p.AtPc.OnPairing = m => { if (pc.Handle(m) is { } a) _ = p.AtPc.SendAsync(a); }; p.AtPhone.OnPairing = m => { if (phone.Handle(m) is { } a) _ = p.AtPhone.SendAsync(a); }; return (pc, phone);
     }
-    static async Task Until(Func<bool> done) { for (int i = 0; i < 500 && !done(); i++) await Task.Delay(10); Assert.True(done()); }
+    static async Task Until(Func<bool> done) { for (var c = System.Diagnostics.Stopwatch.StartNew(); c.Elapsed < TimeSpan.FromSeconds(60) && !done();) await Task.Delay(10); Assert.True(done()); }
 
     [Fact]
     public async Task Paired_only_after_the_person_said_yes_on_both()

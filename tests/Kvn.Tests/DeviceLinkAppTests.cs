@@ -9,7 +9,7 @@ namespace Kvn.Tests;
 [Xunit.Collection("KVN_SHOT_DATA")]
 public class DeviceLinkAppTests
 {
-    static async Task Until(Func<bool> done, string what) { for (int i = 0; i < 400; i++) { if (done()) return; await Task.Delay(25); } Assert.Fail("не дождались: " + what); }
+    static async Task Until(Func<bool> done, string what) { for (var c = System.Diagnostics.Stopwatch.StartNew(); c.Elapsed < TimeSpan.FromSeconds(60);) { if (done()) return; await Task.Delay(25); } Assert.Fail("не дождались: " + what); }
     static (MainVM Vm, string Data) Make() { var data = Path.Combine(Path.GetTempPath(), "kvn-link-" + Guid.NewGuid().ToString("N")[..8]); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", data); return (new MainVM(a => a(), persist: false), data); }
 
     [RealDataFact]

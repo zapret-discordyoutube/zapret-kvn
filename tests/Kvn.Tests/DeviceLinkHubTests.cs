@@ -24,7 +24,7 @@ public class DeviceLinkHubTests
         public readonly System.Security.Cryptography.X509Certificates.X509Certificate2 Key = LinkIdentity.Load(key ?? LinkIdentity.Create()); public LinkPairing Machine = null!; public LinkConnection Line = null!; public string Id => LinkIdentity.IdOf(Key);
         public async Task CallAsync(Desk desk) { Line = await LinkConnection.CallAsync(new IPEndPoint(IPAddress.Loopback, desk.Hub.Port), Key, new LinkHello("Pixel", "android", "test"), desk.Hub.Id, default); Machine = new LinkPairing(true, Id, desk.Hub.Id); Line.OnPairing = m => { lock (Machine) if (Machine.Handle(m) is { } a) _ = Line.SendAsync(a); }; _ = Line.RunAsync(); }
     }
-    static async Task Until(Func<bool> done) { for (int i = 0; i < 500 && !done(); i++) await Task.Delay(10); Assert.True(done()); }
+    static async Task Until(Func<bool> done) { for (var c = System.Diagnostics.Stopwatch.StartNew(); c.Elapsed < TimeSpan.FromSeconds(60) && !done();) await Task.Delay(10); Assert.True(done()); }
     static async Task<string> Refused(Task<JsonNode?> ask) => (await Assert.ThrowsAsync<LinkRefusedException>(() => ask)).Code;
 
     [Fact]

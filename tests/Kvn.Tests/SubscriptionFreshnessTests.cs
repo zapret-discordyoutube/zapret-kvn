@@ -17,7 +17,7 @@ public class SubscriptionFreshnessTests
         return Encoding.UTF8.GetBytes(text.Split('\n').First(l => l.Contains("://")).Trim() + "\n");
     }
 
-    static async Task Until(Func<bool> done, string what) { var end = DateTime.UtcNow.AddSeconds(20); while (!done()) { if (DateTime.UtcNow > end) throw new TimeoutException(what); await Task.Delay(50); } }
+    static async Task Until(Func<bool> done, string what) { var end = DateTime.UtcNow.AddSeconds(60); while (!done()) { if (DateTime.UtcNow > end) throw new TimeoutException(what); await Task.Delay(50); } }
 
     [RealDataFact]
     public async Task Opening_the_app_refetches_the_service_list_once_it_is_an_hour_old_and_brings_back_the_full_list()

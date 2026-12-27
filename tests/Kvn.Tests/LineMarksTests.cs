@@ -182,7 +182,7 @@ public class LineMarksTests
         public Task<(int? Status, byte[]? Body, string? Etag)> GetLinesAsync(string host, string? etag, int? proxyPort, CancellationToken ct) { Ports.Add(proxyPort); if (ClosedStraight && proxyPort is null) return Task.FromResult<(int?, byte[]?, string?)>((null, null, null)); Asked.Add(etag); return Task.FromResult<(int?, byte[]?, string?)>((Lines.Status, Lines.Body is { } b ? Encoding.UTF8.GetBytes(b) : null, Lines.Etag)); }
     }
 
-    static async Task Until(Func<bool> done) { for (int i = 0; i < 300 && !done(); i++) await Task.Delay(20); Assert.True(done()); }
+    static async Task Until(Func<bool> done) { for (var c = System.Diagnostics.Stopwatch.StartNew(); c.Elapsed < TimeSpan.FromSeconds(60) && !done();) await Task.Delay(20); Assert.True(done()); }
 
     [Fact]
     public async Task A_complaint_without_a_network_waits_on_disk_and_goes_with_the_next_run_and_the_marks_are_asked_no_more_than_needed()

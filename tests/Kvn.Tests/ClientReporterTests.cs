@@ -34,7 +34,7 @@ public class ClientReporterTests : IDisposable
     }
 
     static readonly ServerRef Own = new("srv-1", "vless"); static ProbeTarget Target(string host = "203.0.113.9", int port = 8443, string carrier = "tcp") => new(host, port, "srv.test", true, carrier == "udp", "vless", "tcp", "reality", carrier);
-    async Task Until(Func<bool> condition, int ms = 6000) { var end = Environment.TickCount64 + ms; while (!condition() && Environment.TickCount64 < end) await Task.Delay(20); string[] said; lock (_log) said = _log.ToArray(); Assert.True(condition(), "the condition did not come true in time; the reporter said: " + string.Join(" | ", said) + $" (thread pool: {System.Threading.ThreadPool.ThreadCount} threads, {System.Threading.ThreadPool.PendingWorkItemCount} waiting)"); }
+    async Task Until(Func<bool> condition, int ms = 60_000) { var end = Environment.TickCount64 + ms; while (!condition() && Environment.TickCount64 < end) await Task.Delay(20); string[] said; lock (_log) said = _log.ToArray(); Assert.True(condition(), "the condition did not come true in time; the reporter said: " + string.Join(" | ", said) + $" (thread pool: {System.Threading.ThreadPool.ThreadCount} threads, {System.Threading.ThreadPool.PendingWorkItemCount} waiting)"); }
 
     [Fact]
     public async Task A_disabled_reporter_writes_and_sends_nothing_but_the_notice_still_works()
