@@ -10,7 +10,7 @@ public static class LineWeights
 
     /// The weight of a stored server; null = the service said nothing about it.
     public static int? Of(StoredServer server, IReadOnlyList<StoredSubscription> subscriptions) =>
-        subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId) is { } sub && sub.LineWeights.TryGetValue(server.ProviderName, out var weight) ? weight : null;
+        subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId) is { } sub && sub.LineWeights.TryGetValue(sub.NameNow(server), out var weight) ? weight : null;
 
     /// One draw: the given order when no line has a weight above 0, otherwise a random order in which every line comes first with a chance of its weight over the sum (Efraimidis–Spirakis: sort by -ln(u)/w). The full ones are last.
     public static List<T> Draw<T>(IReadOnlyList<T> items, Func<T, int?> weight, Random? rng = null)

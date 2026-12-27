@@ -8,6 +8,6 @@ public sealed record LineNote(bool ByHand, string Short, string Full)
 
     /// The note of a stored server; null = the service said nothing about it.
     public static LineNote? Of(StoredServer server, IReadOnlyList<StoredSubscription> subscriptions) =>
-        subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId) is { } sub && sub.LineNotes.TryGetValue(server.ProviderName, out var note) ? note : null;
+        subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId) is { } sub && sub.LineNotes.TryGetValue(sub.NameNow(server), out var note) ? note : null;
     public static bool OnlyByHand(StoredServer server, IReadOnlyList<StoredSubscription> subscriptions) => Of(server, subscriptions) is { ByHand: true };
 }

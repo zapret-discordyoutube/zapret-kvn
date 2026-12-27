@@ -45,6 +45,24 @@ public class LineWeightsTests
         await Send(_ => null); Assert.All(all, s => Assert.Null(Weight(s)));
     }
 
+    /// The service renames its lines while a VPN runs (2026-12-27): the connection holds the row it began with, the new map knows only the new names.
+    [RealDataFact]
+    public async Task A_running_connection_keeps_its_server_when_the_lines_are_renamed()
+    {
+        var d = Dir(); var lib = new Library(new StateStore(Path.Combine(d, "state.json")), new SubscriptionService()); var links = Kvn.Import.SubscriptionPayload.Parse(RealData.Body("vless")).Item1.Where(n => n.Link.Contains('#')).DistinctBy(n => n.Name).Take(40).ToList(); Assert.True(links.Count > 10);
+        byte[] Body(Func<int, string> name) => Encoding.UTF8.GetBytes(string.Join("\n", links.Select((n, i) => n.Link[..n.Link.IndexOf('#')] + "#" + Uri.EscapeDataString(name(i)))));
+        string Head(Func<int, string> name) => $"zapret-vpn-service: 1\r\nzapret-server-ids: {Header(links.Select((_, i) => (name(i), (int?)(i == 0 ? 0 : 50))))}\r\n";
+        string Old(int i) => links[i].Name; string New(int i) => i == 0 ? links[1].Name : "New " + i;   // the first line takes the old name of the second
+        using var srv = new RealBodyServer(Body(Old)) { ExtraHeaders = Head(Old) }; var sub = await lib.AddSubscriptionAsync("vless", srv.Url); StoredServer Row(string name) => lib.State.Servers.Single(s => s.ProviderName == name);
+        var first = Row(Old(0)); var second = Row(Old(1)); Assert.Equal("srv-0", ReportBridge.ServerRefFor(first, lib.State.Subscriptions)?.ServerId);
+        using var renamed = new RealBodyServer(Body(New)) { ExtraHeaders = Head(New) }; lib.Edit(sub.Id, s => { s.Url = renamed.Url; s.Etag = ""; }); await lib.UpdateSubscriptionAsync(sub.Id, force: true);
+        Assert.Equal("srv-0", ReportBridge.ServerRefFor(first, lib.State.Subscriptions)?.ServerId); Assert.Equal("srv-1", ReportBridge.ServerRefFor(second, lib.State.Subscriptions)?.ServerId);
+        Assert.Equal(0, LineWeights.Of(first, lib.State.Subscriptions)); Assert.Equal(50, LineWeights.Of(second, lib.State.Subscriptions));
+        Assert.Equal("srv-0", ReportBridge.ServerRefFor(Row(New(0)), lib.State.Subscriptions)?.ServerId); Assert.Equal("srv-1", ReportBridge.ServerRefFor(Row(New(1)), lib.State.Subscriptions)?.ServerId); Assert.Null(Row(New(0)).WasLine);
+        // a second refresh must not take the name of today for the server of then
+        await lib.UpdateSubscriptionAsync(sub.Id, force: true); Assert.Equal("srv-1", ReportBridge.ServerRefFor(second, lib.State.Subscriptions)?.ServerId);
+    }
+
     [Fact]
     public void A_wrong_weight_is_no_weight()
     {

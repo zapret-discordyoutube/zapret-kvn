@@ -32,12 +32,17 @@ public sealed class StoredServer
     public int ToServerMs { get; set; }
     public double SpeedMbps { get; set; }
     public DateTime? MeasuredAt { get; set; }
+    /// Set on a row that a refresh replaced: the catalogue server it was. A running connection holds this object until it is made again, and its old name may be gone from the new map or belong to another line
+    /// (vpnbot renames its lines, 2026-12-27); without this our own line would be reported as somebody else's server.
+    [System.Text.Json.Serialization.JsonIgnore] public Kvn.Services.Reports.ServerRef? WasLine { get; set; }
     public JsonObject Outbound => (JsonObject)JsonNode.Parse(OutboundJson)!;
     public ImportedNode ToImported() => new(Name, Scheme, Server, Port, Link, Outbound, Group);
 }
 
 public sealed class StoredSubscription
 {
+    /// The name `server` has in the maps of the last reply: its own, or for a row that a refresh replaced the present name of the same catalogue server.
+    public string NameNow(StoredServer server) => server.WasLine is not { } line ? server.ProviderName : ServerIds.FirstOrDefault(kv => kv.Value == line).Key ?? "";
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Url { get; set; } = "";
@@ -232,7 +237,7 @@ public sealed class Library
         lock (_gate)
         {
             var sub = State.Subscriptions.FirstOrDefault(s => s.Id == server.SubscriptionId);
-            return sub is not null && sub.RowsWithIpv6.Count > 0 && sub.ServerIds.TryGetValue(server.ProviderName, out var entry) && sub.RowsWithIpv6.Contains(entry.ServerId);
+            return sub is not null && sub.RowsWithIpv6.Count > 0 && sub.ServerIds.TryGetValue(sub.NameNow(server), out var entry) && sub.RowsWithIpv6.Contains(entry.ServerId);
         }
     }
 
@@ -241,8 +246,11 @@ public sealed class Library
     {
         StoredSubscription sub; SubscriptionRequest request; lock (_gate) sub = State.Subscriptions.First(s => s.Id == id);
         var refusal = await FollowLinkAsync(sub, proxyPort, ct); lock (_gate) request = RequestOf(sub, force);
+        List<(StoredServer Row, Kvn.Services.Reports.ServerRef? Line)> before = new();
         FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
-        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await FetchWithFallbacks(sub, request, mode, proxyPort, ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+        try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await FetchWithFallbacks(sub, request, mode, proxyPort, ct); HeadersReceived?.Invoke(result.Headers);
+            if (!result.NotModified) lock (_gate) before = State.Servers.Where(s => s.SubscriptionId == sub.Id).Select(s => (s, Kvn.Services.Reports.ReportBridge.ServerRefFor(s, State.Subscriptions))).ToList();   // by the names these rows came with
+            NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
@@ -251,7 +259,7 @@ public sealed class Library
             lock (_gate) { if (ended is not null) NoteEnded(sub, ended); MarkFailure(sub, ended?.Message ?? (refusal.Length > 0 && !retry ? refusal : e.Message), retry); } Save(); if (ended is not null) throw ended; if (refusal.Length > 0 && !retry) throw new SubscriptionFetchException(refusal); throw;
         }
         UpdateOutcome outcome;
-        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result);
+        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) { outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result); foreach (var (row, line) in before) row.WasLine = line; }
         using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save();
         await BindLinkAsync(sub, proxyPort, ct); return outcome;
     }

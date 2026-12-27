@@ -25,6 +25,7 @@ public static class ReportBridge
     /// The catalogue server a node of the service's own subscription names; null otherwise.
     public static ServerRef? ServerRefFor(StoredServer node, IEnumerable<StoredSubscription> subscriptions)
     {
+        if (node.WasLine is { } was) return was;   // a row of the running connection that a refresh replaced: the server it was
         if (node.SubscriptionId.Length == 0) return null; var sub = subscriptions.FirstOrDefault(s => s.Id == node.SubscriptionId); if (sub is null || !sub.Service) return null;
         if (!sub.ServerIds.TryGetValue(node.ProviderName, out var entry)) return null;
         // a product the scheme map knows must fit the line's scheme; a product the app has never seen is taken as the header names it (vpnbot checks it at ingest, so a new product reports with no release)
