@@ -101,7 +101,7 @@ public sealed partial class MainVM : Obs
         _lib.Fetched += f => Log("INFO", "subs", $"Подписка «{f.Name}»: ответ за {(int)f.Elapsed.TotalMilliseconds} мс ({RouteWords(f.Route)}), {(f.NotModified ? "не изменилась" : $"серверов {f.Nodes}")}");
         _lib.HeadersReceived += h => { try { WarpDelivery.Apply(h, _paths.DataDirectory); WarpEdges.Apply(h, _paths.DataDirectory); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } };
         // Everything the app does by itself with a connection (restart a dead core, a network change, a dead server) and with subscriptions (refresh by schedule, through the VPN when the direct way is closed).
-        _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch, Cfg.CooldownSeconds, Cfg.FastLeave, Cfg.FreshAnswerSeconds, Cfg.FreshWindowSeconds, Cfg.MaxLinesPerClick, Cfg.DeadLinkSeconds, Cfg.StartFallback, Cfg.NaiveStartSeconds, Cfg.AmneziaStartSeconds, Cfg.ReturnToPick));
+        _sup = new ConnectionSupervisor(_conn, _lib, () => new SupervisorSettings(Cfg.AutoReconnect, Cfg.ReconnectOnNetworkChange, Cfg.AutoSwitch, Cfg.CooldownSeconds, Cfg.FastLeave, Cfg.FreshAnswerSeconds, Cfg.FreshWindowSeconds, Cfg.MaxLinesPerClick, Cfg.DeadLinkSeconds, Cfg.StartFallback, Cfg.NaiveStartSeconds, Cfg.AmneziaStartSeconds, Cfg.ReturnToPick, Cfg.ReplaceHandPicked));
         _sup.Log += l => _post(() => Log("INFO", "auto", l));
         _sup.Switched += (to, why) => _post(() =>
         {
@@ -185,7 +185,7 @@ public sealed partial class MainVM : Obs
         // The way back to the person's own server: one real request through the pick's own core, from the person's own network (outside the tunnel), in the shared probe turn and journal.
         _sup.OnlyByHand = s => { lock (_lib.State) return LineNote.OnlyByHand(s, _lib.State.Subscriptions); };
         _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
-        _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4");
+        _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4", () => _conn.TunInterface);
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
         _rtt = new ServerRttSampler(() => _conn.State == LinkState.On && _conn.Current is { } c ? new ServerRttSampler.Target(c.Id, c.Server, c.Port) : null,
             async (host, ct) => (await _conn.Dns.ResolveAsync(host, TimeSpan.FromSeconds(3), ct, allowSystem: false)).Addresses.Select(a => System.Net.IPAddress.TryParse(a, out var ip) ? ip : null).OfType<System.Net.IPAddress>().ToList(),

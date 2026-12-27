@@ -244,7 +244,7 @@ public class ServicesTests
 [Collection("RealCores")]
 public class SupervisorTests
 {
-    static async Task<Library> RealLibraryAsync(string stateFile)
+    internal static async Task<Library> RealLibraryAsync(string stateFile)
     {
         var lib = new Library(new StateStore(stateFile), new SubscriptionService());
         foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }

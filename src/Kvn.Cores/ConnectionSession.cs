@@ -679,6 +679,24 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// The wait of THIS connect for the WireGuard handshake: shortened by the supervisor while another line can be tried (the same rule as `NaiveReadyWait`).
     public TimeSpan AmneziaHandshakeWait { get; set; } = DefaultAmneziaHandshakeWait;
 
+    (string Host, int Port)[] _amneziaWave = { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) }; string? _pastTun;
+    static readonly (string Host, int Port)[] PlainAddresses = { ("1.1.1.1", 443), ("8.8.8.8", 443) };
+
+    /// Does this WireGuard/AmneziaWG server answer again: the helper started for a moment beside the running connection, the handshake and one TCP connection through the server. Its own socket is bound to the network card, so our own TUN
+    /// (`ownTun`) does not carry it. Used for the way back to the person's own server only, which until 1.0.30 could never return to such a server. Returns the time of the handshake, throws what a connect would throw.
+    public static async Task<TimeSpan> CheckAmneziaAsync(CoreBundle bundle, string directory, BootstrapDns? dns, JsonObject sidecar, string? ownTun, bool ipv6First, int? family, CancellationToken ct)
+    {
+        var session = new ConnectionSession(bundle, directory, dns) { Ipv6First = ipv6First, StrictFamily = family, _pastTun = ownTun, _amneziaWave = PlainAddresses };
+        session._job = new JobObject(); CollectSecrets(sidecar, session._redactor); var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await session.StartAmneziaAsync(sidecar, ct); var took = clock.Elapsed; int port = sidecar["relay_port"]!.GetValue<int>(); string user = sidecar["relay_username"]!.ToString(), pass = sidecar["relay_password"]!.ToString();
+            foreach (var (host, p) in PlainAddresses) if (await Socks5Probe.ConnectAsync(port, user, pass, host, p, TimeSpan.FromSeconds(6), ct)) return took;
+            throw new SessionException("CoreError", "рукопожатие есть, данные через сервер не идут", Array.Empty<string>());
+        }
+        finally { await session.TearDownAsync(); }
+    }
+
     /// zapret-amnezia.exe: the config goes to its stdin as one JSON line, it answers with JSON-line events; the loopback SOCKS5 relay is its front.
     async Task StartAmneziaAsync(JsonObject sc, CancellationToken ct)
     {
@@ -709,7 +727,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             }
             if (firstV4 is null && literal.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) firstV4 = literal.ToString();
         }
-        var uplink = await PhysicalUplink.ResolveAsync(firstV4, ct: ct);
+        var uplink = await PhysicalUplink.ResolveAsync(firstV4, ct: ct, ownTun: _pastTun);
         payload["interface_index"] = uplink.InterfaceIndex; payload["bootstrap_dns"] = new JsonArray(uplink.Dns.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray());
         payload["session_generation"] = session; payload["target_generation"] = target; payload["target_ref"] = targetRef;
 
@@ -747,7 +765,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         await Await(relayReady.Task, TimeSpan.FromSeconds(10), "Amnezia (локальный релей)");
         await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(10), "Amnezia (SOCKS)", ct);
         // The handshake is lazy: it starts with the first traffic, so send some. The wave only triggers it; the helper's own stats prove it.
-        foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
+        foreach (var (host, port) in _amneziaWave)
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
         var handshakeClock = System.Diagnostics.Stopwatch.StartNew();
         await Await(handshake.Task, AmneziaHandshakeWait, AmneziaHandshake);

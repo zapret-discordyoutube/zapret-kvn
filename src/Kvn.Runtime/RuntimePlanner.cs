@@ -351,8 +351,8 @@ public static class RuntimePlanner
     static readonly string[] AmneziaEndpointFields = { "address", "private_key", "mtu", "listen_port", "peers", "amnezia" };
     static readonly HashSet<string> AmneziaMetadata = new() { "type", "tag", "_dns" };
 
-    /// `_plan_amnezia_sidecar_runtime`: the official Amnezia device behind a loopback SOCKS5 relay, DNS hijacked through a direct inbound.
-    static JsonObject PlanAmneziaSidecar(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, string transportTag = "proxy", bool usedSelectedNode = true)
+    /// The server of a WireGuard/AmneziaWG row as the Amnezia helper takes it.
+    static JsonObject AmneziaEndpoint(PlanNode node)
     {
         var raw = (JsonObject)node.Outbound.DeepClone();
         if (raw["system"] is JsonValue sv && sv.TryGetValue<bool>(out var sb) && !sb) raw.Remove("system");
@@ -361,6 +361,20 @@ public static class RuntimePlanner
         var endpoint = new JsonObject(); foreach (var key in AmneziaEndpointFields) if (raw[key] is { } v) endpoint[key] = v.DeepClone();
         if (!endpoint.ContainsKey("mtu")) endpoint["mtu"] = 1280;
         WireGuardPrefixes.Complete(endpoint); WireGuardAllowedIps.Widen(endpoint);
+        return endpoint;
+    }
+
+    /// The helper alone, for the check whether the person's own server answers again (`ConnectionSession.CheckAmneziaAsync`): the same server and the same loopback relay as in a connection, no sing-box beside it, so it can be asked for addresses only, not for names.
+    public static JsonObject AmneziaCheck(PlanNode node, int relayPort, int dnsPort, string user, string password) => new()
+    {
+        ["relay_port"] = relayPort, ["relay_username"] = user, ["relay_password"] = password, ["context"] = Identity(node),
+        ["config"] = new JsonObject { ["endpoint"] = AmneziaEndpoint(node), ["listen"] = $"{ProxyHost}:{relayPort}", ["dns_address"] = $"{ProxyHost}:{dnsPort}", ["username"] = user, ["password"] = password },
+    };
+
+    /// `_plan_amnezia_sidecar_runtime`: the official Amnezia device behind a loopback SOCKS5 relay, DNS hijacked through a direct inbound.
+    static JsonObject PlanAmneziaSidecar(SingboxDocument doc, JsonObject runtime, int proxyIndex, PlanNode node, ProxyPortSelection sel, int clash, IPlanEnvironment env, string sourcePath, string transportTag = "proxy", bool usedSelectedNode = true)
+    {
+        var endpoint = AmneziaEndpoint(node);
         int relayPort = env.FindFreePort(11819, null, Taken(sel, clash), true);
         int dnsPort = env.FindFreePort(11829, null, Taken(sel, clash, relayPort), true);
         var (user, password) = env.LoopbackCredentials("amnezia-relay", 32);

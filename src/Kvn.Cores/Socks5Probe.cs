@@ -16,8 +16,9 @@ public static class Socks5Probe
             await s.WriteAsync(new byte[] { 5, 1, 2 }, cts.Token); var method = await ReadAsync(s, 2, cts.Token); if (method[1] != 2) return false;
             await s.WriteAsync(new[] { (byte)1, (byte)u.Length }.Concat(u).Concat(new[] { (byte)p.Length }).Concat(p).ToArray(), cts.Token);
             if ((await ReadAsync(s, 2, cts.Token))[1] != 0) return false;
-            var h = Encoding.ASCII.GetBytes(host);
-            await s.WriteAsync(new byte[] { 5, 1, 0, 3, (byte)h.Length }.Concat(h).Concat(new[] { (byte)(port >> 8), (byte)port }).ToArray(), cts.Token);
+            // an address goes as an address: a relay asked for the name «1.1.1.1» would look for it in the DNS
+            var h = System.Net.IPAddress.TryParse(host, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork ? new byte[] { 1 }.Concat(ip.GetAddressBytes()).ToArray() : new byte[] { 3, (byte)host.Length }.Concat(Encoding.ASCII.GetBytes(host)).ToArray();
+            await s.WriteAsync(new byte[] { 5, 1, 0 }.Concat(h).Concat(new[] { (byte)(port >> 8), (byte)port }).ToArray(), cts.Token);
             return (await ReadAsync(s, 2, cts.Token))[1] == 0;
         }
         catch (Exception e) when (e is IOException or SocketException or OperationCanceledException && !ct.IsCancellationRequested) { return false; }

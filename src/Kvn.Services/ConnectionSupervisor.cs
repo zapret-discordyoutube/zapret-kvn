@@ -3,9 +3,9 @@ namespace Kvn.Services;
 
 /// The user's switches that govern what the app does by itself.
 /// What the person switched on and how he tuned it (Settings → «Автоматика»): the main switches, and for each automatic way of leaving a server its own switch and numbers. The defaults are the values the app always had.
-/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`).
+/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`). `ReplaceHandPicked`: a server the person chose is replaced like any other, also after its first minute (issue 16, off by default).
 public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60,
-    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true);
+    bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true, bool ReplaceHandPicked = false);
 
 /// What is known about a server's health (filled by the ping service; null = not measured).
 public sealed record ServerHealth(double? PingMs, bool? Alive, double? SpeedMbps);
@@ -127,8 +127,8 @@ public sealed class ConnectionSupervisor : IDisposable
             if (!alarm.LineCarries) { if (NetworkGone()) return; _probeWhy = "программы не получают ответа"; await RenewStuckConnectionAsync(false, now, ct); return; }
             if (now < _renewNext) return; _renewNext = now + RenewEvery;
             if (await _conn.OpenBesideAsync(ct)) { await _conn.CloseConnectionsAsync(alarm.Waiting, ct); return; }
-            // the server takes no new connection either: another line, under the ordinary switches (a line picked by hand stays)
-            var s = _settings(); if (NetworkGone() || !s.AutoSwitch || !s.AutoReconnect || _manualHold || _exhausted || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) { NoteKept("новые соединения без ответа, замена не разрешена или уже была", false); return; }
+            // the server takes no new connection either: another line, under the ordinary switches (a line picked by hand stays unless the person allowed it)
+            var s = _settings(); if (NetworkGone() || !s.AutoSwitch || !s.AutoReconnect || Held(s) || _exhausted || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) { NoteKept("новые соединения без ответа, замена не разрешена или уже была", false); return; }
             await SwitchNextLocked("новые соединения остаются без ответа");
         }
         finally { _busy.Release(); }
@@ -313,6 +313,9 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { _busy.Release(); }
     }
 
+    /// The person chose this server and did not allow replacing such a one («Менять и выбранный вручную»). Asked at every decision, so the switch counts for a running connection too.
+    bool Held(SupervisorSettings s) => _manualHold && !s.ReplaceHandPicked;
+
     /// Re-enabling the automatic switching releases the pin of a manually chosen server.
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 
@@ -395,8 +398,8 @@ public sealed class ConnectionSupervisor : IDisposable
             return;
         }
         _noNetLogged = false;
-        if (s.AutoSwitch && s.AutoReconnect && !(_manualHold && !ignoreHold) && _lastTarget is { } failed) await RefreshAfterFailureAsync(failed, _cts.Token);
-        if (!s.AutoSwitch || !s.AutoReconnect || (_manualHold && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
+        if (s.AutoSwitch && s.AutoReconnect && !(Held(s) && !ignoreHold) && _lastTarget is { } failed) await RefreshAfterFailureAsync(failed, _cts.Token);
+        if (!s.AutoSwitch || !s.AutoReconnect || (Held(s) && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
@@ -498,7 +501,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
                 var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
                 // A settled UDP line (AmneziaWG, Hysteria2) is judged like any other: the verdict is a real request through the tunnel, not a TCP connect to the server, which says nothing about UDP. Until 2026-12-27 it was never left (issue 16).
-                string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
+                string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (Held(s) && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
                 bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds);
                 await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, ct);
                 if (staying is not null) { NoteKept(staying, fresh); continue; }
@@ -579,13 +582,13 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     /// The app's check of the pick: one real request through a temporary copy of the pick's own core (outside the tunnel, so it says whether the pick works from the person's network), in the shared probe turn, journaled as a return check.
-    public static Func<StoredServer, CancellationToken, Task<(bool Ok, string Detail)>> DirectReturnProbe(Kvn.Cores.LatencyProbe probe, ProbeGate gate, Func<bool> ipv6First) => async (server, ct) =>
+    public static Func<StoredServer, CancellationToken, Task<(bool Ok, string Detail)>> DirectReturnProbe(Kvn.Cores.LatencyProbe probe, ProbeGate gate, Func<bool> ipv6First, Func<string?>? ownTun = null) => async (server, ct) =>
     {
         await gate.Turn.WaitAsync(ct);
         try
         {
             gate.Record_(ProbeGate.Kind.Return, server.Server);
-            var r = await probe.ProbeNodeAsync(Kvn.Runtime.PlanNode.From(server.ToImported(), server.Id), ipv6First(), ct);
+            var r = await probe.AnswersAsync(Kvn.Runtime.PlanNode.From(server.ToImported(), server.Id), ipv6First(), ownTun?.Invoke(), ct);
             return (r.State == Kvn.Cores.ProbeResult.Ok, r.State == Kvn.Cores.ProbeResult.Ok ? $"{r.PingMs} мс" : r.Reason);
         }
         finally { gate.Turn.Release(); }
@@ -620,7 +623,9 @@ public sealed class ConnectionSupervisor : IDisposable
                 await Task.Delay(NetworkPoll, ct);
                 // disconnected with nothing to retry: no adapter walk every five seconds (audit 2026-12-07); the baseline is dropped, so the first reading after a connect is not taken for a change
                 if (_conn.State == LinkState.Off && !_retryOnNetwork) { _fingerprint = ""; continue; }
-                var current = NetworkFingerprint.Current(_conn.TunInterface);
+                // while a connection comes up or goes down our own adapter has no name yet and reads as a network card: the reading waits. Every replacement of a server in the TUN mode was followed by a second restart for «the network changed» (found 2026-12-27)
+                if (_conn.State is LinkState.Connecting or LinkState.Stopping) continue;
+                var current = NetworkFingerprint.Current(_conn.TunInterface); if (_conn.State is LinkState.Connecting or LinkState.Stopping) continue;
                 // the cards say it within one poll, long before a request through the tunnel has timed out; asked twice, because a failed read is not "the network is gone"
                 if (!NoNetwork && _desired && _conn.State == LinkState.On && NetworkGone()) { await Task.Delay(300, ct); if (NetworkGone() && _conn.State == LinkState.On) { await _conn.PauseServerDialsAsync(); SetNoNetwork(true); } }
                 if (current.Length == 0) continue;

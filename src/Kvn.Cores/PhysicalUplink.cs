@@ -12,11 +12,11 @@ public static class PhysicalUplink
 
     public sealed record Uplink(int InterfaceIndex, IReadOnlyList<string> Dns);
 
-    public static async Task<Uplink> ResolveAsync(string? destinationIpv4, int attempts = 5, TimeSpan? retryDelay = null, CancellationToken ct = default)
+    public static async Task<Uplink> ResolveAsync(string? destinationIpv4, int attempts = 5, TimeSpan? retryDelay = null, CancellationToken ct = default, string? ownTun = null)
     {
         for (int i = 0; i < attempts; i++)
         {
-            var found = TryResolve(destinationIpv4 ?? "8.8.8.8"); if (found is not null) return found;
+            var found = TryResolve(destinationIpv4 ?? "8.8.8.8", ownTun); if (found is not null) return found;
             if (i + 1 < attempts) await Task.Delay(retryDelay ?? TimeSpan.FromMilliseconds(300), ct);   // the uplink can be briefly missing during a network change
         }
         throw new InvalidOperationException("Физический интерфейс для UDP-транспорта Amnezia не найден");
@@ -35,11 +35,13 @@ public static class PhysicalUplink
         return false;
     }
 
-    public static Uplink? TryResolve(string destinationIpv4)
+    /// `ownTun`: our own adapter while a connection is up. Windows names it as the best way to any address then, and its kind does not always say «tunnel».
+    public static Uplink? TryResolve(string destinationIpv4, string? ownTun = null)
     {
         var nics = NetworkAdapters.All();
         int Index(NetworkInterface n) => NetworkAdapters.IPv4Index(n) ?? 0;
-        bool Usable(NetworkInterface n) => n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel);
+        bool Usable(NetworkInterface n) => n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) && n.Name != ownTun;
+        bool Leads(NetworkInterface n) => NetworkAdapters.Properties(n)?.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)) == true;
         Uplink Make(NetworkInterface n, int index) => new(index, NetworkAdapters.Properties(n)?.DnsAddresses.Select(a => a.ToString()).ToList() ?? new List<string>());
 
         var ip = IPAddress.Parse(destinationIpv4); var sa = new byte[16]; sa[0] = 2; ip.GetAddressBytes().CopyTo(sa, 4);   // sockaddr_in
@@ -52,7 +54,7 @@ public static class PhysicalUplink
         // Fallback: an up adapter with a routable IPv4 address that is not a loopback or tunnel, the lowest index for determinism.
         var pick = nics.Where(n => n.OperationalStatus == OperationalStatus.Up && Usable(n) && Index(n) > 0
                 && NetworkAdapters.Properties(n) is { } own && own.UnicastAddresses.Any(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.")))
-            .OrderBy(Index).FirstOrDefault();
+            .OrderByDescending(n => ownTun is not null && Leads(n)).ThenBy(Index).FirstOrDefault();   // beside our own TUN a card with a gateway first: a virtual adapter without one leads nowhere
         return pick is null ? null : Make(pick, Index(pick));
     }
 }

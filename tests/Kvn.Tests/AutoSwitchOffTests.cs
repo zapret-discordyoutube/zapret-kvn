@@ -170,6 +170,34 @@ public class AutoSwitchOffTests
         Assert.True(s.Count == 0, "the app replaced a server chosen by hand: " + string.Join("; ", s));
     }
 
+    /// Issue 16, the setting the person asked for («Менять и выбранный вручную», off by default): the same silent server chosen by hand is left, whatever its protocol.
+    [RealCoreFact] public Task A_settled_UDP_line_chosen_by_hand_is_replaced_when_the_person_allowed_it() => HandPickedIsReplacedAsync(udp: true);
+    [RealCoreFact] public Task A_settled_TCP_line_chosen_by_hand_is_replaced_when_the_person_allowed_it() => HandPickedIsReplacedAsync(udp: false);
+    static async Task HandPickedIsReplacedAsync(bool udp)
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8, ReplaceHandPicked: true), TimeSpan.FromSeconds(60), udp: udp, manual: true);
+        Assert.True(s.Count >= 1, "the app kept a silent server chosen by hand although replacing it is allowed"); Assert.Contains("line-B", s[0]); Assert.Contains("недоступен", s[0]);
+    }
+
+    /// The way back to an own AmneziaWG server asks it for real: the real server answers, the same key at a port where nothing listens does not. Until 1.0.30 this check refused every such server, so the app never returned to one.
+    [RealCoreFact]
+    public async Task The_check_for_the_way_back_tells_a_living_AmneziaWG_server_from_a_silent_one()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-awgback-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var probe = new LatencyProbe(bundle, d, new BootstrapDns());
+        var node = Kvn.Runtime.PlanNode.From(Kvn.Import.LinkParser.ParseSingle(RealData.Text("awg.conf")), "awg-back"); var ok = await probe.AnswersAsync(node, false, null, CancellationToken.None); Assert.True(ok.State == ProbeResult.Ok, ok.Reason);
+        var silent = node with { Outbound = (System.Text.Json.Nodes.JsonObject)node.Outbound.DeepClone() }; foreach (var peer in silent.Outbound["peers"]!.AsArray()) { peer!["address"] = "127.0.0.1"; peer["port"] = 9; }
+        var no = await probe.AnswersAsync(silent, false, null, CancellationToken.None); Assert.Equal(ProbeResult.NoAnswer, no.State); Assert.False(Directory.Exists(Path.Combine(d, "awg-check")), "the folder of the check stays behind");
+        Assert.Empty(System.Diagnostics.Process.GetProcessesByName("zapret-amnezia"));
+    }
+
+    /// The new switch lets nothing happen by itself: with «Менять мёртвый сервер» off the server stays.
+    [RealCoreFact]
+    public async Task Allowing_a_hand_picked_server_to_be_replaced_does_nothing_while_the_main_switch_is_off()
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: false, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8, ReplaceHandPicked: true), TimeSpan.FromSeconds(40), udp: true, manual: true);
+        Assert.True(s.Count == 0, "the app replaced a server although «Менять мёртвый сервер» is off: " + string.Join("; ", s));
+    }
+
     [RealCoreFact]
     public async Task A_settled_line_that_goes_silent_is_kept_with_the_switch_off()
     {

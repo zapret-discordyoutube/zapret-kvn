@@ -178,6 +178,21 @@ public sealed class LatencyProbe(CoreBundle bundle, string speedTestDirectory, B
         return second.State == ProbeResult.Ok ? second : new ProbeResult(ProbeResult.NoAnswer, Reason: $"{first.Reason}; без закреплённого адреса: {second.Reason}");
     }
 
+    /// Whether the person's own server answers from the person's own network (the way back to it). A WireGuard/AmneziaWG server is not in the mass checks (it is proven only by a connection), so it gets that connection here, for a moment; every other one the ordinary check.
+    public async Task<ProbeResult> AnswersAsync(PlanNode node, bool ipv6First, string? ownTun, CancellationToken ct)
+    {
+        if (node.Core != ProtocolCore.Amnezia) return await ProbeNodeAsync(node, ipv6First, ct);
+        if (WarpEntryActive) return new ProbeResult(ProbeResult.Unmeasured, Reason: WarpRefusal);
+        string Secret(int bytes) => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
+        try
+        {
+            var sidecar = RuntimePlanner.AmneziaCheck(node, FreePort(), FreePort(), Secret(12), Secret(24));   // the helper takes a login of 16 and a password of 32 characters at least
+            var took = await ConnectionSession.CheckAmneziaAsync(bundle, Path.Combine(speedTestDirectory, "awg-check"), dns, sidecar, ownTun, Ipv6First(), StrictFamily(), ct);
+            return new ProbeResult(ProbeResult.Ok, Math.Max(1, (int)took.TotalMilliseconds));
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { return new ProbeResult(ProbeResult.NoAnswer, Reason: e is ReadinessTimeoutException ? "сервер не ответил на рукопожатие" : e.Message); }
+    }
+
     // ---- speed: the same temporary core, a download through it measured by `SpeedMeter` (port of `SpeedTestWorker`) ----
     /// Foreign targets only: traffic through a VPN goes abroad, and a server whose address is Russian (an entry bridge, a CDN) would otherwise be measured to a Russian site, there and back across the border.
     public static readonly IReadOnlyDictionary<string, string> SpeedUrlsByCountry = new Dictionary<string, string>
