@@ -29,7 +29,7 @@
                   </Grid>
                   <Grid ColumnSpacing="12" Visibility="{Binding Enabled, Converter={StaticResource Vis}}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel Spacing="6" VerticalAlignment="Center">
                       <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{Binding PickVisible, Converter={StaticResource Vis}}">
                         <Border Width="24" Height="16" CornerRadius="3" BorderThickness="1" BorderBrush="#33808080" Visibility="{Binding HasServerFlag, Converter={StaticResource Vis}}" VerticalAlignment="Center"><Image Source="{Binding ServerCountry, Converter={StaticResource FlagImage}}" Stretch="UniformToFill"/></Border>
                         <TextBlock Text="{Binding ServerText}" VerticalAlignment="Center"/>

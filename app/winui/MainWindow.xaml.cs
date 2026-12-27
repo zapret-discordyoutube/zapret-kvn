@@ -745,6 +745,10 @@ public sealed partial class MainWindow : Window
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_LINES") == "1")   // only the pictures with the marks of the service and the complaint
         {
+            Open("servers/subs"); await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-subs-stored.png")); AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760)); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-subs-stored-narrow.png")); AppWindow.Resize(new Windows.Graphics.SizeInt32(1300, 850)); await Task.Delay(600);
+            _vm.PreviewSubscriptionCards(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-subs-states.png"));   // the cards of the stored subscriptions, with the line of text the service sends
+            foreach (var r in _vm.Services.Rows.Where(r => r.HasNote)) { r.Enabled = true; r.IsOwn = true; }   // the words of a service under its own server
+            Open("servers/services"); await Task.Delay(1500); if (FindPage<Kvn.Ui.Pages.ServicesPage>(Root)?.PageScroll is { } noted) { noted.ChangeView(null, noted.ScrollableHeight, null, true); await Task.Delay(700); } await Save(Path.Combine(dir, $"{theme}-services-note.png"));
             Open("servers/list"); await Task.Delay(2000); await ShootLines(dir, theme);
             _vm.SelectedRow = _vm.Rows.Where(r => r.Server != null).Skip(4).FirstOrDefault(); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-service.png")); CloseFullPage(); await Task.Delay(400);
             _vm.SelectedRow = _vm.Rows.Where(r => r.Server != null).Skip(7).FirstOrDefault(); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-note.png")); CloseFullPage(); EndProcess(); return;   // the line PreviewLines gives the words of the service
