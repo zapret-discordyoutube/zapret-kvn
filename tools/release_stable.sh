@@ -20,6 +20,8 @@ sh tools/win10_test_fast.sh > "$LOG.tests" 2>&1 || true
 grep -E "Всего|Пройдено|Не пройдено" "$LOG.tests" | sort -u
 # every form a failure is printed in: the brief output of win10_test.sh hides the [FAIL] lines of xUnit, and 1.0.29 went on to the pack with «Не пройдено: 1» (2026-12-27, stopped by hand before anything was public)
 if grep -qE "\[FAIL\]|^ *Не пройден |Не пройдено: *[1-9]|Сбой тестового запуска|Failed: *[1-9]" "$LOG.tests"; then echo "FAILED tests:"; grep -E "\[FAIL\]|^ *Не пройден " "$LOG.tests" | sort -u; exit 3; fi
+# many skipped = the data of a whole group is gone (25 tests of the updater were skipped after a pack that was stopped half way, 2026-12-27); a usual run on win10 skips 7
+SKIPPED=$(tr -d '\r' < "$LOG.tests" | sed -nE 's/^ *Пропущено: *([0-9]+).*/\1/p' | tail -1); [ "${SKIPPED:-0}" -le 12 ] || { echo "TOO MANY TESTS SKIPPED ($SKIPPED): their data is missing on win10 (dist\\stage of the last pack, kvn-updater-data, kvn-golden, kvn-zapret-src)"; exit 3; }
 # no totals line = the tests never ran (a failed sync, a build error): that is not «no failures» (0.9.11 was published once that way, 2026-12-03)
 grep -q "Всего тестов" "$LOG.tests" || { echo "TESTS DID NOT RUN:"; head -20 "$LOG.tests"; exit 3; }
 else step "sync only (SKIP_TESTS)"; sh tools/sync_win10.sh >/dev/null 2>&1; fi

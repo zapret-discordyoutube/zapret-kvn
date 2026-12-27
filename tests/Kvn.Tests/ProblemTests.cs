@@ -4,6 +4,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// The type and the severity of errors and warnings. The lines are the ones of real journals (owner's PC and field archives of December 2026), with addresses replaced.
+[Collection("AppErrors sink")]   // one sink for the whole process: side by side one class took it from the other (gate of 1.0.29, 2026-12-27)
 public class ProblemTests
 {
     [Theory]

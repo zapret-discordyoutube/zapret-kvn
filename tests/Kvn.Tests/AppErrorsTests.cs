@@ -8,6 +8,7 @@ namespace Kvn.Tests;
 
 /// App errors against the REAL `xray_fluent.client_reports.app_errors` (tools/golden_app_errors.py): the codes and frames, validity, the record text of the batch body, the store file through a scripted day (adds, the daily limit, a repeat while one is on its
 /// way, a week later, eviction), and a store file read back from damaged texts. The transport classes are checked on REAL failures of this machine: a name that does not exist, a closed port, a silent listener, a plain-HTTP port spoken to in TLS.
+[Collection("AppErrors sink")]   // one sink for the whole process: side by side one class took it from the other (gate of 1.0.29, 2026-12-27)
 public class AppErrorsTests
 {
     static readonly JsonNode G = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "corpus", "app_errors.golden.json")))!;
