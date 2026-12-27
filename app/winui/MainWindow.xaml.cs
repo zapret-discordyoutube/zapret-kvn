@@ -746,7 +746,8 @@ public sealed partial class MainWindow : Window
         if (Environment.GetEnvironmentVariable("KVN_SHOT_LINES") == "1")   // only the pictures with the marks of the service and the complaint
         {
             Open("servers/list"); await Task.Delay(2000); await ShootLines(dir, theme);
-            _vm.SelectedRow = _vm.Rows.Where(r => r.Server != null).Skip(4).FirstOrDefault(); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-service.png")); CloseFullPage(); EndProcess(); return;
+            _vm.SelectedRow = _vm.Rows.Where(r => r.Server != null).Skip(4).FirstOrDefault(); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-service.png")); CloseFullPage(); await Task.Delay(400);
+            _vm.SelectedRow = _vm.Rows.Where(r => r.Server != null).Skip(7).FirstOrDefault(); _vm.DetailsCmd.Execute(null); await Task.Delay(1300); await Save(Path.Combine(dir, $"{theme}-server-details-note.png")); CloseFullPage(); EndProcess(); return;   // the line PreviewLines gives the words of the service
         }
         if (Environment.GetEnvironmentVariable("KVN_SHOT_DIAG") == "1")
         {   /* the whole cycle of the diagnostics upload (docs/design/diagnostics-upload.md): a real built app presses «Отправить диагностику» against the live intake; the code it shows must
