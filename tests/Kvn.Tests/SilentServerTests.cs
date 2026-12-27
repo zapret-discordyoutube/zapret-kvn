@@ -86,6 +86,31 @@ public class SilentServerTests
         await sup.DisconnectAsync();
     }
 
+    /// The second case of 2026-12-27: an old download goes on, new requests get nothing. They get a second client and a connection of their own, the download ends whole, the first client goes by itself, the session is the same. Real key, client and server.
+    [RealNaiveFact]
+    public async Task New_requests_get_a_connection_beside_a_running_download()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-beside-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim());
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns() }; var log = new List<string>(); svc.Log += e => { lock (log) log.Add(e.Text); }; string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(30)); }
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4)); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); Assert.True(svc.CanOpenBeside);
+        HttpClient Client() => new(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(120) };
+        async Task Page() { using var http = Client(); using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); }
+        await Page();
+        using var slow = Client(); using var answer = await slow.GetAsync("https://proof.ovh.net/files/10Mb.dat", HttpCompletionOption.ResponseHeadersRead, cts.Token); long size = answer.Content.Headers.ContentLength!.Value, got = 0; using var body = await answer.Content.ReadAsStreamAsync(cts.Token); var buffer = new byte[32768]; int n;
+        while (got < size / 4 && (n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;
+        int Naives() => System.Diagnostics.Process.GetProcessesByName("naive").Length; int one = Naives();
+        Assert.True(await svc.OpenBesideAsync(cts.Token), Lines()); Assert.Equal(one + 1, Naives());
+        await Page(); await Page();
+        while ((n = await body.ReadAsync(buffer, cts.Token)) > 0) { got += n; await Task.Delay(1, cts.Token); }
+        Assert.Equal(size, got); Assert.Equal(LinkState.On, svc.State);
+        for (var until = DateTime.UtcNow.AddSeconds(50); Naives() > one && DateTime.UtcNow < until;) await Task.Delay(500, cts.Token);
+        Assert.Equal(one, Naives()); await Page(); Assert.Equal(LinkState.On, svc.State);
+        Assert.True(await svc.OpenBesideAsync(cts.Token), "the first place is free again\n" + Lines()); await Page();   // and back
+        await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
+    }
+
     static async Task Outage(Func<Library, StoredServer> pick, bool viaLink = false)
     {
         var d = Path.Combine(Path.GetTempPath(), "kvn-silent-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);

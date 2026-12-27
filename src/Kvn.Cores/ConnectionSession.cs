@@ -160,6 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
+            _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
             var front = Write("sing-box.json", Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!)));
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
@@ -500,6 +501,70 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         finally { _relayGate.Release(); }
     }
 
+    int[]? _naivePorts; int _naiveAt; (List<ManagedProcess> Cores, string Tag)? _draining;
+    public bool CanOpenBeside => State == SessionState.Connected && _naivePorts is not null && !ServerDialsPaused;
+
+    /// New requests get no answer while an old download still goes: a second naive client with a connection of its own is started, a request through it proves that it works, and only then the new connections of the programs go to it. The first
+    /// client finishes what it carries and goes when nothing has moved for 30 s, after 10 minutes at the latest. False = the server does not take a new connection either; the line is as it was.
+    public async Task<bool> OpenBesideAsync(CancellationToken ct)
+    {
+        await _relayGate.WaitAsync(ct);
+        try
+        {
+            if (!CanOpenBeside || _naivePorts is not { } ports || _plan?["naive_sidecar"] is not JsonObject sidecar) return false;
+            await EndDrainAsync();   // its place is needed; whatever it still had has been waiting since the replacement before this one
+            int next = 1 - _naiveAt; List<ManagedProcess> before; lock (_cores) before = _cores.ToList(); var (relay, route) = (_relayNow, _relayRoute);
+            var old = before.Where(p => p.Name is "naive" or "naive-relay").ToList(); List<ManagedProcess> Started() { lock (_cores) return _cores.Except(before).ToList(); }
+            try
+            {
+                await StartNaiveAsync(Kvn.Runtime.NaiveTwin.Helper(sidecar, ports[next]), ct);
+                await SelectOutboundAsync(ClashApiPort, "proxy", Kvn.Runtime.NaiveTwin.Tags[next], ct, 4.0, keepOpen: true);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                (_relayNow, _relayRoute) = (relay, route); foreach (var p in Started()) await Discard(p); CoresChanged();
+                Emit("log", "[naive][stage=beside] второе соединение с сервером не поднялось: " + e.Message); return false;
+            }
+            lock (_cores) foreach (var p in old) _cores.Remove(p);   // out of the watched list: its end is not the end of the session
+            var left = (old, Kvn.Runtime.NaiveTwin.Tags[_naiveAt]); _draining = left; _naiveAt = next; CoresChanged();
+            Emit("log", "[naive][stage=beside] новые запросы оставались без ответа: для них поднято второе соединение с сервером, загрузки в первом идут дальше"); _ = Task.Run(() => DrainAsync(left)); return true;
+        }
+        finally { _relayGate.Release(); }
+    }
+
+    async Task DrainAsync((List<ManagedProcess> Cores, string Tag) left)
+    {
+        var end = DateTime.UtcNow.AddMinutes(10); var movedAt = DateTime.UtcNow; long moved = -1;
+        while (State == SessionState.Connected && DateTime.UtcNow < end && DateTime.UtcNow - movedAt < TimeSpan.FromSeconds(30))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)); if (_draining?.Cores != left.Cores) return;
+            var (open, bytes) = await CarriedByAsync(left.Tag); if (open == 0) break; if (bytes != moved) { moved = bytes; movedAt = DateTime.UtcNow; }
+        }
+        await _relayGate.WaitAsync(); try { if (_draining?.Cores == left.Cores) await EndDrainAsync(); } finally { _relayGate.Release(); }
+    }
+
+    async Task EndDrainAsync() { if (_draining is not { } left) return; _draining = null; foreach (var p in left.Cores) await p.DisposeAsync(); Emit("log", "[naive][stage=beside] первое соединение отработало и закрыто"); }
+
+    /// The connections that go through one member of the selector and the bytes they have moved; an answer that cannot be read counts as «still busy».
+    async Task<(int Open, long Bytes)> CarriedByAsync(string tag)
+    {
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) }; using var doc = System.Text.Json.JsonDocument.Parse(await http.GetByteArrayAsync($"http://127.0.0.1:{ClashApiPort}/connections"));
+            if (!doc.RootElement.TryGetProperty("connections", out var all) || all.ValueKind != System.Text.Json.JsonValueKind.Array) return (0, 0); int open = 0; long bytes = 0;
+            foreach (var c in all.EnumerateArray()) if (c.TryGetProperty("chains", out var chain) && chain.EnumerateArray().Any(x => x.ToString() == tag)) { open++; bytes += c.GetProperty("download").GetInt64() + c.GetProperty("upload").GetInt64(); }
+            return (open, bytes);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return (1, -2); }
+    }
+
+    /// The programs whose requests wait in a dead connection ask again at once when it is closed.
+    public async Task CloseConnectionsAsync(IEnumerable<string> ids, CancellationToken ct)
+    {
+        if (ClashApiPort <= 0) return; using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
+        foreach (var id in ids) try { using var _ = await http.DeleteAsync($"http://127.0.0.1:{ClashApiPort}/connections/{Uri.EscapeDataString(id)}", ct); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return; }
+    }
+
     public async Task<bool> ResumeServerDialsAsync(CancellationToken ct)
     {
         await _relayGate.WaitAsync(ct);
@@ -789,6 +854,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         ManagedProcess[] helpers; lock (_helpers) { helpers = _helpers.ToArray(); _helpers.Clear(); }
         ManagedProcess[] cores; lock (_cores) cores = _cores.ToArray();
         // Every process is killed at once and all of them are waited for together: one after another a stubborn one cost its whole wait before the next was even asked (8 s to stop Naive + sing-box on the owner's PC), and a switch of server pays that every time.
+        if (_draining is { } left) { _draining = null; cores = cores.Concat(left.Cores).ToArray(); }
         foreach (var c in cores) c.CloseInput();   // closing stdin is the Amnezia helper's graceful stop
         await Task.WhenAll(helpers.Concat(cores).Select(c => c.DisposeAsync().AsTask()));
         lock (_cores) _cores.Clear(); _job?.Dispose(); _job = null;

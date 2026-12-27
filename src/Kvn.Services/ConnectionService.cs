@@ -716,6 +716,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Task<bool> PauseServerDialsAsync() => _session?.PauseServerDialsAsync() ?? Task.FromResult(false);
     public bool CanRenewServerConnection => _session?.CanRenewServerConnection ?? false;
     public Task<bool> RenewServerConnectionAsync(TimeSpan timeout, CancellationToken ct) => _session?.RenewServerConnectionAsync(timeout, ct) ?? Task.FromResult(false);
+    /// A second connection to the same server beside one that still carries a download (`ConnectionSession.OpenBesideAsync`); NaiveProxy only.
+    public bool CanOpenBeside => _session?.CanOpenBeside ?? false;
+    public Task<bool> OpenBesideAsync(CancellationToken ct) => _session?.OpenBesideAsync(ct) ?? Task.FromResult(false);
+    public Task CloseConnectionsAsync(IEnumerable<string> ids, CancellationToken ct) => _session?.CloseConnectionsAsync(ids, ct) ?? Task.CompletedTask;
+    /// Does a connection with this chain of outbounds go through the main server (a service on a server of its own does not).
+    public bool IsOfMainServer(IReadOnlyList<string> chain) => Slots is not { } slots || !slots.ActiveSlots.Any(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));
     public Task<bool> ResumeServerDialsAsync(CancellationToken ct) => _session?.ResumeServerDialsAsync(ct) ?? Task.FromResult(false);
     /// Where a check of the server itself ends (`ConnectionSession.CheckServerAsync`); not done under the WARP entry, whose point is that the server is never touched from here.
     public Task<Kvn.Outage.ServerCheck> CheckServerAsync(TimeSpan timeout, CancellationToken ct) => _hop is not null || _session is null ? Task.FromResult(Kvn.Outage.ServerCheck.NotPossible) : _session.CheckServerAsync(timeout, ct);

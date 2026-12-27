@@ -15,8 +15,12 @@ public class JournalWriterTests
     [Fact]
     public async Task Flush_returns_at_once_while_a_big_queue_is_still_being_written_and_every_line_reaches_the_disk()
     {
-        Kvn.Services.Diagnostics.LogRedactor.Shared.Registry.RegisterServers(new[] { ("journal-test", KnownServer) }); var dir = Dir(); var w = new JournalWriter(dir, Redact); for (int i = 0; i < 40_000; i++) w.Enqueue(DateTime.Now, Line(i));
-        var clock = Stopwatch.StartNew(); var task = w.Flush(); var returned = clock.Elapsed; await task; var wrote = clock.Elapsed;
+        Kvn.Services.Diagnostics.LogRedactor.Shared.Registry.RegisterServers(new[] { ("journal-test", KnownServer) }); string dir; JournalWriter w; TimeSpan returned, wrote; int tries = 0;
+        do   // a loaded machine only adds time to a return (101 ms once, 2026-12-27): the quickest of three says what the code does; a Flush that waits for the queue is slow every time
+        {
+            dir = Dir(); w = new JournalWriter(dir, Redact); for (int i = 0; i < 40_000; i++) w.Enqueue(DateTime.Now, Line(i));
+            var clock = Stopwatch.StartNew(); var task = w.Flush(); returned = clock.Elapsed; await task; wrote = clock.Elapsed;
+        } while (returned >= TimeSpan.FromMilliseconds(80) && ++tries < 3);
         Assert.True(returned < TimeSpan.FromMilliseconds(80), $"Flush took {returned.TotalMilliseconds:0} ms to return: the window thread would wait for it");
         Assert.True(wrote > returned * 4, $"the write took {wrote.TotalMilliseconds:0} ms against {returned.TotalMilliseconds:0} ms to return: the case is not the slow one, the test proves nothing");
         var lines = File.ReadAllLines(Path.Combine(dir, "app.log")); Assert.Equal(40_000, lines.Length); Assert.DoesNotContain(lines, l => l.Contains(KnownServer));   // redacted by the real redactor

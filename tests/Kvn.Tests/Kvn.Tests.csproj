@@ -17,6 +17,7 @@
     <None Include="..\..\shared\quick-links-cases.json" Link="shipped\quick-links-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\device-link-cases.json" Link="shipped\device-link-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\outage-cases.json" Link="shipped\outage-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\shared\silent-line-cases.json" Link="shipped\silent-line-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\always-proxy-domains.json" Link="shipped\always-proxy-domains.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="share_peer.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

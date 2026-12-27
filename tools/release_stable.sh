@@ -18,7 +18,8 @@ if [ -z "$SKIP_TESTS" ]; then
 step "sync + fast tests"
 sh tools/win10_test_fast.sh > "$LOG.tests" 2>&1 || true
 grep -E "Всего|Пройдено|Не пройдено" "$LOG.tests" | sort -u
-if grep -q "\[FAIL\]" "$LOG.tests"; then echo "FAILED tests:"; grep "\[FAIL\]" "$LOG.tests" | sort -u; exit 3; fi
+# every form a failure is printed in: the brief output of win10_test.sh hides the [FAIL] lines of xUnit, and 1.0.29 went on to the pack with «Не пройдено: 1» (2026-12-27, stopped by hand before anything was public)
+if grep -qE "\[FAIL\]|^ *Не пройден |Не пройдено: *[1-9]|Сбой тестового запуска|Failed: *[1-9]" "$LOG.tests"; then echo "FAILED tests:"; grep -E "\[FAIL\]|^ *Не пройден " "$LOG.tests" | sort -u; exit 3; fi
 # no totals line = the tests never ran (a failed sync, a build error): that is not «no failures» (0.9.11 was published once that way, 2026-12-03)
 grep -q "Всего тестов" "$LOG.tests" || { echo "TESTS DID NOT RUN:"; head -20 "$LOG.tests"; exit 3; }
 else step "sync only (SKIP_TESTS)"; sh tools/sync_win10.sh >/dev/null 2>&1; fi

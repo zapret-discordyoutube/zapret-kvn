@@ -107,6 +107,33 @@ public sealed class ConnectionSupervisor : IDisposable
         Log?.Invoke($"[supervisor] сервер «{server.Name}» молчит {down.TotalSeconds:0} с: {_probeWhy}; проверка самого сервера: {check switch { ServerCheck.NoConnection => "не открывается соединение", ServerCheck.NoHandshake => "соединение открывается, TLS обрывается", ServerCheck.Answered => "TLS отвечает, данные не идут", _ => "не проводилась" }}{(_conn.ServerDialsPaused ? "; новые подключения к нему остановлены" : "")}");
         SilenceChanged?.Invoke(Silence);
     }
+    readonly SilentLineReader _silentLine = new();
+    /// Every reading of the connections (the app takes it anyway, every two seconds): programs that only wait for a first byte say sooner than the request of the app, and beside a running download only they say it.
+    void OnConnections(System.Text.Json.JsonElement root)
+    {
+        if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } line) return;
+        SilentLineAlarm? alarm; lock (_silentLine) alarm = _silentLine.Observe(root, line.Id, _conn.IsOfMainServer, Environment.TickCount64);
+        if (alarm is not null) _ = Task.Run(async () => { try { await OnSilentLineAsync(alarm, line, _cts.Token); } catch (OperationCanceledException) { } catch (Exception e) { Log?.Invoke("[supervisor] молчащая линия: " + e.Message); } });
+    }
+
+    async Task OnSilentLineAsync(SilentLineAlarm alarm, StoredServer line, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow; if (NoNetwork || InFresh(now) || _outage.Silent || !(alarm.LineCarries ? _conn.CanOpenBeside : _conn.CanRenewServerConnection)) return;
+        Log?.Invoke($"[supervisor] соединений без единого байта ответа: {alarm.Waiting.Count} (адресов: {alarm.Destinations}), {(alarm.LineCarries ? "старая загрузка идёт" : "вниз ничего нет")} {alarm.SilentForMs / 1000} с");
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != line.Id || _switchGate.CurrentCount == 0) return;
+            if (!alarm.LineCarries) { if (NetworkGone()) return; _probeWhy = "программы не получают ответа"; await RenewStuckConnectionAsync(false, now, ct); return; }
+            if (now < _renewNext) return; _renewNext = now + RenewEvery;
+            if (await _conn.OpenBesideAsync(ct)) { await _conn.CloseConnectionsAsync(alarm.Waiting, ct); return; }
+            // the server takes no new connection either: another line, under the ordinary switches (a line picked by hand stays)
+            var s = _settings(); if (NetworkGone() || !s.AutoSwitch || !s.AutoReconnect || _manualHold || _exhausted || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) { NoteKept("новые соединения без ответа, замена не разрешена или уже была", false); return; }
+            await SwitchNextLocked("новые соединения остаются без ответа");
+        }
+        finally { _busy.Release(); }
+    }
+
     DateTime _renewNext = DateTime.MinValue; public static readonly TimeSpan RenewEvery = TimeSpan.FromSeconds(60);
     /// The first thing done about a settled NaiveProxy line that went silent: a new connection to the same server, before the line is judged. Only when nothing flows (the caller has checked) and at most once a minute, so a line that is
     /// really dead is left or held on the ordinary limit.
@@ -136,7 +163,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
-        _conn.Dropped += OnDropped; _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
+        _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
         lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
     }

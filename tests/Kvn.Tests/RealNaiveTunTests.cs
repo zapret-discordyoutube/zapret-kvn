@@ -20,6 +20,7 @@ public class RealNaiveTunTests
         var plan = RuntimePlanner.PlanTun(doc, node, new SystemPlanEnvironment(bundle, work, new BootstrapDns()), "default.json");
         await using var session = new ConnectionSession(bundle, Path.Combine(work, "runtime"), new BootstrapDns());
         var events = new List<string>(); var clock = Stopwatch.StartNew(); session.Event += e => { lock (events) events.Add($"{clock.Elapsed.TotalSeconds,6:0.0}s [{e.Kind}] {(e.Text.Length > 200 ? e.Text[..200] : e.Text)}"); };
+        string timeline() { lock (events) return string.Join(" || ", events.TakeLast(14)); }
         var rounds = new List<string>(); int failed = 0; string? tun = null; var states = new List<string>();
         try
         {
@@ -28,6 +29,7 @@ public class RealNaiveTunTests
             using var direct = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };   // no proxy: only the TUN can carry this
             for (int i = 0; i < 20; i++)
             {
+                if (i == 8) Assert.True(await session.OpenBesideAsync(cts.Token), "the second connection did not come up in TUN mode: " + timeline());   // its client and relay must leave past the TUN like the first ones (2026-12-27)
                 var t = Stopwatch.StartNew(); string result;
                 try { var text = await direct.GetStringAsync("http://example.com/", cts.Token); result = text.Contains("Example Domain") ? "ok" : "wrong page"; }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { result = e.GetType().Name + ": " + (e.InnerException?.Message ?? e.Message); }
@@ -39,7 +41,6 @@ public class RealNaiveTunTests
         }
         catch (SessionException e) { Assert.Fail($"{e.Kind}: {e.Message} | tail: {string.Join(" / ", e.Tail.TakeLast(8))}"); }
         finally { await session.StopAsync(); }
-        string timeline() { lock (events) return string.Join(" || ", events.TakeLast(14)); }
         Assert.True(failed == 0 && states.All(s => s == "Connected"), $"{failed} of {rounds.Count} requests failed; states {string.Join(",", states.Distinct())}; rounds: {string.Join(" | ", rounds.Where(r => !r.Contains(" ok ")))} || events: {timeline()}");
     }
 }
