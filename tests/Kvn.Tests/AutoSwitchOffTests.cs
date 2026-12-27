@@ -133,17 +133,17 @@ public class AutoSwitchOffTests
         public void Dispose() { Kill(); try { Directory.Delete(_work, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
-    static async Task<List<string>> SettledAsync(SupervisorSettings settings, TimeSpan watch)
+    static async Task<List<string>> SettledAsync(SupervisorSettings settings, TimeSpan watch, bool udp = false, bool manual = false)
     {
         var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var d = Path.Combine(Path.GetTempPath(), "kvn-asxp-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
         var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
-        using var a = new LocalXray(bundle, "line-A"); using var b = new LocalXray(bundle, "line-B");
-        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sa = lib.AddLink(a.Link); lib.AddLink(b.Link);
+        using IDisposable a = udp ? new LocalHysteria(bundle, "line-A") : new LocalXray(bundle, "line-A"); using var b = new LocalXray(bundle, "line-B");
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var sa = lib.AddLink(a is LocalHysteria h ? h.Link : ((LocalXray)a).Link); lib.AddLink(b.Link);
         await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) };
         var switched = new List<string>(); sup.Switched += (s, why) => { lock (switched) switched.Add(s.Name + " | " + why); };
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await sup.ConnectAsync(sa, TunnelMode.Proxy, manual: false, ct: cts.Token);   // not a manual hold: the settled rule may replace it
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60)); await sup.ConnectAsync(sa, TunnelMode.Proxy, manual: manual, ct: cts.Token);   // without a manual hold: the settled rule may replace it
         await Task.Delay(TimeSpan.FromSeconds(settings.FreshWindowSeconds + 8));   // past the fresh window and the TCP warm-up: the line is settled
-        a.Kill(); var clock = Stopwatch.StartNew(); while (clock.Elapsed < watch) { await Task.Delay(500); lock (switched) if (settings.AutoSwitch && switched.Count > 0) break; }
+        if (a is LocalHysteria server) server.Kill(); else ((LocalXray)a).Kill(); var clock = Stopwatch.StartNew(); while (clock.Elapsed < watch) { await Task.Delay(500); lock (switched) if (settings.AutoSwitch && switched.Count > 0) break; }
         await sup.DisconnectAsync(); lock (switched) return switched.ToList();
     }
 
@@ -152,6 +152,22 @@ public class AutoSwitchOffTests
     {
         var s = await SettledAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8), TimeSpan.FromSeconds(60));
         Assert.True(s.Count >= 1, "a settled TCP line that went silent was not replaced"); Assert.Contains("line-B", s[0]); Assert.Contains("недоступен", s[0]);   // the reason is the settled rule's («активный сервер недоступен N с»), not the fast leave
+    }
+
+    /// Issue 16 (2026-12-17): a UDP line that had worked for more than a minute was never left, whatever the switches said.
+    [RealCoreFact]
+    public async Task A_settled_UDP_line_that_goes_silent_is_replaced_like_a_TCP_line()
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8), TimeSpan.FromSeconds(60), udp: true);
+        Assert.True(s.Count >= 1, "a settled UDP line that went silent was not replaced"); Assert.Contains("line-B", s[0]); Assert.Contains("недоступен", s[0]);
+    }
+
+    /// The other half of the rule stays: a settled server the person chose is not replaced behind their back.
+    [RealCoreFact]
+    public async Task A_settled_UDP_line_chosen_by_hand_is_kept()
+    {
+        var s = await SettledAsync(new SupervisorSettings(AutoSwitch: true, FastLeave: false, FreshWindowSeconds: 15, DeadLinkSeconds: 8), TimeSpan.FromSeconds(40), udp: true, manual: true);
+        Assert.True(s.Count == 0, "the app replaced a server chosen by hand: " + string.Join("; ", s));
     }
 
     [RealCoreFact]

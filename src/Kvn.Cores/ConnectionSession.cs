@@ -674,6 +674,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// How long the first WireGuard handshake is waited for: attempts go out at about 0, 5 and 10 s (Python measured; 20 s made users stare at "connecting").
     public static readonly TimeSpan DefaultAmneziaHandshakeWait = TimeSpan.FromSeconds(12);
+    /// The words of the wait for the server's answer to the handshake; the reports know an unanswered handshake by them.
+    public const string AmneziaHandshake = "Amnezia (рукопожатие WireGuard)";
     /// The wait of THIS connect for the WireGuard handshake: shortened by the supervisor while another line can be tried (the same rule as `NaiveReadyWait`).
     public TimeSpan AmneziaHandshakeWait { get; set; } = DefaultAmneziaHandshakeWait;
 
@@ -748,7 +750,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         foreach (var (host, port) in new[] { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) })
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
         var handshakeClock = System.Diagnostics.Stopwatch.StartNew();
-        await Await(handshake.Task, AmneziaHandshakeWait, "Amnezia (рукопожатие WireGuard)");
+        await Await(handshake.Task, AmneziaHandshakeWait, AmneziaHandshake);
         Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
     }
 

@@ -330,7 +330,7 @@ public static class ReportContract
     }
 
     // ---- the attempt as facts (schema 3) ----
-    public sealed record AttemptFacts(bool Cancelled = false, bool Succeeded = false, string? CoreCode = null, bool NetworkLost = false, bool TrafficFailed = false, bool TcpPreflightFailed = false, bool UdpTransport = false);
+    public sealed record AttemptFacts(bool Cancelled = false, bool Succeeded = false, string? CoreCode = null, bool NetworkLost = false, bool TrafficFailed = false, bool TcpPreflightFailed = false, bool UdpTransport = false, bool HandshakeSilent = false);
     /// The attempt as a fact, not a verdict: the server judges from `core_code` and the checks.
     public static Outcome OutcomeOf(AttemptFacts f) => f.Cancelled ? Outcome.Cancelled : f.Succeeded ? Outcome.Connected : Outcome.Failed;
     /// The core code a report carries: a lost network is `NETWORK_LOST`; other codes only in the contract's shape.

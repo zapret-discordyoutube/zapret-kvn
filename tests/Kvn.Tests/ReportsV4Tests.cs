@@ -181,6 +181,9 @@ public class ReportsV4Tests : IDisposable
         var unchecked_ = FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_NETWORK_TIMEOUT"), new Dictionary<string, Check> { ["control_front"] = new("unknown", 0), ["control_neutral"] = new("unknown", 0) }, null);
         Assert.Equal(FailureNotice.ServerSilent, unchecked_.Code); Assert.Contains("Проверить вашу сеть не удалось", unchecked_.Text); Assert.DoesNotContain("нет интернета", unchecked_.Text);
         // vpnbot's verdict replaces the neutral line with the full text; the stage stays
+        var silent = FailureNotice.Of("x", new ReportContract.AttemptFacts(TrafficFailed: true, HandshakeSilent: true), new Dictionary<string, Check>(), null);   // an AmneziaWG server that never answered is told apart from one that answered and carried nothing
+        Assert.Equal((FailureNotice.ServerSilent, "handshake"), (silent.Code, silent.Stage)); Assert.Contains("рукопожатие с сервером WireGuard", silent.Text); Assert.DoesNotContain("TLS", silent.Text);
+        Assert.Contains(Kvn.Cores.ConnectionSession.AmneziaHandshake, new Kvn.Cores.ReadinessTimeoutException(Kvn.Cores.ConnectionSession.AmneziaHandshake, TimeSpan.FromSeconds(12)).Message);
         var v = FailureNotice.Of("x", new ReportContract.AttemptFacts(CoreCode: "TARGET_TLS_REJECTED"), new Dictionary<string, Check>(), "Сервер недоступен из вашей сети.");
         Assert.Equal(FailureNotice.Verdict, v.Code); Assert.Equal("handshake", v.Stage); Assert.EndsWith("Сервер недоступен из вашей сети.", v.Text);
         // no data through a live tunnel: the request stage

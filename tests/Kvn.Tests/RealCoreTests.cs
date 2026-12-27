@@ -83,6 +83,9 @@ public class RealCoreTests
     /// A config whose AllowedIPs is a list of networks: the page is outside the list and still comes, the routes decide what goes into the VPN.
     [RealCoreFact] public Task Real_AmneziaWG_server_with_a_list_of_networks_still_brings_a_page() => PageThroughTunnel("awg", PlanNode.From(Kvn.Import.LinkParser.ParseSingle(WireGuardAllowedIpsTests.WithList()), "real-awg-list"));
 
+    /// Addresses without masks, as many generated configs have them: the helper used to refuse the server («invalid tunnel address»).
+    [RealCoreFact] public Task Real_AmneziaWG_server_whose_addresses_have_no_masks_brings_a_page() => PageThroughTunnel("awg", PlanNode.From(Kvn.Import.LinkParser.ParseSingle(WireGuardAllowedIpsTests.WithoutMasks()), "real-awg-bare"));
+
     /// The same REAL Hysteria2 key with ONE value changed (the password): the client's listener opens at once and the server is only asked on the first request, so only the functional readiness probe can tell. The connect must fail with the probe's own message instead of reporting «connected».
     [RealCoreFact]
     public async Task A_real_Hysteria2_key_with_a_wrong_password_fails_the_connect_instead_of_reporting_connected()

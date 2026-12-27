@@ -497,8 +497,8 @@ public sealed class ConnectionSupervisor : IDisposable
                 now = DateTime.UtcNow; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
                 var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
-                // a settled UDP line is never LEFT for a silent probe, but the person and the service are told that it carries nothing
-                string? staying = IsUdp(_lastTarget) && !fresh ? "линия UDP, окно новой линии прошло" : !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
+                // A settled UDP line (AmneziaWG, Hysteria2) is judged like any other: the verdict is a real request through the tunnel, not a TCP connect to the server, which says nothing about UDP. Until 2026-12-27 it was never left (issue 16).
+                string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (_manualHold && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
                 bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds);
                 await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, ct);
                 if (staying is not null) { NoteKept(staying, fresh); continue; }

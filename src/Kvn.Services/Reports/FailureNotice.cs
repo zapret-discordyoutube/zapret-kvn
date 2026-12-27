@@ -13,6 +13,7 @@ public static class FailureNotice
     /// The stage the core stopped at, in the contract's step words, from the core's own code (a fact of the attempt).
     public static string StageOf(ReportContract.AttemptFacts facts)
     {
+        if (facts.HandshakeSilent) return "handshake";   // WireGuard/AmneziaWG: asked, and no answer came
         if (facts.TrafficFailed) return "request";
         return ReportChecks.CoreCodeOf(facts.CoreCode) switch
         {
@@ -43,7 +44,7 @@ public static class FailureNotice
         if (code == "TARGET_AUTH_REJECTED") return new(KeyRefused, "auth", name + "сервер не принял ключ. Обновите подписку; если не поможет, ключ отозван или устарел.");
         var stage = StageOf(facts);
         if (!string.IsNullOrWhiteSpace(verdictText)) return new(Verdict, stage, name + verdictText!.Trim());
-        var where = StageWords(stage);
+        var where = facts.HandshakeSilent ? "рукопожатие с сервером WireGuard" : StageWords(stage);
         return new(ServerSilent, stage, name + "сервер не ответил" + (where.Length > 0 ? $" (этап: {where})" : "") + "." + (notChecked ? " Проверить вашу сеть не удалось." : "") + " Проверяем на сервере, в чём причина…");
     }
 }
