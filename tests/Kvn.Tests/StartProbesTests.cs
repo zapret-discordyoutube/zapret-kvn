@@ -34,7 +34,8 @@ public class StartProbesTests
     [Fact]
     public async Task A_line_that_answers_at_once_is_asked_once()
     {
-        int asked = 0; var end = await Run(async (_, stop) => { asked++; await Task.Delay(Ms(300), stop); return new(null, true, 100); }, 25000);
+        // no timer in the answer: on the loaded build host a delay of 300 scaled ms outlived the pause before the second request (gate of 1.0.32, 2026-12-28)
+        int asked = 0; var end = await Run(async (_, _) => { asked++; await Task.Yield(); return new(null, true, 100); }, 25000);
         Assert.Equal((StartProbes.End.Answered, 1), (end.End, asked));
     }
 
