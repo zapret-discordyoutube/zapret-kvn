@@ -421,10 +421,11 @@ public static class RuntimePlanner
 /// site name from it. Refused only after that, a browser saw an accepted connection die, showed ERR_CONNECTION_RESET and did not try IPv4 (the owner's PC with native IPv6, a row without it). DNS stays out of it: it is hijacked.
 /// The same holds for every way in that people use, not only the TUN (`Fronts`, 2026-12-25): the core answers a SOCKS5 request with «success» as soon as sniff reads from it (an HTTP CONNECT gets its 200 before any rule, that cannot be helped here). The owner's phone went through this PC, and
 /// Tailscale in it dialled one IPv6 address 29 times in a minute, each time «connected» and cut, and never tried IPv4.
+/// `no_drop` (2026-12-28): without it the core turns the refusal into silence after 50 of them in 30 s, and the program waits again.
 /// The other one, for everything else, is placed after the leading service rules (sniff, DNS hijack, the helpers' own process rules: a helper's connection to its server may be IPv6; rules of the app's internal inbounds); private and link-local IPv6 stay allowed.
 public static class Ipv6Refusal
 {
-    public static readonly JsonObject Rule = new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }), ["action"] = "reject" };
+    public static readonly JsonObject Rule = new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = new JsonArray(new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }), ["action"] = "reject", ["no_drop"] = true };
 
     public static JsonObject Apply(JsonObject plan, bool appsIpv4Only)
     {
@@ -453,7 +454,7 @@ public static class Ipv6Refusal
     {
         var all = new JsonArray(new JsonObject { ["inbound"] = new JsonArray(fronts.Select(t => (JsonNode?)JsonValue.Create(t)).ToArray()) }, new JsonObject { ["ip_version"] = 6 }, new JsonObject { ["ip_is_private"] = true, ["invert"] = true }, new JsonObject { ["port"] = 53, ["invert"] = true });
         foreach (var rule in own) { var not = new JsonObject { ["invert"] = true }; foreach (var key in new[] { "process_path", "process_name" }) if (rule[key] is { } v) not[key] = v.DeepClone(); all.Add((JsonNode?)not); }
-        return new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = all, ["action"] = "reject" };
+        return new() { ["type"] = "logical", ["mode"] = "and", ["rules"] = all, ["action"] = "reject", ["no_drop"] = true };
     }
 
     /// Whether `rule` is one of the two refusals.

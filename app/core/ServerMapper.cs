@@ -82,7 +82,9 @@ public static class ServerMapper
     }
 
     static string Sni(JsonObject o) => o["streamSettings"]?["realitySettings"]?["serverName"]?.ToString() ?? o["streamSettings"]?["tlsSettings"]?["serverName"]?.ToString() ?? o["tls"]?["server_name"]?.ToString() ?? "";
-    static string Transport(JsonObject o) => o["streamSettings"]?["network"]?.ToString() ?? "udp";
+    /// The outbounds of sing-box itself have no `streamSettings`: Hysteria 2 and WireGuard go over UDP, these over TCP (NaiveProxy said «udp» until 1.0.32).
+    static readonly HashSet<string> OverTcp = new(StringComparer.OrdinalIgnoreCase) { "naive", "shadowsocks", "socks", "http", "anytls", "shadowtls", "ssh" };
+    static string Transport(JsonObject o) => o["streamSettings"]?["network"]?.ToString() ?? o["transport"]?["type"]?.ToString() ?? (OverTcp.Contains(o["type"]?.ToString() ?? "") ? "tcp" : "udp");
 
     /// Two regional-indicator symbols at the start of a name are a flag emoji: "🇳🇱 Amsterdam" → "nl".
     public static string Country(string name)

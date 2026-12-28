@@ -278,8 +278,8 @@ public static class ReportContract
         foreach (var kv in map)
         {
             if (kv.Key.Trim().Length == 0 || kv.Value is not JsonObject entry || ServerIdEntry(entry) is null) continue;
-            bool byHand = Plain(entry["egress_scope"]) is string scope && scope == LineNote.RussiaOnly; var note = entry["note"] as JsonObject; var said = new LineNote(byHand, Words(note?["short"], 120), Words(note?["full"], 600));
-            if (byHand || said.Short.Length > 0) result[kv.Key] = said;
+            bool byHand = Plain(entry["egress_scope"]) is string scope && scope == LineNote.RussiaOnly; var note = entry["note"] as JsonObject; var said = new LineNote(byHand, Words(note?["short"], 120), Words(note?["full"], 600), Plain(entry["udp"]) is LineNote.UdpOverTcp);
+            if (byHand || said.Short.Length > 0 || said.Packets) result[kv.Key] = said;
         }
         return result;
     }

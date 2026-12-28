@@ -183,6 +183,7 @@ public sealed partial class MainVM : Obs
         _pinger = new PingService(probe, () => _conn.State == LinkState.On && _conn.Current is { } c ? (c.Id, _conn.HttpPort) : null, gate, viaTunnelPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.HttpPort : 0, viaSocksPort: () => Cfg.ProbeViaTunnel && _conn.State == LinkState.On ? _conn.SocksPort : 0);
         _speed = new SpeedService(probe, gate);
         // The way back to the person's own server: one real request through the pick's own core, from the person's own network (outside the tunnel), in the shared probe turn and journal.
+        _conn.TakesPackets = s => { lock (_lib.State) return LineNote.TakesPackets(s, _lib.State.Subscriptions); };
         _sup.OnlyByHand = s => { lock (_lib.State) return LineNote.OnlyByHand(s, _lib.State.Subscriptions); };
         _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
         _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4", () => _conn.TunInterface);
@@ -828,7 +829,7 @@ public sealed partial class MainVM : Obs
         ServerPageVM? page = null;
         page = new ServerPageVM(s, sub is null ? (s.Group.Length > 0 ? s.Group + " · добавлен вручную" : "добавлен вручную") : "подписка «" + sub.Name + "»" + (s.Group.Length > 0 && s.Group != sub.Name ? " · " + s.Group : ""),
             new KV[] { new("Адрес", s.Address), new("Порт", s.Port.ToString()), new("Имя сервера в TLS (SNI)", s.Sni), new("Транспорт", s.Transport) },
-            new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт протокол", s.Core), new("Маскировка для этого сервера", mask) },
+            new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт протокол", s.Core), new("Маскировка для этого сервера", mask), new("UDP: звонки и игры", (stored?.Scheme ?? "").StartsWith("naive", StringComparison.OrdinalIgnoreCase) ? stored is not null && LineNote.TakesPackets(stored, _lib.State.Subscriptions) ? "проходит" : "не проходит, только TCP" : "") },
             new KV[] { new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»") })
         {
             History = Kvn.Core.ServerHistoryVM.Build(Book, s.StoredId),

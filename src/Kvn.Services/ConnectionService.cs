@@ -46,6 +46,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public string StrictFamily { get; set; } = "";
     /// Asked at every connect: true when another line can be tried, so a line that answers nothing is left sooner (the first request through a NaiveProxy key waits 5 s, the WireGuard handshake of Amnezia 8 s; the full waits otherwise). Hysteria needs no short wait: its start does not touch the server.
     public Func<StoredServer, bool>? ShortStart { get; set; }
+    /// Whether the exit of a NaiveProxy line takes UDP apart (`LineNote.Packets`).
+    public Func<StoredServer, bool>? TakesPackets { get; set; }
     /// The short waits of a start while another line can be tried: naive/hysteria and amnezia (the person tunes them in Settings → «Автоматика»).
     public Func<(TimeSpan Ready, TimeSpan Amnezia)>? ShortWaits { get; set; }
     /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
@@ -449,7 +451,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveTakesPackets = TakesPackets?.Invoke(server) == true, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
                 try { OwnFetchRoute.Apply(plan, SubscriptionHosts?.Invoke() ?? Array.Empty<string>()); } catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }   // never stops a connect
                 if (mode == TunnelMode.Tun) TailscaleBeside.Apply((JsonObject)plan["singbox_config"]!);
                 if (RouteGuard.DropRulesWithoutOutbound((JsonObject)plan["singbox_config"]!) is { Count: > 0 } brokenRules)

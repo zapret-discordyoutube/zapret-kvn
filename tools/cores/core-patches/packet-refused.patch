@@ -1,0 +1,123 @@
+diff --git a/route/refused_packet_test.go b/route/refused_packet_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..4432bfae3d89d1ec519c1f3811667793e497e479
+--- /dev/null
++++ b/route/refused_packet_test.go
+@@ -0,0 +1,64 @@
++package route_test
++
++import (
++	"context"
++	"net/netip"
++	"testing"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing-box/protocol/group"
++	"github.com/sagernet/sing/common/json"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// The first packet of a program is refused at once while the chosen server has no way for it, every time and however often it is sent (the owner's
++// phone, 2026-12-28: Chrome sent up to 680 packets a minute to UDP 443 on a NaiveProxy line), and goes on as soon as another server is chosen.
++func TestAPacketWithoutAWayIsRefusedEveryTime(t *testing.T) {
++	ctx := include.Context(context.Background())
++	content := `{"log":{"disabled":true},"outbounds":[
++		{"type":"selector","tag":"proxy","outbounds":["tcp only","direct"]},
++		{"type":"socks","tag":"tcp only","server":"127.0.0.1","server_port":1080,"network":"tcp"},
++		{"type":"direct","tag":"direct"}],"route":{"final":"proxy"}}`
++	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(content))
++	if err != nil {
++		t.Fatal(err)
++	}
++	instance, err := box.New(box.Options{Context: ctx, Options: options})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer instance.Close()
++	if err = instance.Start(); err != nil {
++		t.Fatal(err)
++	}
++	router := instance.Router()
++	proxy, _ := instance.Outbound().Outbound("proxy")
++	refused := func(network string, port uint16) bool {
++		return router.PreMatch(adapter.InboundContext{
++			Network:     network,
++			Source:      M.SocksaddrFrom(netip.MustParseAddr("172.19.0.1"), 40000),
++			Destination: M.SocksaddrFrom(netip.MustParseAddr("104.16.132.229"), port),
++		}, []byte("packet")).Action == adapter.PreMatchReject
++	}
++	for _, step := range []struct {
++		server string
++		port   uint16
++		want   bool
++	}{{"tcp only", 443, true}, {"tcp only", 3478, true}, {"direct", 443, false}, {"tcp only", 443, true}} {
++		if !proxy.(*group.Selector).SelectOutbound(step.server) {
++			t.Fatal("not selected: ", step.server)
++		}
++		for range 700 {
++			if refused(N.NetworkUDP, step.port) != step.want {
++				t.Fatalf("%s, UDP port %d: refused %v", step.server, step.port, !step.want)
++			}
++		}
++		if refused(N.NetworkTCP, step.port) {
++			t.Fatal(step.server, ": a TCP connection was refused")
++		}
++	}
++}
+diff --git a/route/route.go b/route/route.go
+index 00fbb05f9f4ee6e27d6a23276d6772ddae9c6ff1..e68ae34d903dfaf2b3ba87a28408f262223ac8d6 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -200,6 +200,16 @@ func resolveOutbound(outbound adapter.Outbound, network string) ([]adapter.Outbo
+ 	return chain, nil
+ }
+ 
++// refusesPackets: an outbound that carries UDP, but not to every port. A program whose packet has no way must hear so at once (ICMP "port
++// unreachable", each time): silence makes it wait and send again. The answer belongs to the outbound, not to a rule: the server may be changed
++// while the configuration runs.
++func refusesPackets(outbound adapter.Outbound, destination M.Socksaddr) bool {
++	refuser, can := outbound.(interface {
++		RefusesPackets(destination M.Socksaddr) bool
++	})
++	return can && refuser.RefusesPackets(destination)
++}
++
+ func registerInterrupt(chain []adapter.Outbound, closer io.Closer, onClose N.CloseHandlerFunc) N.CloseHandlerFunc {
+ 	var removers []func()
+ 	for _, outbound := range chain {
+@@ -320,9 +330,12 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 		selectedOutbound = r.defaultOutbound
+ 	}
+ 	chain, err := resolveOutbound(selectedOutbound, N.NetworkUDP)
++	if err == nil && refusesPackets(chain[len(chain)-1], metadata.Destination) {
++		err = E.New("UDP port ", metadata.Destination.Port, " is refused by outbound: ", chain[len(chain)-1].Tag())
++	}
+ 	if err != nil {
+ 		N.ReleaseMultiPacketBuffer(packetBuffers)
+-		return err
++		return &R.RejectedError{Cause: err}
+ 	}
+ 	for _, buffer := range slices.Backward(packetBuffers) {
+ 		conn = bufio.NewCachedPacketConn(conn, buffer.Buffer, buffer.Destination)
+@@ -492,9 +505,17 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
+ 	}
+ 	chain, err := resolveOutbound(outbound, metadata.Network)
+ 	if err != nil {
++		if metadata.Network == N.NetworkUDP {
++			r.logger.DebugContext(ctx, "pre-match: refuse the packet: ", err)
++			return adapter.PreMatchResult{Action: adapter.PreMatchReject}
++		}
+ 		return continueResult
+ 	}
+ 	outbound = chain[len(chain)-1]
++	if metadata.Network == N.NetworkUDP && refusesPackets(outbound, metadata.Destination) {
++		r.logger.DebugContext(ctx, "pre-match: refuse the packet to UDP port ", metadata.Destination.Port, " on outbound/", outbound.Type(), "[", outbound.Tag(), "]")
++		return adapter.PreMatchResult{Action: adapter.PreMatchReject}
++	}
+ 	flowOutbound, isFlowOutbound := outbound.(adapter.FlowOutbound)
+ 	if !isFlowOutbound {
+ 		return continueResult

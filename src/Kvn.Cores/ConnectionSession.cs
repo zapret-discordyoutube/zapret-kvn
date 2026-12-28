@@ -160,6 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
+            if (outcome == "naive_sidecar") Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets);
             _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
             var front = Write("sing-box.json", Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!)));
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
@@ -426,6 +427,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// The NaiveProxy dial race (see `NaiveRelay`): on by default; off = naive dials the pinned address itself, as before 0.9.57.
     public bool NaiveDialRace { get; init; } = true;
+    /// The exit of this NaiveProxy line takes UDP apart (the word of the service about the line); without it every packet is refused at once.
+    public bool NaiveTakesPackets { get; init; }
     /// The helper's own connection goes `direct` (not into the WARP entry hop): only then is the relay in its path.
     bool _naiveRelayDirect = true;
 

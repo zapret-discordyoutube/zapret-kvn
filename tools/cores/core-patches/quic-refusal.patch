@@ -1,0 +1,273 @@
+diff --git a/common/quicrefusal/refusal.go b/common/quicrefusal/refusal.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ac582a13a575f46cd754c9a85c8a60df05fdeca
+--- /dev/null
++++ b/common/quicrefusal/refusal.go
+@@ -0,0 +1,97 @@
++// Package quicrefusal answers the first packet of a QUIC connection with "connection refused" in the words of QUIC itself.
++//
++// Windows does not hand an ICMP "port unreachable" that comes from outside to the program (measured on win10, 2026-12-28: the packet reaches the
++// adapter, the socket hears nothing, and Edge goes on sending for up to half a minute), so a browser behind the tunnel learned only by a timeout
++// that QUIC has no way. The keys of the first packets of a connection follow from the connection id in the open header (RFC 9001, 5.2), so whoever
++// carries the packet can end the attempt: the client drops it at once and takes TCP.
++package quicrefusal
++
++import (
++	"crypto/aes"
++	"crypto/cipher"
++	"crypto/hkdf"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/binary"
++)
++
++const (
++	version1          = 1
++	connectionRefused = 0x02
++	paddedPayload     = 32
++	packetNumberSize  = 2
++)
++
++var saltV1 = []byte{0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad, 0xcc, 0xbb, 0x7f, 0x0a}
++
++// Begins tells the first packet of a QUIC version 1 connection: a client pads it to 1200 bytes (RFC 9000, 14.1).
++func Begins(packet []byte) bool {
++	return len(packet) >= 1200 && packet[0]&0xf0 == 0xc0 && binary.BigEndian.Uint32(packet[1:5]) == version1
++}
++
++// Reply is the packet that ends the connection the given packet begins; nil when it is not the first packet of a QUIC version 1 connection.
++func Reply(packet []byte) []byte {
++	if !Begins(packet) {
++		return nil
++	}
++	rest := packet[5:]
++	clientDestination, rest := connectionID(rest)
++	clientSource, rest := connectionID(rest)
++	if len(clientDestination) < 8 || rest == nil {
++		return nil
++	}
++	initial, err := hkdf.Extract(sha256.New, clientDestination, saltV1)
++	if err != nil {
++		return nil
++	}
++	secret := expand(initial, "server in", sha256.Size)
++	block, err := aes.NewCipher(expand(secret, "quic key", 16))
++	if err != nil {
++		return nil
++	}
++	seal, err := cipher.NewGCM(block)
++	if err != nil {
++		return nil
++	}
++	mask, err := aes.NewCipher(expand(secret, "quic hp", 16))
++	if err != nil {
++		return nil
++	}
++	source := make([]byte, 8)
++	_, _ = rand.Read(source)
++	reply := []byte{0xc0 | (packetNumberSize - 1), 0, 0, 0, version1, byte(len(clientSource))}
++	reply = append(reply, clientSource...)
++	reply = append(reply, byte(len(source)))
++	reply = append(reply, source...)
++	reply = append(reply, 0) // no token
++	reply = binary.BigEndian.AppendUint16(reply, 0x4000|uint16(packetNumberSize+paddedPayload+seal.Overhead()))
++	numberAt := len(reply)
++	reply = append(reply, make([]byte, packetNumberSize)...) // packet number 0
++	payload := make([]byte, paddedPayload)
++	copy(payload, []byte{0x1c, connectionRefused, 0, 0}) // CONNECTION_CLOSE: the code, no frame type, no reason; the rest is PADDING
++	// packet number 0: the nonce is the IV itself
++	reply = seal.Seal(reply, expand(secret, "quic iv", seal.NonceSize()), payload, reply)
++	hide := make([]byte, aes.BlockSize)
++	mask.Encrypt(hide, reply[numberAt+4:numberAt+4+aes.BlockSize])
++	reply[0] ^= hide[0] & 0x0f
++	for i := range packetNumberSize {
++		reply[numberAt+i] ^= hide[1+i]
++	}
++	return reply
++}
++
++func connectionID(rest []byte) (id []byte, after []byte) {
++	if len(rest) == 0 || rest[0] > 20 || len(rest) < 1+int(rest[0]) {
++		return nil, nil
++	}
++	return rest[1 : 1+rest[0]], rest[1+rest[0]:]
++}
++
++func expand(secret []byte, label string, length int) []byte {
++	info := []byte{0, byte(length), byte(len("tls13 ") + len(label))}
++	info = append(info, "tls13 "...)
++	info = append(info, label...)
++	info = append(info, 0)
++	key, _ := hkdf.Expand(sha256.New, secret, string(info), length)
++	return key
++}
+diff --git a/common/quicrefusal/refusal_test.go b/common/quicrefusal/refusal_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a81f3c3179655a83a914e79f2e76e6bc318dbc2c
+--- /dev/null
++++ b/common/quicrefusal/refusal_test.go
+@@ -0,0 +1,60 @@
++//go:build with_quic
++
++package quicrefusal_test
++
++import (
++	"context"
++	"crypto/tls"
++	"errors"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/sagernet/quic-go"
++	"github.com/sagernet/sing-box/common/quicrefusal"
++)
++
++// A real QUIC client takes the answer as the word of the server and gives up at once instead of waiting for its timeout.
++func TestARealClientGivesUpAtOnce(t *testing.T) {
++	server, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer server.Close()
++	go func() {
++		packet := make([]byte, 2048)
++		for {
++			size, from, err := server.ReadFrom(packet)
++			if err != nil {
++				return
++			}
++			if reply := quicrefusal.Reply(packet[:size]); reply != nil {
++				_, _ = server.WriteTo(reply, from)
++			}
++		}
++	}()
++	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
++	defer cancel()
++	began := time.Now()
++	_, err = quic.DialAddr(ctx, server.LocalAddr().String(), &tls.Config{ServerName: "www.youtube.com", NextProtos: []string{"h3"}}, nil)
++	var refused *quic.TransportError
++	if !errors.As(err, &refused) || !refused.Remote || refused.ErrorCode != quic.ConnectionRefused {
++		t.Fatalf("after %v: %v", time.Since(began), err)
++	}
++	if took := time.Since(began); took > time.Second {
++		t.Fatalf("the client heard it after %v", took)
++	}
++}
++
++func TestOtherPacketsGetNoAnswer(t *testing.T) {
++	stun := []byte{0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
++	short := make([]byte, 1200)
++	short[0] = 0x40
++	broken := make([]byte, 1200)
++	copy(broken, []byte{0xc0, 0, 0, 0, 1, 255})
++	for name, packet := range map[string][]byte{"empty": nil, "stun": stun, "established": short, "broken": broken} {
++		if quicrefusal.Reply(packet) != nil {
++			t.Error(name)
++		}
++	}
++}
+diff --git a/route/route.go b/route/route.go
+index e68ae34d903dfaf2b3ba87a28408f262223ac8d6..0a3d894ecc3f4cab3bff56f08b08a1fe527ef462 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -12,6 +12,7 @@ import (
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing-box/common/interrupt"
++	"github.com/sagernet/sing-box/common/quicrefusal"
+ 	"github.com/sagernet/sing-box/common/sniff"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/log"
+@@ -210,6 +211,22 @@ func refusesPackets(outbound adapter.Outbound, destination M.Socksaddr) bool {
+ 	return can && refuser.RefusesPackets(destination)
+ }
+ 
++// refuseQUIC ends the attempt of a browser in the words of QUIC (common/quicrefusal), beside the ICMP answer that Windows keeps to itself.
++func refuseQUIC(conn N.PacketConn, packets []*N.PacketBuffer) {
++	for _, packet := range packets {
++		reply := quicrefusal.Reply(packet.Buffer.Bytes())
++		if reply == nil {
++			continue
++		}
++		const headroom = 128
++		buffer := buf.NewSize(headroom + len(reply) + headroom)
++		buffer.Resize(headroom, 0)
++		_, _ = buffer.Write(reply)
++		_ = conn.WritePacket(buffer, packet.Destination)
++		return
++	}
++}
++
+ func registerInterrupt(chain []adapter.Outbound, closer io.Closer, onClose N.CloseHandlerFunc) N.CloseHandlerFunc {
+ 	var removers []func()
+ 	for _, outbound := range chain {
+@@ -334,6 +351,9 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 		err = E.New("UDP port ", metadata.Destination.Port, " is refused by outbound: ", chain[len(chain)-1].Tag())
+ 	}
+ 	if err != nil {
++		if C.IsWindows {
++			refuseQUIC(conn, packetBuffers)
++		}
+ 		N.ReleaseMultiPacketBuffer(packetBuffers)
+ 		return &R.RejectedError{Cause: err}
+ 	}
+@@ -426,7 +446,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
+ 			applyRouteOptionsOverride(&metadata, action)
+ 		case *R.RuleActionRoute:
+ 			applyRouteOptionsOverride(&metadata, &action.RuleActionRouteOptions)
+-			return r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound)
++			return r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound, firstPacket)
+ 		case *R.RuleActionBypass:
+ 			applyRouteOptionsOverride(&metadata, &action.RuleActionRouteOptions)
+ 			if action.Outbound == "" {
+@@ -436,9 +456,9 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
+ 				return adapter.PreMatchResult{Action: adapter.PreMatchBypass}
+ 			}
+ 			if metadata.Destination.IsDomain() || metadata.Destination != packetDestination {
+-				return r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound)
++				return r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound, firstPacket)
+ 			}
+-			result := r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound)
++			result := r.preMatchFlow(ctx, &metadata, packetDestination, currentRule, action.Outbound, firstPacket)
+ 			if result.Action != adapter.PreMatchFlow {
+ 				return adapter.PreMatchResult{Action: adapter.PreMatchBypass}
+ 			}
+@@ -468,7 +488,7 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
+ 			return continueResult
+ 		}
+ 	}
+-	return r.preMatchFlow(ctx, &metadata, packetDestination, nil, "")
++	return r.preMatchFlow(ctx, &metadata, packetDestination, nil, "", firstPacket)
+ }
+ 
+ func applyRouteOptionsOverride(metadata *adapter.InboundContext, routeOptions *R.RuleActionRouteOptions) {
+@@ -491,7 +511,7 @@ func applyRouteOptionsOverride(metadata *adapter.InboundContext, routeOptions *R
+ 	}
+ }
+ 
+-func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundContext, packetDestination M.Socksaddr, matchedRule adapter.Rule, outboundTag string) adapter.PreMatchResult {
++func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundContext, packetDestination M.Socksaddr, matchedRule adapter.Rule, outboundTag string, firstPacket []byte) adapter.PreMatchResult {
+ 	continueResult := adapter.PreMatchResult{Action: adapter.PreMatchContinue}
+ 	var outbound adapter.Outbound
+ 	if outboundTag == "" {
+@@ -506,6 +526,9 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
+ 	chain, err := resolveOutbound(outbound, metadata.Network)
+ 	if err != nil {
+ 		if metadata.Network == N.NetworkUDP {
++			if C.IsWindows && quicrefusal.Begins(firstPacket) {
++				return continueResult // answered by refuseQUIC
++			}
+ 			r.logger.DebugContext(ctx, "pre-match: refuse the packet: ", err)
+ 			return adapter.PreMatchResult{Action: adapter.PreMatchReject}
+ 		}
+@@ -513,6 +536,9 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
+ 	}
+ 	outbound = chain[len(chain)-1]
+ 	if metadata.Network == N.NetworkUDP && refusesPackets(outbound, metadata.Destination) {
++		if C.IsWindows && quicrefusal.Begins(firstPacket) {
++			return continueResult
++		}
+ 		r.logger.DebugContext(ctx, "pre-match: refuse the packet to UDP port ", metadata.Destination.Port, " on outbound/", outbound.Type(), "[", outbound.Tag(), "]")
+ 		return adapter.PreMatchResult{Action: adapter.PreMatchReject}
+ 	}

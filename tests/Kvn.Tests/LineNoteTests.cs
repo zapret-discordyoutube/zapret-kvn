@@ -23,6 +23,17 @@ public class LineNoteTests
         Assert.Empty(ReportContract.ParseLineNotes("garbage")); Assert.Empty(ReportContract.ParseLineNotes(null));
     }
 
+    /// The word of 2026-12-28 about UDP: a line without words has a note too, another protocol word is no UDP. The plan of the real test key follows it.
+    [Fact]
+    public void A_line_whose_exit_takes_UDP_says_so_and_every_other_one_does_not()
+    {
+        static JsonObject With(string? udp) { var e = Entry(); if (udp is not null) e["udp"] = udp; return e; }
+        var read = ReportContract.ParseLineNotes(Pack(new JsonObject { ["takes"] = With("uot2"), ["another"] = With("uot3"), ["silent"] = With(null) }));
+        Assert.Equal(new LineNote(false, "", "", Packets: true), Assert.Single(read).Value);
+        var line = new StoredServer { Id = "a", Name = "takes", ProviderName = "takes", SubscriptionId = "sub" }; var subs = new[] { new StoredSubscription { Id = "sub", LineNotes = read } };
+        Assert.True(LineNote.TakesPackets(line, subs)); Assert.False(LineNote.TakesPackets(new StoredServer { Id = "b", Name = "silent", ProviderName = "silent", SubscriptionId = "sub" }, subs));
+    }
+
     [RealDataFact]
     public void The_app_never_takes_it_by_itself_even_when_nothing_else_is_left()
     {

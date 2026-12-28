@@ -1,0 +1,99 @@
+diff --git a/option/simple.go b/option/simple.go
+index 43cbb2c6c1ec17fd4210d1a021c6b447e6c4dad2..e0bf8b857bd1e7cbbf75a4d2196c62123e3f63e3 100644
+--- a/option/simple.go
++++ b/option/simple.go
+@@ -22,11 +22,13 @@ type HTTPMixedInboundOptions struct {
+ type SOCKSOutboundOptions struct {
+ 	DialerOptions
+ 	ServerOptions
+-	Version    string             `json:"version,omitempty" enum:"4,4a,5"`
+-	Username   string             `json:"username,omitempty"`
+-	Password   string             `json:"password,omitempty"`
+-	Network    NetworkList        `json:"network,omitempty"`
+-	UDPOverTCP *UDPOverTCPOptions `json:"udp_over_tcp,omitempty"`
++	Version  string      `json:"version,omitempty" enum:"4,4a,5"`
++	Username string      `json:"username,omitempty"`
++	Password string      `json:"password,omitempty"`
++	Network  NetworkList `json:"network,omitempty"`
++	// UDPRefusedPorts: packets to these ports are refused at once instead of being sent (QUIC inside TCP is slower than TCP itself).
++	UDPRefusedPorts []uint16           `json:"udp_refused_ports,omitempty"`
++	UDPOverTCP      *UDPOverTCPOptions `json:"udp_over_tcp,omitempty"`
+ }
+ 
+ type HTTPOutboundOptions struct {
+diff --git a/protocol/socks/outbound.go b/protocol/socks/outbound.go
+index 344c798881eacbac2394e05a4d85f8e4c85e7d42..24e18906110bee5f4dbd7b4b057a310a55d00f4b 100644
+--- a/protocol/socks/outbound.go
++++ b/protocol/socks/outbound.go
+@@ -33,6 +33,7 @@ type Outbound struct {
+ 	client    *socks.Client
+ 	resolve   bool
+ 	uotClient *uot.Client
++	refused   []uint16
+ }
+ 
+ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SOCKSOutboundOptions) (adapter.Outbound, error) {
+@@ -56,6 +57,7 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
+ 		logger:    logger,
+ 		client:    socks.NewClient(outboundDialer, options.ServerOptions.Build(), version, options.Username, options.Password),
+ 		resolve:   version == socks.Version4,
++		refused:   options.UDPRefusedPorts,
+ 	}
+ 	uotOptions := common.PtrValueOrDefault(options.UDPOverTCP)
+ 	if uotOptions.Enabled {
+@@ -67,6 +69,11 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
+ 	return outbound, nil
+ }
+ 
++// RefusesPackets tells the router that a packet to this port has no way here (option udp_refused_ports), so that the program hears so at once.
++func (h *Outbound) RefusesPackets(destination M.Socksaddr) bool {
++	return common.Contains(h.refused, destination.Port)
++}
++
+ func (h *Outbound) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Outbound = h.Tag()
+@@ -75,6 +82,9 @@ func (h *Outbound) DialContext(ctx context.Context, network string, destination
+ 	case N.NetworkTCP:
+ 		h.logger.InfoContext(ctx, "outbound connection to ", destination)
+ 	case N.NetworkUDP:
++		if h.RefusesPackets(destination) {
++			return nil, E.New("UDP port ", destination.Port, " is refused here")
++		}
+ 		if h.uotClient != nil {
+ 			h.logger.InfoContext(ctx, "outbound UoT connect packet connection to ", destination)
+ 			return h.uotClient.DialContext(ctx, network, destination)
+@@ -97,6 +107,9 @@ func (h *Outbound) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
+ 	ctx, metadata := adapter.ExtendContext(ctx)
+ 	metadata.Outbound = h.Tag()
+ 	metadata.Destination = destination
++	if h.RefusesPackets(destination) {
++		return nil, E.New("UDP port ", destination.Port, " is refused here")
++	}
+ 	if h.uotClient != nil {
+ 		h.logger.InfoContext(ctx, "outbound UoT packet connection to ", destination)
+ 		return h.uotClient.ListenPacket(ctx, destination)
+diff --git a/route/refused_packet_test.go b/route/refused_packet_test.go
+index 4432bfae3d89d1ec519c1f3811667793e497e479..a4653b288a6adc5a25667ee6a72cc07b30e233db 100644
+--- a/route/refused_packet_test.go
++++ b/route/refused_packet_test.go
+@@ -20,8 +20,9 @@ import (
+ func TestAPacketWithoutAWayIsRefusedEveryTime(t *testing.T) {
+ 	ctx := include.Context(context.Background())
+ 	content := `{"log":{"disabled":true},"outbounds":[
+-		{"type":"selector","tag":"proxy","outbounds":["tcp only","direct"]},
++		{"type":"selector","tag":"proxy","outbounds":["tcp only","takes packets","direct"]},
+ 		{"type":"socks","tag":"tcp only","server":"127.0.0.1","server_port":1080,"network":"tcp"},
++		{"type":"socks","tag":"takes packets","server":"127.0.0.1","server_port":1080,"udp_over_tcp":{"enabled":true,"version":2},"udp_refused_ports":[53,443]},
+ 		{"type":"direct","tag":"direct"}],"route":{"final":"proxy"}}`
+ 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(content))
+ 	if err != nil {
+@@ -48,7 +49,7 @@ func TestAPacketWithoutAWayIsRefusedEveryTime(t *testing.T) {
+ 		server string
+ 		port   uint16
+ 		want   bool
+-	}{{"tcp only", 443, true}, {"tcp only", 3478, true}, {"direct", 443, false}, {"tcp only", 443, true}} {
++	}{{"tcp only", 443, true}, {"tcp only", 3478, true}, {"takes packets", 443, true}, {"takes packets", 53, true}, {"takes packets", 3478, false}, {"direct", 443, false}, {"tcp only", 443, true}} {
+ 		if !proxy.(*group.Selector).SelectOutbound(step.server) {
+ 			t.Fatal("not selected: ", step.server)
+ 		}
