@@ -1,0 +1,128 @@
+diff --git a/option/simple.go b/option/simple.go
+index e0bf8b857bd1e7cbbf75a4d2196c62123e3f63e3..67862ecb344503d6efbacef1f507d8e9d12ed46f 100644
+--- a/option/simple.go
++++ b/option/simple.go
+@@ -29,6 +29,8 @@ type SOCKSOutboundOptions struct {
+ 	// UDPRefusedPorts: packets to these ports are refused at once instead of being sent (QUIC inside TCP is slower than TCP itself).
+ 	UDPRefusedPorts []uint16           `json:"udp_refused_ports,omitempty"`
+ 	UDPOverTCP      *UDPOverTCPOptions `json:"udp_over_tcp,omitempty"`
++	// UDPServerPort: the streams of udp_over_tcp go to this port of the same server, where a client with a connection of its own listens; nobody there: to server_port.
++	UDPServerPort uint16 `json:"udp_server_port,omitempty"`
+ }
+ 
+ type HTTPOutboundOptions struct {
+diff --git a/protocol/socks/outbound.go b/protocol/socks/outbound.go
+index 24e18906110bee5f4dbd7b4b057a310a55d00f4b..e9d90d8b350a40ddc99046453e9ebc66500c6884 100644
+--- a/protocol/socks/outbound.go
++++ b/protocol/socks/outbound.go
+@@ -61,14 +61,33 @@ func NewOutbound(ctx context.Context, router adapter.Router, logger log.ContextL
+ 	}
+ 	uotOptions := common.PtrValueOrDefault(options.UDPOverTCP)
+ 	if uotOptions.Enabled {
++		packetClient := outbound.client
++		if options.UDPServerPort != 0 {
++			packetClient = socks.NewClient(&packetPortDialer{outboundDialer, options.UDPServerPort}, options.ServerOptions.Build(), version, options.Username, options.Password)
++		}
+ 		outbound.uotClient = &uot.Client{
+-			Dialer:  outbound.client,
++			Dialer:  packetClient,
+ 			Version: uotOptions.Version,
+ 		}
+ 	}
+ 	return outbound, nil
+ }
+ 
++// packetPortDialer leads the streams that carry packets to another client on the same address (option udp_server_port). A stock naive client puts everything
++// into one connection to its server, and there a call waits for the lost packets of a download. A client that is not there does not stop the call.
++type packetPortDialer struct {
++	N.Dialer
++	port uint16
++}
++
++func (d *packetPortDialer) DialContext(ctx context.Context, network string, destination M.Socksaddr) (net.Conn, error) {
++	conn, err := d.Dialer.DialContext(ctx, network, M.Socksaddr{Addr: destination.Addr, Fqdn: destination.Fqdn, Port: d.port})
++	if err == nil || ctx.Err() != nil {
++		return conn, err
++	}
++	return d.Dialer.DialContext(ctx, network, destination)
++}
++
+ // RefusesPackets tells the router that a packet to this port has no way here (option udp_refused_ports), so that the program hears so at once.
+ func (h *Outbound) RefusesPackets(destination M.Socksaddr) bool {
+ 	return common.Contains(h.refused, destination.Port)
+diff --git a/protocol/socks/packet_port_test.go b/protocol/socks/packet_port_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..954bbaeb68085e9074375cb3b1435dbb4edca2b4
+--- /dev/null
++++ b/protocol/socks/packet_port_test.go
+@@ -0,0 +1,70 @@
++package socks_test
++
++import (
++	"context"
++	"net"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing-box/protocol/socks"
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++// The stream with the packets goes to the port of its own, a request never does, and without a client there the packets take the port of the requests.
++func TestPacketsGoToTheirOwnPort(t *testing.T) {
++	came := make(chan string, 4)
++	listen := func(name string) (net.Listener, uint16) {
++		listener, err := net.Listen("tcp", "127.0.0.1:0")
++		if err != nil {
++			t.Fatal(err)
++		}
++		go func() {
++			for {
++				conn, err := listener.Accept()
++				if err != nil {
++					return
++				}
++				came <- name
++				conn.Close()
++			}
++		}()
++		return listener, uint16(listener.Addr().(*net.TCPAddr).Port)
++	}
++	requests, requestPort := listen("requests")
++	defer requests.Close()
++	packets, packetPort := listen("packets")
++	ctx, cancel := context.WithTimeout(include.Context(context.Background()), 20*time.Second)
++	defer cancel()
++	out, err := socks.NewOutbound(ctx, nil, log.NewNOPFactory().NewLogger("socks"), "proxy", option.SOCKSOutboundOptions{
++		ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: requestPort},
++		UDPOverTCP:    &option.UDPOverTCPOptions{Enabled: true, Version: 2},
++		UDPServerPort: packetPort,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	expect := func(want string) {
++		t.Helper()
++		select {
++		case got := <-came:
++			if got != want {
++				t.Fatal("came to the port of the ", got, ", not of the ", want)
++			}
++		case <-ctx.Done():
++			t.Fatal("nothing came to the port of the ", want)
++		}
++	}
++	target := M.ParseSocksaddrHostPort("stun.cloudflare.com", 3478)
++	_, _ = out.ListenPacket(ctx, target)
++	expect("packets")
++	_, _ = out.DialContext(ctx, "udp", target)
++	expect("packets")
++	_, _ = out.DialContext(ctx, "tcp", target)
++	expect("requests")
++	packets.Close()
++	_, _ = out.ListenPacket(ctx, target)
++	expect("requests")
++}

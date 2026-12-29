@@ -108,6 +108,8 @@ public class SilentServerTests
         for (var until = DateTime.UtcNow.AddSeconds(50); Naives() > one && DateTime.UtcNow < until;) await Task.Delay(500, cts.Token);
         Assert.Equal(one, Naives()); await Page(); Assert.Equal(LinkState.On, svc.State);
         Assert.True(await svc.OpenBesideAsync(cts.Token), "the first place is free again\n" + Lines()); await Page();   // and back
+        // a session that ended on the second place: the core remembers the choice on the disk, and the next session sent every request to a place where nobody listens (2026-12-29)
+        Assert.True(await svc.OpenBesideAsync(cts.Token), Lines()); await Page(); await svc.DisconnectAsync(); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); await Page();
         await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
     }
 

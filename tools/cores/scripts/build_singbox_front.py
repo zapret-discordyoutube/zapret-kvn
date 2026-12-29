@@ -111,6 +111,10 @@ UDP_REFUSED_PORTS_PATCH = "udp-refused-ports.patch"
 # Windows keeps an ICMP refusal that comes from outside to itself (win10, 2026-12-28: it reaches the adapter, the socket hears nothing, Edge
 # goes on for up to half a minute), so the first packet of a refused QUIC connection is answered in the words of QUIC: "connection refused".
 QUIC_REFUSAL_PATCH = "quic-refusal.patch"
+# 2026-12-29 (owner: «Когда у нас заработает UDP на наив прокси, нужно сделать так, чтобы наша программа умела с этим работать»): the
+# packets of a `socks` outbound go to a client of their own (`udp_server_port`), so a call does not wait for the lost packets of a
+# download in the one connection of a stock naive client. On Android the naive outbound of the core does it (0067).
+UDP_OWN_PORT_PATCH = "udp-own-port.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -287,6 +291,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     quic_refusal_patch = manifest.parent / QUIC_REFUSAL_PATCH
     apply_exact_patch(source, quic_refusal_patch, what="отказ на языке QUIC", port_hint=(
         f"перенесите патч {quic_refusal_patch.name} на новую версию sing-box"))
+    udp_own_port_patch = manifest.parent / UDP_OWN_PORT_PATCH
+    apply_exact_patch(source, udp_own_port_patch, what="свой порт для UDP", port_hint=(
+        f"перенесите патч {udp_own_port_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -306,7 +313,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     subprocess.run([go, 'test', '-mod=readonly', './common/trafficcontrol', './protocol/group', '-count=1'], cwd=source, check=True)
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './route', '-run', 'Packet', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
-    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './common/quicrefusal', '-count=1'],
+    subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './common/quicrefusal', './protocol/socks', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', './common/servergate', '-count=1'],
                    cwd=source, check=True)

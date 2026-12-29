@@ -22,6 +22,12 @@ public static class NaiveTwin
     public static JsonObject Helper(JsonObject sidecar, int port)
     {
         var other = (JsonObject)sidecar.DeepClone(); int was = sidecar["relay_port"]!.GetValue<int>(); other["relay_port"] = port;
-        var config = (JsonObject)other["config"]!; var listen = config["listen"]!.ToString(); if (!listen.EndsWith(":" + was)) throw new InvalidOperationException("listen of the naive helper has another form"); config["listen"] = listen[..^was.ToString().Length] + port; return other;
+        Listen((JsonObject)other["config"]!, was, port); return other;
+    }
+
+    /// The same client on another loopback port.
+    public static void Listen(JsonObject config, int was, int port)
+    {
+        var listen = config["listen"]!.ToString(); if (!listen.EndsWith(":" + was)) throw new InvalidOperationException("listen of the naive helper has another form"); config["listen"] = listen[..^was.ToString().Length] + port;
     }
 }

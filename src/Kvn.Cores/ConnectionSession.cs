@@ -160,7 +160,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
-            if (outcome == "naive_sidecar") Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets);
+            _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null;
+            if (outcome == "naive_sidecar" && Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets, NaiveTakesPackets ? NaiveRelay.FreePort() : 0) && NaiveTakesPackets) _packetPort = plan["singbox_config"]!["outbounds"]!.AsArray().OfType<JsonObject>().Last(o => o["udp_server_port"] is not null)["udp_server_port"]!.GetValue<int>();
             _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
             var front = Write("sing-box.json", Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!)));
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
@@ -177,6 +178,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             // The front starts on an inert target; the selected member of the provider is pinned through the Clash API before the connection is declared up.
             if (outcome == "native_singbox" && plan["selected_outbound_tag"]?.ToString() is { Length: > 0 } selected && clash > 0) await SelectOutboundAsync(clash, "proxy", selected, ct);
             if (outcome == "hybrid_xray_sidecar") await PinXrayPoolAsync(plan, ct);
+            // The core remembers the choice of a selector on the disk: after a session that had moved to the second place (`OpenBesideAsync`) every request of the next one went to that place, where nobody listens (found 2026-12-29).
+            if (_naivePorts is not null) await SelectOutboundAsync(clash, "proxy", Kvn.Runtime.NaiveTwin.Tags[0], ct);
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
         }
@@ -399,12 +402,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     config["host-resolver-rules"] = $"MAP {pin.Host} 127.0.0.1:{relay.Port}";
                 }
             }
-            var cfg = Write("naive.json", config); ManagedProcess proc;
+            var cfg = Write("naive.json", config); ManagedProcess proc; var packets = Task.CompletedTask;
             try
             {
-                proc = Launch("naive", bundle.Naive, cfg);
+                proc = Launch("naive", bundle.Naive, cfg); if (_packetPort > 0 && _packets is not { Exited.IsCompleted: false }) packets = StartPacketClientAsync(config, relayPort, ct);
                 await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (SOCKS)", ct);
                 if (relay is not null) await relay.Ready;   // both came up side by side
+                await packets;
             }
             finally { try { File.Delete(cfg); } catch (IOException) { } }
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null ? other : null;
@@ -421,8 +425,36 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (!retry) throw new SessionException("TunnelNotReady", (StrictFamily is { } sfam ? $"Только IPv{sfam}: данные не пришли за {NaiveReadyWait.TotalSeconds:0} с. " : "") + "Ни один запрос не прошёл через сервер NaiveProxy: " + string.Join("; ", errors.Select(e => $"{e.Key}: {e.Value}")), proc.Log.Tail(8).ToArray());
             failedFamily = (pin!.Host, pin.Address); retryAddress = fallback;
             Emit("log", $"[naive][stage=address_family] сервер не ответил по IPv6 за {Ipv6FamilyWindow.TotalSeconds:g} с, повторяю по IPv4");
-            await Discard(proc); if (relay is not null) await Discard(relay.Process);
+            await Discard(proc); if (relay is not null) await Discard(relay.Process); if (_packets is { } wrongFamily) { _packets = null; await StopSlotHelperAsync(wrongFamily); }
         }
+    }
+
+    // ---- UDP of a line whose exit takes it apart has a naive client of its own (`NaivePackets`) ----
+    // It is started with the main one and, like every naive client, opens its connection to the server at once, so the first packet of a call waits for nothing. The session does not depend on it: without it the core leads the packets to the main client. It goes
+    // through the relay the main client had at that moment; when the main one moves to another relay (`OpenBesideAsync`), the old relay stays for the packets, so that a call is not cut.
+    int _packetPort; ManagedProcess? _packets; RunningRelay? _packetRelay; (string Host, string Address, int ServerPort, int Port)? _packetRoute;
+
+    /// Out of the list whose every end is the end of the session, still a process of the session.
+    void Unwatch(ManagedProcess process) { lock (_cores) _cores.Remove(process); lock (_helpers) _helpers.Add(process); }
+
+    async Task StartPacketClientAsync(JsonObject config, int mainPort, CancellationToken ct)
+    {
+        var own = (JsonObject)config.DeepClone(); Kvn.Runtime.NaiveTwin.Listen(own, mainPort, _packetPort); var cfg = Write("naive-packets.json", own); var client = Launch("naive-packets", bundle.Naive, cfg); Unwatch(client);
+        try
+        {
+            await Readiness.WaitTcpAsync("127.0.0.1", _packetPort, client.Exited, TimeSpan.FromSeconds(15), "NaiveProxy (UDP)", ct); _packets = client;
+            Emit("log", "[naive][stage=packets] сервер передаёт UDP: для него отдельное соединение");
+            _ = client.Exited.ContinueWith(_ => { if (State == SessionState.Connected && ReferenceEquals(_packets, client)) Emit("warn", "[naive][stage=packets] клиент для UDP завершился, UDP идёт вместе с остальными запросами"); }, TaskScheduler.Default);
+        }
+        catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException) { await StopSlotHelperAsync(client); Emit("warn", "[naive][stage=packets] клиент для UDP не поднялся, UDP идёт вместе с остальными запросами: " + e.Message); }
+        finally { try { File.Delete(cfg); } catch (IOException) { } }
+    }
+
+    async Task StopPacketRelayAsync() { if (_packetRelay is not { } relay) return; _packetRelay = null; await StopSlotHelperAsync(relay.Process); }
+    async Task StartPacketRelayAsync(CancellationToken ct)
+    {
+        if (_packetRoute is not { } route) return; var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port); Unwatch(relay.Process);
+        try { await relay.Ready; _packetRelay = relay; } catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException) { await StopSlotHelperAsync(relay.Process); Emit("warn", "[naive][stage=packets] ретранслятор для UDP не поднялся: " + e.Message); }
     }
 
     /// The NaiveProxy dial race (see `NaiveRelay`): on by default; off = naive dials the pinned address itself, as before 0.9.57.
@@ -472,7 +504,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (_relayRoute is not null)
             {
                 if (ServerDialsPaused || _relayNow is not { } relay) return false;
-                ServerDialsPaused = true; _relayNow = null; await Discard(relay.Process); CoresChanged();   // out of the watched list first, then killed: the end of the relay is not the end of the session
+                ServerDialsPaused = true; _relayNow = null; await Task.WhenAll(Discard(relay.Process), StopPacketRelayAsync()); CoresChanged();   // out of the watched list first, then killed: the end of the relay is not the end of the session
             }
             else
             {
@@ -494,11 +526,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         try
         {
             if (!CanRenewServerConnection || _relayRoute is not { } route || _relayNow is not { } stuck) return false;
-            ServerDialsPaused = true; _relayNow = null; await Discard(stuck.Process); CoresChanged();   // the same order as a pause; if the new relay does not come up, the session is left as a paused one, which the supervisor resumes
+            ServerDialsPaused = true; _relayNow = null; await Task.WhenAll(Discard(stuck.Process), StopPacketRelayAsync()); CoresChanged();   // the same order as a pause; if the new relay does not come up, the session is left as a paused one, which the supervisor resumes
             var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port);
             try { await relay.Ready; } catch { await Discard(relay.Process); throw; }
             if (State != SessionState.Connected) { await Discard(relay.Process); return false; }
-            _relayNow = relay; ServerDialsPaused = false; CoresChanged();
+            _relayNow = relay; await StartPacketRelayAsync(ct); ServerDialsPaused = false; CoresChanged();
             Emit("log", "[naive][stage=renewed] соединение с сервером замолчало, сервер отвечает: застрявшее закрыто, открывается новое"); return true;
         }
         finally { _relayGate.Release(); }
@@ -516,7 +548,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         {
             if (!CanOpenBeside || _naivePorts is not { } ports || _plan?["naive_sidecar"] is not JsonObject sidecar) return false;
             await EndDrainAsync();   // its place is needed; whatever it still had has been waiting since the replacement before this one
-            int next = 1 - _naiveAt; List<ManagedProcess> before; lock (_cores) before = _cores.ToList(); var (relay, route) = (_relayNow, _relayRoute);
+            int next = 1 - _naiveAt; List<ManagedProcess> before; lock (_cores) before = _cores.ToList(); var (relay, route, packets) = (_relayNow, _relayRoute, _packets);
             var old = before.Where(p => p.Name is "naive" or "naive-relay").ToList(); List<ManagedProcess> Started() { lock (_cores) return _cores.Except(before).ToList(); }
             try
             {
@@ -526,9 +558,12 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 (_relayNow, _relayRoute) = (relay, route); foreach (var p in Started()) await Discard(p); CoresChanged();
+                if (!ReferenceEquals(packets, _packets) && _packets is { } behindIt) { _packets = null; await StopSlotHelperAsync(behindIt); }   // it came up behind the relay that has just gone
                 Emit("log", "[naive][stage=beside] второе соединение с сервером не поднялось: " + e.Message); return false;
             }
             lock (_cores) foreach (var p in old) _cores.Remove(p);   // out of the watched list: its end is not the end of the session
+            if (!ReferenceEquals(packets, _packets)) { _packetRoute = null; await StopPacketRelayAsync(); }   // the client of the packets had ended and came up anew behind the new relay
+            else if (packets is not null && _packetRoute is null && relay is not null) { old.Remove(relay.Process); Unwatch(relay.Process); (_packetRelay, _packetRoute) = (relay, route); }
             var left = (old, Kvn.Runtime.NaiveTwin.Tags[_naiveAt]); _draining = left; _naiveAt = next; CoresChanged();
             Emit("log", "[naive][stage=beside] новые запросы оставались без ответа: для них поднято второе соединение с сервером, загрузки в первом идут дальше"); _ = Task.Run(() => DrainAsync(left)); return true;
         }
@@ -548,14 +583,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     async Task EndDrainAsync() { if (_draining is not { } left) return; _draining = null; foreach (var p in left.Cores) await p.DisposeAsync(); Emit("log", "[naive][stage=beside] первое соединение отработало и закрыто"); }
 
-    /// The connections that go through one member of the selector and the bytes they have moved; an answer that cannot be read counts as «still busy».
+    /// The connections that go through one member of the selector and the bytes they have moved (packets with a client of their own do not hold it); an answer that cannot be read counts as «still busy».
     async Task<(int Open, long Bytes)> CarriedByAsync(string tag)
     {
         try
         {
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) }; using var doc = System.Text.Json.JsonDocument.Parse(await http.GetByteArrayAsync($"http://127.0.0.1:{ClashApiPort}/connections"));
             if (!doc.RootElement.TryGetProperty("connections", out var all) || all.ValueKind != System.Text.Json.JsonValueKind.Array) return (0, 0); int open = 0; long bytes = 0;
-            foreach (var c in all.EnumerateArray()) if (c.TryGetProperty("chains", out var chain) && chain.EnumerateArray().Any(x => x.ToString() == tag)) { open++; bytes += c.GetProperty("download").GetInt64() + c.GetProperty("upload").GetInt64(); }
+            foreach (var c in all.EnumerateArray()) if (!(_packets is { Exited.IsCompleted: false } && c.TryGetProperty("metadata", out var m) && m.TryGetProperty("network", out var n) && n.ToString() == "udp") && c.TryGetProperty("chains", out var chain) && chain.EnumerateArray().Any(x => x.ToString() == tag)) { open++; bytes += c.GetProperty("download").GetInt64() + c.GetProperty("upload").GetInt64(); }
             return (open, bytes);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return (1, -2); }
@@ -582,7 +617,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port);   // the same loopback port: naive keeps running and dials it again by itself
             try { await relay.Ready; } catch { await Discard(relay.Process); throw; }
             if (State != SessionState.Connected) { await Discard(relay.Process); return false; }
-            _relayNow = relay; ServerDialsPaused = false; CoresChanged(); return true;
+            _relayNow = relay; await StartPacketRelayAsync(ct); ServerDialsPaused = false; CoresChanged(); return true;
         }
         finally { _relayGate.Release(); }
     }
