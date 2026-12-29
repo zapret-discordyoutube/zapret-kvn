@@ -431,6 +431,15 @@ public sealed class ClientReporter
         KeepLineFact(record); _log($"[client-report] video_nodes: {window.Nodes.Count} node(s), {window.Nodes.Sum(n => n.Requests)} request(s), {window.Nodes.Sum(n => n.Unanswered)} without an answer"); _stoppedUntilNext = false; _ = Flush();
     }
 
+    /// The numbers of UDP over one NaiveProxy line during a window (`UdpHourTracker`). Only a line of our service.
+    public void OnUdpHour(ServerRef line, string keyFp, UdpHourWindow window)
+    {
+        if (!_enabled || !ReportChecks.UdpHourLive) return; string network; try { network = _context().NetworkType ?? ""; } catch (Exception) { network = ""; }
+        var record = new UdpHourRecord(ReportContract.NewReportId(), line, keyFp, _now(), window, UdpHourRecord.Networks.Contains(network) ? network : "other", _app.Version, _tokens.Current(_now()));
+        if (!record.IsValid) return;
+        KeepLineFact(record); _log($"[client-report] udp_hour: {window.Numbers.Opened} socket(s), {window.Numbers.Failed} not opened, round trip {(window.Numbers.Rtts.Count > 0 ? window.Numbers.Rtts.Order().ElementAt(window.Numbers.Rtts.Count / 2) + " ms" : "-")}"); _stoppedUntilNext = false; _ = Flush();
+    }
+
     readonly ForeignConnectedGate _foreignGate = new();
 
     /// A server of the person's own carried data (`ServerProof`): the protocol and the version of the app, nothing about the server.

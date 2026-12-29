@@ -724,6 +724,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// A second connection to the same server beside one that still carries a download (`ConnectionSession.OpenBesideAsync`); NaiveProxy only.
     public bool CanOpenBeside => _session?.CanOpenBeside ?? false;
     public Task<bool> OpenBesideAsync(CancellationToken ct) => _session?.OpenBesideAsync(ct) ?? Task.FromResult(false);
+    public Task<(string Text, int Reconnects)?> PacketReportAsync(bool probe, CancellationToken ct) => _session?.PacketReportAsync(probe, ct) ?? Task.FromResult<(string, int)?>(null);
     public Task CloseConnectionsAsync(IEnumerable<string> ids, CancellationToken ct) => _session?.CloseConnectionsAsync(ids, ct) ?? Task.CompletedTask;
     /// Does a connection with this chain of outbounds go through the main server (a service on a server of its own does not).
     public bool IsOfMainServer(IReadOnlyList<string> chain) => Slots is not { } slots || !slots.ActiveSlots.Any(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));

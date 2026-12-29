@@ -450,9 +450,23 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         finally { try { File.Delete(cfg); } catch (IOException) { } }
     }
 
-    async Task StopPacketRelayAsync() { if (_packetRelay is not { } relay) return; _packetRelay = null; await StopSlotHelperAsync(relay.Process); }
+    /// The numbers of the packets since the last call (core patch udp-packet-numbers), null when this line has none; `probe`: measure the round trip to the exit first, up to 8 s. `Reconnects`: how often the connection under them was replaced.
+    public async Task<(string Text, int Reconnects)?> PacketReportAsync(bool probe, CancellationToken ct)
+    {
+        if (State != SessionState.Connected || _packetPort <= 0 || _naivePorts is null || ClashApiPort <= 0) return null;
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(12) }; using var reply = await http.GetAsync($"http://127.0.0.1:{ClashApiPort}/proxies/{Kvn.Runtime.NaiveTwin.Tags[0]}/packets{(probe ? "?probe=1" : "")}", ct);
+            return reply.StatusCode == System.Net.HttpStatusCode.OK ? (await reply.Content.ReadAsStringAsync(ct), Interlocked.Exchange(ref _packetReconnects, 0)) : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+    }
+    int _packetReconnects;
+
+    async Task StopPacketRelayAsync() { if (_packetRelay is not { } relay) return; _packetRelay = null; await StopSlotHelperAsync(relay.Process); Emit("log", "[naive][stage=packets] путь UDP к серверу закрыт"); }
     async Task StartPacketRelayAsync(CancellationToken ct)
     {
+        if (_packets is not null) Interlocked.Increment(ref _packetReconnects);   // both ways are opened anew, the packets' own included
         if (_packetRoute is not { } route) return; var relay = StartNaiveRelay(route.Address, route.ServerPort, ct, route.Port); Unwatch(relay.Process);
         try { await relay.Ready; _packetRelay = relay; } catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException) { await StopSlotHelperAsync(relay.Process); Emit("warn", "[naive][stage=packets] ретранслятор для UDP не поднялся: " + e.Message); }
     }
@@ -563,7 +577,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             }
             lock (_cores) foreach (var p in old) _cores.Remove(p);   // out of the watched list: its end is not the end of the session
             if (!ReferenceEquals(packets, _packets)) { _packetRoute = null; await StopPacketRelayAsync(); }   // the client of the packets had ended and came up anew behind the new relay
-            else if (packets is not null && _packetRoute is null && relay is not null) { old.Remove(relay.Process); Unwatch(relay.Process); (_packetRelay, _packetRoute) = (relay, route); }
+            else if (packets is not null && _packetRoute is null && relay is not null) { old.Remove(relay.Process); Unwatch(relay.Process); (_packetRelay, _packetRoute) = (relay, route); Emit("log", "[naive][stage=packets] прежний путь к серверу остаётся за UDP"); }
             var left = (old, Kvn.Runtime.NaiveTwin.Tags[_naiveAt]); _draining = left; _naiveAt = next; CoresChanged();
             Emit("log", "[naive][stage=beside] новые запросы оставались без ответа: для них поднято второе соединение с сервером, загрузки в первом идут дальше"); _ = Task.Run(() => DrainAsync(left)); return true;
         }

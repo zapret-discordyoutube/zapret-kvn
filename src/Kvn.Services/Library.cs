@@ -122,7 +122,11 @@ public sealed class LibraryState
     public string PickAwayOn { get; set; } = "";
 }
 
-public sealed record UpdateOutcome(string SubscriptionId, bool Success, string Message, int Added = 0, int Updated = 0, int Removed = 0, int Skipped = 0, IReadOnlyList<string>? Warnings = null, bool NotModified = false, bool ReconnectRequired = false);
+public sealed record UpdateOutcome(string SubscriptionId, bool Success, string Message, int Added = 0, int Updated = 0, int Removed = 0, int Skipped = 0, IReadOnlyList<string>? Warnings = null, bool NotModified = false, bool ReconnectRequired = false)
+{
+    /// The row the person had chosen is gone and nothing like it is left (`Library.InPlaceOf`): its name, for a word to the person. Empty = not so.
+    public string LostRow { get; init; } = "";
+}
 
 /// The user's subscriptions and servers: one in-memory model, saved encrypted after every change. A refresh keeps what the user did to the servers that are
 /// still there (favorites, renames, the selection): servers are matched like `subscription_service.reconcile_subscription` does.
@@ -261,7 +265,7 @@ public sealed class Library
             lock (_gate) { if (ended is not null) NoteEnded(sub, ended); MarkFailure(sub, ended?.Message ?? (refusal.Length > 0 && !retry ? refusal : e.Message), retry); } Save(); if (ended is not null) throw ended; if (refusal.Length > 0 && !retry) throw new SubscriptionFetchException(refusal); throw;
         }
         UpdateOutcome outcome;
-        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) { outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result); foreach (var (row, line) in before) row.WasLine = line; }
+        using (Kvn.Domain.Tracing.Timed("подписки", $"разбор и слияние «{sub.Name}»", detailMs: 0, slowMs: 1000)) lock (_gate) { outcome = result.NotModified ? NotModified(sub, result) : Reconcile(sub, result, before.FirstOrDefault(b => b.Row.Id == State.SelectedServerId).Line); foreach (var (row, line) in before) row.WasLine = line; }
         using (Kvn.Domain.Tracing.Timed("подписки", "запись состояния на диск", detailMs: 10, slowMs: 500)) Save();
         await BindLinkAsync(sub, proxyPort, ct); return outcome;
     }
@@ -386,7 +390,17 @@ public sealed class Library
 
     /// `reconcile_subscription`: the incoming servers are matched to the stored ones of this subscription (same outbound, then same name, then the
     /// only server that is the same address under the same name) and take over what the user did to them; the rest are added, the missing removed.
-    UpdateOutcome Reconcile(StoredSubscription sub, FetchResult fetch)
+    /// The chosen row is gone from the subscription (2026-12-29: the app silently took the first row, perhaps in another country). In its place: the same line of the service (exit and entry) in another form, the same exit through another entry, the same country;
+    /// null = nothing like it. A line only the person may choose is never taken. The same order as Android `ManagedProfileEditor.inPlaceOf`.
+    internal static StoredServer? InPlaceOf(StoredServer gone, Kvn.Services.Reports.ServerRef? line, IReadOnlyList<StoredServer> rows, StoredSubscription sub, IReadOnlyList<StoredSubscription> all)
+    {
+        var free = rows.Where(s => !LineNote.OnlyByHand(s, all)).ToList(); Kvn.Services.Reports.ServerRef? Of(StoredServer s) => sub.ServerIds.GetValueOrDefault(s.ProviderName); var flag = FlagOf(gone.ProviderName);
+        return (line is null ? null : free.FirstOrDefault(s => Of(s) is { } r && r.ServerId == line.ServerId && r.Via == line.Via) ?? free.FirstOrDefault(s => Of(s)?.ServerId == line.ServerId)) ?? (flag.Length == 0 ? null : free.FirstOrDefault(s => FlagOf(s.ProviderName) == flag));
+    }
+    /// The flag at the head of a row's name, "" without one.
+    static string FlagOf(string name) { var two = name.TrimStart().EnumerateRunes().Take(2).ToArray(); return two.Length == 2 && two.All(r => r.Value is >= 0x1F1E6 and <= 0x1F1FF) ? two[0].ToString() + two[1] : ""; }
+
+    UpdateOutcome Reconcile(StoredSubscription sub, FetchResult fetch, Kvn.Services.Reports.ServerRef? selectedLine = null)
     {
         var old = State.Servers.Where(s => s.SubscriptionId == sub.Id).ToList(); var others = State.Servers.Where(s => s.SubscriptionId != sub.Id).ToList();
         var bySource = old.GroupBy(s => SubscriptionPayload.SourceKeyOf(s.Outbound)).ToDictionary(g => g.Key, g => g.ToList());
@@ -417,9 +431,10 @@ public sealed class Library
         }
         var removed = old.Where(s => !used.Contains(s.Id)).ToList(); bool selectedRemoved = selectedBefore is not null && removed.Any(s => s.Id == selectedBefore.Id);
         State.Servers = others.Concat(reconciled).ToList();
-        if (selectedRemoved) State.SelectedServerId = (reconciled.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)) ?? others.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)))?.Id ?? "";   // a line only the person may choose is not where the app puts them
+        var instead = selectedRemoved ? InPlaceOf(selectedBefore!, selectedLine, reconciled, sub, State.Subscriptions) : null; var lost = selectedRemoved && instead is null ? selectedBefore!.Name : "";
+        if (selectedRemoved) State.SelectedServerId = (instead ?? reconciled.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)) ?? others.FirstOrDefault(s => !LineNote.OnlyByHand(s, State.Subscriptions)))?.Id ?? "";   // a line only the person may choose is not where the app puts them
         ApplySuccess(sub, fetch);
-        return new UpdateOutcome(sub.Id, true, $"Серверов: {reconciled.Count}", added, updated, removed.Count, fetch.Skipped, fetch.Warnings.Take(20).ToList(), false, selectedChanged || selectedRemoved);
+        return new UpdateOutcome(sub.Id, true, $"Серверов: {reconciled.Count}", added, updated, removed.Count, fetch.Skipped, fetch.Warnings.Take(20).ToList(), false, selectedChanged || selectedRemoved) { LostRow = lost };
     }
 
     void ApplySuccess(StoredSubscription sub, FetchResult fetch)

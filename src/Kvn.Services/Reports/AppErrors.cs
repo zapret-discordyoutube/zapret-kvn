@@ -124,14 +124,14 @@ public static class AppErrors
     {
         var item = new JsonObject
         {
-            ["kind"] = Kind, ["schema"] = r.Error.Subscription is { Extended: true } ? SchemaNames : Schema, ["install_id"] = installId, ["report_id"] = r.ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = r.AppVersion, ["platform"] = platform },
+            ["kind"] = Kind, ["schema"] = ReportChecks.SubscriptionNamesLive && r.Error.Subscription is { Extended: true } ? SchemaNames : Schema, ["install_id"] = installId, ["report_id"] = r.ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = r.AppVersion, ["platform"] = platform },
             ["step"] = r.Error.Step, ["code"] = r.Error.Code, ["count"] = Math.Max(1, Math.Min(r.Count, MaxCount)), ["occurred_at"] = ReportContract.IsoUtc(r.OccurredAtMs + clockOffsetMs), ["sent_via"] = sentVia,
         };
         if (r.NetworkToken.Length > 0) item["network_token"] = r.NetworkToken;
         if (r.Error.FramesOrEmpty.Count > 0) item["frames"] = new JsonArray(r.Error.FramesOrEmpty.Select(f => (JsonNode)f).ToArray());
         if (r.Error.Subscription is { } f)
         {
-            var told = new JsonObject { ["ours"] = f.Ours, ["route"] = f.Route }; foreach (var (name, value) in new[] { ("host", f.Host), ("spare", f.Spare), ("spare_host", f.SpareHost), ("direct", f.Direct) }) if (value.Length > 0) told[name] = value;
+            var told = new JsonObject { ["ours"] = f.Ours, ["route"] = f.Route }; if (ReportChecks.SubscriptionNamesLive) foreach (var (name, value) in new[] { ("host", f.Host), ("spare", f.Spare), ("spare_host", f.SpareHost), ("direct", f.Direct) }) if (value.Length > 0) told[name] = value;
             item["subscription"] = told;
         }
         foreach (var kv in ReportContract.DetailsJson(Common(r.DetailsOrEmpty))) item[kv.Key] = kv.Value?.DeepClone();

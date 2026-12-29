@@ -202,11 +202,11 @@ public sealed partial class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); ForeignProofRead(root); };
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); UdpHourRead(root, seconds); ForeignProofRead(root); };
         _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
-        _conn.StateChanged += s => { if (s == LinkState.Off) TellVideoNodes(_videoNodes.Take(_videoNodesAt)); };
+        _conn.StateChanged += s => { if (s == LinkState.Off) { TellVideoNodes(_videoNodes.Take(_videoNodesAt)); TellUdpHour(_udpHour.Take(_udpAt)); } };
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
         _conn.CurrentChanged += _ => _post(ApplyActive);
         _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));
@@ -337,6 +337,36 @@ public sealed partial class MainVM : Obs
     {
         if (!Kvn.Services.Reports.ReportChecks.VideoNodesLive) return;
         _videoNodesAt = seconds; TellVideoNodes(_videoNodes.Observe(root, VideoServerOf, seconds));
+    }
+
+    readonly Kvn.Services.Reports.UdpHourTracker _udpHour = new(); double _udpAt, _udpAsked = double.NegativeInfinity, _udpProbed = double.NegativeInfinity, _udpSampled = -1, _udpBeside; Dictionary<string, long> _udpDown = new(); int _udpBusy, _udpActive;
+
+    /// The numbers of UDP over NaiveProxy: the core is asked every half a minute, the round trip every three minutes and only while a program has a socket open. A download beside it is seen in the reading of the connections the app takes anyway.
+    void UdpHourRead(System.Text.Json.JsonElement root, double seconds)
+    {
+        if (!Kvn.Services.Reports.ReportChecks.UdpHourLive || _conn.Current is not { } server) return; _udpAt = seconds;
+        var down = new Dictionary<string, long>(); long came = 0;
+        if (root.TryGetProperty("connections", out var all) && all.ValueKind == System.Text.Json.JsonValueKind.Array)
+            foreach (var c in all.EnumerateArray())
+                if (c.TryGetProperty("metadata", out var m) && m.TryGetProperty("network", out var n) && n.ToString() == "tcp" && c.TryGetProperty("chains", out var chains) && ProcessTrafficCollector.IsProxiedChain(chains) && c.TryGetProperty("download", out var d) && d.TryGetInt64(out var bytes)) { var id = c.GetProperty("id").ToString(); down[id] = bytes; came += Math.Max(0, bytes - _udpDown.GetValueOrDefault(id)); }
+        var elapsed = _udpSampled < 0 ? 0 : seconds - _udpSampled; _udpSampled = seconds; _udpDown = down; if (elapsed is > 0 and < 60 && came / elapsed >= Kvn.Services.Reports.UdpHourTracker.DownloadBytesPerSecond) _udpBeside += elapsed;
+        if (seconds - _udpAsked < Kvn.Services.Reports.UdpHourTracker.ReadEverySec || Interlocked.Exchange(ref _udpBusy, 1) != 0) return;
+        _udpAsked = seconds; bool probe = _udpActive > 0 && seconds - _udpProbed >= Kvn.Services.Reports.UdpHourTracker.ProbeEverySec; if (probe) _udpProbed = seconds; var beside = _udpBeside; _udpBeside = 0;
+        _ = Task.Run(async () =>
+        {
+            try { if (await _conn.PacketReportAsync(probe, CancellationToken.None) is { } said && Kvn.Services.Reports.UdpNumbers.Parse(said.Text) is { } numbers) { _udpActive = numbers.Active; TellUdpHour(_udpHour.Observe(server.Id, numbers with { Reconnects = numbers.Reconnects + said.Reconnects }, beside, seconds)); } }
+            catch (Exception) { }   // never let a report break a connection
+            finally { Volatile.Write(ref _udpBusy, 0); }
+        });
+    }
+
+    void TellUdpHour(IReadOnlyList<Kvn.Services.Reports.UdpHourWindow> windows)
+    {
+        foreach (var window in windows)
+        {
+            StoredServer? server; List<StoredSubscription> subscriptions; lock (_lib.State) { server = _lib.State.Servers.FirstOrDefault(s => s.Id == window.ServerId); subscriptions = _lib.State.Subscriptions.ToList(); }
+            if (server is not null && ReportBridge.ServerRefFor(server, subscriptions) is { } line) _reporter.OnUdpHour(line, ReportBridge.KeyFingerprintOf(server), window);
+        }
     }
 
     string? VideoServerOf(IReadOnlyList<string> chain)

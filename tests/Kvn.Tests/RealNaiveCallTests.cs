@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Kvn.Cores;
 using Kvn.Services;
+using Kvn.Services.Reports;
 using Xunit;
 namespace Kvn.Tests;
 
@@ -69,10 +70,14 @@ public class RealNaiveCallTests
         var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()); int before = Clients().Length;
         await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(), TakesPackets = _ => true }; var log = new List<string>(); svc.Log += e => { lock (log) log.Add(e.Text); }; string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(40)); }
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4)); try { await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); } catch (SessionException e) { Assert.Fail($"{e.Kind}: {e.Message}\n{string.Join("\n", e.Tail.TakeLast(12))}"); }
-        int Naives() => Clients().Length - before;
+        // without an answer of the trusted DNS the clients dial the server themselves, and there is no relay to renew or to stop: another start
+        for (int i = 0; i < 4 && !svc.CanRenewServerConnection; i++) { await svc.DisconnectAsync(); await Task.Delay(1000, cts.Token); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); }
+        Assert.True(svc.CanRenewServerConnection, "the trusted DNS does not know the server"); int Naives() => Clients().Length - before;
         async Task Page() { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(30) }; try { using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); } catch (HttpRequestException e) { Assert.Fail(DateTime.Now.ToString("HH:mm:ss.fff") + " no page: " + (e.InnerException ?? e).Message + "\n" + Lines()); } }
         Assert.Equal(2, Naives()); await Page();
         using var call = await Call.StartAsync(svc.SocksPort, cts.Token); Assert.True(await call.SpeaksAsync(15, cts.Token), "no answer to a packet\n" + Lines());
+
+        var said = UdpNumbers.Parse((await svc.PacketReportAsync(probe: true, cts.Token))?.Text); Assert.NotNull(said); Assert.True(said.Active == 1 && said.Opened == 1 && said.PacketsUp > 0 && said.RttAsked == 5 && said.Rtts.Count > 0, said.ToString());
 
         // new requests get another connection, the first client goes: the same socket is still heard
         Assert.True(await svc.OpenBesideAsync(cts.Token), Lines()); await Page(); Assert.True(await call.SpeaksAsync(5, cts.Token), "the call ended with the second connection\n" + Lines());
@@ -81,7 +86,7 @@ public class RealNaiveCallTests
 
         // a server that was silent and answers again: both ways are renewed
         Assert.True(await svc.RenewServerConnectionAsync(TimeSpan.FromSeconds(10), cts.Token), Lines()); using (var next = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.True(await next.SpeaksAsync(15, cts.Token), "no call after the renewal\n" + Lines());
-        await svc.PauseServerDialsAsync(); using (var held = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.False(await held.SpeaksAsync(3, cts.Token), "packets reached a server that is left alone");
+        Assert.True(await svc.PauseServerDialsAsync(), Lines()); using (var held = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.False(await held.SpeaksAsync(3, cts.Token), "packets reached a server that is left alone\n" + Lines());
         Assert.True(await svc.ResumeServerDialsAsync(cts.Token)); using (var next = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.True(await next.SpeaksAsync(15, cts.Token), "no call after the pause\n" + Lines()); await Page();
 
         // the client of the packets dies: the session stays, packets go with the rest
