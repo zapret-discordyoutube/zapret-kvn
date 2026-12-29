@@ -116,7 +116,7 @@ public sealed partial class MainVM : Obs
         {
             if (error is not null) { Log("WARN", "subs", $"Подписка «{name}»: {error}"); return; }
             if (outcome!.NotModified) { Log("INFO", "subs", $"Подписка «{name}»: не изменилась"); return; }
-            Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary();
+            Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary(); TellLostRow(outcome);
         });
         _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
         // Zapret: winws2 and the rule for the selected server, brought up BEFORE the cores and stopped with the session.
@@ -521,6 +521,9 @@ public sealed partial class MainVM : Obs
         await dlg.Edit("Подбор маскировки", vm, "Закрыть");
         if (runner.Running) { runner.Cancel(); ShowToast("Подбор остановлен, возвращаю прежние настройки"); } else runner.Dismiss();
     }
+
+    /// The chosen server left the subscription and nothing like it is there: the app took another one, and that must not happen in silence.
+    void TellLostRow(UpdateOutcome outcome) { if (outcome.LostRow.Length > 0) ShowToast($"Сервера «{outcome.LostRow}» больше нет в подписке. Выбран «{_lib.Selected?.Name ?? "другой"}», проверьте, подходит ли он"); }
 
     async Task ReconnectToSelected()
     {
@@ -1671,6 +1674,7 @@ public sealed partial class MainVM : Obs
             if (mode != FetchMode.Auto) Log("INFO", "subs", $"Подписка «{s.Name}»: обновление {(mode == FetchMode.Proxy ? "только через VPN" : "только напрямую")} (выбрано в меню)");
             var r = await _lib.UpdateSubscriptionAsync(s.Id, TunnelProxyPort, mode); s.Status = r.NotModified ? "Не изменилась" : "Обновлено";
             Log("INFO", "subs", r.NotModified ? $"Подписка «{s.Name}»: не изменилась" : $"Подписка «{s.Name}»: {r.Message}, добавлено {r.Added}, обновлено {r.Updated}, убрано {r.Removed}, пропущено {r.Skipped}");
+            TellLostRow(r);
             foreach (var w in (r.Warnings ?? Array.Empty<string>()).Take(5)) Log("WARN", "subs", w);
         }
         catch (SubscriptionEndedException e) { s.Status = RenewalWords.Title; Log("WARN", "subs", $"Подписка «{s.Name}»: {e.Message}"); ShowToast(e.Message); }

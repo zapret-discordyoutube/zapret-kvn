@@ -392,7 +392,7 @@ public sealed class Library
     /// only server that is the same address under the same name) and take over what the user did to them; the rest are added, the missing removed.
     /// The chosen row is gone from the subscription (2026-12-29: the app silently took the first row, perhaps in another country). In its place: the same line of the service (exit and entry) in another form, the same exit through another entry, the same country;
     /// null = nothing like it. A line only the person may choose is never taken. The same order as Android `ManagedProfileEditor.inPlaceOf`.
-    internal static StoredServer? InPlaceOf(StoredServer gone, Kvn.Services.Reports.ServerRef? line, IReadOnlyList<StoredServer> rows, StoredSubscription sub, IReadOnlyList<StoredSubscription> all)
+    public static StoredServer? InPlaceOf(StoredServer gone, Kvn.Services.Reports.ServerRef? line, IReadOnlyList<StoredServer> rows, StoredSubscription sub, IReadOnlyList<StoredSubscription> all)
     {
         var free = rows.Where(s => !LineNote.OnlyByHand(s, all)).ToList(); Kvn.Services.Reports.ServerRef? Of(StoredServer s) => sub.ServerIds.GetValueOrDefault(s.ProviderName); var flag = FlagOf(gone.ProviderName);
         return (line is null ? null : free.FirstOrDefault(s => Of(s) is { } r && r.ServerId == line.ServerId && r.Via == line.Via) ?? free.FirstOrDefault(s => Of(s)?.ServerId == line.ServerId)) ?? (flag.Length == 0 ? null : free.FirstOrDefault(s => FlagOf(s.ProviderName) == flag));
