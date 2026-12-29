@@ -13,7 +13,11 @@ public sealed record FetchResult(IReadOnlyList<ImportedNode> Nodes, IReadOnlyLis
     public TimeSpan Elapsed { get; init; }
 }
 
-public class SubscriptionFetchException(string message) : Exception(message);
+public class SubscriptionFetchException(string message) : Exception(message)
+{
+    /// The server answered with this status, on the way through the VPN or past it (`Library.Tell`); null: there was no answer.
+    public int? AnswerStatus { get; init; } public bool AnswerViaProxy { get; init; }
+}
 
 /// Downloads a subscription and reads it with the same importer that was proven equal to Python on the real servers and on the link corpus.
 /// The request, the routes and the answers follow `importer/subscription_http.py` (see SubscriptionHttp).
@@ -29,7 +33,7 @@ public sealed class SubscriptionService(string appVersion = "0.9.0-dev")
     public async Task<FetchResult> FetchAsync(SubscriptionRequest request, FetchMode mode, int proxyPort, Action<bool>? onRoute = null, CancellationToken ct = default)
     {
         var raw = await _http.FetchAsync(request, mode, proxyPort, onRoute: onRoute, ct: ct);
-        var (url, _) = SubscriptionHttp.ResolveSource(request.Url);
+        var (url, _) = SubscriptionHttp.ResolveSource(request.StoredUrl.Length > 0 ? request.StoredUrl : request.Url);
         if (raw.NotModified) return new FetchResult(Array.Empty<ImportedNode>(), Array.Empty<string>(), 0, "", 0, 0, null, 0, raw.Headers.ContainsKey(ServiceHeader)) { Headers = raw.Headers, NotModified = true, ViaProxy = raw.ViaProxy, Route = RouteOf(raw), Elapsed = raw.Elapsed };
         var parsed = Parse(raw.Data);
         var bodyText = SubscriptionPayload.BodyText(raw.Data);

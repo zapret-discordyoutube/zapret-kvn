@@ -167,10 +167,10 @@ public sealed class Library
     {
         var sub = new StoredSubscription { Id = NewId(url), Name = (name ?? "").Trim(), Url = (url ?? "").Trim() }; configure?.Invoke(sub);
         FetchResult result;
-        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+        try { result = await _fetch.FetchAsync(RequestOf(sub, true), FetchMode.Auto, proxyPort, ct: ct); HeadersReceived?.Invoke(result.Headers); NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); result = await ProvenMoveAsync(sub, RequestOf(sub, true), result, FetchMode.Auto, proxyPort, ct); }
         catch (SubscriptionUnreachableException e) when (e.TunnelUntried && proxyPort <= 0)
         {
-            lock (_gate)
+            Tell(sub, e, "none"); lock (_gate)
             {
                 if (sub.Name.Length == 0) sub.Name = UniqueName(AwaitingName);
                 MarkFailure(sub, e.Message + (e.BypassFailure.Length > 0 ? ". Обход блокировки (адрес через DoH, TLS по частям) тоже не помог: " + e.BypassFailure : ""), retryViaTunnel: true); State.Subscriptions.Add(sub);
@@ -250,9 +250,11 @@ public sealed class Library
         FetchResult result; using var whole = Kvn.Domain.Tracing.Timed("подписки", $"обновление подписки «{sub.Name}»", detailMs: 0, slowMs: 15000);
         try { using var net = Kvn.Domain.Tracing.Timed("подписки", $"загрузка «{sub.Name}»", detailMs: 0, slowMs: 12000); result = await FetchWithFallbacks(sub, request, mode, proxyPort, ct); HeadersReceived?.Invoke(result.Headers);
             if (!result.NotModified) lock (_gate) before = State.Servers.Where(s => s.SubscriptionId == sub.Id).Select(s => (s, Kvn.Services.Reports.ReportBridge.ServerRefFor(s, State.Subscriptions))).ToList();   // by the names these rows came with
-            NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); }
+            NoteReportHeaders(sub, result.Headers); NoteFetched(sub, result); result = await ProvenMoveAsync(sub, request, result, mode, proxyPort, ct); }
         catch (Exception e) when (e is SubscriptionFetchException)
         {
+            // an ended subscription still says where the service answers: without it a person who has not paid would stay on a dead name
+            if (e is SubscriptionEndedException { Headers.Count: > 0 } last) { var said = SubscriptionMetadata.Parse(last.Headers, sub.Url); if (said.MovedPermanentlyTo.Length > 0 && !await AnswersAsync(sub, request, said.MovedPermanentlyTo, mode, proxyPort, ct)) said = said with { MovedPermanentlyTo = "" }; lock (_gate) TakeNames(sub, said); }
             bool retry = e is SubscriptionUnreachableException { TunnelUntried: true };
             // the word of the key service, or of its doors when the stored link was refused too
             var ended = e as SubscriptionEndedException ?? (refusal == LinkDevices.AccessEnded && !retry ? new SubscriptionEndedException() : null); if (ended is not null) refusal = "";
@@ -269,9 +271,9 @@ public sealed class Library
     /// Before a refresh of a subscription of our service: the working link of the same person, if this one was changed in the bot. Returns what to tell the person should the stored link fail too (empty = nothing special). Never throws for the network's sake.
     async Task<string> FollowLinkAsync(StoredSubscription sub, int proxyPort, CancellationToken ct)
     {
-        if (!LinkDevices.Live || !sub.Service || OurLink.Of(sub.Url) is not { } our) return "";
+        if (!LinkDevices.Live || !sub.Service || OurLink.Of(sub.Url) is null) return "";
         if (sub.DeviceCredential.Length == 0) return sub.DeviceRefusedLink == LinkDevices.MarkOf(sub.Url) ? LinkDevices.BindAgain : "";
-        var answer = await Devices.LinksAsync(our.Origin, sub.DeviceCredential, proxyPort, ct);
+        var answer = await Devices.LinksAsync(OriginsOf(sub), sub.DeviceCredential, proxyPort, ct);
         lock (_gate)
         {
             if (answer.Reply == DevicesReply.Refused) { foreach (var s in State.Subscriptions.Where(s => s.DeviceCredential == sub.DeviceCredential && s != sub)) Refuse(s); Refuse(sub); return LinkDevices.BindAgain; }
@@ -297,26 +299,76 @@ public sealed class Library
         if (!LinkDevices.Live || !sub.Service || sub.DeviceCredential.Length > 0 || OurLink.Of(sub.Url) is not { } our || sub.DeviceRefusedLink == LinkDevices.MarkOf(sub.Url)) return;
         List<string> known; lock (_gate) known = State.Subscriptions.Where(s => s.DeviceCredential.Length > 0 && OurLink.Of(s.Url)?.Origin == our.Origin).Select(s => s.DeviceCredential).Distinct().ToList();
         foreach (var credential in known)
-            if (await Devices.LinksAsync(our.Origin, credential, proxyPort, ct) is { Reply: DevicesReply.Ok } mine && mine.Links.Any(l => LinkDevices.SameLink(l.Url, sub.Url))) { lock (_gate) { sub.DeviceCredential = credential; ApplyLink(sub, mine); } Save(); return; }
-        var bound = await Devices.BindAsync(sub.Url, proxyPort, ct); if (bound.Reply != DevicesReply.Ok || bound.Credential.Length == 0) return;
+            if (await Devices.LinksAsync(OriginsOf(sub), credential, proxyPort, ct) is { Reply: DevicesReply.Ok } mine && mine.Links.Any(l => LinkDevices.SameLink(l.Url, sub.Url))) { lock (_gate) { sub.DeviceCredential = credential; ApplyLink(sub, mine); } Save(); return; }
+        var bound = await Devices.BindAsync(sub.Url, proxyPort, ct, OriginsOf(sub)[0]); if (bound.Reply != DevicesReply.Ok || bound.Credential.Length == 0) return;
         lock (_gate) { sub.DeviceCredential = bound.Credential; sub.DeviceRefusedLink = ""; } Save(); Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: если ссылку сменят в боте, программа возьмёт новую сама");
     }
 
-    /// The link itself first; when it fails, the provider's backup links in order (like Happ's `fallback-url`). A backup that answers serves this
-    /// refresh only: the stored link changes only by a move (`new-url`) or by the person.
+    /// The link that answered last instead of the stored one, by the subscription's id: asked first the next time. For the life of the process.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _answered = new();
+    /// A subscription did not answer under its own link (told also when another name helped: otherwise nobody would see that a name is blocked).
+    public event Action<FetchTrouble>? FetchTroubled;
+
+    /// Where the doors of the service are: the name that answered last, the link's own, the spare ones.
+    List<string> OriginsOf(StoredSubscription sub) { List<string> links; lock (_gate) links = LinksOf(sub, sub.Url); return links.Select(l => OurLink.Of(l)?.Origin ?? "").Where(o => o.Length > 0).Distinct().ToList(); }
+
+    List<string> LinksOf(StoredSubscription sub, string url)
+    {
+        var spare = sub.FallbackUrls.Where(u => u != url).ToList(); var links = new List<string>(); if (_answered.TryGetValue(sub.Id, out var last) && spare.Contains(last)) links.Add(last);
+        links.Add(url); links.AddRange(spare); return links.Distinct().ToList();
+    }
+
+    void Tell(StoredSubscription sub, Exception error, string spare, string spareLink = "")
+    {
+        if (error is SubscriptionEndedException || FetchTroubled is not { } tell) return; string kind = "timeout", route = "direct", direct = "skipped"; int? status = null;
+        if (error is SubscriptionUnreachableException { Failures.Count: > 0 } none) { kind = none.Failures.OrderByDescending(f => f.ViaProxy).First().Kind; if (none.Failures.Any(f => f.ViaProxy)) route = "tunnel"; direct = none.Failures.FirstOrDefault(f => !f.ViaProxy)?.Kind ?? "skipped"; }
+        else if (error is SubscriptionFetchException { AnswerStatus: { } answered } refused) { status = answered; route = refused.AnswerViaProxy ? "tunnel" : "direct"; if (!refused.AnswerViaProxy) direct = status is >= 400 and <= 499 ? "http_4xx" : status is >= 500 ? "http_5xx" : "other"; }
+        else if (error is not TimeoutException) kind = FetchFailure.KindOf(error);
+        tell(new FetchTrouble(sub.Service, SpareNames.HostOf(sub.Url), status, kind, route, direct, spare, spareLink.Length > 0 ? SpareNames.HostOf(spareLink) : ""));
+    }
+
+    /// Whether this link answers here: servers, «not modified» or the plain word that the subscription ended.
+    async Task<bool> AnswersAsync(StoredSubscription sub, SubscriptionRequest request, string link, FetchMode mode, int proxyPort, CancellationToken ct)
+    {
+        try { await _fetch.FetchAsync(request with { Url = link, StoredUrl = link, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: ct); return true; }
+        catch (SubscriptionEndedException) { return true; }
+        catch (SubscriptionFetchException) { Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: новый адрес подписки отсюда не отвечает, остаюсь на прежнем"); return false; }
+    }
+
+    /// A move counts only when the new name has answered this PC: the old one may be the only one that works here.
+    async Task<FetchResult> ProvenMoveAsync(StoredSubscription sub, SubscriptionRequest request, FetchResult result, FetchMode mode, int proxyPort, CancellationToken ct)
+    {
+        if (result.Metadata is not { MovedPermanentlyTo: { Length: > 0 } target } said || _answered.TryGetValue(sub.Id, out var last) && last == target || await AnswersAsync(sub, request, target, mode, proxyPort, ct)) return result;
+        return result with { Metadata = said with { MovedPermanentlyTo = "" } };
+    }
+
+    /// The names of an answer. A list is the whole truth: what it leaves out is dead. True = the link of the subscription has changed.
+    static bool TakeNames(StoredSubscription sub, SubscriptionMetadata m)
+    {
+        if (m.SpareNames is { } names) sub.FallbackUrls = SpareNames.Links(sub.Url, names);
+        else if (m.FallbackUrl.Length > 0 && !sub.FallbackUrls.Contains(m.FallbackUrl)) sub.FallbackUrls = sub.FallbackUrls.Prepend(m.FallbackUrl).Take(4).ToList();
+        if (m.MovedPermanentlyTo.Length == 0) return false;
+        // Owner 2026-12-13: switch by itself like Happ (the same provider could already send any servers, so following it adds no risk); the old link stays a backup unless the service names its living ones.
+        // Until then a move to another host was kept in PendingUrl and never shown or applied.
+        var old = sub.Url; sub.Url = m.MovedPermanentlyTo; sub.PendingUrl = "";
+        sub.FallbackUrls = m.SpareNames is { } living ? SpareNames.Links(sub.Url, living) : sub.FallbackUrls.Prepend(old).Where(u => u != sub.Url).Distinct().Take(4).ToList();
+        if (sub.DeviceRefusedLink.Length > 0 && sub.DeviceRefusedLink == LinkDevices.MarkOf(old)) sub.DeviceRefusedLink = LinkDevices.MarkOf(sub.Url);   // the same link under another name does not bind a device the person took off
+        sub.MovedTo = new Uri(sub.Url).Host; sub.MovedAt = DateTime.UtcNow; sub.Etag = ""; sub.LastModified = ""; return true;
+    }
+
+    /// The stored link and its other names (`SpareNames`): whatever name answers, the reply belongs to the subscription. The stored link changes only by a move or by the person.
     async Task<FetchResult> FetchWithFallbacks(StoredSubscription sub, SubscriptionRequest request, FetchMode mode, int proxyPort, CancellationToken ct)
     {
-        try { return await _fetch.FetchAsync(request, mode, proxyPort, ct: ct); }
-        catch (SubscriptionFetchException) when (sub.FallbackUrls.Count > 0)
+        List<string> links; lock (_gate) links = LinksOf(sub, request.Url);
+        try
         {
-            List<string> backups; lock (_gate) backups = sub.FallbackUrls.Where(u => u != request.Url).ToList();
-            foreach (var backup in backups)
-            {
-                try { var r = await _fetch.FetchAsync(request with { Url = backup, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: ct); Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: основная ссылка не ответила, ответила запасная ссылка провайдера"); return r; }
-                catch (SubscriptionFetchException) { }
-            }
-            throw;
+            // the same link under another name of ours has the same validators; a link of another shape is asked for the whole list
+            var won = await SpareNames.RaceAsync(links, (link, token) => _fetch.FetchAsync(link == request.Url ? request : LinkDevices.SameLink(link, request.Url) ? request with { Url = link, StoredUrl = request.Url } : request with { Url = link, StoredUrl = request.Url, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: token), e => e is SubscriptionEndedException, ct);
+            if (won.Link == request.Url) { _answered.TryRemove(sub.Id, out _); return won.Value; }
+            _answered[sub.Id] = won.Link; Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: основной адрес не ответил, ответил запасной"); if (won.Failed.TryGetValue(request.Url, out var why)) Tell(sub, why, "helped", won.Link);
+            return won.Value;
         }
+        catch (SubscriptionFetchException e) { Tell(sub, e, links.Count > 1 ? "failed" : "none"); throw; }
     }
 
     UpdateOutcome NotModified(StoredSubscription sub, FetchResult r)
@@ -383,17 +435,7 @@ public sealed class Library
         if (fetch.Metadata is { } m)
         {
             sub.UpdateHours = m.ProviderIntervalHours ?? 0; sub.UsedBytes = m.Used; sub.TotalBytes = m.Total; sub.ExpiresAt = m.ExpiresAt; sub.WebPageUrl = m.WebPageUrl; sub.SupportUrl = m.SupportUrl; sub.Announce = m.Announce; sub.Devices = m.Devices;
-            bool replaced = false;
-            if (m.FallbackUrl.Length > 0 && !sub.FallbackUrls.Contains(m.FallbackUrl)) sub.FallbackUrls = sub.FallbackUrls.Prepend(m.FallbackUrl).Take(4).ToList();
-            if (m.MovedPermanentlyTo.Length > 0)
-            {
-                // Owner 2026-12-13: switch by itself like Happ (the same provider could already send any servers, so following it adds no risk);
-                // the old link stays a backup. Until now a move to another host was kept in PendingUrl and never shown or applied.
-                var old = sub.Url; sub.Url = m.MovedPermanentlyTo; sub.PendingUrl = ""; replaced = true;
-                sub.FallbackUrls = sub.FallbackUrls.Prepend(old).Where(u => u != sub.Url).Distinct().Take(4).ToList();
-                sub.MovedTo = new Uri(sub.Url).Host; sub.MovedAt = DateTime.UtcNow;
-            }
-            if (replaced) { sub.Etag = ""; sub.LastModified = ""; } else ApplyCacheHeaders(sub, fetch);
+            if (!TakeNames(sub, m)) ApplyCacheHeaders(sub, fetch);
         }
         else { sub.UpdateHours = fetch.UpdateHours; sub.UsedBytes = fetch.UsedBytes; sub.TotalBytes = fetch.TotalBytes; sub.ExpiresAt = fetch.ExpiresAt; ApplyCacheHeaders(sub, fetch); }
     }

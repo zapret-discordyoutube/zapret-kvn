@@ -310,6 +310,19 @@
    ]
   },
   {
+   "name": "the same link under another name of the service",
+   "current": "https://links.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "slot": 0,
+   "links": [
+    [
+     "vless",
+     0,
+     "https://spare.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#VPN"
+    ]
+   ],
+   "chosen": "https://spare.example/vless/v1/AbCdEfGhIjKlMnOpQrStUv/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#VPN"
+  },
+  {
    "name": "a foreign subscription",
    "current": "https://other.example/sub/1",
    "links": [

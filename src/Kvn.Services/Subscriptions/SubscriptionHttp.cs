@@ -10,7 +10,11 @@ namespace Kvn.Services;
 public enum FetchMode { Auto, Direct, Proxy }
 
 /// What a subscription request needs from the stored subscription (a client profile decides the headers, the cache validators make it conditional).
-public sealed record SubscriptionRequest(string Url, string ClientProfile = "zapret", string UserAgent = "", bool SendHwid = false, string Hwid = "", string Etag = "", string LastModified = "", bool Force = false, bool OwnService = false);
+public sealed record SubscriptionRequest(string Url, string ClientProfile = "zapret", string UserAgent = "", bool SendHwid = false, string Hwid = "", string Etag = "", string LastModified = "", bool Force = false, bool OwnService = false)
+{
+    /// The link of the subscription when `Url` is one of its other names: what the answer says about a move is measured against it.
+    public string StoredUrl { get; init; } = "";
+}
 
 public sealed record RawFetch(byte[] Data, IReadOnlyDictionary<string, string> Headers, int Status, bool NotModified, bool ViaProxy, TimeSpan Elapsed, string Route = "");
 
@@ -131,6 +135,13 @@ public sealed class SubscriptionHttp(string appVersion)
     public Kvn.Cores.BootstrapDns Dns { get; set; } = new();
     /// TESTS ONLY: a test server presents its own certificate. Never set by the app.
     public System.Net.Security.RemoteCertificateValidationCallback? TestCertificateValidation { get; set; }
+    /// TESTS ONLY: where a name leads (null = its connection is broken off, as a filter does). Never set by the app.
+    public Func<string, IPEndPoint?>? TestRoute { get; set; }
+    void LeadForTests(SocketsHttpHandler handler)
+    {
+        if (TestRoute is not { } route) return;
+        handler.ConnectCallback = async (context, token) => { var to = route(context.DnsEndPoint.Host) ?? throw new SocketException((int)SocketError.ConnectionReset); var socket = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp); await socket.ConnectAsync(to, token); return new NetworkStream(socket, ownsSocket: true); };
+    }
     /// Said when the bypass route is the one that worked (the log and the notice tell the person why the subscription opened).
     public event Action<string>? Note;
 
@@ -184,6 +195,7 @@ public sealed class SubscriptionHttp(string appVersion)
         {
             using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(5), UseProxy = route == "tunnel", Proxy = route == "tunnel" ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
             if (route == "direct") Kvn.Cores.OwnTraffic.GoStraight(handler); else if (route == "bypass") handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token);
+            LeadForTests(handler);
             if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
             using var client = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan }; using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct); attempt.CancelAfter(TimeSpan.FromSeconds(8));
             try
@@ -261,7 +273,7 @@ public sealed class SubscriptionHttp(string appVersion)
                 answer.ViaProxy = item.Via;
                 if (answer is SubscriptionEndedException) { all.Cancel(); throw answer; }   // the word of our own service is the same on every road
                 if (item.Via && running.Contains(false)) { held = answer; expires = TimeSpan.FromTicks(Math.Min(expires.Ticks, (clock.Elapsed + DirectGrace).Ticks)); continue; }   // the direct answer outranks a refusal through the VPN's exit address
-                all.Cancel(); throw new SubscriptionFetchException(FetchFailure.AnsweredMessage(answer));
+                all.Cancel(); throw new SubscriptionFetchException(FetchFailure.AnsweredMessage(answer)) { AnswerStatus = answer.Status ?? 0, AnswerViaProxy = answer.ViaProxy };
             }
             // No answer on this path (DNS, connect, TLS handshake, timeout): the only case worth retrying through the proxy.
             var waited = (clock.Elapsed - routeStarted[item.Via]).TotalSeconds; var error = (Exception)item.Outcome;
@@ -271,7 +283,7 @@ public sealed class SubscriptionHttp(string appVersion)
             if (pending.Count > 0) StartNext();
         }
         all.Cancel();
-        if (held is not null) throw new SubscriptionFetchException(FetchFailure.AnsweredMessage(held));
+        if (held is not null) throw new SubscriptionFetchException(FetchFailure.AnsweredMessage(held)) { AnswerStatus = held.Status ?? 0, AnswerViaProxy = held.ViaProxy };
         var nowEnd = clock.Elapsed; foreach (var via in running.OrderBy(v => v)) failures.Add(new RouteFailure(via, FetchFailure.NoAnswer((nowEnd - routeStarted[via]).TotalSeconds), "timeout"));
         throw new SubscriptionUnreachableException(failures, tunnelUntried, host, port);
     }
@@ -281,6 +293,7 @@ public sealed class SubscriptionHttp(string appVersion)
         var clock = Stopwatch.StartNew();
         using var handler = new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(10), UseProxy = viaProxy, Proxy = viaProxy ? new WebProxy($"http://127.0.0.1:{proxyPort}") : null };
         if (bypass) handler.ConnectCallback = (context, token) => BypassConnectAsync(context, token); else if (!viaProxy) Kvn.Cores.OwnTraffic.GoStraight(handler);
+        LeadForTests(handler);
         if (TestCertificateValidation is { } validate) handler.SslOptions.RemoteCertificateValidationCallback = validate;
         using var http = new HttpClient(handler, false) { Timeout = Timeout.InfiniteTimeSpan };
         var headers = RequestHeaders(request);

@@ -7,6 +7,8 @@ namespace Kvn.Services;
 /// What the answer says about the subscription itself (not about its servers): title, traffic, expiry, update interval, move, support pages.
 public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHours, long Upload, long Download, long Total, long Expire, string WebPageUrl, string SupportUrl, string MovedPermanentlyTo, string Announce = "", string FallbackUrl = "", int? Devices = null)
 {
+    /// All the names the subscription answers under now (`SpareNames`); null = the answer did not say.
+    public IReadOnlyList<string>? SpareNames { get; init; }
     public long Used => Math.Max(0, Upload) + Math.Max(0, Download);
     public DateTime? ExpiresAt => Expire > 0 ? DateTimeOffset.FromUnixTimeSeconds(Expire).LocalDateTime : null;
 
@@ -32,7 +34,7 @@ public sealed record SubscriptionMetadata(string Title, int? ProviderIntervalHou
         }
         int? interval = int.TryParse(H("profile-update-interval"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var hours) && hours > 0 ? hours : null;
         return new SubscriptionMetadata(ProfileTitle(headers, sourceUrl), interval, values.GetValueOrDefault("upload"), values.GetValueOrDefault("download"), values.TryGetValue("total", out var total) ? total : values.GetValueOrDefault("totl"), values.GetValueOrDefault("expire"),
-            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), MovedTo(headers, sourceUrl), AnnounceText(H("announce")), OtherHttps(H("fallback-url"), sourceUrl), DevicesAllowed(H("zapret-devices")));
+            SafeHttpUrl(H("profile-web-page-url")), SafeHttpUrl(H("support-url")), MovedTo(headers, sourceUrl), AnnounceText(H("announce")), OtherHttps(H("fallback-url"), sourceUrl), DevicesAllowed(H("zapret-devices"))) { SpareNames = Kvn.Services.SpareNames.Parse(H(Kvn.Services.SpareNames.Header)) };
     }
 
     /// Where the subscription moved (the Happ standard `new-url` / `new-domain`, and our older `moved-permanently-to`): an https link other than

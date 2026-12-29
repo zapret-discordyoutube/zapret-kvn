@@ -69,7 +69,8 @@ public static class LinkDevices
     }
     /// The link without the name of the profile after «#».
     public static string Bare(string url) => url.Split('#')[0].Trim().TrimEnd('/');
-    public static bool SameLink(string a, string b) => string.Equals(Bare(a), Bare(b), StringComparison.Ordinal);
+    /// One link of the person, whatever name of the service stands in it: the names change when they are blocked (2026-12-29), which is no change of the link.
+    public static bool SameLink(string a, string b) => string.Equals(Bare(a), Bare(b), StringComparison.Ordinal) || OurLink.Of(Bare(a)) is not null && OurLink.Of(Bare(b)) is not null && new Uri(Bare(a)).AbsolutePath == new Uri(Bare(b)).AbsolutePath;
 
     /// The mark of the link a refusal belongs to: a device the person took off must not bind itself again by the same link. A link the person pastes later is another one.
     public static string MarkOf(string url) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Bare(url)))).ToLowerInvariant()[..16];
@@ -80,11 +81,18 @@ public sealed class LinkDevicesClient(SubscriptionHttp http)
 {
     readonly Dictionary<string, DateTime> _pausedUntil = new(); readonly object _gate = new();
 
-    /// The link must be the one that has just answered: a working link is the proof that the device is the person's.
-    public Task<DevicesAnswer> BindAsync(string link, int proxyPort, CancellationToken ct) => OurLink.Of(link) is not { } our ? Task.FromResult(DevicesAnswer.Nothing)
-        : SendAsync(HttpMethod.Post, our.Origin + "/devices/v1/bind", "", new JsonObject { ["schema"] = 1, ["link"] = LinkDevices.Bare(link), ["platform"] = "windows" }.ToJsonString(), proxyPort, ct);
+    /// The link must be the one that has just answered: a working link is the proof that the device is the person's. `origin`: the name that answered.
+    public Task<DevicesAnswer> BindAsync(string link, int proxyPort, CancellationToken ct, string? origin = null) => OurLink.Of(link) is not { } our ? Task.FromResult(DevicesAnswer.Nothing)
+        : SendAsync(HttpMethod.Post, (origin ?? our.Origin) + "/devices/v1/bind", "", new JsonObject { ["schema"] = 1, ["link"] = LinkDevices.Bare(link), ["platform"] = "windows" }.ToJsonString(), proxyPort, ct);
 
     public Task<DevicesAnswer> LinksAsync(string origin, string credential, int proxyPort, CancellationToken ct) => SendAsync(HttpMethod.Get, origin + "/devices/v1/links", credential, null, proxyPort, ct);
+
+    /// Under every name of the service, the one to ask first first (`SpareNames.RaceAsync`).
+    public async Task<DevicesAnswer> LinksAsync(IReadOnlyList<string> origins, string credential, int proxyPort, CancellationToken ct)
+    {
+        try { return (await SpareNames.RaceAsync(origins, async (origin, token) => { var answer = await LinksAsync(origin, credential, proxyPort, token); return answer.Reply != DevicesReply.Later || origins.Count == 1 ? answer : throw new TimeoutException(); }, _ => false, ct)).Value; }
+        catch (TimeoutException) { return DevicesAnswer.Nothing; }
+    }
 
     async Task<DevicesAnswer> SendAsync(HttpMethod method, string url, string credential, string? json, int proxyPort, CancellationToken ct)
     {

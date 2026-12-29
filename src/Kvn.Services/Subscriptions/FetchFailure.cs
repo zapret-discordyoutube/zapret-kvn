@@ -18,12 +18,14 @@ public sealed class SubscriptionEndedException(string renew = "", string renewWe
     /// The label says only which program the person came from. The web page opens without a login (the tariffs page of the cabinet did not).
     public const string Bot = "https://telegram.me/zapretvpns_bot?start=renew_kvn_windows", Cabinet = "https://lk.zapret.moe/bot/renew_kvn_windows";
     public string Renew { get; } = Page(renew, Bot); public string RenewWeb { get; } = Page(renewWeb, Cabinet);
+    /// The names of the service may stand in this answer too (`SpareNames`, a move).
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
     static string Page(string raw, string spare) => raw.Trim() is { Length: > 0 and <= 300 } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(url, UriKind.Absolute, out _) ? url : spare;
 
     /// null = another answer. The entrance of the service may take the word off the reply, the page of the payment stays: a 403 that names it says the same.
     public static SubscriptionEndedException? Of(int status, IReadOnlyDictionary<string, string> headers) =>
         status is 403 or (>= 200 and < 300) && string.Equals(headers.GetValueOrDefault("x-vpnbot-outcome", ""), "access_lost", StringComparison.OrdinalIgnoreCase)
-        || status == 403 && (headers.GetValueOrDefault("x-vpnbot-renew", "") + headers.GetValueOrDefault("x-vpnbot-renew-web", "")).Trim().Length > 0 ? new(headers.GetValueOrDefault("x-vpnbot-renew", ""), headers.GetValueOrDefault("x-vpnbot-renew-web", "")) : null;
+        || status == 403 && (headers.GetValueOrDefault("x-vpnbot-renew", "") + headers.GetValueOrDefault("x-vpnbot-renew-web", "")).Trim().Length > 0 ? new(headers.GetValueOrDefault("x-vpnbot-renew", ""), headers.GetValueOrDefault("x-vpnbot-renew-web", "")) { Headers = headers } : null;
 }
 
 /// A route that got no answer from the server, in plain words.
