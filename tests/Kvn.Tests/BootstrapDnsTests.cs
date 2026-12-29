@@ -4,6 +4,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// The trusted name resolution runs against the real DoH resolvers from the test machine's own network, for the real servers' names.
+[Collection("Timed")]
 public class BootstrapDnsTests
 {
     static string TempCache() { var d = Path.Combine(Path.GetTempPath(), "kvn-dns-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); return Path.Combine(d, "bootstrap-dns.json"); }

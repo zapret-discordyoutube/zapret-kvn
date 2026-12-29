@@ -4,6 +4,7 @@ namespace Kvn.Tests;
 
 /// A Stop press must never wait for a network step of the start (field journal 2026-12-04: «стоп: замок взят (6833 мс)» while a NaiveProxy start probed a server that stalled the TLS handshake, because the
 /// handshake was the one step of the probe that ignored its token). The rule: every wait on the network in the app's code carries the caller's cancellation; this test keeps it so.
+[Collection("Timed")]
 public class NetworkWaitsTests
 {
     static string Root()

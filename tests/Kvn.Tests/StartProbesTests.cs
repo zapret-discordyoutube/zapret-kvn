@@ -5,6 +5,7 @@ namespace Kvn.Tests;
 
 /// The start check with the times of the owner's journal of 2026-12-23 00:17 (Windows 1.0.6, NaiveProxy, connected after 27.4 s): www.google.com took the stream in 2.3 s and stayed silent for 8 s more,
 /// connectivitycheck.gstatic.com answered in 1.04 s. Everything runs four times faster than it did there, and the limits tell «did not wait for the silent site» from «waited», not how fast the PC is (the gate of 1.0.7 ran the tests on a loaded one).
+[Collection("Timed")]
 public class StartProbesTests
 {
     static readonly (string, string)[] Sites = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };

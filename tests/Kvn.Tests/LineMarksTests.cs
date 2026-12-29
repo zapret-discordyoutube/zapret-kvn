@@ -4,6 +4,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// The same cases as Android `LineMarksTest`.
+[Collection("Timed")]
 public class LineMarksTests
 {
     const long Now = 1_798_200_000_000, Minute = 60_000;

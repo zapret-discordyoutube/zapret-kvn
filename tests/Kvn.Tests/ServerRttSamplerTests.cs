@@ -5,6 +5,7 @@ using Xunit;
 namespace Kvn.Tests;
 
 /// «До сервера»: the passively read round trip of the tunnel's own connection. The reading itself is the kernel's (`TcpRttTests` proves it against real servers); here the sampler is proven on REAL live TCP connections of this machine.
+[Collection("Timed")]
 public class ServerRttSamplerTests
 {
     [Fact]
