@@ -174,12 +174,12 @@ public sealed class ClientReporter
     public Func<int?>? SharedDevicesNow { get; set; }
 
     /// The v4 facts of a record (empty while vpnbot does not admit them).
-    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null, bool running = false)
+    LineFacts LineOf(ProbeTarget? target, string keyFp, string prev, string coreErr, Notice? notice = null, bool running = false, AttemptBlock? attempt = null)
     {
         if (!ReportChecks.V4Live) return new LineFacts(); string? used = null;
         if (target is not null) { used = ReportProbes.LiteralAddress(target.Host); if (used is null) try { used = _serverAddress(target.Host); } catch (Exception) { used = null; } }
         int? shared = ReportChecks.SharedDevicesLive && keyFp.Length > 0 ? SharedDevicesNow?.Invoke() : null;
-        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "", shared is { } n ? Math.Clamp(n, 0, ReportContract.MaxSharedDevices) : null, ReportChecks.PhaseLive ? (running ? LineFacts.Running : LineFacts.Start) : "");
+        return new LineFacts(keyFp, IpFamilyOf.Address(used), prev, coreErr, notice?.Code ?? "", notice is { Code: not FailureNotice.None } ? notice.Stage : "", shared is { } n ? Math.Clamp(n, 0, ReportContract.MaxSharedDevices) : null, ReportChecks.PhaseLive ? (running ? LineFacts.Running : LineFacts.Start) : "", ReportChecks.AttemptLive && attempt is { IsEmpty: false } ? attempt : null);
     }
 
     /// A new connection attempt: the previous failure leaves the notice.
@@ -222,7 +222,7 @@ public sealed class ClientReporter
             var found = new Dictionary<string, Check>();
             if (facts.Succeeded) { var flow = await CheckFlow(target); if (flow is not null) found["flow"] = flow; ClearFailure(); }
             if (reference is not null) Write(reference, ReportContract.OutcomeOf(facts), elapsedMs, attemptedAtMs, Details(target, null, warp), carrier: CarrierOf(target, scheme), coreCode: "", found: found,
-                line: LineOf(target, keyFp, facts.Succeeded ? PrevFor(LineKey(reference, target), attemptedAtMs) : "", ""));
+                line: LineOf(target, keyFp, facts.Succeeded ? PrevFor(LineKey(reference, target), attemptedAtMs) : "", "", attempt: facts.Attempt));
             return;
         }
         var pending = new Pending(attempt, reference, scheme ?? "", facts, elapsedMs, attemptedAtMs, target, name) { Relay = noData, Warp = warp, KeyFp = keyFp, StartError = startError, Running = running };
@@ -268,7 +268,7 @@ public sealed class ClientReporter
         // the core's error class: what it printed from the start of the attempt on (the no-data check's own flow included), the start's error last
         var coreErr = ReportChecks.V4Live ? CoreErrClass.Of(_coreLinesSince(p.AttemptedAtMs).Concat(p.StartError.Length > 0 ? new[] { p.StartError } : Array.Empty<string>())) : "";
         return Write(p.Ref, Outcome.Failed, p.ElapsedMs, p.AttemptedAtMs, Details(p.Target, p.ProbedAddress, p.Warp), foreign: foreign, flush: flush, carrier: CarrierOf(p.Target, p.Scheme), coreCode: ReportContract.AttemptCoreCode(p.Facts), found: p.Checks, complete: complete,
-            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr, ReportChecks.V4Live ? NoticeOf(p) : null, p.Running));
+            reportId: reportId.Length > 0 ? reportId : p.ReportId, line: LineOf(p.Target, p.KeyFp, p.PrevReportId, coreErr, ReportChecks.V4Live ? NoticeOf(p) : null, p.Running, p.Facts.Attempt));
     }
 
     static string CarrierOf(ProbeTarget? target, string scheme) => target is not null ? target.Carrier : ReportChecks.CarrierOf(scheme);

@@ -389,9 +389,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 
     /// Every entry of the service runs on the thread pool, never on the caller's thread (2026-12-04 field journal: the synchronous first part of a start, the template, the plan, the files of the cores, ran on the
     /// window's thread up to its first real wait: «ToggleConnect — 417 мс»). The events reach the window through its own dispatcher, as they always did for the automatic switches.
-    public Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default) => Task.Run(() => ConnectCoreAsync(server, mode, ct), CancellationToken.None);
+    public Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default, string trigger = Reports.AttemptBlock.User) => Task.Run(() => ConnectCoreAsync(server, mode, ct, trigger), CancellationToken.None);
 
-    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct)
+    /// How long the start check of the line may last; only the two helpers have one, a VLESS start asks nothing.
+    static long? GivenMs(StoredServer server, ConnectionSession? session) => session is null ? null : server.Scheme.StartsWith("naive", StringComparison.OrdinalIgnoreCase) ? (long)session.NaiveReadyWait.TotalMilliseconds
+        : server.Scheme.StartsWith("hy", StringComparison.OrdinalIgnoreCase) ? (long)session.HysteriaReadyWait.TotalMilliseconds : null;
+
+    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct, string trigger)
     {
         await _gate.WaitAsync(ct);
         try
@@ -482,14 +486,14 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 else if (Zapret is { } tryZapret && tryZapret.CanTryBypass(node)) { var verifyToken = _connectCts!.Token; var verified = session; var tried = node; _ = Task.Run(() => VerifyWithoutBypassAsync(tryZapret, verified, server, tried, verifyToken)); }
                 { var familyPinned = session.PinnedFamily; var familyToken = _connectCts!.Token; _ = Task.Run(() => ObserveFamilyAsync(server, familyPinned, familyToken)); }
                 { var sidecar = plan["xray_sidecar"] as JsonObject; Kvn.Services.Reports.Relay? relay = sidecar is not null && sidecar["relay_port"] is JsonValue rp && rp.TryGetValue<int>(out var relayPort) ? new(relayPort, sidecar["relay_username"]?.ToString() ?? "", sidecar["relay_password"]?.ToString() ?? "") : null;
-                    Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort)); }
+                    Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, true, false, null, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, relay, session.HttpPort) { Trigger = trigger, LimitMs = GivenMs(server, session) }); }
                 if (_hop is not null) { var watchPort = session.HttpPort; var watchToken = _connectCts!.Token; _ = Task.Run(() => WatchWarpAsync(watchPort, server, watchToken)); }
                 if (_registerWarpViaVpn) { var vpnPort = session.HttpPort; _ = Task.Run(() => RegisterWarpViaVpnAsync(vpnPort, server)); }
                 if (mode == TunnelMode.Tun && Zapret is { Available: true } z2) _ = Task.Run(() => z2.CheckTunnelConflictAsync(TunnelOpensAsync, () => State == LinkState.On && Mode == TunnelMode.Tun && ReferenceEquals(Current, server), () => ZapretConflict?.Invoke()));   // once per TUN connect: is Zapret in the tunnel's way?   // keep the remembered address of this server fresh (at most once per ten minutes)
             }
             catch (Exception attemptError)
             {
-                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0, attemptError is Kvn.Cores.SessionException se ? se.Kind : attemptError is ArgumentException ? "ConfigRefused" : ""));
+                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0, attemptError is Kvn.Cores.SessionException se ? se.Kind : attemptError is ArgumentException ? "ConfigRefused" : "") { Trigger = trigger, LimitMs = GivenMs(server, session) });
                 if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
                 if (ApplySystemProxy) ReleaseProxy("неудачная попытка подключения");   // the proxy may already point at this attempt's port (it is set at 90 %): never leave it on a dead port
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }

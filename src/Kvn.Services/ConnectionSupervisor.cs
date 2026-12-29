@@ -185,7 +185,7 @@ public sealed class ConnectionSupervisor : IDisposable
         {
             for (int lines = 1; ; lines++)
             {
-                _startLine = lines;
+                _startLine = lines; _spareLine = lines > 1;
                 for (int local = 0; ; local++)
                 {
                     try { await ConnectOnceAsync(server, mode, manual, ct); return; }
@@ -210,7 +210,7 @@ public sealed class ConnectionSupervisor : IDisposable
             }
         }
         catch (Exception e) when (e is not OperationCanceledException && WaitIfNoNetwork(pick, mode, "подключение не удалось: " + e.Message)) { throw; }   // the person still sees why it failed, and the window then shows «Жду сеть…»
-        finally { _startLine = LineFailover.StartFallbackLines; }   // any other connect (a restart of the same line, a network change) keeps the full wait
+        finally { _startLine = LineFailover.StartFallbackLines; _spareLine = false; }   // any other connect (a restart of the same line, a network change) keeps the full wait
     }
 
     /// After a failure: when the network is down (and the person lets the app reconnect by itself), the wish to be connected is kept and the app waits for the network. False = the network is up, the failure is the server's.
@@ -254,7 +254,7 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// How often the same line is started again when a core could not bind a local port.
     public const int LocalPortRetries = 3;
-    int _startLine = 1;
+    int _startLine = 1; bool _spareLine;   // _spareLine: the start has gone past the line that was chosen
     /// Whether the start waits of THIS connect are short: while another line can be tried (the failed one goes on to the next); the full waits on the last line of the click or when there is no other line.
     bool ShortStartWanted(StoredServer server)
     {
@@ -274,7 +274,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
         _desired = true; _mode = mode; _lastTarget = server;
-        await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface);
+        await _conn.ConnectAsync(server, mode, ct, _spareLine ? Reports.AttemptBlock.Fallback : manual ? Reports.AttemptBlock.User : Reports.AttemptBlock.Restart); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface);
     }
 
     /// Move a running tunnel to another server: through the running front when both are servers of its pool (no restart, nothing else is touched), otherwise a full reconnect.
@@ -308,7 +308,7 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         await _busy.WaitAsync(ct);
         StopWaiting();
-        try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); using var hold = HoldTraffic(mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+        try { _desired = true; _mode = mode; _lastTarget = server; NoteMoved(server); using var hold = HoldTraffic(mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, mode, ct, Reports.AttemptBlock.Restart); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
         catch (Exception e) when (e is not OperationCanceledException && WaitIfNoNetwork(server, mode, "переподключение не удалось: " + e.Message)) { throw; }
         finally { _busy.Release(); }
     }
@@ -381,7 +381,7 @@ public sealed class ConnectionSupervisor : IDisposable
             foreach (var delay in new[] { SameServerDelay, TimeSpan.FromTicks(SameServerDelay.Ticks * 2) })
             {
                 if (!_desired) return; await Task.Delay(delay, _cts.Token);
-                try { await _conn.ConnectAsync(_lastTarget, _mode, _cts.Token); BeginWarmup(_lastTarget); return; }
+                try { await _conn.ConnectAsync(_lastTarget, _mode, _cts.Token, Reports.AttemptBlock.Restart); BeginWarmup(_lastTarget); return; }
                 catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] повторный запуск не удался: " + e.Message); }
             }
             if (_desired) await SwitchNextLocked("сервер не поднимается");
@@ -412,7 +412,7 @@ public sealed class ConnectionSupervisor : IDisposable
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
         using var hold = HoldTraffic(_mode);   // also over the next try, when this server does not come up
-        try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token); BeginWarmup(next); }
+        try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
 
@@ -453,7 +453,7 @@ public sealed class ConnectionSupervisor : IDisposable
             if (!_desired || _conn.State != LinkState.On) return;
             _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); NoteMoved(target); _lastTarget = target;
             if (await _conn.TrySwitchAsync(target, _cts.Token)) { BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}"); return; }
-            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token); BeginWarmup(target);
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(target);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
         finally { _busy.Release(); }
@@ -611,7 +611,7 @@ public sealed class ConnectionSupervisor : IDisposable
             _lib.Select(pick.Id); _lastTarget = pick; lock (_failback) _failback.Returned(DateTime.UtcNow); SavePick();
             ResetCycle(true); _manualHold = true;   // the person's own choice again: held exactly as when they chose it
             if (await _conn.TrySwitchAsync(pick, _cts.Token)) { BeginWarmup(pick); Log?.Invoke($"[auto-switch] переключено без перезапуска: {pick.Name}"); return; }
-            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token); BeginWarmup(pick);
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(pick);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[failback] вернуться не удалось: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); }
         finally { _busy.Release(); }

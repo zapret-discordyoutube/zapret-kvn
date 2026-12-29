@@ -265,4 +265,22 @@ public class ReportsV4Tests : IDisposable
         Assert.Contains(next, x => x["prev_report_id"]?.ToString() == failed["report_id"]!.ToString()); Assert.Contains(next, x => x["prev_report_id"] is null);   // the second success came after the window
         Assert.All(next, x => Assert.Null(x["core_err"]));
     }
+
+    /// Schema 7 (intake 2026-12-30): the object `attempt`, the same words as Android; nothing outside the contract, both ways through the queue.
+    [Fact]
+    public void What_stood_around_an_attempt_goes_as_schema_7()
+    {
+        bool v4 = ReportChecks.V4Live, phase = ReportChecks.PhaseLive, live = ReportChecks.AttemptLive;
+        try
+        {
+            ReportChecks.V4Live = ReportChecks.PhaseLive = true; ReportChecks.AttemptLive = false; var around = new AttemptBlock(AttemptBlock.Fallback, 25_000);
+            var record = Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: around)); Assert.False(ReportContract.IsValid(record));   // not before the intake takes it
+            ReportChecks.AttemptLive = true; Assert.True(ReportContract.IsValid(record)); Assert.Equal(7, record.Schema);
+            var queued = ReportContract.QueueLine(record); var back = ReportContract.ParseQueueLine(queued)!; Assert.Equal(around, back.LineOrEmpty.Attempt);
+            Assert.Equal("{\"trigger\":\"fallback\",\"limit_ms\":25000}", around.Json().ToJsonString()); Assert.Equal("{\"trigger\":\"session\"}", new AttemptBlock(AttemptBlock.Session).Json().ToJsonString());
+            foreach (var bad in new[] { new AttemptBlock("later"), new AttemptBlock(LimitMs: 600_001) }) Assert.False(ReportContract.IsValid(Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: bad))));
+            ReportChecks.AttemptLive = false; Assert.Equal(ReportContract.SchemaV6, ReportContract.ParseQueueLine(queued)!.Schema);
+        }
+        finally { ReportChecks.V4Live = v4; ReportChecks.PhaseLive = phase; ReportChecks.AttemptLive = live; }
+    }
 }

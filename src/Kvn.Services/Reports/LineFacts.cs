@@ -11,9 +11,9 @@ namespace Kvn.Services.Reports;
 /// `Phase` (client-reports schema 6, agreed with the intake 2026-12-23): `running` = the server answered at least once in this connection and then went silent; `start` = every other attempt. Before it a line that died under a working connection
 /// looked exactly like a failed start. Only with an outcome `failed` may it be `running`.
 /// `SharedDevices` (client-reports schema 5, agreed with the intake 2026-12-17): the phones that used this PC's VPN in the last 24 hours, the PC not counted; only with `KeyFp` (the intake finds the person by it) and only from Windows.
-public sealed record LineFacts(string KeyFp = "", string IpFamily = "", string PrevReportId = "", string CoreErr = "", string Notice = "", string NoticeStage = "", int? SharedDevices = null, string Phase = "")
+public sealed record LineFacts(string KeyFp = "", string IpFamily = "", string PrevReportId = "", string CoreErr = "", string Notice = "", string NoticeStage = "", int? SharedDevices = null, string Phase = "", AttemptBlock? Attempt = null)
 {
-    public bool IsEmpty => KeyFp.Length == 0 && IpFamily.Length == 0 && PrevReportId.Length == 0 && CoreErr.Length == 0 && Notice.Length == 0 && NoticeStage.Length == 0 && SharedDevices is null && Phase.Length == 0;
+    public bool IsEmpty => KeyFp.Length == 0 && IpFamily.Length == 0 && PrevReportId.Length == 0 && CoreErr.Length == 0 && Notice.Length == 0 && NoticeStage.Length == 0 && SharedDevices is null && Phase.Length == 0 && (Attempt is null or { IsEmpty: true });
     public const string Start = "start", Running = "running";
     static readonly Regex Fp = new("^[0-9a-f]{12}$", RegexOptions.Compiled), Id = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
     static bool Full(Regex r, string s) { var m = r.Match(s); return m.Success && m.Length == s.Length; }
@@ -21,7 +21,8 @@ public sealed record LineFacts(string KeyFp = "", string IpFamily = "", string P
         && (CoreErr.Length == 0 || ReportChecks.CoreErrs.Contains(CoreErr)) && (Notice.Length == 0 || FailureNotice.Codes.Contains(Notice))
         && (NoticeStage.Length == 0 || (ReportContract.Steps.Contains(NoticeStage) && Notice.Length > 0 && Notice != FailureNotice.None))
         && (SharedDevices is null || (ReportChecks.SharedDevicesLive && KeyFp.Length > 0 && SharedDevices is >= 0 and <= ReportContract.MaxSharedDevices))
-        && (Phase.Length == 0 || (ReportChecks.PhaseLive && Phase is Start or Running));
+        && (Phase.Length == 0 || (ReportChecks.PhaseLive && Phase is Start or Running))
+        && ((Attempt is null or { IsEmpty: true }) || (ReportChecks.AttemptLive && Attempt.IsValid));
 }
 
 public static class KeyFingerprint

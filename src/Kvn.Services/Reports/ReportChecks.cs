@@ -20,6 +20,8 @@ public static class ReportChecks
     public static bool SharedDevicesLive { get; set; }
     /// Client-reports schema 6 = 5 plus the optional `phase` (`LineFacts.Phase`), agreed with the intake 2026-12-23; it took them live the same day 19:20 MSK (5bbe12e4eeaa) and a real run turns this on with V4Live. Schemas 3 to 5 go on refusing the field, and one refused record refuses the whole batch.
     public static bool PhaseLive { get; set; }
+    /// Client-reports schema 7: the object `attempt` (`AttemptBlock`), live at the intake since 2026-12-30 01:19 MSK. Same flag as Android `attemptLive`.
+    public static bool AttemptLive { get; set; }
     /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): the intake took them live 18.12 00:46 MSK (656c0d43); a real run turns this on with V4Live. An unknown kind refuses the whole batch.
     public static bool ZeroDownLive { get; set; }
     /// `video_nodes` records (speed and answers of the YouTube cache nodes, owner 2026-12-25), fields agreed with the intake the same day; a batch of its own, so a refusal costs nothing else. A real run turns this on with V4Live.
