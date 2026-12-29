@@ -18,16 +18,20 @@ public class SubscriptionJournalTests
         Assert.Equal(2, seen.Count); Assert.True(seen[1].NotModified); Assert.Equal("direct", seen[1].Route); Assert.True(seen[1].Elapsed > TimeSpan.Zero);
     }
 
-    /// Several subscriptions asked at once (the «Обновить все» button) all answer, and none of them waits for another: the slowest one decides the time, not the sum.
+    /// Several subscriptions asked at once (the «Обновить все» button) all answer, and none of them waits for another: here a server answers only when the other one has been asked too, so asked one after another neither ends.
+    /// No clock: the seconds of it were those of the loaded build host (gate of 1.0.32, 2026-12-28).
     [RealDataFact]
-    public async Task Subscriptions_asked_together_take_the_time_of_the_slowest_not_the_sum()
+    public async Task Subscriptions_asked_together_do_not_wait_for_each_other()
     {
         var file = Path.Combine(Path.GetTempPath(), "kvn-subp-" + Guid.NewGuid().ToString("N")[..8] + ".dat"); var lib = new Library(new StateStore(file), new SubscriptionService()); var ids = new List<string>();
         var servers = new List<RealBodyServer>(); try
         {
-            foreach (var source in new[] { "vless", "hysteria2" }) { var s = new RealBodyServer(RealData.Body(source)) { Delay = TimeSpan.FromSeconds(1.5) }; servers.Add(s); ids.Add((await lib.AddSubscriptionAsync(source, s.Url)).Id); }
-            var clock = System.Diagnostics.Stopwatch.StartNew(); await Task.WhenAll(ids.Select(id => lib.UpdateSubscriptionAsync(id, force: true))); clock.Stop();
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2.8), $"two subscriptions of 1.5 s each took {clock.Elapsed.TotalSeconds:0.0} s together: they were asked one after another");
+            foreach (var source in new[] { "vless", "hysteria2" }) { var s = new RealBodyServer(RealData.Body(source)) ; servers.Add(s); ids.Add((await lib.AddSubscriptionAsync(source, s.Url)).Id); }
+            var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); int asked = 0;
+            foreach (var s in servers) s.Asked = () => { if (Interlocked.Increment(ref asked) == servers.Count) both.TrySetResult(); return both.Task; };
+            var all = Task.WhenAll(ids.Select(id => lib.UpdateSubscriptionAsync(id, force: true)));
+            try { Assert.True(await Task.WhenAny(both.Task, Task.Delay(TimeSpan.FromSeconds(60))) == both.Task, $"{asked} of {servers.Count} subscriptions were asked: the next one waits for an answer to the one before"); } finally { both.TrySetResult(); }
+            await all;
         }
         finally { foreach (var s in servers) s.Dispose(); }
     }

@@ -25,6 +25,8 @@ sealed class RealBodyServer : IDisposable
     public string ExtraHeaders { get; set; } = "";
     /// A provider that answers slowly: every answer waits this long first.
     public TimeSpan Delay { get; set; }
+    /// When set, a request is announced here and answered only when the task it gives back ends.
+    public Func<Task>? Asked { get; set; }
     /// The `profile-title` it sends (URL-encoded as on the wire); null sends none, like a provider that names nothing.
     public string? Title { get; set; } = "Test%20Sub";
     public RealBodyServer(byte[] body)
@@ -37,7 +39,7 @@ sealed class RealBodyServer : IDisposable
                 TcpClient c; try { c = await _l.AcceptTcpClientAsync(); } catch { return; }
                 using (c)
                 {
-                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req; if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
+                    var s = c.GetStream(); var buf = new byte[8192]; int n = await s.ReadAsync(buf); var req = Encoding.ASCII.GetString(buf, 0, n); Hits++; LastRequest = req; if (Asked is { } asked) await asked(); if (Delay > TimeSpan.Zero) await Task.Delay(Delay);
                     LastUserAgent = req.Split("\r\n").FirstOrDefault(l => l.StartsWith("User-Agent:", StringComparison.OrdinalIgnoreCase));
                     string head; byte[] body = Body;
                     if (Status is { } code) { body = Encoding.ASCII.GetBytes("refused"); head = $"HTTP/1.1 {code} Refused\r\nContent-Length: {body.Length}\r\n{ExtraHeaders}Connection: close\r\n\r\n"; }
