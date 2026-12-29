@@ -1,0 +1,2273 @@
+diff --git a/adapter/dns.go b/adapter/dns.go
+index 2cd726ebf22bd8e078f3d0124e6bcea3415d60c8..17ba51e43874c45e79d7cfba8ecfc4e4be0662b3 100644
+--- a/adapter/dns.go
++++ b/adapter/dns.go
+@@ -20,7 +20,6 @@ type DNSRouter interface {
+ 	Lookup(ctx context.Context, domain string, options DNSQueryOptions) ([]netip.Addr, error)
+ 	ClearCache()
+ 	LookupReverseMapping(ip netip.Addr) (string, bool)
+-	LookupECHPublicName(domain string) string
+ 	ResetNetwork()
+ }
+ 
+diff --git a/adapter/inbound.go b/adapter/inbound.go
+index 4996ff14545ac3433a54b8e4b2bf87b1a9379aec..c2a0d4f9d38913ac188507db45750773d00bac47 100644
+--- a/adapter/inbound.go
++++ b/adapter/inbound.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"net"
+ 	"net/netip"
++	"strings"
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/common/interrupt"
+@@ -65,13 +66,12 @@ type InboundContext struct {
+ 
+ 	// sniffer
+ 
+-	Protocol      string
+-	Domain        string
+-	ECHPublicName string
+-	Client        string
+-	SniffContext  any
+-	SnifferNames  []string
+-	SniffError    error
++	Protocol     string
++	Domain       string
++	Client       string
++	SniffContext any
++	SnifferNames []string
++	SniffError   error
+ 
+ 	// cache
+ 
+@@ -135,6 +135,14 @@ func (c *InboundContext) ResetRuleMatchCache() {
+ 	c.DeferredIPCIDRMatchGroups = 0
+ }
+ 
++func (c *InboundContext) DomainForMatch() string {
++	domain := c.Domain
++	if domain == "" {
++		domain = c.Destination.Fqdn
++	}
++	return strings.ToLower(strings.TrimSuffix(domain, "."))
++}
++
+ func (c *InboundContext) DNSResponseAddressesForMatch() []netip.Addr {
+ 	return DNSResponseAddresses(c.DNSResponse)
+ }
+@@ -144,39 +152,34 @@ func DNSResponseAddresses(response *dns.Msg) []netip.Addr {
+ 		return nil
+ 	}
+ 	addresses := make([]netip.Addr, 0, len(response.Answer))
+-	for _, record := range response.Answer {
+-		addresses = AppendDNSRecordAddresses(addresses, record)
+-	}
+-	return addresses
+-}
+-
+-func AppendDNSRecordAddresses(addresses []netip.Addr, rawRecord dns.RR) []netip.Addr {
+-	switch record := rawRecord.(type) {
+-	case *dns.A:
+-		addr := M.AddrFromIP(record.A)
+-		if addr.IsValid() {
+-			addresses = append(addresses, addr)
+-		}
+-	case *dns.AAAA:
+-		addr := M.AddrFromIP(record.AAAA)
+-		if addr.IsValid() {
+-			addresses = append(addresses, addr)
+-		}
+-	case *dns.HTTPS:
+-		for _, value := range record.SVCB.Value {
+-			switch hint := value.(type) {
+-			case *dns.SVCBIPv4Hint:
+-				for _, ip := range hint.Hint {
+-					addr := M.AddrFromIP(ip).Unmap()
+-					if addr.IsValid() {
+-						addresses = append(addresses, addr)
++	for _, rawRecord := range response.Answer {
++		switch record := rawRecord.(type) {
++		case *dns.A:
++			addr := M.AddrFromIP(record.A)
++			if addr.IsValid() {
++				addresses = append(addresses, addr)
++			}
++		case *dns.AAAA:
++			addr := M.AddrFromIP(record.AAAA)
++			if addr.IsValid() {
++				addresses = append(addresses, addr)
++			}
++		case *dns.HTTPS:
++			for _, value := range record.SVCB.Value {
++				switch hint := value.(type) {
++				case *dns.SVCBIPv4Hint:
++					for _, ip := range hint.Hint {
++						addr := M.AddrFromIP(ip).Unmap()
++						if addr.IsValid() {
++							addresses = append(addresses, addr)
++						}
+ 					}
+-				}
+-			case *dns.SVCBIPv6Hint:
+-				for _, ip := range hint.Hint {
+-					addr := M.AddrFromIP(ip)
+-					if addr.IsValid() {
+-						addresses = append(addresses, addr)
++				case *dns.SVCBIPv6Hint:
++					for _, ip := range hint.Hint {
++						addr := M.AddrFromIP(ip)
++						if addr.IsValid() {
++							addresses = append(addresses, addr)
++						}
+ 					}
+ 				}
+ 			}
+diff --git a/adapter/tailscale.go b/adapter/tailscale.go
+index 7e577473d4a2e8e7ec1de7e11039eefbc152d0e9..28a524a2e0fc3c408be9b30358f59d5ad70389c3 100644
+--- a/adapter/tailscale.go
++++ b/adapter/tailscale.go
+@@ -97,6 +97,7 @@ type TailscalePeer struct {
+ 
+ type ShellSession interface {
+ 	MasterFD() int32
++	StderrFD() int32
+ 	Resize(rows int32, cols int32) error
+ 	Signal(signal int32) error
+ 	WaitExit() (int32, error)
+diff --git a/cmd/internal/protogen/main.go b/cmd/internal/protogen/main.go
+index 1a5d59b06ca5ffa99dc8eb1b767ab26ac639ba30..19fc055ed82bdb46a678c3f9ec533b308da991d6 100644
+--- a/cmd/internal/protogen/main.go
++++ b/cmd/internal/protogen/main.go
+@@ -111,6 +111,9 @@ func main() {
+ 		}
+ 
+ 		if info.IsDir() {
++			if path == "clients" {
++				return filepath.SkipDir
++			}
+ 			return nil
+ 		}
+ 
+@@ -161,6 +164,9 @@ func main() {
+ 		}
+ 
+ 		if info.IsDir() {
++			if path == "clients" {
++				return filepath.SkipDir
++			}
+ 			return nil
+ 		}
+ 
+diff --git a/common/networkquality/networkquality.go b/common/networkquality/networkquality.go
+index 447c89c77616f4cb67144a7eb7080244eb835ae5..e76b183b2218f38b4a4522b18e7ddc9e5217b456 100644
+--- a/common/networkquality/networkquality.go
++++ b/common/networkquality/networkquality.go
+@@ -20,6 +20,8 @@ import (
+ 	sBufio "github.com/sagernet/sing/common/bufio"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 	N "github.com/sagernet/sing/common/network"
++
++	"golang.org/x/sync/errgroup"
+ )
+ 
+ const DefaultConfigURL = "https://mensura.cdn-apple.com/api/v1/gm/config"
+@@ -746,10 +748,6 @@ func measureParallel(
+ 	maxRuntime time.Duration,
+ 	report func(Progress),
+ ) (*directionMeasurement, *directionMeasurement, error) {
+-	type parallelResult struct {
+-		measurement *directionMeasurement
+-		err         error
+-	}
+ 	type progressState struct {
+ 		sync.Mutex
+ 		downloadCapacity int64
+@@ -758,9 +756,6 @@ func measureParallel(
+ 		uploadRPM        int32
+ 	}
+ 
+-	parallelCtx, cancel := context.WithCancel(ctx)
+-	defer cancel()
+-
+ 	report(Progress{Phase: PhaseDownload, IdleLatencyMs: idleLatency})
+ 	report(Progress{Phase: PhaseUpload, IdleLatencyMs: idleLatency})
+ 
+@@ -786,12 +781,9 @@ func measureParallel(
+ 		report(snapshot)
+ 	}
+ 
+-	var wg sync.WaitGroup
+-	downloadCh := make(chan parallelResult, 1)
+-	uploadCh := make(chan parallelResult, 1)
+-	wg.Add(2)
+-	go func() {
+-		defer wg.Done()
++	var download, upload *directionMeasurement
++	group, parallelCtx := errgroup.WithContext(ctx)
++	group.Go(func() error {
+ 		measurement, err := measureDirection(parallelCtx, factory, directionPlan{
+ 			dataURL:         resolved.largeURL,
+ 			probeURL:        resolved.smallURL,
+@@ -800,14 +792,12 @@ func measureParallel(
+ 			sendProgress(PhaseDownload, capacity, rpm)
+ 		})
+ 		if err != nil {
+-			cancel()
+-			downloadCh <- parallelResult{err: E.Cause(err, "measure download")}
+-			return
++			return E.Cause(err, "measure download")
+ 		}
+-		downloadCh <- parallelResult{measurement: measurement}
+-	}()
+-	go func() {
+-		defer wg.Done()
++		download = measurement
++		return nil
++	})
++	group.Go(func() error {
+ 		measurement, err := measureDirection(parallelCtx, factory, directionPlan{
+ 			dataURL:         resolved.uploadURL,
+ 			probeURL:        resolved.smallURL,
+@@ -817,23 +807,16 @@ func measureParallel(
+ 			sendProgress(PhaseUpload, capacity, rpm)
+ 		})
+ 		if err != nil {
+-			cancel()
+-			uploadCh <- parallelResult{err: E.Cause(err, "measure upload")}
+-			return
++			return E.Cause(err, "measure upload")
+ 		}
+-		uploadCh <- parallelResult{measurement: measurement}
+-	}()
++		upload = measurement
++		return nil
++	})
+ 
+-	download := <-downloadCh
+-	upload := <-uploadCh
+-	wg.Wait()
+-	if download.err != nil {
+-		return nil, nil, download.err
+-	}
+-	if upload.err != nil {
+-		return nil, nil, upload.err
++	if err := group.Wait(); err != nil {
++		return nil, nil, err
+ 	}
+-	return download.measurement, upload.measurement, nil
++	return download, upload, nil
+ }
+ 
+ func resolveConfigURL(rawURL string) string {
+@@ -960,10 +943,11 @@ func measureDirection(
+ 	onProgress func(capacity int64, rpm int32),
+ ) (*directionMeasurement, error) {
+ 	phaseCtx, phaseCancel := context.WithTimeout(ctx, maxRuntime)
+-	defer phaseCancel()
+-
+ 	runner := newDirectionRunner(factory, plan, probeBytes)
+-	defer runner.wait()
++	defer func() {
++		phaseCancel()
++		runner.wait()
++	}()
+ 
+ 	for i := 0; i < settings.initialConnections; i++ {
+ 		err := runner.addConnection(phaseCtx)
+@@ -1111,39 +1095,54 @@ func collectProbeRound(ctx context.Context, foreignClient *http.Client, selfClie
+ }
+ 
+ func runProbe(ctx context.Context, client *http.Client, rawURL string, expectReuse bool) (probeMeasurement, error) {
+-	var trace probeTrace
++	var traceMu sync.Mutex
++	var liveTrace probeTrace
+ 	start := time.Now()
+ 	req, err := newRequest(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+ 		ConnectStart: func(string, string) {
+-			if trace.connectStart.IsZero() {
+-				trace.connectStart = time.Now()
++			traceMu.Lock()
++			if liveTrace.connectStart.IsZero() {
++				liveTrace.connectStart = time.Now()
+ 			}
++			traceMu.Unlock()
+ 		},
+ 		ConnectDone: func(string, string, error) {
+-			if trace.connectDone.IsZero() {
+-				trace.connectDone = time.Now()
++			traceMu.Lock()
++			if liveTrace.connectDone.IsZero() {
++				liveTrace.connectDone = time.Now()
+ 			}
++			traceMu.Unlock()
+ 		},
+ 		TLSHandshakeStart: func() {
+-			if trace.tlsStart.IsZero() {
+-				trace.tlsStart = time.Now()
++			traceMu.Lock()
++			if liveTrace.tlsStart.IsZero() {
++				liveTrace.tlsStart = time.Now()
+ 			}
++			traceMu.Unlock()
+ 		},
+ 		TLSHandshakeDone: func(state tls.ConnectionState, _ error) {
+-			if trace.tlsDone.IsZero() {
+-				trace.tlsDone = time.Now()
+-				trace.tlsVersion = state.Version
++			traceMu.Lock()
++			if liveTrace.tlsDone.IsZero() {
++				liveTrace.tlsDone = time.Now()
++				liveTrace.tlsVersion = state.Version
+ 			}
++			traceMu.Unlock()
+ 		},
+ 		GotConn: func(info httptrace.GotConnInfo) {
+-			trace.reused = info.Reused
+-			trace.gotConn = time.Now()
++			traceMu.Lock()
++			liveTrace.reused = info.Reused
++			liveTrace.gotConn = time.Now()
++			traceMu.Unlock()
+ 		},
+ 		WroteRequest: func(httptrace.WroteRequestInfo) {
+-			trace.wroteRequest = time.Now()
++			traceMu.Lock()
++			liveTrace.wroteRequest = time.Now()
++			traceMu.Unlock()
+ 		},
+ 		GotFirstResponseByte: func() {
+-			trace.firstResponseByte = time.Now()
++			traceMu.Lock()
++			liveTrace.firstResponseByte = time.Now()
++			traceMu.Unlock()
+ 		},
+ 	}), http.MethodGet, rawURL, nil)
+ 	if err != nil {
+@@ -1165,6 +1164,9 @@ func runProbe(ctx context.Context, client *http.Client, rawURL string, expectReu
+ 	if err != nil {
+ 		return probeMeasurement{}, err
+ 	}
++	traceMu.Lock()
++	trace := liveTrace
++	traceMu.Unlock()
+ 	if expectReuse && !trace.reused {
+ 		return probeMeasurement{}, E.New("self probe did not reuse an existing connection")
+ 	}
+diff --git a/common/sniff/quic.go b/common/sniff/quic.go
+index 819ae49c99a64e0dd719c58a8240d6ef78ff19ca..3ce6a1865df5e17285766b0100addb030cfa7e76 100644
+--- a/common/sniff/quic.go
++++ b/common/sniff/quic.go
+@@ -315,7 +315,7 @@ func QUICClientHello(ctx context.Context, metadata *adapter.InboundContext, pack
+ 		metadata.SniffContext = fragments
+ 		return E.Cause1(ErrNeedMoreData, err)
+ 	}
+-	if domain := M.ParseSocksaddrHostPort(fingerprint.ServerName, 0).Fqdn; domain != "" && (domain != metadata.ECHPublicName || !slices.Contains(fingerprint.Extensions, extensionEncryptedClientHello)) {
++	if domain := M.ParseSocksaddrHostPort(fingerprint.ServerName, 0).Fqdn; domain != "" {
+ 		metadata.Domain = domain
+ 	}
+ 	for metadata.Client == "" {
+@@ -325,7 +325,7 @@ func QUICClientHello(ctx context.Context, metadata *adapter.InboundContext, pack
+ 		}
+ 		if frameTypeList[0] == frameTypeCrypto && isZero(frameTypeList[1:]) {
+ 			if len(fingerprint.Versions) == 2 && fingerprint.Versions[0]&ja3.GreaseBitmask == 0x0A0A &&
+-				len(fingerprint.EllipticCurves) == 5 && fingerprint.EllipticCurves[0]&ja3.GreaseBitmask == 0x0A0A {
++				len(fingerprint.EllipticCurves) > 0 && fingerprint.EllipticCurves[0]&ja3.GreaseBitmask == 0x0A0A {
+ 				metadata.Client = C.ClientSafari
+ 				break
+ 			}
+diff --git a/common/sniff/quic_blacklist.go b/common/sniff/quic_blacklist.go
+index bdf9cdb1117ebe7169e8a76133927631999998c1..63352fe8d2e548992e9d8f05488332375cacb0af 100644
+--- a/common/sniff/quic_blacklist.go
++++ b/common/sniff/quic_blacklist.go
+@@ -6,19 +6,11 @@ import (
+ 	"github.com/sagernet/sing-box/common/ja3"
+ )
+ 
+-const (
+-	// X25519Kyber768Draft00 - post-quantum curve used by Go crypto/tls
+-	x25519Kyber768Draft00 uint16 = 0x11EC // 4588
+-	// renegotiation_info extension used by Go crypto/tls
+-	extensionRenegotiationInfo uint16 = 0xFF01 // 65281
+-)
++const extensionSignedCertificateTimestamp uint16 = 18
+ 
+-// isQUICGo detects native quic-go by checking for Go crypto/tls specific features.
+-// Note: uQUIC with Chromium mimicry cannot be reliably distinguished from real Chromium
+-// since it uses the same TLS fingerprint, so it will be identified as Chromium.
++// Go crypto/tls sends signed_certificate_timestamp in every ClientHello, including the ECH outer one,
++// where renegotiation_info is omitted. Chromium does not enable it for QUIC.
++// uQUIC mimicking Chromium has the same TLS fingerprint and is identified as Chromium.
+ func isQUICGo(fingerprint *ja3.ClientHello) bool {
+-	if slices.Contains(fingerprint.EllipticCurves, x25519Kyber768Draft00) {
+-		return true
+-	}
+-	return slices.Contains(fingerprint.Extensions, extensionRenegotiationInfo)
++	return slices.Contains(fingerprint.Extensions, extensionSignedCertificateTimestamp)
+ }
+diff --git a/common/sniff/tls.go b/common/sniff/tls.go
+index 518a8385636ebf1592bb866b5fbf7b51d5518a8e..01508dada3cedab3a75a8c282fc3340e404a84bf 100644
+--- a/common/sniff/tls.go
++++ b/common/sniff/tls.go
+@@ -5,7 +5,6 @@ import (
+ 	"crypto/tls"
+ 	"errors"
+ 	"io"
+-	"slices"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	C "github.com/sagernet/sing-box/constant"
+@@ -14,8 +13,6 @@ import (
+ 	M "github.com/sagernet/sing/common/metadata"
+ )
+ 
+-const extensionEncryptedClientHello = 0xfe0d
+-
+ func TLSClientHello(ctx context.Context, metadata *adapter.InboundContext, reader io.Reader) error {
+ 	var clientHello *tls.ClientHelloInfo
+ 	err := tls.Server(bufio.NewReadOnlyConn(reader), &tls.Config{
+@@ -26,7 +23,7 @@ func TLSClientHello(ctx context.Context, metadata *adapter.InboundContext, reade
+ 	}).HandshakeContext(ctx)
+ 	if clientHello != nil {
+ 		metadata.Protocol = C.ProtocolTLS
+-		if domain := M.ParseSocksaddrHostPort(clientHello.ServerName, 0).Fqdn; domain != "" && (domain != metadata.ECHPublicName || !slices.Contains(clientHello.Extensions, extensionEncryptedClientHello)) {
++		if domain := M.ParseSocksaddrHostPort(clientHello.ServerName, 0).Fqdn; domain != "" {
+ 			metadata.Domain = domain
+ 		}
+ 		return nil
+diff --git a/common/tls/std_server.go b/common/tls/std_server.go
+index 0eae35c468fddbe66a045ccf4ea491a995451f3e..06fd62d9fbc38269a22be0c1b802d9a59dfd25d9 100644
+--- a/common/tls/std_server.go
++++ b/common/tls/std_server.go
+@@ -367,8 +367,11 @@ func NewSTDServer(ctx context.Context, logger log.ContextLogger, options option.
+ 	}
+ 	tlsConfig.ClientAuth = tls.ClientAuthType(options.ClientAuthentication)
+ 	var (
+-		certificate []byte
+-		key         []byte
++		certificate           []byte
++		key                   []byte
++		certificatePath       string
++		keyPath               string
++		clientCertificatePath []string
+ 	)
+ 	if certificateProvider == nil {
+ 		if len(options.Certificate) > 0 {
+@@ -379,6 +382,7 @@ func NewSTDServer(ctx context.Context, logger log.ContextLogger, options option.
+ 				return nil, E.Cause(err, "read certificate")
+ 			}
+ 			certificate = content
++			certificatePath = options.CertificatePath
+ 		}
+ 		if len(options.Key) > 0 {
+ 			key = []byte(strings.Join(options.Key, "\n"))
+@@ -388,6 +392,7 @@ func NewSTDServer(ctx context.Context, logger log.ContextLogger, options option.
+ 				return nil, E.Cause(err, "read key")
+ 			}
+ 			key = content
++			keyPath = options.KeyPath
+ 		}
+ 		if certificate == nil && key == nil && options.Insecure {
+ 			timeFunc := ntp.TimeFuncFromContext(ctx)
+@@ -427,6 +432,7 @@ func NewSTDServer(ctx context.Context, logger log.ContextLogger, options option.
+ 			}
+ 			tlsConfig.ClientCAs = clientCertificateCA
+ 		} else if len(options.ClientCertificatePath) > 0 {
++			clientCertificatePath = slices.Clone(options.ClientCertificatePath)
+ 			clientCertificateCA := x509.NewCertPool()
+ 			for _, path := range options.ClientCertificatePath {
+ 				content, err := filemanager.ReadFile(ctx, path)
+@@ -469,9 +475,6 @@ func NewSTDServer(ctx context.Context, logger log.ContextLogger, options option.
+ 	} else {
+ 		handshakeTimeout = C.TCPTimeout
+ 	}
+-	certificatePath := options.CertificatePath
+-	keyPath := options.KeyPath
+-	clientCertificatePath := slices.Clone(options.ClientCertificatePath)
+ 	for _, path := range []*string{&certificatePath, &keyPath, &echKeyPath} {
+ 		if *path != "" {
+ 			*path, _ = filepath.Abs(filemanager.BasePath(ctx, *path))
+diff --git a/dns/client.go b/dns/client.go
+index f678b76f6354a27d090bd49878a7d695a3db9506..4e3af15f88c6b6a5f414cdc0a9bf60bc8c6aed99 100644
+--- a/dns/client.go
++++ b/dns/client.go
+@@ -453,7 +453,6 @@ func (c *Client) ExchangeAsync(ctx context.Context, transport adapter.DNSTranspo
+ }
+ 
+ func (c *Client) Lookup(ctx context.Context, transport adapter.DNSTransport, domain string, options adapter.DNSQueryOptions, responseChecker func(response *dns.Msg) bool) ([]netip.Addr, error) {
+-	domain = FqdnToDomain(domain)
+ 	dnsName := dns.Fqdn(domain)
+ 	var strategy C.DomainStrategy
+ 	if options.LookupStrategy != C.DomainStrategyAsIS {
+diff --git a/dns/extension_edns0_tcp_keepalive.go b/dns/extension_edns0_tcp_keepalive.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c4e299291856a91c0f8ecb5179bd07f152d3cdb
+--- /dev/null
++++ b/dns/extension_edns0_tcp_keepalive.go
+@@ -0,0 +1,49 @@
++package dns
++
++import (
++	"time"
++
++	"github.com/miekg/dns"
++)
++
++func SetTCPKeepalive(message *dns.Msg, timeout time.Duration) {
++	opt := message.IsEdns0()
++	if opt == nil {
++		message.SetEdns0(dns.DefaultMsgSize, false)
++		opt = message.IsEdns0()
++	}
++	timeoutValue := uint16(timeout / (100 * time.Millisecond))
++	for _, option := range opt.Option {
++		if keepalive, isKeepalive := option.(*dns.EDNS0_TCP_KEEPALIVE); isKeepalive {
++			keepalive.Timeout = timeoutValue
++			return
++		}
++	}
++	opt.Option = append(opt.Option, &dns.EDNS0_TCP_KEEPALIVE{
++		Code:    dns.EDNS0TCPKEEPALIVE,
++		Timeout: timeoutValue,
++	})
++}
++
++func StripTCPKeepalive(message *dns.Msg) (time.Duration, bool) {
++	opt := message.IsEdns0()
++	if opt == nil || len(opt.Option) == 0 {
++		return 0, false
++	}
++	var (
++		timeout time.Duration
++		found   bool
++	)
++	kept := opt.Option[:0]
++	for _, option := range opt.Option {
++		if keepalive, isKeepalive := option.(*dns.EDNS0_TCP_KEEPALIVE); isKeepalive {
++			timeout = time.Duration(keepalive.Timeout) * 100 * time.Millisecond
++			found = true
++			continue
++		}
++		kept = append(kept, option)
++	}
++	clear(opt.Option[len(kept):])
++	opt.Option = kept
++	return timeout, found
++}
+diff --git a/dns/router.go b/dns/router.go
+index 9834ad6c65b51f891c252dbafcf958c504999257..17bc17e1db2cd7d248c9ff6df223fd8340954142 100644
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -5,7 +5,6 @@ import (
+ 	"errors"
+ 	"maps"
+ 	"net/netip"
+-	"slices"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -29,7 +28,6 @@ import (
+ 	"github.com/sagernet/sing/service"
+ 
+ 	mDNS "github.com/miekg/dns"
+-	"golang.org/x/crypto/cryptobyte"
+ )
+ 
+ var (
+@@ -48,7 +46,6 @@ type Router struct {
+ 	rules                 []adapter.DNSRule
+ 	defaultDomainStrategy C.DomainStrategy
+ 	dnsReverseMapping     *freelru.Cache[netip.Addr, string]
+-	dnsECHPublicNames     *freelru.Cache[string, string]
+ 	platformInterface     adapter.PlatformInterface
+ 	legacyDNSMode         bool
+ 	rulesAccess           sync.RWMutex
+@@ -119,11 +116,6 @@ func NewRouter(ctx context.Context, logFactory log.Factory, options option.DNSOp
+ 	if options.ReverseMapping {
+ 		router.dnsReverseMapping = common.Must1(freelru.New[netip.Addr, string](1024, maphash.NewHasher[netip.Addr]().Hash32, true))
+ 	}
+-	if options.ReverseMapping || slices.ContainsFunc(options.Servers, func(it option.DNSServerOptions) bool {
+-		return it.Type == C.DNSTypeFakeIP
+-	}) {
+-		router.dnsECHPublicNames = common.Must1(freelru.New[string, string](1024, maphash.NewHasher[string]().Hash32, true))
+-	}
+ 	return router, nil
+ }
+ 
+@@ -1127,89 +1119,33 @@ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsEx
+ }
+ 
+ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, transport adapter.DNSTransport) {
+-	if r.dnsECHPublicNames == nil || len(message.Question) == 0 || response == nil || response.Rcode != mDNS.RcodeSuccess {
++	if r.dnsReverseMapping == nil || len(message.Question) == 0 || response == nil || response.Rcode != mDNS.RcodeSuccess {
+ 		return
+ 	}
+ 	if transport != nil && transport.Type() == C.DNSTypeFakeIP {
+ 		return
+ 	}
+-	question := message.Question[0]
+-	domain := FqdnToDomain(question.Name)
+-	if port, origin, found := strings.Cut(domain, "._https."); found && question.Qtype == mDNS.TypeHTTPS && strings.HasPrefix(port, "_") {
+-		domain = origin
+-	}
+-	var (
+-		addresses       []netip.Addr
+-		foundPublicName bool
+-	)
++	domain := FqdnToDomain(message.Question[0].Name)
+ 	for _, answer := range response.Answer {
+-		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
+-		if record, isHTTPS := answer.(*mDNS.HTTPS); isHTTPS {
+-			publicName := echPublicName(record)
+-			if publicName != "" {
+-				foundPublicName = true
+-				publicNameLifetime := max(lifetime, C.DefaultDNSTTL*time.Second)
+-				mappedName, expireAt, loaded := r.dnsECHPublicNames.GetWithLifetime(domain)
+-				if !loaded || mappedName != publicName || time.Until(expireAt) < publicNameLifetime {
+-					r.dnsECHPublicNames.AddWithLifetime(domain, publicName, publicNameLifetime)
+-				}
+-			}
+-		}
+-		if r.dnsReverseMapping == nil {
++		var address netip.Addr
++		switch record := answer.(type) {
++		case *mDNS.A:
++			address = M.AddrFromIP(record.A)
++		case *mDNS.AAAA:
++			address = M.AddrFromIP(record.AAAA)
++		default:
+ 			continue
+ 		}
+-		addresses = adapter.AppendDNSRecordAddresses(addresses[:0], answer)
+-		for _, address := range addresses {
+-			mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
+-			if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
+-				continue
+-			}
+-			r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
+-		}
+-	}
+-	if question.Qtype == mDNS.TypeHTTPS && !foundPublicName {
+-		r.dnsECHPublicNames.Remove(domain)
+-	}
+-}
+-
+-func echPublicName(record *mDNS.HTTPS) string {
+-	const extensionEncryptedClientHello = 0xfe0d
+-	for _, value := range record.Value {
+-		echConfig, isECHConfig := value.(*mDNS.SVCBECHConfig)
+-		if !isECHConfig {
++		if !address.IsValid() {
+ 			continue
+ 		}
+-		configList := cryptobyte.String(echConfig.ECH)
+-		var configs cryptobyte.String
+-		if !configList.ReadUint16LengthPrefixed(&configs) {
+-			return ""
+-		}
+-		for !configs.Empty() {
+-			var (
+-				version           uint16
+-				contents          cryptobyte.String
+-				configID          uint8
+-				kemID             uint16
+-				publicKey         cryptobyte.String
+-				cipherSuites      cryptobyte.String
+-				maximumNameLength uint8
+-				publicName        cryptobyte.String
+-			)
+-			if !configs.ReadUint16(&version) || !configs.ReadUint16LengthPrefixed(&contents) {
+-				return ""
+-			}
+-			if version == extensionEncryptedClientHello &&
+-				contents.ReadUint8(&configID) &&
+-				contents.ReadUint16(&kemID) &&
+-				contents.ReadUint16LengthPrefixed(&publicKey) &&
+-				contents.ReadUint16LengthPrefixed(&cipherSuites) &&
+-				contents.ReadUint8(&maximumNameLength) &&
+-				contents.ReadUint8LengthPrefixed(&publicName) {
+-				return string(publicName)
+-			}
++		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
++		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
++		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
++			continue
+ 		}
++		r.dnsReverseMapping.AddWithLifetime(address, domain, lifetime)
+ 	}
+-	return ""
+ }
+ 
+ func (r *Router) exchangeLegacy(ctx context.Context, exchangeCtx *dnsExchangeContext, message *mDNS.Msg, options adapter.DNSQueryOptions) (*mDNS.Msg, adapter.DNSTransport, error) {
+@@ -1469,9 +1405,6 @@ func (r *Router) ClearCache() {
+ 	if r.dnsReverseMapping != nil {
+ 		r.dnsReverseMapping.Purge()
+ 	}
+-	if r.dnsECHPublicNames != nil {
+-		r.dnsECHPublicNames.Purge()
+-	}
+ }
+ 
+ func (r *Router) LookupReverseMapping(ip netip.Addr) (string, bool) {
+@@ -1482,14 +1415,6 @@ func (r *Router) LookupReverseMapping(ip netip.Addr) (string, bool) {
+ 	return domain, loaded
+ }
+ 
+-func (r *Router) LookupECHPublicName(domain string) string {
+-	if r.dnsECHPublicNames == nil {
+-		return ""
+-	}
+-	publicName, _ := r.dnsECHPublicNames.Get(domain)
+-	return publicName
+-}
+-
+ func (r *Router) ResetNetwork() {
+ 	for _, transport := range r.transport.Transports() {
+ 		transport.Reset()
+@@ -1740,7 +1665,7 @@ func validateLegacyDNSModeDisabledDefaultRule(router adapter.Router, rule option
+ 	// rule_set entries are only rejected when every referenced set is pure-IP;
+ 	// mixed sets still fall through because their non-IP branches remain matchable
+ 	// before a DNS response is available.
+-	if !rule.MatchResponse.IsEnabled() && len(rule.RuleSet) > 0 {
++	if !rule.MatchResponse.IsEnabled() && !rule.RuleSetIPCIDRMatchSource && len(rule.RuleSet) > 0 {
+ 		for _, tag := range rule.RuleSet {
+ 			metadata, err := lookupDNSRuleSetMetadata(router, tag, metadataOverrides)
+ 			if err != nil {
+diff --git a/dns/transport/fakeip/fakeip.go b/dns/transport/fakeip/fakeip.go
+index d4406c5fc3a63baab9b623665e0a6d27d217b287..003ffa4bde40ba2dce5ac2f99217be55be716167 100644
+--- a/dns/transport/fakeip/fakeip.go
++++ b/dns/transport/fakeip/fakeip.go
+@@ -65,7 +65,11 @@ func (t *Transport) Reset() {
+ 
+ func (t *Transport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+ 	question := message.Question[0]
+-	if question.Qtype != mDNS.TypeA && question.Qtype != mDNS.TypeAAAA {
++	switch question.Qtype {
++	case mDNS.TypeA, mDNS.TypeAAAA:
++	case mDNS.TypeHTTPS, mDNS.TypeSVCB:
++		return dns.FixedResponseStatus(message, mDNS.RcodeSuccess), nil
++	default:
+ 		return nil, E.New("only IP queries are supported by fakeip")
+ 	}
+ 	if question.Qtype == mDNS.TypeA && !t.inet4Enabled || question.Qtype == mDNS.TypeAAAA && !t.inet6Enabled {
+diff --git a/dns/transport/multiplexer.go b/dns/transport/multiplexer.go
+index 5eebe09e4488c8710002d640d2af5a7bab84a044..ded72c04a0d035313c80da0fa393dbfab786aa57 100644
+--- a/dns/transport/multiplexer.go
++++ b/dns/transport/multiplexer.go
+@@ -8,6 +8,7 @@ import (
+ 	"sync/atomic"
+ 	"time"
+ 
++	"github.com/sagernet/sing-box/dns"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 
+ 	mDNS "github.com/miekg/dns"
+@@ -25,8 +26,6 @@ const (
+ 	reuseProbeRetryInterval = time.Minute
+ 	reuseDemoteFailureLimit = 3
+ 
+-	defaultTCPKeepaliveTimeout = 10 * time.Second
+-
+ 	reuseProbeQueryIdA uint16 = 1
+ 	reuseProbeQueryIdB uint16 = 2
+ )
+@@ -224,7 +223,7 @@ func (m *queryMultiplexer) readSingle(conn net.Conn) (*mDNS.Msg, error) {
+ 	if m.options.readNext != nil {
+ 		message, err := m.options.readNext(conn)
+ 		if err == nil && m.options.tcpKeepalive && message != nil && message.Response {
+-			stripEDNS0TCPKeepalive(message)
++			dns.StripTCPKeepalive(message)
+ 		}
+ 		return message, err
+ 	}
+@@ -238,7 +237,7 @@ func (m *queryMultiplexer) writePooled(conn net.Conn, message *mDNS.Msg, queryId
+ 		}
+ 		exMessage := message.Copy()
+ 		if !exMessage.Response {
+-			setEDNS0TCPKeepalive(exMessage)
++			dns.SetTCPKeepalive(exMessage, 0)
+ 		}
+ 		return m.options.write(conn, exMessage, queryId)
+ 	}
+@@ -474,12 +473,7 @@ func (m *queryMultiplexer) dialConn(ctx context.Context) (*multiplexConn, error)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	mConn := &multiplexConn{Conn: conn}
+-	if m.options.tcpKeepalive {
+-		mConn.keepaliveTimeout.Store(int64(defaultTCPKeepaliveTimeout))
+-		mConn.expiresAt.Store(monotonicNow() + int64(defaultTCPKeepaliveTimeout))
+-	}
+-	return mConn, nil
++	return &multiplexConn{Conn: conn}, nil
+ }
+ 
+ func (m *queryMultiplexer) register(ctx context.Context, connCtx context.Context, conn *multiplexConn, message *mDNS.Msg, callback func(response *mDNS.Msg, err error), retryReadError bool) (uint16, error) {
+diff --git a/dns/transport/tcp.go b/dns/transport/tcp.go
+index ac6afe1025eb8498520b371901e9dad6b7810bb3..c7aafe9c1a8715438dd91e9da8ca942a45a607a6 100644
+--- a/dns/transport/tcp.go
++++ b/dns/transport/tcp.go
+@@ -146,7 +146,7 @@ func readMessage(reader io.Reader) (*mDNS.Msg, time.Duration, bool, error) {
+ 		hasKeepalive bool
+ 	)
+ 	if message.Response {
+-		keepalive, hasKeepalive = stripEDNS0TCPKeepalive(&message)
++		keepalive, hasKeepalive = dns.StripTCPKeepalive(&message)
+ 	}
+ 	return &message, keepalive, hasKeepalive, nil
+ }
+@@ -158,58 +158,18 @@ func WriteMessage(writer io.Writer, messageId uint16, message *mDNS.Msg) error {
+ func writeMessage(writer io.Writer, messageId uint16, message *mDNS.Msg, tcpKeepalive bool) error {
+ 	exMessage := message.Copy()
+ 	exMessage.Id = messageId
+-	exMessage.Compress = true
+ 	if tcpKeepalive && !exMessage.Response {
+-		setEDNS0TCPKeepalive(exMessage)
++		dns.SetTCPKeepalive(exMessage, 0)
+ 	}
+ 	buffer := buf.NewSize(3 + exMessage.Len())
+ 	defer buffer.Release()
++	exMessage.Compress = true
+ 	lengthBuffer := buffer.Extend(2)
+ 	rawMessage, err := exMessage.PackBuffer(buffer.FreeBytes())
+ 	if err != nil {
+ 		return err
+ 	}
+ 	binary.BigEndian.PutUint16(lengthBuffer, uint16(len(rawMessage)))
+-	buffer.Truncate(2 + len(rawMessage))
++	common.Must1(buffer.Write(rawMessage))
+ 	return common.Error(writer.Write(buffer.Bytes()))
+ }
+-
+-func setEDNS0TCPKeepalive(message *mDNS.Msg) {
+-	opt := message.IsEdns0()
+-	if opt == nil {
+-		message.SetEdns0(mDNS.DefaultMsgSize, false)
+-		opt = message.IsEdns0()
+-	}
+-	for _, option := range opt.Option {
+-		if keepalive, isKeepalive := option.(*mDNS.EDNS0_TCP_KEEPALIVE); isKeepalive {
+-			keepalive.Timeout = 0
+-			return
+-		}
+-	}
+-	opt.Option = append(opt.Option, &mDNS.EDNS0_TCP_KEEPALIVE{
+-		Code: mDNS.EDNS0TCPKEEPALIVE,
+-	})
+-}
+-
+-func stripEDNS0TCPKeepalive(message *mDNS.Msg) (time.Duration, bool) {
+-	opt := message.IsEdns0()
+-	if opt == nil || len(opt.Option) == 0 {
+-		return 0, false
+-	}
+-	var (
+-		timeout time.Duration
+-		found   bool
+-	)
+-	kept := opt.Option[:0]
+-	for _, option := range opt.Option {
+-		if keepalive, isKeepalive := option.(*mDNS.EDNS0_TCP_KEEPALIVE); isKeepalive {
+-			timeout = time.Duration(keepalive.Timeout) * 100 * time.Millisecond
+-			found = true
+-			continue
+-		}
+-		kept = append(kept, option)
+-	}
+-	clear(opt.Option[len(kept):])
+-	opt.Option = kept
+-	return timeout, found
+-}
+diff --git a/experimental/clashapi/server.go b/experimental/clashapi/server.go
+index 13c080587635b945095866548cf778e8fb339cf3..a65d935723d976b3b52caac331838d327aceea43 100644
+--- a/experimental/clashapi/server.go
++++ b/experimental/clashapi/server.go
+@@ -6,6 +6,7 @@ import (
+ 	"errors"
+ 	"net"
+ 	"net/http"
++	"net/url"
+ 	"os"
+ 	"runtime"
+ 	"strings"
+@@ -112,7 +113,7 @@ func NewServer(ctx context.Context, logFactory log.ObservableFactory, options op
+ 		AllowPrivateNetwork: options.AccessControlAllowPrivateNetwork,
+ 		MaxAge:              300,
+ 	})
+-	chiRouter.Use(cors.Handler)
++	chiRouter.Use(cors.Handler, webSocketOrigin)
+ 	chiRouter.Group(func(r chi.Router) {
+ 		r.Use(authentication(options.Secret))
+ 		r.Get("/", hello(options.ExternalUI != ""))
+@@ -183,6 +184,21 @@ func (s *Server) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 	return nil
+ }
+ 
++func webSocketOrigin(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		origin := r.Header.Get("Origin")
++		if r.Header.Get("Upgrade") == "websocket" && origin != "" && w.Header().Get("Access-Control-Allow-Origin") == "" {
++			originURL, err := url.Parse(origin)
++			if err != nil || !strings.EqualFold(originURL.Host, r.Host) {
++				render.Status(r, http.StatusForbidden)
++				render.JSON(w, r, ErrForbidden)
++				return
++			}
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
+ func authentication(serverSecret string) func(next http.Handler) http.Handler {
+ 	return func(next http.Handler) http.Handler {
+ 		fn := func(w http.ResponseWriter, r *http.Request) {
+diff --git a/experimental/libbox/native_shell_session.go b/experimental/libbox/native_shell_session.go
+index d9bd5d29546e32508119ac33d71077f8070591cc..f2a51279d3e639fa37fe803eb0a2d20f52092b45 100644
+--- a/experimental/libbox/native_shell_session.go
++++ b/experimental/libbox/native_shell_session.go
+@@ -57,6 +57,13 @@ func (s *nativeShellSession) MasterFD() int32 {
+ 	return int32(s.shell.MasterFD())
+ }
+ 
++func (s *nativeShellSession) StderrFD() int32 {
++	if s.shell.IsPty() {
++		return -1
++	}
++	return int32(s.shell.Stderr().Fd())
++}
++
+ func (s *nativeShellSession) Resize(rows, cols int32) error {
+ 	return s.shell.Resize(uint16(rows), uint16(cols), 0, 0)
+ }
+diff --git a/experimental/libbox/ssh_shell.go b/experimental/libbox/ssh_shell.go
+index 237b9c90525e79ece5765c25df7b656643559793..790cae769c404ff42a91a31a8571d4c8ac12bb1d 100644
+--- a/experimental/libbox/ssh_shell.go
++++ b/experimental/libbox/ssh_shell.go
+@@ -2,6 +2,8 @@ package libbox
+ 
+ type ShellSession interface {
+ 	MasterFD() int32
++	// StderrFD returns a borrowed descriptor, or -1 for PTY sessions.
++	StderrFD() int32
+ 	Resize(rows int32, cols int32) error
+ 	Signal(signal int32) error
+ 	WaitExit() (int32, error)
+diff --git a/go.mod b/go.mod
+index 2557ec33e1cc63081065c811728f005931f94ee4..7489abc9c8708f09348f52a95c2dfa5c6ebc6874 100644
+--- a/go.mod
++++ b/go.mod
+@@ -54,7 +54,7 @@ require (
+ 	github.com/sagernet/cronet-go v0.0.0-20261126083600-ccefd17767e7
+ 	github.com/sagernet/cronet-go/all v0.0.0-20261126083600-ccefd17767e7
+ 	github.com/sagernet/fswatch v0.1.3-0.20261206004412-0f3da2cc8c36
+-	github.com/sagernet/gliderssh v0.3.4-0.20261023092853-e0cad6d28647
++	github.com/sagernet/gliderssh v0.3.4-0.20261220033922-3c435f70482b
+ 	github.com/sagernet/gomobile v0.1.12
+ 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1
+ 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
+@@ -63,14 +63,14 @@ require (
+ 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
+ 	github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868
+ 	github.com/sagernet/sing-mux v0.3.10-0.20261130041420-bc4e03cf6f04
+-	github.com/sagernet/sing-openconnect v0.1.1-0.20261217090357-61861c9f342a
++	github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215
+ 	github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023
+-	github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402
+-	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213143948-b7c69cd26154
+-	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6
++	github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b
++	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87
++	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6
+ 	github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db
+ 	github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496
+-	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
++	github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194
+ 	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327
+ 	github.com/sagernet/sing-vmess v0.2.9-0.20261130040717-f97239c0f17e
+ 	github.com/sagernet/smux v1.5.50-sing-box-mod.1
+diff --git a/go.sum b/go.sum
+index cdcfaec3e4e8802878e11c7efa4dadb7ee68ca06..e8d355a531d153019c892966ee414b936f215f78 100644
+--- a/go.sum
++++ b/go.sum
+@@ -451,6 +451,8 @@ github.com/sagernet/fswatch v0.1.3-0.20261206004412-0f3da2cc8c36 h1:RY1J/BxUPPNs
+ github.com/sagernet/fswatch v0.1.3-0.20261206004412-0f3da2cc8c36/go.mod h1:Kiyt2FElXESdAWKm3zsjIZFU6K/4VOeDLBMu68TvRM8=
+ github.com/sagernet/gliderssh v0.3.4-0.20261023092853-e0cad6d28647 h1:k4Yg+5FnI1CIYc25zxHJJ1A5JDr/VULxw0Bs5U7fpsY=
+ github.com/sagernet/gliderssh v0.3.4-0.20261023092853-e0cad6d28647/go.mod h1:FmW0l0t/PzGIdJMr3iXOL+KuxvJTt6XAfF4GxbMlfZc=
++github.com/sagernet/gliderssh v0.3.4-0.20261220033922-3c435f70482b h1:LUJtGZqWQGeT0n5j+8Fl6v6ct6dpc5H5Sdgzz9Bfw/k=
++github.com/sagernet/gliderssh v0.3.4-0.20261220033922-3c435f70482b/go.mod h1:FmW0l0t/PzGIdJMr3iXOL+KuxvJTt6XAfF4GxbMlfZc=
+ github.com/sagernet/gomobile v0.1.12 h1:XwzjZaclFF96deLqwAgK8gU3w0M2A8qxgDmhV+A0wjg=
+ github.com/sagernet/gomobile v0.1.12/go.mod h1:A8l3FlHi2D/+mfcd4HHvk5DGFPW/ShFb9jHP5VmSiDY=
+ github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1 h1:IdQ7yTKkB2wv8txwshxUroPlO4npOYAV71xb7xQ7Lys=
+@@ -465,20 +467,30 @@ github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868 h1:G20
+ github.com/sagernet/sing-cloudflared v0.1.4-0.20261215151234-52a3a5dde868/go.mod h1:XEqEDYRCAYLaoPjZ1ifVWJg5iWAJHL2gOAXe/PM28Cg=
+ github.com/sagernet/sing-openconnect v0.1.1-0.20261217090357-61861c9f342a h1:fzCTPtKmeO5pmuhCiCSXunz3Gpx4eKFozbQclNz3J7E=
+ github.com/sagernet/sing-openconnect v0.1.1-0.20261217090357-61861c9f342a/go.mod h1:4AKZLVcvY3r54UaK2Gbnm7aN8pOwdLz+y4EP0QFZ5Eg=
++github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215 h1:spMf/xHMMsl/AfFi1qbKpA8gnz+hqjyMvke8Rmiagm8=
++github.com/sagernet/sing-openconnect v0.1.1-0.20261219010209-89c742e08215/go.mod h1:4AKZLVcvY3r54UaK2Gbnm7aN8pOwdLz+y4EP0QFZ5Eg=
+ github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023 h1:Hn8xVqhz6g7LEUs4S6QC1cPNJcUshg7NdasGRK/oMXY=
+ github.com/sagernet/sing-openvpn v0.1.1-0.20261215040643-541f0c235023/go.mod h1:PWX7WygD8jpwfqfaGNySXpJYTn0SOwjBI1BKHHC2+Bw=
+ github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402 h1:u9bJHqVGlHXZSeMaluRpqzUzmuY5h+T3CUM/BXixEi0=
+ github.com/sagernet/sing-quic v0.7.2-0.20261207120018-a512d1004402/go.mod h1:UosVu7aIq9mn6AFJrMRXLkAYDTF+W/iYXDsr9fJ4Xe4=
++github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b h1:tJaGIL/obg0kOItbqwfjVXH/JuGxjYiWUPRLumV3l6I=
++github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b/go.mod h1:UosVu7aIq9mn6AFJrMRXLkAYDTF+W/iYXDsr9fJ4Xe4=
+ github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213143948-b7c69cd26154 h1:QJiQe18DeM/8+zzKASet7JxWSN6AfriKGIuV68zSbKw=
+ github.com/sagernet/sing-shadowsocks v0.2.9-0.20261213143948-b7c69cd26154/go.mod h1:lo7TWEMDcN5/h5B8S0ew+r78ZODn6SwVaFhvB6H+PTI=
++github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87 h1:PQ78t8uEfzCGGBoAxv3gBSUHEdwufMLsE/U4N41jT80=
++github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87/go.mod h1:lo7TWEMDcN5/h5B8S0ew+r78ZODn6SwVaFhvB6H+PTI=
+ github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6 h1:tsAY2wJFtiHSz43b/xomPtZ1C0EIRWPyz40ihbVkBts=
+ github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261130040933-46f0d2cda3d6/go.mod h1:RnXS0lExcDAovvDeniJ4IKa2IuChrdipolPYWBv9hWQ=
++github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6 h1:W6D0Jt9Js9nuW6cj7WQE1KesI+gvtIGmDKXrrASfilk=
++github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6/go.mod h1:RnXS0lExcDAovvDeniJ4IKa2IuChrdipolPYWBv9hWQ=
+ github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db h1:dnRMVU7O6mcCe+NG7mQ2qefFfGrJ6XPkALBgKZpGcKg=
+ github.com/sagernet/sing-shadowtls v0.2.2-0.20261130041900-48a23e99c5db/go.mod h1:WyztWlXzZUKSu8uXVRfXTo4vgK2Jvpe5X6+sWRmUZrI=
+ github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496 h1:ZUGbEh1Kvhsv9rwc7usnGFClhcyn3irbP7/13yJa1k4=
+ github.com/sagernet/sing-snell v0.0.0-20261130040758-408285b2f496/go.mod h1:9O6b0qRI/QjuycrYQVnftrRjztzHUV2qYuX6rmpDtCY=
+ github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096 h1:0+lAvCD5BJjmN5OefNCjLBtkyiCae2s+eHNs/srJ9MM=
+ github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096/go.mod h1:oJMkxLEjgoJ/o9ngJiozzn7Ol/w2Vk20lEKxXtHj+08=
++github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194 h1:YEuZDiZOlHIfmbQcNeY7QP+Hhezi9bijBjuGtfD2ht4=
++github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194/go.mod h1:oJMkxLEjgoJ/o9ngJiozzn7Ol/w2Vk20lEKxXtHj+08=
+ github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327 h1:A0+z9xyu+HzyWeM561ya15r4kiD4FiS6tJ44Tmgv+2U=
+ github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327/go.mod h1:ADAZZU85MnM91XNhd2TdZRTaIbA7RjTZuQ1KCHcUbNg=
+ github.com/sagernet/smux v1.5.50-sing-box-mod.1 h1:XkJcivBC9V4wBjiGXIXZ229aZCU1hzcbp6kSkkyQ478=
+diff --git a/option/api.go b/option/api.go
+index bb8564a1d4c4f768d21af21508b96334cce70e03..0bae14ed2bd3c91e2089ede669f737db3e1165f3 100644
+--- a/option/api.go
++++ b/option/api.go
+@@ -11,7 +11,7 @@ import (
+ type APIServiceOptions struct {
+ 	ListenOptions
+ 	Secret                           string                     `json:"secret,omitempty"`
+-	AccessControlAllowOrigin         badoption.Listable[string] `json:"access_control_allow_origin,omitempty" examples:"http://sing-box-dashboard.sagernet.org/,https://sing-box-dashboard.sagernet.org/"`
++	AccessControlAllowOrigin         badoption.Listable[string] `json:"access_control_allow_origin,omitempty" examples:"http://sing-box-dashboard.sagernet.org,https://sing-box-dashboard.sagernet.org"`
+ 	AccessControlAllowPrivateNetwork bool                       `json:"access_control_allow_private_network,omitempty"`
+ 	Dashboard                        *APIDashboardOptions       `json:"dashboard,omitempty"`
+ 	InboundTLSOptionsContainer
+diff --git a/protocol/dns/handle.go b/protocol/dns/handle.go
+index 51dd7450082efc0a576a9b5ff56fb119c401563d..a6f45e536f092e374f50a8e07c3eb616fcac970b 100644
+--- a/protocol/dns/handle.go
++++ b/protocol/dns/handle.go
+@@ -46,23 +46,27 @@ func NewDNSConnection(ctx context.Context, router adapter.DNSRouter, conn net.Co
+ 		if err != nil {
+ 			return err
+ 		}
++		_, tcpKeepalive := dns.StripTCPKeepalive(&message)
+ 		metadataInQuery := metadata
+ 		router.ExchangeAsync(adapter.WithContext(ctx, &metadataInQuery), &message, adapter.DNSQueryOptions{}, func(response *mDNS.Msg, err error) {
+ 			if err != nil {
+ 				conn.Close()
+ 				return
+ 			}
+-			go writeStreamResponse(conn, &writeAccess, response)
++			go writeStreamResponse(conn, &writeAccess, response, tcpKeepalive)
+ 		})
+ 	}
+ }
+ 
+-func writeStreamResponse(conn net.Conn, writeAccess *sync.Mutex, response *mDNS.Msg) {
+-	responseLength := response.Len()
++func writeStreamResponse(conn net.Conn, writeAccess *sync.Mutex, response *mDNS.Msg, tcpKeepalive bool) {
++	compressedResponse := response.Copy()
++	if tcpKeepalive {
++		dns.SetTCPKeepalive(compressedResponse, C.DNSTimeout)
++	}
++	responseLength := compressedResponse.Len()
+ 	responseBuffer := buf.NewSize(3 + responseLength)
+ 	defer responseBuffer.Release()
+ 	responseBuffer.Resize(2, 0)
+-	compressedResponse := response.Copy()
+ 	compressedResponse.Compress = true
+ 	rawMessage, err := compressedResponse.PackBuffer(responseBuffer.FreeBytes())
+ 	if err != nil {
+diff --git a/protocol/group/urltest.go b/protocol/group/urltest.go
+index d79cf424cb5b05e8f54d00fc080d70434648f724..2c1c8546b094faa1fd705e17a5e4003e5c957a5a 100644
+--- a/protocol/group/urltest.go
++++ b/protocol/group/urltest.go
+@@ -510,6 +510,11 @@ func (g *URLTestGroup) urlTest(ctx context.Context, force bool) (map[string]uint
+ 		g.performUpdateCheck()
+ 	}
+ 	g.history.NotifyUpdated()
++	g.access.Lock()
++	if g.ticker != nil && !g.pause.IsPaused() {
++		g.ticker.Reset(g.interval)
++	}
++	g.access.Unlock()
+ 	return result, nil
+ }
+ 
+diff --git a/protocol/naive/inbound_conn.go b/protocol/naive/inbound_conn.go
+index 775004358d26ca152e7edbd9343b504447d29ed4..a2bb68eb6ef9a869ce0188ac5b25aaff059a09de 100644
+--- a/protocol/naive/inbound_conn.go
++++ b/protocol/naive/inbound_conn.go
+@@ -35,55 +35,37 @@ func generatePaddingHeader() string {
+ type paddingConn struct {
+ 	readPadding      int
+ 	writePadding     int
++	readHeader       [3]byte
++	readHeaderLen    int
+ 	readRemaining    int
+ 	paddingRemaining int
+ }
+ 
+-func (p *paddingConn) readWithPadding(reader io.Reader, buffer []byte) (n int, err error) {
+-	if p.readRemaining > 0 {
+-		if len(buffer) > p.readRemaining {
+-			buffer = buffer[:p.readRemaining]
++func (p *paddingConn) readWithPadding(reader io.Reader, buffer []byte) (int, error) {
++	for p.readRemaining == 0 {
++		if p.paddingRemaining > 0 {
++			n, err := io.CopyN(rw.Discard, reader, int64(p.paddingRemaining))
++			p.paddingRemaining -= int(n)
++			if err != nil {
++				return 0, err
++			}
+ 		}
+-		n, err = reader.Read(buffer)
+-		if err != nil {
+-			return
+-		}
+-		p.readRemaining -= n
+-		return
+-	}
+-	if p.paddingRemaining > 0 {
+-		err = rw.SkipN(reader, p.paddingRemaining)
+-		if err != nil {
+-			return
+-		}
+-		p.paddingRemaining = 0
+-	}
+-	if p.readPadding < paddingCount {
+-		var paddingHeader []byte
+-		if len(buffer) >= 3 {
+-			paddingHeader = buffer[:3]
+-		} else {
+-			paddingHeader = make([]byte, 3)
+-		}
+-		_, err = io.ReadFull(reader, paddingHeader)
+-		if err != nil {
+-			return
+-		}
+-		originalDataSize := int(binary.BigEndian.Uint16(paddingHeader[:2]))
+-		paddingSize := int(paddingHeader[2])
+-		if len(buffer) > originalDataSize {
+-			buffer = buffer[:originalDataSize]
++		if p.readPadding == paddingCount {
++			return reader.Read(buffer)
+ 		}
+-		n, err = reader.Read(buffer)
++		n, err := io.ReadFull(reader, p.readHeader[p.readHeaderLen:])
+ 		if err != nil {
+-			return
++			p.readHeaderLen += n
++			return 0, err
+ 		}
++		p.readHeaderLen = 0
+ 		p.readPadding++
+-		p.readRemaining = originalDataSize - n
+-		p.paddingRemaining = paddingSize
+-		return
++		p.readRemaining = int(binary.BigEndian.Uint16(p.readHeader[:2]))
++		p.paddingRemaining = int(p.readHeader[2])
+ 	}
+-	return reader.Read(buffer)
++	n, err := reader.Read(buffer[:min(len(buffer), p.readRemaining)])
++	p.readRemaining -= n
++	return n, err
+ }
+ 
+ func (p *paddingConn) writeWithPadding(writer io.Writer, data []byte) (n int, err error) {
+@@ -165,7 +147,7 @@ func (p *paddingConn) writerMTU() int {
+ }
+ 
+ func (p *paddingConn) readerReplaceable() bool {
+-	return p.readPadding == paddingCount
++	return p.readPadding == paddingCount && p.paddingRemaining == 0
+ }
+ 
+ func (p *paddingConn) writerReplaceable() bool {
+diff --git a/protocol/tailscale/tailssh/server.go b/protocol/tailscale/tailssh/server.go
+index 6cc49dffc772afa902cbfd49b8d08bdf713c6964..d9831e2fa8914024a3cc7844ba3c74bc1c0450c9 100644
+--- a/protocol/tailscale/tailssh/server.go
++++ b/protocol/tailscale/tailssh/server.go
+@@ -519,7 +519,7 @@ func (s *Server) connInfoFromContext(ctx gliderssh.Context) *sshConnInfo {
+ 
+ func (s *Server) resolveConnUser(connInfo *sshConnInfo) (*adapter.PlatformUser, error) {
+ 	connInfo.localUserOnce.Do(func() {
+-		connInfo.localUserInfo, connInfo.localUserErr = resolveLocalUser(s.platformInterface, connInfo.localUser)
++		connInfo.localUserInfo, connInfo.localUserErr = resolveLocalUser(s.serverCtx, s.platformInterface, connInfo.localUser)
+ 	})
+ 	return connInfo.localUserInfo, connInfo.localUserErr
+ }
+@@ -664,9 +664,6 @@ func (s *Server) handleSession(session gliderssh.Session) {
+ 		}
+ 	}()
+ 	if isPty && winCh != nil {
+-		// winCh (buffer 1) is fed synchronously from the same request loop and closed
+-		// by gliderssh when the loop ends. Drain to completion: stopping early blocks
+-		// the loop on a full winCh and leaks its goroutine.
+ 		go func() {
+ 			for win := range winCh {
+ 				shellAccess.Lock()
+@@ -704,7 +701,14 @@ func (s *Server) pumpSession(ctx context.Context, session gliderssh.Session, she
+ 	}()
+ 	outputDone := make(chan struct{})
+ 	go func() {
++		var output sync.WaitGroup
++		if stderr := shell.Stderr(); stderr != nil {
++			output.Go(func() {
++				io.Copy(rec.writer(session.Stderr()), stderr)
++			})
++		}
+ 		io.Copy(rec.writer(session), shell)
++		output.Wait()
+ 		close(outputDone)
+ 	}()
+ 	exitCh := make(chan uint32, 1)
+diff --git a/protocol/tailscale/tailssh/server_helper_unix.go b/protocol/tailscale/tailssh/server_helper_unix.go
+index d595d0240729240fc2bf2ddb71cebc482ae3e990..5de861b3d0add31f131c8d8095210b0dc9e16755 100644
+--- a/protocol/tailscale/tailssh/server_helper_unix.go
++++ b/protocol/tailscale/tailssh/server_helper_unix.go
+@@ -11,6 +11,7 @@ import (
+ 
+ 	gliderssh "github.com/sagernet/gliderssh"
+ 	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+ 
+@@ -44,6 +45,9 @@ func systemHostKeyPath() string {
+ }
+ 
+ func defaultPathEnv(_ adapter.PlatformInterface) string {
++	if C.IsAndroid {
++		return "/system/bin:/system/xbin:/vendor/bin"
++	}
+ 	return "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ }
+ 
+@@ -81,11 +85,27 @@ func newAgentListener(localUser *adapter.PlatformUser) (net.Listener, error) {
+ }
+ 
+ func platformEnvironment(_ *adapter.PlatformUser) []string {
+-	return nil
++	if !C.IsAndroid {
++		return nil
++	}
++	environment := []string{"TMPDIR=/data/local/tmp"}
++	for _, name := range []string{
++		"ANDROID_ASSETS", "ANDROID_DATA", "ANDROID_ROOT", "ANDROID_STORAGE",
++		"EXTERNAL_STORAGE", "ASEC_MOUNTPOINT", "LOOP_MOUNTPOINT",
++		"ANDROID_RUNTIME_ROOT", "ANDROID_ART_ROOT",
++		"ANDROID_I18N_ROOT", "ANDROID_TZDATA_ROOT",
++		"BOOTCLASSPATH", "DEX2OATBOOTCLASSPATH", "SYSTEMSERVERCLASSPATH",
++	} {
++		value, loaded := os.LookupEnv(name)
++		if loaded {
++			environment = append(environment, name+"="+value)
++		}
++	}
++	return environment
+ }
+ 
+ func sftpCommand(sftpPath, _ string) string {
+-	return sftpPath + " 2>/dev/null"
++	return sftpPath
+ }
+ 
+ func sshSignalToSyscall(sig gliderssh.Signal) int {
+diff --git a/protocol/tailscale/tailssh/session.go b/protocol/tailscale/tailssh/session.go
+index 9afe45f23de97761f77150c1b9ed157131f0c2cd..600bff4b147d302591c5d569945ac9875d8855cc 100644
+--- a/protocol/tailscale/tailssh/session.go
++++ b/protocol/tailscale/tailssh/session.go
+@@ -4,6 +4,7 @@ package tailssh
+ 
+ import (
+ 	"io"
++	"os"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ )
+@@ -26,6 +27,7 @@ type shellRequest struct {
+ 
+ type shellSession interface {
+ 	io.ReadWriteCloser
++	Stderr() *os.File
+ 	// CloseWrite signals EOF on the child's stdin without tearing down the
+ 	// session, so programs that read stdin to EOF can finish normally.
+ 	CloseWrite() error
+diff --git a/protocol/tailscale/tailssh/session_android.go b/protocol/tailscale/tailssh/session_android.go
+index e2c73554a2a1124216378d153d505260b3224673..e4c456f766d8e743a6ac253553c6270da0ab6b24 100644
+--- a/protocol/tailscale/tailssh/session_android.go
++++ b/protocol/tailscale/tailssh/session_android.go
+@@ -2,22 +2,28 @@
+ 
+ package tailssh
+ 
+-import "github.com/sagernet/sing-box/adapter"
+-
+-func selectShellBackend(platformInterface adapter.PlatformInterface) shellBackend {
+-	return &platformShellBackend{platform: platformInterface}
+-}
++import (
++	"github.com/sagernet/sing-box/adapter"
++	E "github.com/sagernet/sing/common/exceptions"
++)
+ 
+ func CheckServerSupport(platformInterface adapter.PlatformInterface) (string, error) {
+-	if platformInterface != nil {
+-		err := platformInterface.CheckPlatformShell()
+-		if err == nil {
+-			return "", nil
++	if platformInterface == nil {
++		if !isPrivilegedUser() {
++			return "", E.New("root is required in the command line client")
+ 		}
++		return "", nil
+ 	}
+-	return "running without root, SSH sessions are limited to the sing-box user", nil
++	err := platformInterface.CheckPlatformShell()
++	if err != nil {
++		return "running without root, SSH sessions are limited to the sing-box user", nil
++	}
++	return "", nil
+ }
+ 
+ func lookupSFTPServer(platformInterface adapter.PlatformInterface) (string, error) {
++	if platformInterface == nil {
++		return "", E.New("sftp-server not found")
++	}
+ 	return platformInterface.LookupSFTPServer()
+ }
+diff --git a/protocol/tailscale/tailssh/session_direct.go b/protocol/tailscale/tailssh/session_direct.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..63032e92a7d02f70a091cd8b033a716570d846eb
+--- /dev/null
++++ b/protocol/tailscale/tailssh/session_direct.go
+@@ -0,0 +1,36 @@
++//go:build with_gvisor && unix && !ios
++
++package tailssh
++
++import (
++	"path/filepath"
++
++	"github.com/sagernet/sing-box/adapter"
++)
++
++func selectShellBackend(platformInterface adapter.PlatformInterface) shellBackend {
++	if platformInterface != nil && platformInterface.UsePlatformShell() {
++		return &platformShellBackend{platform: platformInterface}
++	}
++	return &directShellBackend{}
++}
++
++type directShellBackend struct{}
++
++func (b *directShellBackend) OpenSession(request shellRequest) (shellSession, error) {
++	shell := request.User.Shell
++	var args []string
++	if request.Command != "" {
++		args = []string{shell, "-c", request.Command}
++	} else {
++		args = []string{"-" + filepath.Base(shell)}
++	}
++	if request.Term != "" {
++		return OpenPtyShell(shell, args, request.Env, request.User.HomeDir, request.User.Uid, request.User.Gid, request.User.Groups, request.Rows, request.Cols, request.WidthPixels, request.HeightPixels)
++	}
++	return OpenSocketpairShell(shell, args, request.Env, request.User.HomeDir, request.User.Uid, request.User.Gid, request.User.Groups)
++}
++
++func (b *directShellBackend) Close() error {
++	return nil
++}
+diff --git a/protocol/tailscale/tailssh/session_platform.go b/protocol/tailscale/tailssh/session_platform.go
+index b613362cf8f36bff40eb61fde82fb47ae1463a11..1456be8fae187efc0435ef665ec3f37e553c8847 100644
+--- a/protocol/tailscale/tailssh/session_platform.go
++++ b/protocol/tailscale/tailssh/session_platform.go
+@@ -24,12 +24,22 @@ func (b *platformShellBackend) OpenSession(request shellRequest) (shellSession,
+ 		session.Close()
+ 		return nil, err
+ 	}
++	syscall.CloseOnExec(dupFd)
+ 	master := os.NewFile(uintptr(dupFd), "pty-master")
+ 	shellSession := &platformShellSession{
+ 		session: session,
+ 		master:  master,
+ 		isPty:   request.Term != "",
+ 	}
++	if stderrFD := session.StderrFD(); stderrFD >= 0 {
++		fd, err := syscall.Dup(int(stderrFD))
++		if err != nil {
++			shellSession.Close()
++			return nil, err
++		}
++		syscall.CloseOnExec(fd)
++		shellSession.stderr = os.NewFile(uintptr(fd), "shell-stderr")
++	}
+ 	if shellSession.isPty && (request.WidthPixels > 0 || request.HeightPixels > 0) {
+ 		_ = SetWinsize(int(master.Fd()), request.Rows, request.Cols, request.WidthPixels, request.HeightPixels)
+ 	}
+@@ -43,6 +53,7 @@ func (b *platformShellBackend) Close() error {
+ type platformShellSession struct {
+ 	session adapter.ShellSession
+ 	master  *os.File
++	stderr  *os.File
+ 	isPty   bool
+ }
+ 
+@@ -54,7 +65,14 @@ func (s *platformShellSession) Write(p []byte) (int, error) {
+ 	return s.master.Write(p)
+ }
+ 
++func (s *platformShellSession) Stderr() *os.File {
++	return s.stderr
++}
++
+ func (s *platformShellSession) Close() error {
++	if s.stderr != nil {
++		s.stderr.Close()
++	}
+ 	return common.Close(s.master, s.session)
+ }
+ 
+diff --git a/protocol/tailscale/tailssh/session_unix.go b/protocol/tailscale/tailssh/session_unix.go
+index dc9d5be7775679597b348f9a28c3d95fe343c764..f5d0439cc840e3210eb12ad1d630c228dd4f23bc 100644
+--- a/protocol/tailscale/tailssh/session_unix.go
++++ b/protocol/tailscale/tailssh/session_unix.go
+@@ -4,19 +4,11 @@ package tailssh
+ 
+ import (
+ 	"os"
+-	"path/filepath"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+ 
+-func selectShellBackend(platformInterface adapter.PlatformInterface) shellBackend {
+-	if platformInterface != nil && platformInterface.UsePlatformShell() {
+-		return &platformShellBackend{platform: platformInterface}
+-	}
+-	return &directShellBackend{}
+-}
+-
+ func CheckServerSupport(platformInterface adapter.PlatformInterface) (string, error) {
+ 	if platformInterface != nil && platformInterface.UnderNetworkExtension() {
+ 		if !platformInterface.UsePlatformShell() {
+@@ -34,26 +26,6 @@ func CheckServerSupport(platformInterface adapter.PlatformInterface) (string, er
+ 	return "", nil
+ }
+ 
+-type directShellBackend struct{}
+-
+-func (b *directShellBackend) OpenSession(request shellRequest) (shellSession, error) {
+-	shell := request.User.Shell
+-	var args []string
+-	if request.Command != "" {
+-		args = []string{shell, "-c", request.Command}
+-	} else {
+-		args = []string{"-" + filepath.Base(shell)}
+-	}
+-	if request.Term != "" {
+-		return OpenPtyShell(shell, args, request.Env, request.User.HomeDir, request.User.Uid, request.User.Gid, request.User.Groups, request.Rows, request.Cols, request.WidthPixels, request.HeightPixels)
+-	}
+-	return OpenSocketpairShell(shell, args, request.Env, request.User.HomeDir, request.User.Uid, request.User.Gid, request.User.Groups)
+-}
+-
+-func (b *directShellBackend) Close() error {
+-	return nil
+-}
+-
+ func lookupSFTPServer(_ adapter.PlatformInterface) (string, error) {
+ 	for _, path := range []string{
+ 		"/usr/libexec/sftp-server",
+diff --git a/protocol/tailscale/tailssh/session_windows.go b/protocol/tailscale/tailssh/session_windows.go
+index 4d07f729031aee2f03a17f8621237482efa7473e..179208818caa71d886dc36f76e0eba3ef50e9cde 100644
+--- a/protocol/tailscale/tailssh/session_windows.go
++++ b/protocol/tailscale/tailssh/session_windows.go
+@@ -325,6 +325,10 @@ func (s *conptyShellSession) Write(p []byte) (int, error) {
+ 	return s.input.Write(p)
+ }
+ 
++func (s *conptyShellSession) Stderr() *os.File {
++	return nil
++}
++
+ func (s *conptyShellSession) Resize(rows, cols, _, _ uint16) error {
+ 	return s.console.Resize(windows.Coord{X: clampConsoleDimension(cols), Y: clampConsoleDimension(rows)})
+ }
+@@ -372,14 +376,15 @@ func (s *conptyShellSession) Close() error {
+ type pipeShellSession struct {
+ 	stdin    *os.File
+ 	stdout   *os.File
++	stderr   *os.File
+ 	process  windows.Handle
+ 	done     chan struct{}
+ 	exitCode uint32
+ }
+ 
+-func openPipeSession(request shellRequest, shell string, userToken windows.Token) (shellSession, error) {
++func openPipeSession(request shellRequest, shell string, userToken windows.Token) (_ shellSession, err error) {
+ 	var stdinR, stdinW windows.Handle
+-	err := windows.CreatePipe(&stdinR, &stdinW, nil, 0)
++	err = windows.CreatePipe(&stdinR, &stdinW, nil, 0)
+ 	if err != nil {
+ 		return nil, E.Cause(err, "create stdin pipe")
+ 	}
+@@ -390,46 +395,54 @@ func openPipeSession(request shellRequest, shell string, userToken windows.Token
+ 		windows.CloseHandle(stdinW)
+ 		return nil, E.Cause(err, "create stdout pipe")
+ 	}
+-	// Give stderr its own handle: SetStdHandles takes ownership of each handle it
+-	// receives and StartupInfoBuilder.Close closes StdOutput and StdErr separately,
+-	// so passing stdoutW twice would CloseHandle the same value twice.
++	var stderr *os.File
++	defer func() {
++		if err != nil {
++			windows.CloseHandle(stdinW)
++			windows.CloseHandle(stdoutR)
++			if stderr != nil {
++				stderr.Close()
++			}
++		}
++	}()
+ 	var stderrW windows.Handle
+-	currentProcess := windows.CurrentProcess()
+-	err = windows.DuplicateHandle(currentProcess, stdoutW, currentProcess, &stderrW, 0, false, windows.DUPLICATE_SAME_ACCESS)
++	if request.Term != "" {
++		// Keep terminal output merged when ConPTY is unavailable.
++		currentProcess := windows.CurrentProcess()
++		err = windows.DuplicateHandle(currentProcess, stdoutW, currentProcess, &stderrW, 0, false, windows.DUPLICATE_SAME_ACCESS)
++	} else {
++		var stderrR windows.Handle
++		err = windows.CreatePipe(&stderrR, &stderrW, nil, 0)
++		if err == nil {
++			stderr = os.NewFile(uintptr(stderrR), "pipe-stderr")
++		}
++	}
+ 	if err != nil {
+ 		windows.CloseHandle(stdinR)
+-		windows.CloseHandle(stdinW)
+-		windows.CloseHandle(stdoutR)
+ 		windows.CloseHandle(stdoutW)
+-		return nil, E.Cause(err, "duplicate stderr handle")
++		return nil, E.Cause(err, "set up stderr")
+ 	}
+ 	var startupInfoBuilder winutil.StartupInfoBuilder
+ 	err = startupInfoBuilder.SetStdHandles(stdinR, stdoutW, stderrW)
+ 	if err != nil {
+ 		windows.CloseHandle(stdinR)
+-		windows.CloseHandle(stdinW)
+-		windows.CloseHandle(stdoutR)
+ 		windows.CloseHandle(stdoutW)
+ 		windows.CloseHandle(stderrW)
+ 		return nil, E.Cause(err, "set std handles")
+ 	}
++	defer startupInfoBuilder.Close()
+ 	startupInfo, inheritHandles, createProcessFlags, err := startupInfoBuilder.Resolve()
+ 	if err != nil {
+-		startupInfoBuilder.Close()
+-		windows.CloseHandle(stdinW)
+-		windows.CloseHandle(stdoutR)
+ 		return nil, E.Cause(err, "resolve startup info")
+ 	}
+ 	process, err := createShellProcess(shell, request, startupInfo, inheritHandles, createProcessFlags, userToken)
+-	startupInfoBuilder.Close()
+ 	if err != nil {
+-		windows.CloseHandle(stdinW)
+-		windows.CloseHandle(stdoutR)
+ 		return nil, err
+ 	}
+ 	session := &pipeShellSession{
+ 		stdin:   os.NewFile(uintptr(stdinW), "pipe-stdin"),
+ 		stdout:  os.NewFile(uintptr(stdoutR), "pipe-stdout"),
++		stderr:  stderr,
+ 		process: process,
+ 		done:    make(chan struct{}),
+ 	}
+@@ -451,6 +464,10 @@ func (s *pipeShellSession) Write(p []byte) (int, error) {
+ 	return s.stdin.Write(p)
+ }
+ 
++func (s *pipeShellSession) Stderr() *os.File {
++	return s.stderr
++}
++
+ func (s *pipeShellSession) Resize(_, _, _, _ uint16) error {
+ 	return nil
+ }
+@@ -488,6 +505,9 @@ func (s *pipeShellSession) Close() error {
+ 		<-s.done
+ 	}
+ 	s.stdout.Close()
++	if s.stderr != nil {
++		s.stderr.Close()
++	}
+ 	windows.CloseHandle(s.process)
+ 	s.process = 0
+ 	return nil
+diff --git a/protocol/tailscale/tailssh/shell_unix.go b/protocol/tailscale/tailssh/shell_unix.go
+index 774f2decf9a6fc030a47d1d19aa75b133d872f24..88c67d72e1e72695120f06b8d298288523c78928 100644
+--- a/protocol/tailscale/tailssh/shell_unix.go
++++ b/protocol/tailscale/tailssh/shell_unix.go
+@@ -9,6 +9,7 @@ import (
+ 
+ type Shell struct {
+ 	master *os.File
++	stderr *os.File
+ 	waiter *ProcessWaiter
+ 	isPty  bool
+ }
+@@ -26,12 +27,13 @@ func OpenPtyShell(shell string, args, env []string, dir string, uid, gid int, gr
+ }
+ 
+ func OpenSocketpairShell(shell string, args, env []string, dir string, uid, gid int, groups []int) (*Shell, error) {
+-	master, process, err := StartSocketpairProcess(shell, args, env, dir, uid, gid, groups)
++	master, stderr, process, err := StartSocketpairProcess(shell, args, env, dir, uid, gid, groups)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	return &Shell{
+ 		master: master,
++		stderr: stderr,
+ 		waiter: NewProcessWaiter(process),
+ 	}, nil
+ }
+@@ -40,6 +42,10 @@ func (s *Shell) MasterFD() int {
+ 	return int(s.master.Fd())
+ }
+ 
++func (s *Shell) Stderr() *os.File {
++	return s.stderr
++}
++
+ func (s *Shell) IsPty() bool {
+ 	return s.isPty
+ }
+@@ -83,6 +89,9 @@ func (s *Shell) Close() error {
+ 	if !s.waiter.Exited() {
+ 		syscall.Kill(-s.waiter.Pid(), syscall.SIGKILL)
+ 	}
++	if s.stderr != nil {
++		s.stderr.Close()
++	}
+ 	s.master.Close()
+ 	return nil
+ }
+diff --git a/protocol/tailscale/tailssh/subprocess_unix.go b/protocol/tailscale/tailssh/subprocess_unix.go
+index 6b1029757c500d0ef3c8c499ced7eb319bc573da..52d7883bbcbfc37372f2a1ff6d332572146f8c32 100644
+--- a/protocol/tailscale/tailssh/subprocess_unix.go
++++ b/protocol/tailscale/tailssh/subprocess_unix.go
+@@ -3,6 +3,7 @@
+ package tailssh
+ 
+ import (
++	"errors"
+ 	"os"
+ 	"os/exec"
+ 	"syscall"
+@@ -25,43 +26,68 @@ func StartPtyProcess(shell string, args, env []string, dir string, uid, gid int,
+ 		Ctty:    0,
+ 	}
+ 	setCredential(attrs, uid, gid, groups)
+-	var size *pty.Winsize
++	master, slave, err := pty.Open()
++	if err != nil {
++		return nil, nil, err
++	}
++	defer slave.Close()
++	if uid >= 0 && uid != os.Getuid() {
++		err = slave.Chown(uid, -1)
++		if err != nil && !(C.IsLinux && errors.Is(err, syscall.EPERM)) {
++			master.Close()
++			return nil, nil, E.Cause(err, "set terminal owner")
++		}
++	}
+ 	if rows > 0 && cols > 0 {
+-		size = &pty.Winsize{Rows: rows, Cols: cols, X: widthPixels, Y: heightPixels}
++		err = SetWinsize(int(master.Fd()), rows, cols, widthPixels, heightPixels)
++		if err != nil {
++			master.Close()
++			return nil, nil, err
++		}
+ 	}
+-	master, err := pty.StartWithAttrs(cmd, size, attrs)
++	cmd.SysProcAttr = attrs
++	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
++	err = cmd.Start()
+ 	if err != nil {
++		master.Close()
+ 		return nil, nil, err
+ 	}
+ 	return master, cmd.Process, nil
+ }
+ 
+-func StartSocketpairProcess(shell string, args, env []string, dir string, uid, gid int, groups []int) (*os.File, *os.Process, error) {
++func StartSocketpairProcess(shell string, args, env []string, dir string, uid, gid int, groups []int) (*os.File, *os.File, *os.Process, error) {
+ 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+ 	if err != nil {
+-		return nil, nil, E.Cause(err, "socketpair")
++		return nil, nil, nil, E.Cause(err, "socketpair")
+ 	}
+ 	syscall.CloseOnExec(fds[0])
+ 	syscall.CloseOnExec(fds[1])
+ 	childFile := os.NewFile(uintptr(fds[1]), "socketpair-child")
++	defer childFile.Close()
++	stderr, stderrWriter, err := os.Pipe()
++	if err != nil {
++		syscall.Close(fds[0])
++		return nil, nil, nil, E.Cause(err, "create stderr pipe")
++	}
++	defer stderrWriter.Close()
+ 	cmd := exec.Command(shell)
+ 	cmd.Args = args
+ 	cmd.Dir = dir
+ 	cmd.Env = env
+ 	cmd.Stdin = childFile
+ 	cmd.Stdout = childFile
+-	cmd.Stderr = childFile
++	cmd.Stderr = stderrWriter
+ 	cmd.SysProcAttr = &syscall.SysProcAttr{
+ 		Setsid: true,
+ 	}
+ 	setCredential(cmd.SysProcAttr, uid, gid, groups)
+ 	err = cmd.Start()
+-	childFile.Close()
+ 	if err != nil {
+ 		syscall.Close(fds[0])
+-		return nil, nil, err
++		stderr.Close()
++		return nil, nil, nil, err
+ 	}
+-	return os.NewFile(uintptr(fds[0]), "socketpair-parent"), cmd.Process, nil
++	return os.NewFile(uintptr(fds[0]), "socketpair-parent"), stderr, cmd.Process, nil
+ }
+ 
+ func setCredential(attr *syscall.SysProcAttr, uid, gid int, groups []int) {
+diff --git a/protocol/tailscale/tailssh/user.go b/protocol/tailscale/tailssh/user.go
+index a9a9b219b7bc147ea343b794753907757011a1d6..9973abfa9bd60dbfed4afadf701411b190c5bedb 100644
+--- a/protocol/tailscale/tailssh/user.go
++++ b/protocol/tailscale/tailssh/user.go
+@@ -3,10 +3,12 @@
+ package tailssh
+ 
+ import (
++	"context"
++
+ 	"github.com/sagernet/sing-box/adapter"
+ )
+ 
+-func resolveLocalUser(platformInterface adapter.PlatformInterface, username string) (*adapter.PlatformUser, error) {
++func resolveLocalUser(ctx context.Context, platformInterface adapter.PlatformInterface, username string) (*adapter.PlatformUser, error) {
+ 	var (
+ 		localUser *adapter.PlatformUser
+ 		err       error
+@@ -14,7 +16,7 @@ func resolveLocalUser(platformInterface adapter.PlatformInterface, username stri
+ 	if platformInterface != nil && platformInterface.UsePlatformShell() {
+ 		localUser, err = platformInterface.LookupUser(username)
+ 	} else {
+-		localUser, err = resolveLocalUserNative(username)
++		localUser, err = resolveLocalUserNative(ctx, username)
+ 	}
+ 	if err != nil {
+ 		return nil, err
+diff --git a/protocol/tailscale/tailssh/user_android.go b/protocol/tailscale/tailssh/user_android.go
+index 47dfd7e38d1ea8f773b9077d204190a50e46ce54..18373ca4bb9b67690575444d7463b25586307b80 100644
+--- a/protocol/tailscale/tailssh/user_android.go
++++ b/protocol/tailscale/tailssh/user_android.go
+@@ -3,12 +3,35 @@
+ package tailssh
+ 
+ import (
++	"context"
++	"os/user"
++
+ 	"github.com/sagernet/sing-box/adapter"
+ 	E "github.com/sagernet/sing/common/exceptions"
++	"github.com/sagernet/sing/service"
+ )
+ 
+-func resolveLocalUserNative(username string) (*adapter.PlatformUser, error) {
+-	return nil, E.New("native user resolution not supported on android")
++func resolveLocalUserNative(ctx context.Context, username string) (*adapter.PlatformUser, error) {
++	switch username {
++	case "root":
++		return &adapter.PlatformUser{Username: username, HomeDir: "/"}, nil
++	case "shell":
++		return &adapter.PlatformUser{Username: username, Uid: 2000, Gid: 2000, HomeDir: "/data/local"}, nil
++	}
++	packageManager := service.FromContext[adapter.NetworkManager](ctx).PackageManager()
++	if packageManager == nil {
++		return nil, E.New("package list unavailable")
++	}
++	uid, loaded := packageManager.IDByPackage(username)
++	if !loaded {
++		return nil, user.UnknownUserError(username)
++	}
++	return &adapter.PlatformUser{
++		Username: username,
++		Uid:      int(uid),
++		Gid:      int(uid),
++		HomeDir:  "/data/data/" + username,
++	}, nil
+ }
+ 
+ func defaultShell() string {
+diff --git a/protocol/tailscale/tailssh/user_unix.go b/protocol/tailscale/tailssh/user_unix.go
+index b53cdf44fcbfe35baeeb27d44b72b436333e2da5..3df7da9b9a4e2b645b40257cd5d584c3ebd14633 100644
+--- a/protocol/tailscale/tailssh/user_unix.go
++++ b/protocol/tailscale/tailssh/user_unix.go
+@@ -3,6 +3,7 @@
+ package tailssh
+ 
+ import (
++	"context"
+ 	"os"
+ 	"strconv"
+ 
+@@ -10,7 +11,7 @@ import (
+ 	"github.com/sagernet/tailscale/util/osuser"
+ )
+ 
+-func resolveLocalUserNative(username string) (*adapter.PlatformUser, error) {
++func resolveLocalUserNative(_ context.Context, username string) (*adapter.PlatformUser, error) {
+ 	sysUser, shell, err := osuser.LookupByUsernameWithShell(username)
+ 	if err != nil {
+ 		return nil, err
+diff --git a/protocol/tailscale/tailssh/user_windows.go b/protocol/tailscale/tailssh/user_windows.go
+index 31eb6ace3a722bd9efc8248aecfaa2c96ed269be..9be4827eb7d4927d0de9e53ee492a92af6dceac2 100644
+--- a/protocol/tailscale/tailssh/user_windows.go
++++ b/protocol/tailscale/tailssh/user_windows.go
+@@ -3,6 +3,7 @@
+ package tailssh
+ 
+ import (
++	"context"
+ 	"os"
+ 	"os/exec"
+ 	"os/user"
+@@ -11,7 +12,7 @@ import (
+ 	"github.com/sagernet/sing-box/adapter"
+ )
+ 
+-func resolveLocalUserNative(username string) (*adapter.PlatformUser, error) {
++func resolveLocalUserNative(_ context.Context, username string) (*adapter.PlatformUser, error) {
+ 	sysUser, err := user.Lookup(username)
+ 	if err != nil {
+ 		return nil, err
+diff --git a/route/route.go b/route/route.go
+index 0a3d894ecc3f4cab3bff56f08b08a1fe527ef462..7b156614836443a0d261684afb382e0a7c107498 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -646,14 +646,12 @@ func (r *Router) prepareMatchMetadata(ctx context.Context, metadata *adapter.Inb
+ 				Port: metadata.Destination.Port,
+ 			}
+ 			metadata.FakeIP = true
+-			metadata.ECHPublicName = r.dns.LookupECHPublicName(domain)
+ 			r.logger.DebugContext(ctx, "found fakeip domain: ", domain)
+ 		}
+ 	} else if metadata.Domain == "" {
+ 		domain, loaded := r.dns.LookupReverseMapping(metadata.Destination.Addr)
+ 		if loaded {
+ 			metadata.Domain = domain
+-			metadata.ECHPublicName = r.dns.LookupECHPublicName(domain)
+ 			r.logger.DebugContext(ctx, "found reverse mapped domain: ", metadata.Domain)
+ 		}
+ 	}
+diff --git a/route/rule/rule_item_adguard.go b/route/rule/rule_item_adguard.go
+index 84252e606dfcb47784f723cf7f2dac57813ed819..8753fd63d1858f875baf4c96800f82247d9856c6 100644
+--- a/route/rule/rule_item_adguard.go
++++ b/route/rule/rule_item_adguard.go
+@@ -1,8 +1,6 @@
+ package rule
+ 
+ import (
+-	"strings"
+-
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing/common/domain"
+ )
+@@ -26,16 +24,11 @@ func NewRawAdGuardDomainItem(matcher *domain.AdGuardMatcher) *AdGuardDomainItem
+ }
+ 
+ func (r *AdGuardDomainItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost == "" {
+ 		return false
+ 	}
+-	return r.matcher.Match(strings.ToLower(domainHost))
++	return r.matcher.Match(domainHost)
+ }
+ 
+ func (r *AdGuardDomainItem) String() string {
+diff --git a/route/rule/rule_item_domain.go b/route/rule/rule_item_domain.go
+index 7e6484ea81d42181b06fd2c4b7ac7d537a998160..db3885e40d7f10b4facdebc72f27d22e76030263 100644
+--- a/route/rule/rule_item_domain.go
++++ b/route/rule/rule_item_domain.go
+@@ -59,16 +59,11 @@ func NewRawDomainItem(matcher *domain.Matcher) *DomainItem {
+ }
+ 
+ func (r *DomainItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost == "" {
+ 		return false
+ 	}
+-	return r.matcher.Match(strings.ToLower(domainHost))
++	return r.matcher.Match(domainHost)
+ }
+ 
+ func (r *DomainItem) String() string {
+diff --git a/route/rule/rule_item_domain_keyword.go b/route/rule/rule_item_domain_keyword.go
+index 6e19a10ccd92c219356b626a7be8d919e6c68cf7..b7835aaf7b4028145b8097b4135a1760c298a665 100644
+--- a/route/rule/rule_item_domain_keyword.go
++++ b/route/rule/rule_item_domain_keyword.go
+@@ -17,16 +17,10 @@ func NewDomainKeywordItem(keywords []string) *DomainKeywordItem {
+ }
+ 
+ func (r *DomainKeywordItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost == "" {
+ 		return false
+ 	}
+-	domainHost = strings.ToLower(domainHost)
+ 	for _, keyword := range r.keywords {
+ 		if strings.Contains(domainHost, keyword) {
+ 			return true
+diff --git a/route/rule/rule_item_domain_regex.go b/route/rule/rule_item_domain_regex.go
+index b9752a45adbf4b60e2937cef150fd40d3f1ad5a9..2e84db489ec882642b8169080405190af5643de5 100644
+--- a/route/rule/rule_item_domain_regex.go
++++ b/route/rule/rule_item_domain_regex.go
+@@ -38,16 +38,10 @@ func NewDomainRegexItem(expressions []string) (*DomainRegexItem, error) {
+ }
+ 
+ func (r *DomainRegexItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost == "" {
+ 		return false
+ 	}
+-	domainHost = strings.ToLower(domainHost)
+ 	for _, matcher := range r.matchers {
+ 		if matcher.MatchString(domainHost) {
+ 			return true
+diff --git a/route/rule/rule_item_preferred_by.go b/route/rule/rule_item_preferred_by.go
+index 3d0c19c034d0d966662d46735f28b80bc8abf641..41d0a0eb79fe49696728fcc95c9153a52a087280 100644
+--- a/route/rule/rule_item_preferred_by.go
++++ b/route/rule/rule_item_preferred_by.go
+@@ -42,12 +42,7 @@ func (r *PreferredByItem) Start() error {
+ }
+ 
+ func (r *PreferredByItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost != "" {
+ 		for _, outbound := range r.outbounds {
+ 			if outbound.PreferredDomain(metadata, domainHost) {
+diff --git a/route/rule/rule_item_preferred_by_dns.go b/route/rule/rule_item_preferred_by_dns.go
+index d00d780c62b5c3c4b9db840acf7e5cdbd1e1fc8f..169d84e4738b1af7c89937e114d979ecf9a27424 100644
+--- a/route/rule/rule_item_preferred_by_dns.go
++++ b/route/rule/rule_item_preferred_by_dns.go
+@@ -44,16 +44,11 @@ func (r *PreferredByDNSItem) Start() error {
+ }
+ 
+ func (r *PreferredByDNSItem) Match(metadata *adapter.InboundContext) bool {
+-	var domainHost string
+-	if metadata.Domain != "" {
+-		domainHost = metadata.Domain
+-	} else {
+-		domainHost = metadata.Destination.Fqdn
+-	}
++	domainHost := metadata.DomainForMatch()
+ 	if domainHost == "" {
+ 		return false
+ 	}
+-	canonical := mDNS.CanonicalName(domainHost)
++	canonical := mDNS.Fqdn(domainHost)
+ 	for _, transport := range r.transports {
+ 		if transport.PreferredDomain(canonical) {
+ 			return true
+diff --git a/route/rule/rule_item_process_name.go b/route/rule/rule_item_process_name.go
+index fa0f71651db384119c7bf45bbb2b6f074c368919..df79554072b71b077495eecfc91c2f9722f270c0 100644
+--- a/route/rule/rule_item_process_name.go
++++ b/route/rule/rule_item_process_name.go
+@@ -5,6 +5,7 @@ import (
+ 	"strings"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
+ )
+ 
+ var _ RuleItem = (*ProcessItem)(nil)
+@@ -20,7 +21,7 @@ func NewProcessItem(processNameList []string) *ProcessItem {
+ 		processMap: make(map[string]bool),
+ 	}
+ 	for _, processName := range processNameList {
+-		rule.processMap[processName] = true
++		rule.processMap[processMatchKey(processName)] = true
+ 	}
+ 	return rule
+ }
+@@ -29,7 +30,14 @@ func (r *ProcessItem) Match(metadata *adapter.InboundContext) bool {
+ 	if metadata.ProcessInfo == nil || metadata.ProcessInfo.ProcessPath == "" {
+ 		return false
+ 	}
+-	return r.processMap[filepath.Base(metadata.ProcessInfo.ProcessPath)]
++	return r.processMap[processMatchKey(filepath.Base(metadata.ProcessInfo.ProcessPath))]
++}
++
++func processMatchKey(value string) string {
++	if C.IsWindows || C.IsDarwin && !C.IsIos {
++		return strings.ToLower(value)
++	}
++	return value
+ }
+ 
+ func (r *ProcessItem) String() string {
+diff --git a/route/rule/rule_item_process_path.go b/route/rule/rule_item_process_path.go
+index ac5c6a180e65f17c98e274e12ef8405153fd4ab8..791bf995650678a9518909abac68f57156b0593e 100644
+--- a/route/rule/rule_item_process_path.go
++++ b/route/rule/rule_item_process_path.go
+@@ -20,7 +20,7 @@ func NewProcessPathItem(processNameList []string) *ProcessPathItem {
+ 		processMap: make(map[string]bool),
+ 	}
+ 	for _, processName := range processNameList {
+-		rule.processMap[processName] = true
++		rule.processMap[processMatchKey(processName)] = true
+ 	}
+ 	return rule
+ }
+@@ -29,7 +29,7 @@ func (r *ProcessPathItem) Match(metadata *adapter.InboundContext) bool {
+ 	if metadata.ProcessInfo == nil {
+ 		return false
+ 	}
+-	if metadata.ProcessInfo.ProcessPath != "" && r.processMap[metadata.ProcessInfo.ProcessPath] {
++	if path := metadata.ProcessInfo.ProcessPath; path != "" && r.processMap[processMatchKey(path)] {
+ 		return true
+ 	}
+ 	if C.IsAndroid {
+diff --git a/service/api/web_bridge_websocket.go b/service/api/web_bridge_websocket.go
+index f7d7216b99d0f815aabba1a0daf6b786f0a94050..04791e38ef11fdc24f1426d1c5ed8d90c1e242a5 100644
+--- a/service/api/web_bridge_websocket.go
++++ b/service/api/web_bridge_websocket.go
+@@ -35,7 +35,7 @@ func isWebSocketGRPCRequest(request *http.Request) bool {
+ func (b *webBridge) serveWebSocket(writer http.ResponseWriter, request *http.Request) {
+ 	conn, err := websocket.Accept(writer, request, &websocket.AcceptOptions{
+ 		Subprotocols:       []string{webSocketSubprotocol},
+-		InsecureSkipVerify: true,
++		InsecureSkipVerify: writer.Header().Get("Access-Control-Allow-Origin") != "",
+ 	})
+ 	if err != nil {
+ 		b.logger.Error("upgrade websocket request: ", err)
+diff --git a/service/ssmapi/cache.go b/service/ssmapi/cache.go
+index 38552f1c8557b8d42e78afe2e3a0c1e1342f800b..5f6edf9665e81a6a4d6238fae66baaf5bbb2b6f9 100644
+--- a/service/ssmapi/cache.go
++++ b/service/ssmapi/cache.go
+@@ -117,7 +117,12 @@ func (s *Service) decodeCache(cacheBinary []byte) error {
+ 		if !loaded {
+ 			continue
+ 		}
+-		userManager.usersMap = typedMap(entry.Value.Users)
++		if entry.Value.Users != nil {
++			for _, user := range entry.Value.Users.Entries() {
++				userManager.userNames = append(userManager.userNames, user.Key)
++				userManager.usersMap[user.Key] = user.Value
++			}
++		}
+ 		_ = userManager.postUpdate(false)
+ 	}
+ 	return nil
+@@ -165,13 +170,9 @@ func (s *Service) encodeCache() ([]byte, error) {
+ 				userUDPSessions.Put(user, udpSessions.Load())
+ 			}
+ 		}
+-		userManager := s.users[tag]
+-		if userManager != nil && len(userManager.usersMap) > 0 {
+-			userMap = new(badjson.TypedMap[string, string])
+-			for username, password := range userManager.usersMap {
+-				if username != "" && password != "" {
+-					userMap.Put(username, password)
+-				}
++		for _, user := range s.users[tag].List() {
++			if user.UserName != "" && user.Password != "" {
++				userMap.Put(user.UserName, user.Password)
+ 			}
+ 		}
+ 		endpoints.Put(tag, &EndpointCache{
+@@ -187,7 +188,7 @@ func (s *Service) encodeCache() ([]byte, error) {
+ 			UserDownlinkPackets:   sortTypedMap(userDownlinkPackets),
+ 			UserTCPSessions:       sortTypedMap(userTCPSessions),
+ 			UserUDPSessions:       sortTypedMap(userUDPSessions),
+-			Users:                 sortTypedMap(userMap),
++			Users:                 userMap,
+ 		})
+ 	}
+ 	var buffer bytes.Buffer
+@@ -227,13 +228,3 @@ func typedAtomicInt64Map(trafficMap *badjson.TypedMap[string, int64]) map[string
+ 	}
+ 	return result
+ }
+-
+-func typedMap[T comparable](trafficMap *badjson.TypedMap[string, T]) map[string]T {
+-	result := make(map[string]T)
+-	if trafficMap != nil {
+-		for _, entry := range trafficMap.Entries() {
+-			result[entry.Key] = entry.Value
+-		}
+-	}
+-	return result
+-}
+diff --git a/service/ssmapi/user.go b/service/ssmapi/user.go
+index 26bc621a200f4b71aa8dfb4cfc4b33d5fa02691f..df27cc6dbe4aacdf9d2285e18f271cfafe1036f9 100644
+--- a/service/ssmapi/user.go
++++ b/service/ssmapi/user.go
+@@ -1,14 +1,17 @@
+ package ssmapi
+ 
+ import (
++	"slices"
+ 	"sync"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing/common"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+ 
+ type UserManager struct {
+ 	access         sync.Mutex
++	userNames      []string
+ 	usersMap       map[string]string
+ 	server         adapter.ManagedSSMServer
+ 	trafficManager *TrafficManager
+@@ -23,18 +26,15 @@ func NewUserManager(inbound adapter.ManagedSSMServer, trafficManager *TrafficMan
+ }
+ 
+ func (m *UserManager) postUpdate(updated bool) error {
+-	users := make([]string, 0, len(m.usersMap))
+-	uPSKs := make([]string, 0, len(m.usersMap))
+-	for username, password := range m.usersMap {
+-		users = append(users, username)
+-		uPSKs = append(uPSKs, password)
+-	}
+-	err := m.server.UpdateUsers(users, uPSKs)
++	uPSKs := common.Map(m.userNames, func(username string) string {
++		return m.usersMap[username]
++	})
++	err := m.server.UpdateUsers(slices.Clone(m.userNames), uPSKs)
+ 	if err != nil {
+ 		return err
+ 	}
+ 	if updated {
+-		m.trafficManager.UpdateUsers(users)
++		m.trafficManager.UpdateUsers(m.userNames)
+ 	}
+ 	return nil
+ }
+@@ -42,15 +42,12 @@ func (m *UserManager) postUpdate(updated bool) error {
+ func (m *UserManager) List() []*UserObject {
+ 	m.access.Lock()
+ 	defer m.access.Unlock()
+-
+-	users := make([]*UserObject, 0, len(m.usersMap))
+-	for username, password := range m.usersMap {
+-		users = append(users, &UserObject{
++	return common.Map(m.userNames, func(username string) *UserObject {
++		return &UserObject{
+ 			UserName: username,
+-			Password: password,
+-		})
+-	}
+-	return users
++			Password: m.usersMap[username],
++		}
++	})
+ }
+ 
+ func (m *UserManager) Add(username string, password string) error {
+@@ -59,6 +56,7 @@ func (m *UserManager) Add(username string, password string) error {
+ 	if _, found := m.usersMap[username]; found {
+ 		return E.New("user ", username, " already exists")
+ 	}
++	m.userNames = append(m.userNames, username)
+ 	m.usersMap[username] = password
+ 	return m.postUpdate(true)
+ }
+@@ -75,6 +73,9 @@ func (m *UserManager) Get(username string) (string, bool) {
+ func (m *UserManager) Update(username string, password string) error {
+ 	m.access.Lock()
+ 	defer m.access.Unlock()
++	if _, found := m.usersMap[username]; !found {
++		m.userNames = append(m.userNames, username)
++	}
+ 	m.usersMap[username] = password
+ 	return m.postUpdate(true)
+ }
+@@ -82,6 +83,10 @@ func (m *UserManager) Update(username string, password string) error {
+ func (m *UserManager) Delete(username string) error {
+ 	m.access.Lock()
+ 	defer m.access.Unlock()
++	index := slices.Index(m.userNames, username)
++	if index != -1 {
++		m.userNames = slices.Delete(m.userNames, index, index+1)
++	}
+ 	delete(m.usersMap, username)
+ 	return m.postUpdate(true)
+ }
+diff --git a/transport/v2raywebsocket/client.go b/transport/v2raywebsocket/client.go
+index c5f4f94e8fbe930f7961d1c8e54f3540516098f3..55a31b0ba27e32683aef9ea968477dc41f255fd3 100644
+--- a/transport/v2raywebsocket/client.go
++++ b/transport/v2raywebsocket/client.go
+@@ -57,6 +57,13 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
+ 	if host := headers.Get("Host"); host != "" {
+ 		headers.Del("Host")
+ 		requestURL.Host = host
++	} else if tlsConfig != nil && tlsConfig.ServerName() != "" {
++		serverName := M.ParseSocksaddrHostPort(tlsConfig.ServerName(), 0).Unwrap()
++		if serverName.IsIPv6() {
++			requestURL.Host = "[" + serverName.AddrString() + "]"
++		} else {
++			requestURL.Host = serverName.AddrString()
++		}
+ 	}
+ 	if headers.Get("User-Agent") == "" {
+ 		headers.Set("User-Agent", "Go-http-client/1.1")
+diff --git a/transport/wireguard/endpoint.go b/transport/wireguard/endpoint.go
+index 706219227b03197cc76b7f76f2cb7d11e0cc4b92..90fc1b30f8bfd4cb4d625e2c4a926533be6d9e30 100644
+--- a/transport/wireguard/endpoint.go
++++ b/transport/wireguard/endpoint.go
+@@ -132,7 +132,7 @@ func (e *Endpoint) Start(postStart bool) error {
+ 	hasDomainPeer := common.Any(e.peers, func(peer peerConfig) bool {
+ 		return peer.destination.IsDomain()
+ 	})
+-	if postStart != hasDomainPeer {
++	if postStart != (!e.options.System || hasDomainPeer) {
+ 		return nil
+ 	}
+ 	var bind conn.Bind

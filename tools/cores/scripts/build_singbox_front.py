@@ -118,6 +118,10 @@ UDP_OWN_PORT_PATCH = "udp-own-port.patch"
 # 2026-12-29 (owner: «дальше после выпуска соберём логи и подумаем, как и что ускорить дальше»): numbers about these packets (sockets, waits,
 # round trip to the exit), read and emptied by the app (GET /proxies/{name}/packets). The same counter as Android 0068.
 UDP_PACKET_NUMBERS_PATCH = "udp-packet-numbers.patch"
+# 2026-12-29 (owner: the newest cores for every protocol): what the author of sing-box repaired in 1.14.11 and 1.14.12, on top of the newest extended
+# build, which is still 1.14.10: broken data in the TUN of Windows at high speed, its hangs and leaked connections, connections of the TUN that left
+# through another adapter, slow BBR of QUIC, stuck multiplexed DNS. The same as Android 0069. Goes away with an extended build on 1.14.12 or newer.
+UPSTREAM_1_14_12_PATCH = "singbox-1-14-12.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -300,6 +304,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     udp_packet_numbers_patch = manifest.parent / UDP_PACKET_NUMBERS_PATCH
     apply_exact_patch(source, udp_packet_numbers_patch, what="числа о пакетах UDP", port_hint=(
         f"перенесите патч {udp_packet_numbers_patch.name} на новую версию sing-box"))
+    upstream_patch = manifest.parent / UPSTREAM_1_14_12_PATCH
+    apply_exact_patch(source, upstream_patch, what="исправления sing-box 1.14.11 и 1.14.12", port_hint=(
+        f"новая версия ядра уже содержит {upstream_patch.name}: удалите его"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь

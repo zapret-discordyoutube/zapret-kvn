@@ -24,10 +24,10 @@
     "release_prerelease": false,
     "url": "https://github.com/amnezia-vpn/amneziawg-go/tree/1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11",
     "toolchain": {
-      "version": "go1.27.3",
-      "archive": "go1.27.3.windows-amd64.zip",
-      "sha256": "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff",
-      "url": "https://go.dev/dl/go1.27.3.windows-amd64.zip"
+      "version": "go1.27.5",
+      "archive": "go1.27.5.windows-amd64.zip",
+      "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+      "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip"
     }
   },
   "sources": [
