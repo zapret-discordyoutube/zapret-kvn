@@ -1,4 +1,5 @@
 param([string]$Stamp, [string]$Tree = 'kvn-next', [string]$Targets = 'kvn-next-core-min,kvn-next-core')
+$env:GOMAXPROCS = '8'   # win10 shares its host with others: the Go tests took 27 of 28 threads (2026-12-29)
 $root = 'C:\Users\privacy'; $log = "$root\kvn-core-bundle.log"
 $p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$root\$Tree\tools\cores\scripts\build_core_bundle.ps1" -WorkingDirectory "$root\$Tree\tools\cores" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru -Wait -WindowStyle Hidden
 Select-String -Path $log -Pattern '^ok |FAIL|panic|error' | Select-Object -First 30 | ForEach-Object { $_.Line }

@@ -6,7 +6,7 @@ using Kvn.Services;
 using Xunit;
 namespace Kvn.Tests;
 
-/// KVN_TEST_NAIVE_UDP=1 says that the real NaiveProxy key of this machine is a line whose exit takes UDP apart ("udp":"uot2" of the service).
+/// KVN_TEST_NAIVE_UDP=1 says that the real NaiveProxy key of this machine is a line whose exit takes UDP apart ("udp":"uot2-own" of the service).
 public sealed class RealNaiveCallFactAttribute : FactAttribute { public RealNaiveCallFactAttribute() { if (Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_UDP") != "1") Skip = "no real NaiveProxy line that takes UDP here"; else if (new RealNaiveFactAttribute().Skip is { } why) Skip = why; } }
 
 /// Calls and games through a NaiveProxy line (owner 2026-12-29: «Когда у нас заработает UDP на наив прокси, нужно сделать так, чтобы наша программа умела с этим работать»). The real program, cores and server; a socket asks a real STUN

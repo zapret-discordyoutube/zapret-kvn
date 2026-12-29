@@ -28,7 +28,7 @@ public class LineNoteTests
     public void A_line_whose_exit_takes_UDP_says_so_and_every_other_one_does_not()
     {
         static JsonObject With(string? udp) { var e = Entry(); if (udp is not null) e["udp"] = udp; return e; }
-        var read = ReportContract.ParseLineNotes(Pack(new JsonObject { ["takes"] = With("uot2"), ["another"] = With("uot3"), ["silent"] = With(null) }));
+        var read = ReportContract.ParseLineNotes(Pack(new JsonObject { ["takes"] = With("uot2-own"), ["another"] = With("uot2"), ["silent"] = With(null) }));
         Assert.Equal(new LineNote(false, "", "", Packets: true), Assert.Single(read).Value);
         var line = new StoredServer { Id = "a", Name = "takes", ProviderName = "takes", SubscriptionId = "sub" }; var subs = new[] { new StoredSubscription { Id = "sub", LineNotes = read } };
         Assert.True(LineNote.TakesPackets(line, subs)); Assert.False(LineNote.TakesPackets(new StoredServer { Id = "b", Name = "silent", ProviderName = "silent", SubscriptionId = "sub" }, subs));
