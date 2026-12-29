@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "releases": {
-    "windows": "1.0.12",
-    "android": "v0.7.8"
+    "windows": "1.0.34",
+    "android": "v0.7.41"
   },
-  "checked_at_utc": "2026-12-23T18:54:11.373894+00:00",
+  "checked_at_utc": "2026-12-29T20:00:55.440885+00:00",
   "amnezia": {
     "id": "amnezia",
     "repository": "amnezia-vpn/amneziawg-go",
@@ -19,10 +19,10 @@
     "release_prerelease": false,
     "url": "https://github.com/amnezia-vpn/amneziawg-go/tree/1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11",
     "toolchain": {
-      "version": "go1.27.3",
-      "archive": "go1.27.3.windows-amd64.zip",
-      "sha256": "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff",
-      "url": "https://go.dev/dl/go1.27.3.windows-amd64.zip"
+      "version": "go1.27.5",
+      "archive": "go1.27.5.windows-amd64.zip",
+      "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+      "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip"
     }
   },
   "singbox": {
@@ -38,13 +38,13 @@
   },
   "inputs": {
     "windows": {
-      "scripts/core-lock.windows-x64.json": "d0b756b10dfd06a84e3edabfac94cc983ac5ab0bb080471aeceafb1e498f31eb",
+      "scripts/core-lock.windows-x64.json": "bc0a114aed7d1b904141f91af979a8aa5059d760dbc287b0cd43e76310154987",
       "runtime/amnezia/go.mod": "ce89dd9722606a39e288d9f60fb158750201b5f78411c175f290da3b821c09e1",
       "runtime/amnezia/go.sum": "77a60fc0283a2e791bda761901212184eb1418a90971cf55373f069934a9a778"
     },
     "android": {
-      "core.properties": "758f38f0b1dc985e30e5cf73b3e41723f6536abb5f3837dd2c8ada460590b874",
-      "core-patches/series.sha256": "be42f8d7842d66e5ffb6eceb75c0e2ed8225c21844642c751a8df78ad0d81b0a",
+      "core.properties": "c31f4f7197cdbbd18788dfde57aee8b5921303525c0a4703c1060f4da98076c2",
+      "core-patches/series.sha256": "a2a9b0c6aeb0a10835d5e7e093e96f90d4cf9f35512156d13f24b35d0343aa85",
       "core-patches/0005-official-amnezia-wg-unified.patch": "cf1d25182ff5c3eb49ffe7a57c98f83a90d3135054245523f13e6cea273e8a9e"
     }
   }
