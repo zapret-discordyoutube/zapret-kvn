@@ -357,7 +357,10 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public static bool AcceptedRescue { get; set; } = true;
     public static readonly TimeSpan AcceptedProbeWait = TimeSpan.FromSeconds(8), AcceptedLineWait = TimeSpan.FromSeconds(25);
     /// The server of this start has taken a stream: it is slow and not silent, so a spare line never takes its place (`StartRace`). Known the moment it happens, not when the request ends.
-    public bool Accepted { get; private set; }
+    public bool Accepted => EntryAnswerMs is not null;
+    /// From the first request to the server: when it took a stream, and when the first site answered through it (null = never, or the core of this line does not say). For the reports.
+    public long? EntryAnswerMs { get; private set; }
+    public long? FirstDataMs { get; private set; }
     /// Called when the first request goes to the server: names, files and processes are ready, so the time of the SERVER counts from here (a slow PC needs seconds before it).
     public Action? ServerAsked { get; set; }
     TimeSpan Rescue(TimeSpan deadline, string core, long acceptedMs)
@@ -368,11 +371,12 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     /// The start check of a helper core: real HTTPS requests through its loopback relay, overlapping (StartProbes). Every request that did not answer is a line in the journal: the wait of 2026-12-23 had none and looked like a hang.
-    Task<StartProbes.Outcome> FirstAnswerAsync(string core, int relayPort, string user, string pass, TimeSpan wait, ManagedProcess proc, TimeSpan? familyWindow, CancellationToken ct)
+    async Task<StartProbes.Outcome> FirstAnswerAsync(string core, int relayPort, string user, string pass, TimeSpan wait, ManagedProcess proc, TimeSpan? familyWindow, CancellationToken ct)
     {
-        ServerAsked?.Invoke();
-        return StartProbes.RunAsync(HttpsEndpoints, (host, path, stop) => Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, stop, () => Accepted = true), wait, proc.Exited,
+        ServerAsked?.Invoke(); var asked = System.Diagnostics.Stopwatch.StartNew();
+        var outcome = await StartProbes.RunAsync(HttpsEndpoints, (host, path, stop) => Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, stop, () => EntryAnswerMs ??= asked.ElapsedMilliseconds), wait, proc.Exited,
             accepted: (deadline, ms) => Rescue(deadline, core, ms), familyWindow: familyWindow, failed: line => Emit("log", $"[{core}][stage=probe] {line}"), ct: ct);
+        if (outcome.End == StartProbes.End.Answered) FirstDataMs = asked.ElapsedMilliseconds; return outcome;
     }
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or

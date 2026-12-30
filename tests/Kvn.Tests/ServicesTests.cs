@@ -426,7 +426,7 @@ public class SupervisorTests
         var (lib, paths, real) = await RaceRig.BeginAsync(); using var dead = new SilentListener(); var key = File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim(); var silent = lib.AddLink(RaceRig.At(key, dead.Port)); var spare = lib.AddLink(real.Link);
         await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); var ended = new List<Kvn.Services.Reports.ConnectAttempt>(); rig.Svc.Attempt += a => { lock (ended) ended.Add(a); }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var clock = System.Diagnostics.Stopwatch.StartNew(); await rig.Sup.ConnectAsync(silent, TunnelMode.Proxy, ct: cts.Token); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"silent naive start -> the spare that answered in {clock.Elapsed.TotalSeconds:0.0} s\n");
-        Assert.Equal(spare.Id, rig.Svc.Current?.Id); Assert.Contains("[start-race]", rig.Lines); Kvn.Services.Reports.ConnectAttempt first; lock (ended) first = ended[0]; Assert.True(first is { Succeeded: false, Cancelled: false, ErrorKind: "ProbeFailed" }, rig.Lines);
+        Assert.Equal(spare.Id, rig.Svc.Current?.Id); Assert.Contains("[start-race]", rig.Lines); Kvn.Services.Reports.ConnectAttempt first; lock (ended) first = ended[0]; Assert.True(first is { Succeeded: false, Cancelled: false, ErrorKind: "ProbeFailed", EntryAnswerMs: null, FirstDataMs: null }, rig.Lines);
     }
 
     /// An exit that answers one new connection of four while the rest of the line lives on: new connections go to a line of ANOTHER server; the second line of the same server, which would fail the same way, is not asked.

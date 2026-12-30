@@ -9,7 +9,7 @@ namespace Kvn.Services.Reports;
 public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool Succeeded, bool Cancelled, string? ErrorMessage, long ElapsedMs, long StartedAtMs, int Number, Relay? Relay, int HttpPort, string ErrorKind = "")
 {
     /// Who began it and how long the line was given (`AttemptBlock`).
-    public string Trigger { get; init; } = ""; public long? LimitMs { get; init; }
+    public string Trigger { get; init; } = ""; public long? LimitMs { get; init; } public long? EntryAnswerMs { get; init; } public long? FirstDataMs { get; init; }
 }
 
 /// Whether this build may report to the service. The reports go to a production service (vpnbot's ingest). Owner decision 2026-11-28: Dev builds report too. The switch stays a constant (not a setting) so a test or tool build can turn it off in one place;
@@ -114,7 +114,7 @@ public static class ReportBridge
         var reference = ServerRefFor(a.Server, subscriptions); var target = ProbeTargetFor(a.Server);
         string? code = a.Succeeded || a.Cancelled || a.ErrorMessage is null ? null : CodeOf(a.ErrorKind, a.ErrorMessage);
         // the core came up and the check through it got nothing: the request stage (vpnbot 2026-12-04: notice_stage was empty on 6 of 7 failed Windows rows)
-        var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code, TrafficFailed: !a.Succeeded && !a.Cancelled && a.ErrorKind == "ProbeFailed", HandshakeSilent: !a.Succeeded && !a.Cancelled && a.ErrorMessage?.Contains(Kvn.Cores.ConnectionSession.AmneziaHandshake, StringComparison.Ordinal) == true, Attempt: new AttemptBlock(a.Trigger, a.LimitMs));
+        var facts = new ReportContract.AttemptFacts(Cancelled: a.Cancelled, Succeeded: a.Succeeded, CoreCode: code, TrafficFailed: !a.Succeeded && !a.Cancelled && a.ErrorKind == "ProbeFailed", HandshakeSilent: !a.Succeeded && !a.Cancelled && a.ErrorMessage?.Contains(Kvn.Cores.ConnectionSession.AmneziaHandshake, StringComparison.Ordinal) == true, Attempt: new AttemptBlock(a.Trigger, a.LimitMs, a.EntryAnswerMs, a.FirstDataMs));
         // a VLESS start proves nothing about the server by itself: after a success the reporter makes one HTTPS request through the Xray relay (owner decision 19.11.2026)
         var relay = a.Succeeded && a.Relay is not null && ReportContract.ProductsForScheme(a.Server.Scheme).Contains("vless") ? a.Relay : null;
         // reports v4: the key's fingerprint only for a server of the service (vpnbot holds those keys; a person's own key means nothing there), the start's error for the core's error class

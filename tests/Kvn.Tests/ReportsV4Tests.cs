@@ -273,12 +273,12 @@ public class ReportsV4Tests : IDisposable
         bool v4 = ReportChecks.V4Live, phase = ReportChecks.PhaseLive, live = ReportChecks.AttemptLive;
         try
         {
-            ReportChecks.V4Live = ReportChecks.PhaseLive = true; ReportChecks.AttemptLive = false; var around = new AttemptBlock(AttemptBlock.Fallback, 25_000);
+            ReportChecks.V4Live = ReportChecks.PhaseLive = true; ReportChecks.AttemptLive = false; var around = new AttemptBlock(AttemptBlock.Fallback, 25_000, 640, 1_310);
             var record = Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: around)); Assert.False(ReportContract.IsValid(record));   // not before the intake takes it
             ReportChecks.AttemptLive = true; Assert.True(ReportContract.IsValid(record)); Assert.Equal(7, record.Schema);
             var queued = ReportContract.QueueLine(record); var back = ReportContract.ParseQueueLine(queued)!; Assert.Equal(around, back.LineOrEmpty.Attempt);
-            Assert.Equal("{\"trigger\":\"fallback\",\"limit_ms\":25000}", around.Json().ToJsonString()); Assert.Equal("{\"trigger\":\"session\"}", new AttemptBlock(AttemptBlock.Session).Json().ToJsonString());
-            foreach (var bad in new[] { new AttemptBlock("later"), new AttemptBlock(LimitMs: 600_001) }) Assert.False(ReportContract.IsValid(Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: bad))));
+            Assert.Equal("{\"trigger\":\"fallback\",\"limit_ms\":25000,\"entry_answer_ms\":640,\"first_data_ms\":1310}", around.Json().ToJsonString()); Assert.Equal("{\"trigger\":\"session\"}", new AttemptBlock(AttemptBlock.Session).Json().ToJsonString());
+            foreach (var bad in new[] { new AttemptBlock("later"), new AttemptBlock(LimitMs: 600_001), new AttemptBlock(FirstDataMs: -1) }) Assert.False(ReportContract.IsValid(Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: bad))));
             ReportChecks.AttemptLive = false; Assert.Equal(ReportContract.SchemaV6, ReportContract.ParseQueueLine(queued)!.Schema);
         }
         finally { ReportChecks.V4Live = v4; ReportChecks.PhaseLive = phase; ReportChecks.AttemptLive = live; }
