@@ -20,7 +20,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// The trusted name resolution of the app (DoH by IP, remembered addresses): one per app, its cache lives in the data folder.
     public BootstrapDns Dns { get; init; } = new(Path.Combine(paths.DataDirectory, "bootstrap-dns.json"));
     readonly SemaphoreSlim _gate = new(1, 1); readonly SystemProxy _proxy = new(Path.Combine(paths.DataDirectory, "system-proxy-backup.json")); readonly EnvProxy _env = new(Path.Combine(paths.DataDirectory, "env-proxy-backup.json"));
-    ConnectionSession? _session; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
+    ConnectionSession? _session; volatile ConnectionSession? _starting; CancellationTokenSource? _connectCts, _trafficCts; Task? _traffic, _processes;
     public LinkState State { get; private set; } = LinkState.Off;
     /// The server the running link (or the attempt) belongs to: THE source of truth for which row is highlighted. Every change is announced.
     public StoredServer? Current { get => _current; private set { _current = value; CurrentChanged?.Invoke(value); } } StoredServer? _current;
@@ -35,8 +35,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public IReadOnlyList<string> CoreLinesSince(long sinceMs) { lock (_coreLines) return _coreLines.Where(l => l.AtMs >= sinceMs).Select(l => l.Text).ToList(); }
     /// The port people use (Settings, system proxy, other programs).
     public int UserHttpPort => _session?.HttpPort ?? 0;
-    /// The name of our TUN adapter while a TUN session runs (the network watcher must not take its appearance for a network change).
-    public string? TunInterface => _session?.TunInterface;
+    /// The name of our TUN adapter while a TUN session runs or comes up (the network watcher must not take its appearance for a network change, and a check of a spare line during a start must go around it).
+    public string? TunInterface => (_session ?? _starting)?.TunInterface;
     public DateTime? ConnectedAt { get; private set; }
     /// The local SOCKS/HTTP ports of a TUN session listen on all addresses (devices of the home network use them); proxy mode always does.
     public bool ShareLan { get; set; }
@@ -44,12 +44,8 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ServerIpv6First { get; set; } = true;
     /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
     public string StrictFamily { get; set; } = "";
-    /// Asked at every connect: true when another line can be tried, so a line that answers nothing is left sooner (the first request through a NaiveProxy key waits 5 s, the WireGuard handshake of Amnezia 8 s; the full waits otherwise). Hysteria needs no short wait: its start does not touch the server.
-    public Func<StoredServer, bool>? ShortStart { get; set; }
     /// Whether the exit of a NaiveProxy line takes UDP apart (`LineNote.Packets`).
     public Func<StoredServer, bool>? TakesPackets { get; set; }
-    /// The short waits of a start while another line can be tried: naive/hysteria and amnezia (the person tunes them in Settings → «Автоматика»).
-    public Func<(TimeSpan Ready, TimeSpan Amnezia)>? ShortWaits { get; set; }
     /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
     /// «Семейство адресов для приложений» (owner via main 2026-12-03): "auto" (default) follows the server's row (`zapret-row-caps`): IPv6 only where the row carries it; "v4" = IPv4 only; "dual" = IPv4 and
     /// IPv6 whatever the row says. An explicit choice always wins.
@@ -389,13 +385,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
 
     /// Every entry of the service runs on the thread pool, never on the caller's thread (2026-12-04 field journal: the synchronous first part of a start, the template, the plan, the files of the cores, ran on the
     /// window's thread up to its first real wait: «ToggleConnect — 417 мс»). The events reach the window through its own dispatcher, as they always did for the automatic switches.
-    public Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default, string trigger = Reports.AttemptBlock.User) => Task.Run(() => ConnectCoreAsync(server, mode, ct, trigger), CancellationToken.None);
+    public Task ConnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default, string trigger = Reports.AttemptBlock.User, StartWatch? watch = null) => Task.Run(() => ConnectCoreAsync(server, mode, ct, trigger, watch), CancellationToken.None);
 
     /// How long the start check of the line may last; only the two helpers have one, a VLESS start asks nothing.
     static long? GivenMs(StoredServer server, ConnectionSession? session) => session is null ? null : server.Scheme.StartsWith("naive", StringComparison.OrdinalIgnoreCase) ? (long)session.NaiveReadyWait.TotalMilliseconds
         : server.Scheme.StartsWith("hy", StringComparison.OrdinalIgnoreCase) ? (long)session.HysteriaReadyWait.TotalMilliseconds : null;
 
-    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct, string trigger)
+    async Task ConnectCoreAsync(StoredServer server, TunnelMode mode, CancellationToken ct, string trigger, StartWatch? watch)
     {
         await _gate.WaitAsync(ct);
         try
@@ -455,7 +451,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     Log?.Invoke(new SessionEvent(DateTime.Now, "warp", $"[warp-entry] вход через WARP: серверов через вход={plan["warp_entry"]!["chained"]}, правил помощников={plan["warp_entry"]!["rerouted"]}, план {plan["warp_entry_millis"]} мс"));
                 }
                 else _hop = null;
-                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveTakesPackets = TakesPackets?.Invoke(server) == true, NaiveReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultNaiveReadyWait, HysteriaReadyWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Ready ?? LineFailover.StartReady) : ConnectionSession.DefaultHysteriaReadyWait, AmneziaHandshakeWait = ShortStart?.Invoke(server) == true ? (ShortWaits?.Invoke().Amnezia ?? LineFailover.StartReadyAmnezia) : ConnectionSession.DefaultAmneziaHandshakeWait, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } };
+                session = new ConnectionSession(bundle, paths.RuntimeDirectory, Dns) { Journal = ErrorJournal, NaiveTakesPackets = TakesPackets?.Invoke(server) == true, Ipv6First = v6, StrictFamily = StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; watch?.Follow(session, ct); _starting = session;
                 try { OwnFetchRoute.Apply(plan, SubscriptionHosts?.Invoke() ?? Array.Empty<string>()); } catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }   // never stops a connect
                 if (mode == TunnelMode.Tun) TailscaleBeside.Apply((JsonObject)plan["singbox_config"]!);
                 if (RouteGuard.DropRulesWithoutOutbound((JsonObject)plan["singbox_config"]!) is { Count: > 0 } brokenRules)
@@ -470,7 +466,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 try { await session.StartAsync(plan, _connectCts.Token); Stage(0.84, "Ядра отвечают"); }
                 finally { if (session.PrunedOutboundTags.Count > 0) QuarantineRefused(plan, session.PrunedOutboundTags, server); }   // after a failed start too: the next attempt met the same refused servers from the beginning
                 session.FlushNoticeSummaries();
-                _session = session; _plan = plan; ActivePhoneUsers = env.PhoneLogins.Select(l => l.User).ToHashSet(); ActiveDevicePassword = env.DeviceLogin?.Password ?? ""; ActiveShareLan = shareLan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
+                _session = session; _starting = null; _plan = plan; ActivePhoneUsers = env.PhoneLogins.Select(l => l.User).ToHashSet(); ActiveDevicePassword = env.DeviceLogin?.Password ?? ""; ActiveShareLan = shareLan; session.SlotHelperDirectory = paths.SlotHelperDirectory;
                 if (slotPlans.Count > 0 && (plan["clash_api_port"]?.GetValue<int>() ?? 0) is var slotClash and > 0) await StartSlotsAsync(session, plan, slotPlans, slotClash, server.Id, slotNodeCache, mode, _connectCts.Token);
                 if (mode == TunnelMode.Proxy && ApplySystemProxy && SystemProxyEnabled) { Stage(0.90, "Включаю системный прокси"); TakeProxy(session.HttpPort); }
                 ConnectedAt = DateTime.Now;
@@ -493,7 +489,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
             }
             catch (Exception attemptError)
             {
-                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, attemptError is OperationCanceledException, attemptError is OperationCanceledException ? null : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0, attemptError is Kvn.Cores.SessionException se ? se.Kind : attemptError is ArgumentException ? "ConfigRefused" : "") { Trigger = trigger, LimitMs = GivenMs(server, session) });
+                // a start stopped because a spare line had answered is this server's failure (it said nothing), not a click on «Стоп»
+                bool overtaken = attemptError is OperationCanceledException && watch is { Overtaken: true }, cancelled = attemptError is OperationCanceledException && !overtaken; _starting = null;
+                Attempt?.Invoke(new Kvn.Services.Reports.ConnectAttempt(server, mode, false, cancelled, cancelled ? null : overtaken ? (PlanNode.From(server.ToImported(), server.Id).Core == Kvn.Domain.ProtocolCore.Amnezia ? ConnectionSession.AmneziaHandshake + ": сервер молчит, другой уже ответил" : "Ни один запрос не прошёл через сервер, другой за это время ответил") : attemptError.Message, attemptClock.ElapsedMilliseconds, attemptStartedAt, attemptNumber, null, 0, overtaken ? "ProbeFailed" : attemptError is Kvn.Cores.SessionException se ? se.Kind : attemptError is ArgumentException ? "ConfigRefused" : "") { Trigger = trigger, LimitMs = GivenMs(server, session) });
                 if (attemptError is not OperationCanceledException && Kvn.Services.FamilyAdvice.FailureLooksLikeNoAnswer(attemptError.Message)) _ = Task.Run(() => AdviseFamilyAsync(server));
                 if (ApplySystemProxy) ReleaseProxy("неудачная попытка подключения");   // the proxy may already point at this attempt's port (it is set at 90 %): never leave it on a dead port
                 if (session is not null) { session.Event -= OnSessionEvent; await session.DisposeAsync(); }
@@ -729,6 +727,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool CanOpenBeside => _session?.CanOpenBeside ?? false;
     public Task<bool> OpenBesideAsync(CancellationToken ct) => _session?.OpenBesideAsync(ct) ?? Task.FromResult(false);
     public Task<(string Text, int Reconnects)?> PacketReportAsync(bool probe, CancellationToken ct) => _session?.PacketReportAsync(probe, ct) ?? Task.FromResult<(string, int)?>(null);
+    public Task<TimeSpan?> FirstSiteAsync(TimeSpan limit, CancellationToken ct) => _session?.FirstSiteAsync(limit, ct) ?? Task.FromResult<TimeSpan?>(null);
+    /// The connection enters through Cloudflare WARP: the servers are not touched from here, so no spare line can be asked.
+    public bool UnderWarpEntry => _hop is not null;
+    public Task<int> SilentSitesAsync(TimeSpan limit, CancellationToken ct) => _session?.SilentSitesAsync(limit, ct) ?? Task.FromResult(0);
     public Task CloseConnectionsAsync(IEnumerable<string> ids, CancellationToken ct) => _session?.CloseConnectionsAsync(ids, ct) ?? Task.CompletedTask;
     /// Does a connection with this chain of outbounds go through the main server (a service on a server of its own does not).
     public bool IsOfMainServer(IReadOnlyList<string> chain) => Slots is not { } slots || !slots.ActiveSlots.Any(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));

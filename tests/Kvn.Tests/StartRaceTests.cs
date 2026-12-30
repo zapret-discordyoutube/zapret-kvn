@@ -4,14 +4,14 @@ namespace Kvn.Tests;
 /// The six cases of the Android StartRaceTest. The waits are guards against a hang; what is checked is the order of events, not the clock.
 public class StartRaceTests
 {
-    static readonly TimeSpan Head = TimeSpan.FromMilliseconds(30);
+    static Task Head(CancellationToken ct) => Task.Delay(30, ct);
     static Task Forever(CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
     static Func<CancellationToken, Task<string?>> Spare(string? line) => _ => Task.FromResult(line);
 
     [Fact]
     public async Task A_line_that_connects_in_its_head_start_is_not_raced()
     {
-        bool asked = false; var end = await StartRace.RunAsync<string>(TimeSpan.FromSeconds(60), _ => Task.CompletedTask, () => false, _ => { asked = true; return Task.FromResult<string?>("b"); });
+        bool asked = false; var end = await StartRace.RunAsync<string>(Forever, _ => Task.CompletedTask, () => false, _ => { asked = true; return Task.FromResult<string?>("b"); });
         Assert.Null(end.By); Assert.False(asked);
     }
 

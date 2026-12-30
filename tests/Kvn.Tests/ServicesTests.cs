@@ -353,18 +353,20 @@ public class SupervisorTests
     sealed class RecoveringListener : IDisposable
     {
         readonly System.Net.Sockets.TcpListener _l = new(System.Net.IPAddress.Loopback, 0); readonly List<IDisposable> _held = new(); readonly CancellationTokenSource _cts = new(); readonly string _host; readonly int _port;
-        public volatile bool Forward; public int Forwarded;
+        public volatile bool Forward; public int Forwarded, Taken;
+        /// Every new connection waits this long for the server (a slow path); only one of `OneOf` is led to the server, the others stay silent (a sick exit). What is open lives on.
+        public volatile int DelayMs, OneOf = 1;
         public int Port => ((System.Net.IPEndPoint)_l.LocalEndpoint).Port;
         public RecoveringListener(string host, int port)
         {
             _host = host; _port = port; _l.Start();
-            _ = Task.Run(async () => { try { while (!_cts.IsCancellationRequested) { var c = await _l.AcceptTcpClientAsync(_cts.Token); lock (_held) _held.Add(c); if (Forward) _ = PipeAsync(c); } } catch (Exception) { } });
+            _ = Task.Run(async () => { try { while (!_cts.IsCancellationRequested) { var c = await _l.AcceptTcpClientAsync(_cts.Token); lock (_held) _held.Add(c); if (Forward && Interlocked.Increment(ref Taken) % OneOf == 0) _ = PipeAsync(c); } } catch (Exception) { } });
         }
         async Task PipeAsync(System.Net.Sockets.TcpClient inbound)
         {
             try
             {
-                var outbound = new System.Net.Sockets.TcpClient(); lock (_held) _held.Add(outbound); await outbound.ConnectAsync(_host, _port, _cts.Token); Interlocked.Increment(ref Forwarded);
+                if (DelayMs > 0) await Task.Delay(DelayMs, _cts.Token); var outbound = new System.Net.Sockets.TcpClient(); lock (_held) _held.Add(outbound); await outbound.ConnectAsync(_host, _port, _cts.Token); Interlocked.Increment(ref Forwarded);
                 var a = inbound.GetStream(); var b = outbound.GetStream();
                 await Task.WhenAny(a.CopyToAsync(b, _cts.Token), b.CopyToAsync(a, _cts.Token));
             }
@@ -372,6 +374,72 @@ public class SupervisorTests
             finally { inbound.Dispose(); }
         }
         public void Dispose() { _cts.Cancel(); _l.Stop(); lock (_held) foreach (var c in _held) c.Dispose(); }
+    }
+
+    sealed class RaceRig : IAsyncDisposable
+    {
+        public required Library Lib; public required ConnectionService Svc; public required ConnectionSupervisor Sup; readonly List<string> _log = new(); public string Lines { get { lock (_log) return string.Join(Environment.NewLine, _log); } }
+        public static async Task<(Library Lib, AppPaths Paths, StoredServer Real)> BeginAsync()
+        {
+            var d = Path.Combine(Path.GetTempPath(), "kvn-race-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+            var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+            var all = await RealLibraryAsync(paths.StateFile + ".all"); return (new Library(new StateStore(paths.StateFile), new SubscriptionService()), paths, all.State.Servers.Where(s => s.Scheme == "vless").OrderBy(s => s.Outbound["streamSettings"]?["network"]?.ToString() switch { null or "tcp" or "raw" => 0, "ws" => 1, "grpc" => 9 /* Xray gives a gRPC connection five seconds, whatever we wait */, _ => 2 }).First());
+        }
+        public static RaceRig Of(Library lib, AppPaths paths, SupervisorSettings settings)
+        {
+            var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var probe = new LatencyProbe(new CoreBundle(paths.CoreDirectory), Path.Combine(paths.DataDirectory, "speedtest"), svc.Dns);
+            var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5), ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, new ProbeGate(), () => false, () => svc.TunInterface) };
+            var rig = new RaceRig { Lib = lib, Svc = svc, Sup = sup }; void Add(string l) { lock (rig._log) rig._log.Add($"{DateTime.UtcNow:HH:mm:ss} {l}"); } sup.Log += Add; svc.Log += e => Add(e.Text); return rig;
+        }
+        public static string At(StoredServer real, int port) => At(real.Link, port);
+        public static string At(string link, int port) => System.Text.RegularExpressions.Regex.Replace(link, @"@[^:/?#]+:\d+", $"@127.0.0.1:{port}");
+        public async ValueTask DisposeAsync() { await Sup.DisconnectAsync(); Sup.Dispose(); await Svc.DisposeAsync(); }
+    }
+
+    /// Until 1.0.34 a line whose first answer took more than five seconds was left for the next one of the list, whether that one worked or not (Android 0.7.40 lost 29 % of its failed starts that way).
+    [RealCoreFact]
+    public async Task A_slow_line_is_kept_while_no_other_line_answers()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var path = new RecoveringListener(real.Server, real.Port) { Forward = true, DelayMs = 6500 }; using var dead = new SilentListener();
+        var slow = lib.AddLink(RaceRig.At(real, path.Port)); lib.AddLink(RaceRig.At(real, dead.Port)); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        await rig.Sup.ConnectAsync(slow, TunnelMode.Proxy, ct: cts.Token);
+        for (var until = DateTime.UtcNow.AddSeconds(60); DateTime.UtcNow < until && !rig.Lines.Contains("ответил позже обычного");) await Task.Delay(300, cts.Token);
+        Assert.True(rig.Lines.Contains("ответил позже обычного") && rig.Svc.Current?.Id == slow.Id, rig.Lines); Assert.False(rig.Sup.Book.InBackoff(slow.Id, DateTime.UtcNow));
+    }
+
+    /// Nobody answered at first (a short trouble of the network), so the line was kept; it is really dead, and the spare one is found when it comes back.
+    [RealCoreFact]
+    public async Task A_dead_line_kept_because_nobody_answered_is_left_when_a_spare_one_comes_back()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var dead = new SilentListener(); using var back = new RecoveringListener(real.Server, real.Port); var pick = lib.AddLink(RaceRig.At(real, dead.Port)); var spare = lib.AddLink(RaceRig.At(real, back.Port));
+        await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(200)); await rig.Sup.ConnectAsync(pick, TunnelMode.Proxy, ct: cts.Token);
+        for (var until = DateTime.UtcNow.AddSeconds(60); DateTime.UtcNow < until && !rig.Lines.Contains("другие серверы тоже не отвечают");) await Task.Delay(300, cts.Token);
+        Assert.True(rig.Lines.Contains("другие серверы тоже не отвечают") && rig.Svc.Current?.Id == pick.Id, rig.Lines); back.Forward = true;
+        for (var until = DateTime.UtcNow.AddSeconds(100); DateTime.UtcNow < until && !(rig.Svc.State == LinkState.On && rig.Svc.Current?.Id == spare.Id);) await Task.Delay(300, cts.Token);
+        Assert.True(rig.Svc.State == LinkState.On && rig.Svc.Current?.Id == spare.Id, rig.Lines);
+    }
+
+    /// The start of a NaiveProxy line itself: its server takes the connection and says nothing, a spare line answers, and the start goes on with exactly that one. The report says the server failed, not that the person cancelled.
+    [RealNaiveFact]
+    public async Task A_silent_start_goes_over_to_the_line_that_answered()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var dead = new SilentListener(); var key = File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim(); var silent = lib.AddLink(RaceRig.At(key, dead.Port)); var spare = lib.AddLink(real.Link);
+        await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); var ended = new List<Kvn.Services.Reports.ConnectAttempt>(); rig.Svc.Attempt += a => { lock (ended) ended.Add(a); }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        var clock = System.Diagnostics.Stopwatch.StartNew(); await rig.Sup.ConnectAsync(silent, TunnelMode.Proxy, ct: cts.Token); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"silent naive start -> the spare that answered in {clock.Elapsed.TotalSeconds:0.0} s\n");
+        Assert.Equal(spare.Id, rig.Svc.Current?.Id); Assert.Contains("[start-race]", rig.Lines); Kvn.Services.Reports.ConnectAttempt first; lock (ended) first = ended[0]; Assert.True(first is { Succeeded: false, Cancelled: false, ErrorKind: "ProbeFailed" }, rig.Lines);
+    }
+
+    /// An exit that answers one new connection of four while the rest of the line lives on: new connections go to a line of ANOTHER server; the second line of the same server, which would fail the same way, is not asked.
+    [RealCoreFact]
+    public async Task A_sick_exit_is_left_for_another_server()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var path = new RecoveringListener(real.Server, real.Port) { Forward = true }; var pick = lib.AddLink(RaceRig.At(real, path.Port)); using var twin = new SilentListener(); var same = lib.AddLink(RaceRig.At(real, twin.Port)); var other = lib.AddLink(real.Link);
+        await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings(FreshWindowSeconds: 15, DeadLinkSeconds: 120, CooldownSeconds: 1, ReplaceHandPicked: true)); rig.Sup.ExitOf = s => s.Id == other.Id ? "b" : "a"; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+        await rig.Sup.ConnectAsync(pick, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(0, await rig.Svc.SilentSitesAsync(TimeSpan.FromSeconds(10), cts.Token)); await Task.Delay(TimeSpan.FromSeconds(16), cts.Token); path.OneOf = 4;
+        var sites = new[] { "www.google.com", "www.youtube.com", "www.wikipedia.org", "github.com", "www.mozilla.org", "www.python.org", "www.debian.org", "www.kernel.org" };
+        for (var until = DateTime.UtcNow.AddSeconds(80); DateTime.UtcNow < until && rig.Svc.Current?.Id == pick.Id; await Task.Delay(4000, cts.Token))
+            foreach (var site in sites) _ = Task.Run(async () => { try { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{rig.Svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(9) }; using var _ = await http.GetAsync($"https://{site}/"); } catch (Exception) { } });
+        Assert.True(rig.Svc.Current?.Id == other.Id, rig.Lines); Assert.Contains(ConnectionSupervisor.SickExitReason, rig.Lines); Assert.True(rig.Sup.Book.InBackoff(same.Id, DateTime.UtcNow.AddMinutes(50)));
     }
 
     /// Owner 2026-12-11: after the app left the person's own server because it failed, it goes back once that server answers. The whole path on real cores: the click on the pick, the silent pick

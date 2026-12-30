@@ -13,9 +13,9 @@ public static class LineFailover
     public static readonly TimeSpan FreshDeadLink = TimeSpan.Zero;
     /// Out of the candidate list after the first, second and later failure.
     public static readonly TimeSpan[] Backoff = { TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10) };
-    /// The first request through a NaiveProxy key of the line the person clicked gets this long when another line can be tried (the full wait is 25 s): about 8 s with one probe step, as in Python 0.8.144.
+    /// The head start of a NaiveProxy or Hysteria2 line, counted from the first request to its server: after it a spare line is asked beside it (`StartRace`). The line itself keeps its full wait (25 s and 15 s).
     public static readonly TimeSpan StartReady = TimeSpan.FromSeconds(5);
-    /// The WireGuard handshake of an Amnezia line gets this long when another line can be tried (the full wait is 12 s). Longer than naive's on purpose: the handshake of a healthy cold line is not measured yet (the journal now says how long each one took).
+    /// The head start of the WireGuard handshake of an Amnezia line (its full wait is 12 s).
     public static readonly TimeSpan StartReadyAmnezia = TimeSpan.FromSeconds(8);
     /// The same limit as Android's StartupFallbackPolicy: lines tried for one click, the selected one included.
     public const int StartFallbackLines = 3;
@@ -40,9 +40,12 @@ public sealed class LineBook
         lock (_gate)
         {
             int strikes = (_book.TryGetValue(id, out var old) ? old.Strikes : 0) + 1; var pause = LineFailover.Backoff[Math.Min(strikes, LineFailover.Backoff.Length) - 1];
-            _book[id] = (strikes, now + pause); return pause;
+            _book[id] = (strikes, now + pause > old.Until ? now + pause : old.Until); return pause;
         }
     }
+
+    /// Out until then, whatever its strikes (`SickExit`: every line of a server whose exit fails).
+    public void KeepOut(string id, DateTime until) { lock (_gate) _book[id] = (_book.TryGetValue(id, out var old) ? old.Strikes : 0, until); }
 
     public bool InBackoff(string id, DateTime now) { lock (_gate) return _book.TryGetValue(id, out var e) && e.Until > now; }
     /// Until when the line is out (null = it is not).

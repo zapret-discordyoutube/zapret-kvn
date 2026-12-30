@@ -318,7 +318,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// How long the first request through the Hysteria2 relay gets (the QUIC handshake happens on it: the client is lazy).
     public static readonly TimeSpan DefaultHysteriaReadyWait = TimeSpan.FromSeconds(15);
-    /// The wait of THIS connect: the supervisor shortens it while another line can be tried (the same rule as `NaiveReadyWait`).
+    /// The wait of THIS connect (tests shorten it).
     public TimeSpan HysteriaReadyWait { get; set; } = DefaultHysteriaReadyWait;
 
     /// The official Hysteria client as a loopback SOCKS5 helper. Its listener opens at once and the server is only contacted on the first request, so
@@ -356,6 +356,10 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// answers keeps the short window. Off = the start check as before 0.9.22.
     public static bool AcceptedRescue { get; set; } = true;
     public static readonly TimeSpan AcceptedProbeWait = TimeSpan.FromSeconds(8), AcceptedLineWait = TimeSpan.FromSeconds(25);
+    /// The server of this start has taken a stream: it is slow and not silent, so a spare line never takes its place (`StartRace`). Known the moment it happens, not when the request ends.
+    public bool Accepted { get; private set; }
+    /// Called when the first request goes to the server: names, files and processes are ready, so the time of the SERVER counts from here (a slow PC needs seconds before it).
+    public Action? ServerAsked { get; set; }
     TimeSpan Rescue(TimeSpan deadline, string core, long acceptedMs)
     {
         if (!AcceptedRescue || AcceptedLineWait <= deadline) return deadline;
@@ -364,14 +368,17 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     /// The start check of a helper core: real HTTPS requests through its loopback relay, overlapping (StartProbes). Every request that did not answer is a line in the journal: the wait of 2026-12-23 had none and looked like a hang.
-    Task<StartProbes.Outcome> FirstAnswerAsync(string core, int relayPort, string user, string pass, TimeSpan wait, ManagedProcess proc, TimeSpan? familyWindow, CancellationToken ct) =>
-        StartProbes.RunAsync(HttpsEndpoints, (host, path, stop) => Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, stop), wait, proc.Exited,
+    Task<StartProbes.Outcome> FirstAnswerAsync(string core, int relayPort, string user, string pass, TimeSpan wait, ManagedProcess proc, TimeSpan? familyWindow, CancellationToken ct)
+    {
+        ServerAsked?.Invoke();
+        return StartProbes.RunAsync(HttpsEndpoints, (host, path, stop) => Socks5Probe.HttpsStagedAsync(relayPort, user, pass, host, path, TimeSpan.FromSeconds(4), AcceptedRescue ? AcceptedProbeWait : null, stop, () => Accepted = true), wait, proc.Exited,
             accepted: (deadline, ms) => Rescue(deadline, core, ms), familyWindow: familyWindow, failed: line => Emit("log", $"[{core}][stage=probe] {line}"), ct: ct);
+    }
 
     /// How long a NaiveProxy key gets to carry its first HTTPS request (a node needs a moment after a key is issued; 25 s, not more: a wrong or
     /// expired key must not hold a connect for over a minute with no word).
     public static readonly TimeSpan DefaultNaiveReadyWait = TimeSpan.FromSeconds(25);
-    /// The wait of THIS connect: the supervisor shortens it (owner 2026-11-29, «the same rule at start») when another line can be tried, so a line that answers nothing is left in seconds and not after the full wait.
+    /// The wait of THIS connect (tests shorten it). Until 1.0.34 the supervisor cut it to 5 s whenever another line existed; now a spare line is asked beside it (`StartRace`).
     public TimeSpan NaiveReadyWait { get; set; } = DefaultNaiveReadyWait;
     static readonly (string Host, string Path)[] HttpsEndpoints = { ("www.google.com", "/generate_204"), ("connectivitycheck.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204") };
 
@@ -728,7 +735,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public static readonly TimeSpan DefaultAmneziaHandshakeWait = TimeSpan.FromSeconds(12);
     /// The words of the wait for the server's answer to the handshake; the reports know an unanswered handshake by them.
     public const string AmneziaHandshake = "Amnezia (рукопожатие WireGuard)";
-    /// The wait of THIS connect for the WireGuard handshake: shortened by the supervisor while another line can be tried (the same rule as `NaiveReadyWait`).
+    /// The wait of THIS connect for the WireGuard handshake (tests shorten it).
     public TimeSpan AmneziaHandshakeWait { get; set; } = DefaultAmneziaHandshakeWait;
 
     (string Host, int Port)[] _amneziaWave = { ("www.google.com", 443), ("connectivitycheck.gstatic.com", 443), ("cp.cloudflare.com", 443) }; string? _pastTun;
@@ -819,7 +826,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         // The handshake is lazy: it starts with the first traffic, so send some. The wave only triggers it; the helper's own stats prove it.
         foreach (var (host, port) in _amneziaWave)
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
-        var handshakeClock = System.Diagnostics.Stopwatch.StartNew();
+        var handshakeClock = System.Diagnostics.Stopwatch.StartNew(); ServerAsked?.Invoke();
         await Await(handshake.Task, AmneziaHandshakeWait, AmneziaHandshake);
         Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
     }
@@ -873,6 +880,25 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         _probe ??= new TunnelProbe(line => Emit("log", "[probe] " + line));
         var elapsed = await _probe.AskAsync(sites ?? TunnelProbe.Sites, timeout ?? TimeSpan.FromSeconds(20), async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return (int)reply.StatusCode; }, ct: ct);
         await dnsCheck; return elapsed;
+    }
+
+    /// Three sites of three owners for `Kvn.Outage.SickExit`: asked at once, each through a connection of its own.
+    static readonly string[] ExitSites = { "http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204", "http://www.msftconnecttest.com/connecttest.txt" };
+    /// How long the first of the three sites took to answer through the line, null = none within `limit`. Without the question to the core's DNS: that one has a short limit of its own (about 6 s), and on a slow path it fails while the sites open.
+    public async Task<TimeSpan?> FirstSiteAsync(TimeSpan limit, CancellationToken ct)
+    {
+        if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = Timeout.InfiniteTimeSpan };
+        try { return await new TunnelProbe().AskAsync(ExitSites, limit, async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return (int)reply.StatusCode; }, ct: ct); }
+        catch (SessionException) { return null; }
+    }
+    /// How many of three sites say nothing through the line within `limit`. One answer is not enough here: a sick exit always answers for some addresses. The names go to the exit, so our DNS has no part in it.
+    public async Task<int> SilentSitesAsync(TimeSpan limit, CancellationToken ct)
+    {
+        if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
+        using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = limit };
+        async Task<bool> Silent(string site) { try { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, ct); return (int)reply.StatusCode >= 400; } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { return true; } }
+        return (await Task.WhenAll(ExitSites.Select(Silent))).Count(x => x);
     }
 
     /// The switch (engineering rule 5): off leaves the probe as it was before 0.9.12.

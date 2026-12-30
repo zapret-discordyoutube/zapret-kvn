@@ -32,8 +32,8 @@ public static class Socks5Probe
     /// CONNECT reply came, and the stock naive and Hysteria clients send it only after the server took the stream (measured on win10: naive with a dead server address sends no reply at all), so the line is alive and only the site behind it is slow.
     public readonly record struct Staged(string? Error, bool Accepted, long AcceptedMs);
 
-    /// `afterAccept`: once the server took the stream, the TLS and the HTTP answer get this long instead of what is left of `timeout` (a slow mobile path needs more than 4 s for a TLS handshake through a fresh tunnel).
-    public static async Task<Staged> HttpsStagedAsync(int relayPort, string user, string password, string host, string path, TimeSpan timeout, TimeSpan? afterAccept, CancellationToken ct)
+    /// `taken` is called the moment the server takes the stream, long before the answer. `afterAccept`: once the server took the stream, the TLS and the HTTP answer get this long instead of what is left of `timeout` (a slow mobile path needs more than 4 s for a TLS handshake through a fresh tunnel).
+    public static async Task<Staged> HttpsStagedAsync(int relayPort, string user, string password, string host, string path, TimeSpan timeout, TimeSpan? afterAccept, CancellationToken ct, Action? taken = null)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeout); var clock = System.Diagnostics.Stopwatch.StartNew(); long acceptedMs = -1; string step = "connecting to the relay";
         try
@@ -47,7 +47,7 @@ public static class Socks5Probe
             await s.WriteAsync(new byte[] { 5, 1, 0, 3, (byte)h.Length }.Concat(h).Concat(new byte[] { 1, 0xBB }).ToArray(), cts.Token);
             var head = await ReadAsync(s, 4, cts.Token); if (head[1] != 0) return new($"SOCKS CONNECT rejected (reply {head[1]})", false, -1);
             await ReadAsync(s, head[3] switch { 1 => 4, 4 => 16, _ => (await ReadAsync(s, 1, cts.Token))[0] } + 2, cts.Token);
-            acceptedMs = clock.ElapsedMilliseconds; step = "TLS"; if (afterAccept is { } more) cts.CancelAfter(more);
+            acceptedMs = clock.ElapsedMilliseconds; step = "TLS"; taken?.Invoke(); if (afterAccept is { } more) cts.CancelAfter(more);
             // the handshake under the same limit and cancellation as every other step: without the token a server that stalled the TLS held the probe past its 4 s and a Stop press waited for it
             // (field journal 2026-12-04: «стоп: замок взят (6833 мс)» during a NaiveProxy start)
             using var tls = new System.Net.Security.SslStream(s, false); await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions { TargetHost = host, CertificateChainPolicy = ChainPolicy() }, cts.Token); step = $"HTTP, TLS done at {clock.ElapsedMilliseconds} ms";

@@ -61,17 +61,18 @@ public class LineFailoverTests
     }
 
     [RealDataFact]
-    public async Task The_naive_start_wait_is_short_only_while_another_line_can_be_tried()
+    public async Task A_spare_line_is_asked_beside_the_start_only_while_there_is_one()
     {
         var d = Path.Combine(Path.GetTempPath(), "kvn-lf2-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
         var lib = new Library(new StateStore(Path.Combine(d, "state.dat")), new SubscriptionService());
         foreach (var source in new[] { "vless", "hysteria2" }) { using var srv = new RealBodyServer(RealData.Body(source)); await lib.AddSubscriptionAsync(source, srv.Url); }
         var paths = new AppPaths(d, Path.Combine(d, "data")); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; var settings = new SupervisorSettings();
-        using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) }; var first = lib.State.Servers[0];
-        Assert.NotNull(svc.ShortStart); Assert.True(svc.ShortStart!(first));                                                          // another line exists: the line that answers nothing is left in seconds
-        foreach (var other in lib.State.Servers.Skip(1)) sup.Book.NoteFailure(other.Id, DateTime.UtcNow);
-        Assert.False(svc.ShortStart!(first));                                                                                         // every other line is in back-off: the full wait, nothing to go on with
-        settings = new SupervisorSettings(AutoSwitch: false); Assert.False(svc.ShortStart!(first));                                    // automatic switching off: the full wait
+        using var sup = new ConnectionSupervisor(svc, lib, () => settings) { NetworkPoll = TimeSpan.FromMinutes(5) }; var first = lib.State.Servers.First(s => s.Scheme.StartsWith("hy")); var vless = lib.State.Servers.First(s => s.Scheme == "vless");
+        Assert.Null(sup.HeadStart(first)); sup.ReturnProbe = (_, _) => Task.FromResult((true, ""));                                    // nobody can ask a spare line: the full wait
+        Assert.Equal(LineFailover.StartReady, sup.HeadStart(first)); Assert.Null(sup.HeadStart(vless));                                // the start of a VLESS line does not touch the server
+        foreach (var other in lib.State.Servers.Where(s => s.Id != first.Id)) sup.Book.NoteFailure(other.Id, DateTime.UtcNow);
+        Assert.Null(sup.HeadStart(first));                                                                                             // every other line is in back-off: the full wait, nothing to go on with
+        settings = new SupervisorSettings(AutoSwitch: false); Assert.Null(sup.HeadStart(first));                                    // automatic switching off: the full wait
         Assert.True(LineFailover.StartReady < Kvn.Cores.ConnectionSession.DefaultNaiveReadyWait); Assert.True(LineFailover.StartReadyAmnezia < Kvn.Cores.ConnectionSession.DefaultAmneziaHandshakeWait); Assert.True(LineFailover.StartReadyAmnezia > LineFailover.StartReady);
     }
 }
@@ -81,6 +82,7 @@ public class SwitchToastTests
     [Theory]
     [InlineData("линия молчит: нет ответа через туннель", "Hipofinki · Rufristal", "Линия не ответила за 5 с. Подключаюсь к «Hipofinki · Rufristal»")]
     [InlineData("сервер не поднимается", "Tinaveve · Timentry", "Сервер не ответил. Подключаюсь к «Tinaveve · Timentry»")]
+    [InlineData("сервер теряет новые соединения", "Hipofinki · Rufristal", "Сервер теряет новые соединения. Перехожу на «Hipofinki · Rufristal»")]
     [InlineData("умная проверка скорости", "Hipolyak · VLESS WS · TLS · V22", "Переключено на «Hipolyak · VLESS WS · TLS · V22»")]
     [InlineData("ваш сервер снова отвечает", "Bebebebe · NaiveProxy", "Ваш сервер «Bebebebe · NaiveProxy» снова отвечает: возвращаюсь на него")]
     public void The_person_is_told_why_the_app_left_a_line_with_the_real_names_of_the_rows(string why, string name, string expected) => Assert.Equal(expected, Kvn.Core.MainVM.SwitchToastText(why, name));

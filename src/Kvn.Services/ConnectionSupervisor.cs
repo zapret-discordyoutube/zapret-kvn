@@ -3,7 +3,7 @@ namespace Kvn.Services;
 
 /// The user's switches that govern what the app does by itself.
 /// What the person switched on and how he tuned it (Settings → «Автоматика»): the main switches, and for each automatic way of leaving a server its own switch and numbers. The defaults are the values the app always had.
-/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (the naive and amnezia waits are `NaiveStartSeconds` and `AmneziaStartSeconds`). `ReplaceHandPicked`: a server the person chose is replaced like any other, also after its first minute (issue 16, off by default). `HoldTraffic`: nothing leaves past the VPN while the app restarts the connection of the TUN mode (owner 2026-12-27).
+/// `FastLeave`: a line that was just connected (within `FreshWindowSeconds`) and gives no answer through the tunnel within `FreshAnswerSeconds` is left at once, at most `MaxLinesPerClick` lines per click. `DeadLinkSeconds`: how long a settled line must be silent. `StartFallback`: a line that does not come up is left for the next one (after `NaiveStartSeconds` or `AmneziaStartSeconds` of silence another line is asked beside it, `StartRace`). `ReplaceHandPicked`: a server the person chose is replaced like any other, also after its first minute (issue 16, off by default). `HoldTraffic`: nothing leaves past the VPN while the app restarts the connection of the TUN mode (owner 2026-12-27).
 public sealed record SupervisorSettings(bool AutoReconnect = true, bool ReconnectOnNetworkChange = true, bool AutoSwitch = true, int CooldownSeconds = 60,
     bool FastLeave = true, int FreshAnswerSeconds = 5, int FreshWindowSeconds = 60, int MaxLinesPerClick = 3, int DeadLinkSeconds = 15, bool StartFallback = true, int NaiveStartSeconds = 5, int AmneziaStartSeconds = 8, bool ReturnToPick = true, bool ReplaceHandPicked = false, bool HoldTraffic = true);
 
@@ -112,7 +112,8 @@ public sealed class ConnectionSupervisor : IDisposable
     void OnConnections(System.Text.Json.JsonElement root)
     {
         if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } line) return;
-        SilentLineAlarm? alarm; lock (_silentLine) alarm = _silentLine.Observe(root, line.Id, _conn.IsOfMainServer, Environment.TickCount64);
+        SilentLineAlarm? alarm, sick; lock (_silentLine) { alarm = _silentLine.Observe(root, line.Id, _conn.IsOfMainServer, Environment.TickCount64); sick = _silentLine.Sick; }
+        if (sick is not null) _ = Task.Run(async () => { try { await OnSickExitAsync(sick, line, _cts.Token); } catch (OperationCanceledException) { } catch (Exception e) { Log?.Invoke("[supervisor] выход сервера: " + e.Message); } });
         if (alarm is not null) _ = Task.Run(async () => { try { await OnSilentLineAsync(alarm, line, _cts.Token); } catch (OperationCanceledException) { } catch (Exception e) { Log?.Invoke("[supervisor] молчащая линия: " + e.Message); } });
     }
 
@@ -130,6 +131,28 @@ public sealed class ConnectionSupervisor : IDisposable
             // the server takes no new connection either: another line, under the ordinary switches (a line picked by hand stays unless the person allowed it)
             var s = _settings(); if (NetworkGone() || !s.AutoSwitch || !s.AutoReconnect || Held(s) || _exhausted || now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds)) { NoteKept("новые соединения без ответа, замена не разрешена или уже была", false); return; }
             await SwitchNextLocked("новые соединения остаются без ответа");
+        }
+        finally { _busy.Release(); }
+    }
+
+    /// Which server a line ends at (`server_id` of the service); null = unknown. Lines of one server share its exit, whatever entry they have.
+    public Func<StoredServer, string?>? ExitOf { get; set; }
+    public const string SickExitReason = "сервер теряет новые соединения";
+    /// Part of the new connections dies at the exit of this line (`SickExit`). Three sites are asked through the line; when two say nothing, new connections go over to a line of another server that answers. What is open and works lives on.
+    async Task OnSickExitAsync(SilentLineAlarm alarm, StoredServer line, CancellationToken ct)
+    {
+        bool Allowed() { var s = _settings(); return !NoNetwork && !_outage.Silent && !InFresh(DateTime.UtcNow) && s.AutoSwitch && s.AutoReconnect && !Held(s) && !_exhausted && DateTime.UtcNow - _lastSwitch >= TimeSpan.FromSeconds(s.CooldownSeconds) && _desired && _conn.State == LinkState.On && _lastTarget?.Id == line.Id; }
+        if (!Allowed()) return; int silent = await _conn.SilentSitesAsync(SickExit.CheckWait, ct);
+        Log?.Invoke($"[supervisor] новых соединений без ответа: {alarm.Waiting.Count}, разных сайтов: {alarm.Destinations}, остальное идёт; из трёх проверочных сайтов молчат {silent}"); if (silent < SickExit.SilentSitesMin || NetworkGone()) return;
+        var exit = ExitOf?.Invoke(line); HashSet<string> same; lock (_lib.State) same = _lib.State.Servers.Where(x => x.Id == line.Id || exit is not null && ExitOf!(x) == exit).Select(x => x.Id).ToHashSet();
+        if (await SpareAnswersAsync(line, ct, same) is not { } by) { Log?.Invoke("[supervisor] выход сервера теряет соединения, но другой сервер не ответил: остаюсь"); return; }
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!Allowed() || _switchGate.CurrentCount == 0) return; foreach (var id in same) _book.KeepOut(id, DateTime.UtcNow + SickExit.Out);
+            if (!await _conn.TrySwitchAsync(by, ct, keepOpen: true)) { await SwitchNextLocked(SickExitReason, to: by); return; }
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {SickExitReason} → {by.Name}: новые соединения идут через него, открытые не обрываются"); Switched?.Invoke(by, SickExitReason);
+            _lib.Select(by.Id); NoteLeftFailed(line, by); _lastTarget = by; BeginWarmup(by); await _conn.CloseConnectionsAsync(alarm.Waiting, ct);
         }
         finally { _busy.Release(); }
     }
@@ -163,8 +186,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
-        _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => _downBps = t.DownBps; _conn.ShortStart = ShortStartWanted; _conn.ShortWaits = () => { var w = _settings(); return (TimeSpan.FromSeconds(Math.Clamp(w.NaiveStartSeconds, 2, 30)), TimeSpan.FromSeconds(Math.Clamp(w.AmneziaStartSeconds, 3, 40))); };
-        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
+        _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => _downBps = t.DownBps;        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
     }
 
@@ -198,9 +220,9 @@ public sealed class ConnectionSupervisor : IDisposable
                     }
                     catch (Exception e) when (e is not OperationCanceledException && StartFallbackPossible(e, lines))
                     {
-                        await RefreshAfterFailureAsync(server, ct);
-                        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
-                        var next = PickNext(servers, server.Id, _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) throw;
+                        StoredServer? next; if (e is OvertakenException { By: var by }) { if (!_desired) throw new OperationCanceledException(); next = by; _ = RefreshAfterFailureAsync(server, CancellationToken.None); }   // the line that has just answered, nothing to wait for
+                        else { await RefreshAfterFailureAsync(server, ct); next = NextSpare(server); }
+                        if (next is null) throw;
                         var pause = _book.NoteFailure(server.Id, DateTime.UtcNow);
                         Log?.Invoke($"[start-fallback] {server.Name}: {e.Message} — вне очереди на {pause.TotalMinutes:0} мин, подключаюсь к {next.Name} (линия {lines + 1} из {LineFailover.StartFallbackLines})");
                         Switched?.Invoke(next, "сервер не поднимается"); _lib.Select(next.Id); NoteLeftFailed(server, next); server = next; manual = false;
@@ -255,16 +277,69 @@ public sealed class ConnectionSupervisor : IDisposable
     /// How often the same line is started again when a core could not bind a local port.
     public const int LocalPortRetries = 3;
     int _startLine = 1; bool _spareLine;   // _spareLine: the start has gone past the line that was chosen
-    /// Whether the start waits of THIS connect are short: while another line can be tried (the failed one goes on to the next); the full waits on the last line of the click or when there is no other line.
-    bool ShortStartWanted(StoredServer server)
+    /// How long the line has its start for itself before a spare one is asked beside it (`StartRace`); null = it is not raced: the start of its core does not touch the server, there is nobody to ask, or it is the last line of the click.
+    public TimeSpan? HeadStart(StoredServer server)
     {
-        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
-        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return false;
-        return PickNext(servers, server.Id, _health, _book, marked: Skipped(servers), weight: LineWeight) is not null;
+        var s = _settings(); if (ReturnProbe is null || !s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || _startLine >= Math.Clamp(s.MaxLinesPerClick, 1, 5) || !ProvenAtStart(server) || NextSpare(server) is null) return null;
+        return TimeSpan.FromSeconds(Kvn.Runtime.PlanNode.From(server.ToImported(), server.Id).Core == Kvn.Domain.ProtocolCore.Amnezia ? Math.Clamp(s.AmneziaStartSeconds, 3, 40) : Math.Clamp(s.NaiveStartSeconds, 2, 30));
+    }
+
+    StoredServer? NextSpare(StoredServer from, IReadOnlySet<string>? asked = null)
+    {
+        List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList(); if (servers.Count < 2) return null;
+        var skipped = Skipped(servers); if (asked is { Count: > 0 }) skipped = asked.Concat(skipped ?? (IEnumerable<string>)Array.Empty<string>()).ToHashSet();
+        return PickNext(servers, from.Id, _health, _book, marked: skipped, weight: LineWeight);
+    }
+
+    /// How long a spare line gets to answer before the next one is asked.
+    public static readonly TimeSpan SpareWait = TimeSpan.FromSeconds(10), SlowAnswer = TimeSpan.FromSeconds(3);
+    /// Nobody answered beside this line (its id): the spare ones are asked again after 30 s, then ever more rarely, up to every five minutes. Without it the app would sit on a dead server after a short trouble of the network.
+    string _noneAnswered = ""; DateTime _askNext; TimeSpan _askPause;
+    void NoteNoneAnswered(string line) { _askPause = _noneAnswered == line ? TimeSpan.FromTicks(Math.Min(TimeSpan.FromMinutes(5).Ticks, _askPause.Ticks * 2)) : TimeSpan.FromSeconds(30); _noneAnswered = line; _askNext = DateTime.UtcNow + _askPause; }
+    async Task<bool> AskSparesAgainAsync(StoredServer line, CancellationToken ct)
+    {
+        if (_noneAnswered != line.Id) { _noneAnswered = ""; return false; }
+        var s = _settings(); if (DateTime.UtcNow < _askNext || !s.AutoSwitch || !s.AutoReconnect || !s.FastLeave) return false;
+        if (await SpareAnswersAsync(line, ct) is not { } by) { NoteNoneAnswered(line.Id); return false; }
+        await _busy.WaitAsync(ct);
+        try { if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != line.Id || _noneAnswered != line.Id || _switchGate.CurrentCount == 0) return false; _linkDownSince = null; await SwitchNextLocked("линия молчит: нет ответа через туннель", ignoreHold: true, to: by); return true; }
+        finally { _busy.Release(); }
+    }
+    /// The first spare line that answers a real request through its own core, outside the tunnel; null = none of three did, which says it is the network and not the line. A spare that says nothing is not shelved: it was only asked.
+    async Task<StoredServer?> SpareAnswersAsync(StoredServer line, CancellationToken ct, IReadOnlySet<string>? but = null)
+    {
+        if (ReturnProbe is not { } ask) return null; var asked = new HashSet<string>(but ?? new HashSet<string>());
+        for (int n = 0; n < LineFailover.StartFallbackLines && NextSpare(line, asked) is { } spare; n++)
+        {
+            asked.Add(spare.Id); (bool Ok, string Detail) answer; using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct); limit.CancelAfter(SpareWait);
+            try { answer = await ask(spare, limit.Token); } catch (Exception e) when (!ct.IsCancellationRequested) { answer = (false, e is OperationCanceledException ? $"нет ответа за {SpareWait.TotalSeconds:0} с" : e.GetType().Name); }
+            Log?.Invoke($"[start-race] «{line.Name}» молчит, спросил «{spare.Name}»: {(answer.Ok ? "ответил, " : "не ответил, ")}{answer.Detail}"); if (answer.Ok) return spare;
+        }
+        return null;
+    }
+
+    /// A fresh line gave no answer to its request: it keeps being asked, with a longer wait, and spare lines are asked beside it. Whoever answers first is right; nobody = the line stays.
+    async Task<(bool Alive, StoredServer? By)> AskBesideAsync(StoredServer line, CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        async Task Again()
+        {
+            while (_downBps < IdleBps)
+            {
+                // A site that opens after three seconds is a slow line, and there the DNS of the core has no chance inside its own limit; a site that opens at once while the DNS says nothing is a line on which no new site opens.
+                try { if (await _conn.FirstSiteAsync(SpareWait, stop.Token) is { } took) { if (took >= SlowAnswer) return; await _conn.ProbeAsync(stop.Token, SpareWait); return; } }
+                catch (Exception) when (!stop.IsCancellationRequested) { }
+                await Task.Delay(ProbeFailing, stop.Token);
+            }
+        }
+        var own = Again(); var spare = SpareAnswersAsync(line, stop.Token);
+        try { if (await Task.WhenAny(own, spare) == own) { await own; return (true, null); } var by = await spare; return own.IsCompletedSuccessfully ? (true, null) : (false, by); }
+        finally { stop.Cancel(); }
     }
 
     bool StartFallbackPossible(Exception e, int lines)
     {
+        if (e is OvertakenException) return true;
         var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect || !s.StartFallback || lines >= Math.Clamp(s.MaxLinesPerClick, 1, 5)) return false;
         if (!(e is Kvn.Cores.SessionException { Kind: not ("FamilyUnavailable" or Kvn.Cores.LocalPortFailure.Kind) } || e is Kvn.Cores.BootstrapDnsException)) return false;
         lock (_lib.State) return _lib.State.Servers.Count >= 2;
@@ -274,7 +349,15 @@ public sealed class ConnectionSupervisor : IDisposable
     {
         if (manual) { ResetCycle(true); _manualHold = true; NotePersonConnected(server); }
         _desired = true; _mode = mode; _lastTarget = server;
-        await _conn.ConnectAsync(server, mode, ct, _spareLine ? Reports.AttemptBlock.Fallback : manual ? Reports.AttemptBlock.User : Reports.AttemptBlock.Restart); BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface);
+        var trigger = _spareLine ? Reports.AttemptBlock.Fallback : manual ? Reports.AttemptBlock.User : Reports.AttemptBlock.Restart;
+        if (HeadStart(server) is { } head)
+        {
+            var watch = new StartWatch(ct);
+            var end = await StartRace.RunAsync(async stop => { await watch.Asked.WaitAsync(stop); await Task.Delay(head, stop); }, own => _conn.ConnectAsync(server, mode, own, trigger, watch), () => watch.Accepted, stop => watch.Accepted ? Task.FromResult<StoredServer?>(null) : SpareAnswersAsync(server, stop), ct);
+            if (end.By is { } by) throw new OvertakenException(by);
+        }
+        else await _conn.ConnectAsync(server, mode, ct, trigger);
+        BeginWarmup(server); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface);
     }
 
     /// Move a running tunnel to another server: through the running front when both are servers of its pool (no restart, nothing else is touched), otherwise a full reconnect.
@@ -323,7 +406,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public void AutoSwitchToggled(bool enabled) { if (enabled) { _manualHold = false; ResetCycle(true); } else ResetCycle(false); }
 
     void ResetCycle(bool cooldown) { _linkDownSince = null; _attempts = 0; _freshLeaves = 0; _exhausted = false; if (cooldown) _lastSwitch = DateTime.MinValue; }
-    void BeginWarmup(StoredServer s) { ClearSilence(null); _worked = ProvenAtStart(s) ? s.Id : ""; var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + TimeSpan.FromSeconds(Math.Clamp(_settings().FreshWindowSeconds, 15, 300)); _linkDownSince = null; }
+    void BeginWarmup(StoredServer s) { ClearSilence(null); _noneAnswered = ""; _worked = ProvenAtStart(s) ? s.Id : ""; var now = DateTime.UtcNow; _warmupUntil = now + (IsUdp(s) ? UdpWarmup : Warmup); _freshFrom = now + LineFailover.FreshFrom; _freshUntil = now + TimeSpan.FromSeconds(Math.Clamp(_settings().FreshWindowSeconds, 15, 300)); _linkDownSince = null; }
     bool InFresh(DateTime now) => now >= _freshFrom && now < _freshUntil;
 
     /// UDP/QUIC transports: a TCP reachability check says nothing about them, so it is never a dead-link verdict.
@@ -390,7 +473,7 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { _busy.Release(); }
     });
 
-    async Task SwitchNextLocked(string reason, bool ignoreHold = false)
+    async Task SwitchNextLocked(string reason, bool ignoreHold = false, StoredServer? to = null)
     {
         var s = _settings();
         // No network: every other server would fail the same way and be counted as dead (the cycle ends «все серверы уже проверены» and the wish to be connected is dropped). The server is kept and the app waits for the network.
@@ -401,13 +484,13 @@ public sealed class ConnectionSupervisor : IDisposable
             return;
         }
         _noNetLogged = false;
-        if (s.AutoSwitch && s.AutoReconnect && !(Held(s) && !ignoreHold) && _lastTarget is { } failed) await RefreshAfterFailureAsync(failed, _cts.Token);
+        if (s.AutoSwitch && s.AutoReconnect && !(Held(s) && !ignoreHold) && _lastTarget is { } failed) { var refreshed = RefreshAfterFailureAsync(failed, _cts.Token); if (to is null) await refreshed; }
         if (!s.AutoSwitch || !s.AutoReconnect || (Held(s) && !ignoreHold)) { GaveUp?.Invoke("Соединение потеряно. Выбранный вручную сервер не заменяется автоматически."); _desired = false; return; }
         List<StoredServer> servers; lock (_lib.State) servers = _lib.State.Servers.ToList();
         if (servers.Count < 2) { GaveUp?.Invoke("Соединение потеряно, запасных серверов нет."); _desired = false; return; }
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
         if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
-        var next = PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
+        var next = to ?? PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
@@ -482,6 +565,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (!_desired || _conn.State != LinkState.On || (now < _warmupUntil && !fresh) || _busy.CurrentCount == 0 || _lastTarget is null) { _linkDownSince = null; if (_conn.State != LinkState.On) { ClearSilence(null); SetNoNetwork(false); } continue; }
                 // no network: the dials to the server are held (1610 of them in 13 s failed on the owner's PC, 2026-12-25) and are let through again as soon as a card has an address and a gateway; the request below then says whether the VPN works
                 if (NoNetwork) { if (NetworkGone()) { await _conn.PauseServerDialsAsync(); continue; } if (_conn.ServerDialsPaused && !await _conn.ResumeServerDialsAsync(ct)) continue; _freshUntil = DateTime.MinValue; fresh = false; /* the first requests after a return may still fail: that is no trial of a new line, the ordinary limit counts from now */ }
+                else if (_noneAnswered.Length > 0 && await AskSparesAgainAsync(_lastTarget, ct)) continue;
                 else if (_conn.ServerDialsPaused) { try { if (!(_outage.Silent ? await HeldTickAsync(ct) : await _conn.ResumeServerDialsAsync(ct) /* a new connection that did not come up, see RenewStuckConnectionAsync */)) { await Task.Delay(500, ct); continue; } } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] проверка молчащего сервера: " + e.Message); _outage.PlanCheck(DateTime.UtcNow); continue; } }
                 // Traffic proves the line: a probe that fails while data flows keeps the line anyway (the rule below), so while it flows the probe only feeds the journal, once a minute instead of every
                 // ten seconds (owner 2026-12-07: less useless background work). An idle line and a fresh one keep their cadence: that is where a probe decides.
@@ -489,7 +573,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 _lastProbe = now;
                 bool alive; var probeClock = System.Diagnostics.Stopwatch.StartNew(); try { await _conn.ProbeAsync(ct, fresh ? TimeSpan.FromSeconds(Math.Clamp(_settings().FreshAnswerSeconds, 2, 30)) : null); alive = true; _probeWhy = ""; } catch (Exception e) when (!ct.IsCancellationRequested) { alive = false; _probeWhy = $"{ProbeFailure(e)} за {probeClock.ElapsedMilliseconds} мс"; }   // a probe that times out is a dead line (it raises TaskCanceledException): only the supervisor's own cancellation ends the loop
                 if (alive && _lastTarget is { } answered && _answeredBy != answered.Id) { _answeredBy = answered.Id; LineAnswered?.Invoke(answered); }
-                if (alive) _worked = _lastTarget?.Id ?? ""; else _answeredBy = "";
+                if (alive) { _worked = _lastTarget?.Id ?? ""; _noneAnswered = ""; } else _answeredBy = "";
                 if (!alive && _downBps < IdleBps && NetworkGone()) { _linkDownSince = null; await _conn.PauseServerDialsAsync(); SetNoNetwork(true); continue; }   // nothing is learnt about the server without a network; the line is neither blamed nor left
                 if (alive) SetNoNetwork(false, works: true);
                 if (alive || _downBps >= IdleBps)
@@ -506,14 +590,20 @@ public sealed class ConnectionSupervisor : IDisposable
                 var needDown = fast ? LineFailover.FreshDeadLink : TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120));
                 // A settled UDP line (AmneziaWG, Hysteria2) is judged like any other: the verdict is a real request through the tunnel, not a TCP connect to the server, which says nothing about UDP. Until 2026-12-27 it was never left (issue 16).
                 string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (Held(s) && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
-                bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds);
+                bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds); StoredServer? spare = null;
+                if (staying is null && fast && ReturnProbe is not null && !_conn.UnderWarpEntry && _lastTarget is { } line)
+                {   // five seconds of silence do not say whose fault it is (2026-12-30): another line that answers does
+                    (bool answers, spare) = await AskBesideAsync(line, ct); if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != line.Id) continue;
+                    if (answers) { Log?.Invoke($"[supervisor] «{line.Name}» ответил позже обычного: остаюсь на нём"); _linkDownSince = null; _noneAnswered = ""; _worked = line.Id; ClearSilence("запрос через туннель прошёл"); continue; }
+                    down = DateTime.UtcNow - (_linkDownSince ?? now); if (spare is null) { staying = "другие серверы тоже не отвечают"; NoteNoneAnswered(line.Id); }
+                }
                 await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, ct);
                 if (staying is not null) { NoteKept(staying, fresh); continue; }
                 if (cooling) continue;
                 if (Silence is null) SilenceChanged?.Invoke(new ServerSilence(_lastTarget, ServerCheck.NotPossible, down, Leaving: true, Answered: _worked == _lastTarget.Id));   // left at once: the service is told too, without holding the switch for a check
                 _linkDownSince = null; Log?.Invoke($"[supervisor] проверка через туннель: {_probeWhy}");
                 await _busy.WaitAsync(ct);
-                try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast); } } finally { _busy.Release(); }
+                try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast, to: spare); } } finally { _busy.Release(); }
             }
         }
         catch (OperationCanceledException) { }
