@@ -62,7 +62,9 @@ public class SpareNamesTests
     public async Task A_silent_name_costs_the_head_start_and_not_its_whole_timeout()
     {
         using var n = new Names { Headers = { [SpareNames.Header] = "one.example, two.example" } }; var sub = await n.AddAsync(); n.Silent.Add("one.example"); var clock = Stopwatch.StartNew(); Assert.True((await n.Lib.UpdateSubscriptionAsync(sub.Id, force: true)).Success);
-        Assert.True(clock.Elapsed >= SpareNames.HeadStart, $"{clock.Elapsed}"); Assert.Equal("timeout", Assert.Single(n.Troubles).Kind); Assert.Contains("two.example", n.Asked);
+        Assert.True(clock.Elapsed >= SpareNames.HeadStart, $"{clock.Elapsed}"); lock (n.Troubles) Assert.Empty(n.Troubles);   // it may still answer: told only when it has really ended without one
+        for (var until = DateTime.UtcNow.AddSeconds(100); DateTime.UtcNow < until;) { lock (n.Troubles) if (n.Troubles.Count > 0) break; await Task.Delay(100); }
+        Assert.Equal("timeout", Assert.Single(n.Troubles).Kind); Assert.Contains("two.example", n.Asked);
     }
 
     [RealDataFact]

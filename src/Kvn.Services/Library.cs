@@ -367,7 +367,8 @@ public sealed class Library
         try
         {
             // the same link under another name of ours has the same validators; a link of another shape is asked for the whole list
-            var won = await SpareNames.RaceAsync(links, (link, token) => _fetch.FetchAsync(link == request.Url ? request : LinkDevices.SameLink(link, request.Url) ? request with { Url = link, StoredUrl = request.Url } : request with { Url = link, StoredUrl = request.Url, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: token), e => e is SubscriptionEndedException, ct);
+            var won = await SpareNames.RaceAsync(links, (link, token) => _fetch.FetchAsync(link == request.Url ? request : LinkDevices.SameLink(link, request.Url) ? request with { Url = link, StoredUrl = request.Url } : request with { Url = link, StoredUrl = request.Url, Etag = "", LastModified = "", Force = true }, mode, proxyPort, ct: token), e => e is SubscriptionEndedException, ct,
+                late: (winner, link, error) => { if (link != request.Url) return; if (error is null or SubscriptionEndedException) _answered.TryRemove(new KeyValuePair<string, string>(sub.Id, winner)); else Tell(sub, error, "helped", winner); });   // slower than the head start and it works: asked first again
             if (won.Link == request.Url) { _answered.TryRemove(sub.Id, out _); return won.Value; }
             _answered[sub.Id] = won.Link; Kvn.Domain.Tracing.Write("INFO", "подписки", $"«{sub.Name}»: основной адрес не ответил, ответил запасной"); if (won.Failed.TryGetValue(request.Url, out var why)) Tell(sub, why, "helped", won.Link);
             return won.Value;

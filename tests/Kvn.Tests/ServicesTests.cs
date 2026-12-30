@@ -400,7 +400,7 @@ public class SupervisorTests
     [RealCoreFact]
     public async Task A_slow_line_is_kept_while_no_other_line_answers()
     {
-        var (lib, paths, real) = await RaceRig.BeginAsync(); using var path = new RecoveringListener(real.Server, real.Port) { Forward = true, DelayMs = 6500 }; using var dead = new SilentListener();
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var path = new RecoveringListener(real.Server, real.Port) { Forward = true, DelayMs = 5500 /* Xray itself gives the start of a WebSocket line 8 s */ }; using var dead = new SilentListener();
         var slow = lib.AddLink(RaceRig.At(real, path.Port)); lib.AddLink(RaceRig.At(real, dead.Port)); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         await rig.Sup.ConnectAsync(slow, TunnelMode.Proxy, ct: cts.Token);
         for (var until = DateTime.UtcNow.AddSeconds(60); DateTime.UtcNow < until && !rig.Lines.Contains("ответил позже обычного");) await Task.Delay(300, cts.Token);

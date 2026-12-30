@@ -24,15 +24,16 @@ public static class SpareNames
 
     public static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.ToLowerInvariant() : "";
 
-    /// `Failed`: the names asked before that did not answer; one that is still silent has a timeout.
+    /// `Failed`: the names asked before that did not answer. One that was only slower is not among them (`RaceAsync`, `late`).
     public sealed record Won<T>(string Link, T Value, IReadOnlyDictionary<string, Exception> Failed);
 
     /// Asks the links in order: the next one starts when all before it have failed or `HeadStart` went by without an answer, and the first answer wins. `isAnswer`: this failure is the word of the service itself (the subscription has ended), no other name
-    /// says anything else. When every name failed, the failure of the first one is thrown: it is the link the person knows.
-    public static async Task<Won<T>> RaceAsync<T>(IReadOnlyList<string> links, Func<string, CancellationToken, Task<T>> ask, Func<Exception, bool> isAnswer, CancellationToken ct, TimeSpan? headStart = null)
+    /// says anything else. When every name failed, the failure of the first one is thrown: it is the link the person knows. `late`: how a name ended that was still silent when another one won (null = it answered). It is asked to its own end, not cut:
+    /// three seconds of silence are our haste and not a blocked name; until 1.0.37 such a name was reported with a timeout it never had.
+    public static async Task<Won<T>> RaceAsync<T>(IReadOnlyList<string> links, Func<string, CancellationToken, Task<T>> ask, Func<Exception, bool> isAnswer, CancellationToken ct, TimeSpan? headStart = null, Action<string, string, Exception?>? late = null)
     {
         if (links.Count == 1) return new(links[0], await ask(links[0], ct), new Dictionary<string, Exception>());
-        using var all = CancellationTokenSource.CreateLinkedTokenSource(ct); var running = new List<(string Link, Task<T> Work)>(); var failed = new Dictionary<string, Exception>(); int started = 0;
+        var all = CancellationTokenSource.CreateLinkedTokenSource(ct); bool won = false; var running = new List<(string Link, Task<T> Work)>(); var failed = new Dictionary<string, Exception>(); int started = 0;
         void StartNext() { var link = links[started++]; running.Add((link, Task.Run(() => ask(link, all.Token)))); }
         try
         {
@@ -43,13 +44,13 @@ public static class SpareNames
                 var done = await Task.WhenAny(waits); ct.ThrowIfCancellationRequested();
                 var at = running.FindIndex(r => ReferenceEquals(r.Work, done)); if (at < 0) { StartNext(); continue; }
                 var (name, work) = running[at]; running.RemoveAt(at);
-                try { return new(name, await work, links.Take(started).Where(l => l != name).ToDictionary(l => l, l => failed.GetValueOrDefault(l) ?? new TimeoutException("silent"))); }
+                try { var value = await work; won = true; foreach (var (link, slow) in running) _ = slow.ContinueWith(t => { if (!t.IsCanceled) late?.Invoke(name, link, t.Exception?.GetBaseException()); }, TaskScheduler.Default); return new(name, value, failed); }
                 catch (Exception e) when (!ct.IsCancellationRequested && !isAnswer(e)) { failed[name] = e; }
                 if (failed.Count == links.Count) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed[links[0]]).Throw();
                 if (running.Count == 0) StartNext();
             }
         }
-        finally { all.Cancel(); foreach (var (_, work) in running) _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); }
+        finally { if (!won) all.Cancel(); foreach (var (_, work) in running) _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); _ = Task.WhenAll(running.Select(r => r.Work)).ContinueWith(_ => all.Dispose(), TaskScheduler.Default); }
     }
 }
 

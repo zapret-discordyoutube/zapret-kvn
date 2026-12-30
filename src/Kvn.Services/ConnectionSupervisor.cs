@@ -76,6 +76,7 @@ public sealed class ConnectionSupervisor : IDisposable
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return (NoData, false); }
     }
+    Task<(string Code, bool Slow)>? _whyTask; DateTime? _whyOf;
     DateTime _localRestart = DateTime.MinValue; static readonly TimeSpan LocalRestartEvery = TimeSpan.FromMinutes(10);
     /// The server is well and our own part is not: the connection starts again with the same server. False = done lately, then the ordinary rules go on.
     async Task<bool> RestartForLocalTroubleAsync(StoredServer server, TimeSpan down, CancellationToken ct)
@@ -363,7 +364,8 @@ public sealed class ConnectionSupervisor : IDisposable
             }
         }
         var own = Again(); var spare = SpareAnswersAsync(line, stop.Token);
-        try { if (await Task.WhenAny(own, spare) == own) { await own; return (true, null); } var by = await spare; return own.IsCompletedSuccessfully ? (true, null) : (false, by); }
+        try { if (await Task.WhenAny(own, spare) == own) { await own; return (true, null); } var by = await spare; if (by is null) await Task.WhenAny(own, Task.Delay(SpareWait, stop.Token));   // the spare ones may refuse at once: this line still gets its time
+            return own.IsCompletedSuccessfully ? (true, null) : (false, by); }
         finally { stop.Cancel(); }
     }
 
@@ -621,7 +623,10 @@ public sealed class ConnectionSupervisor : IDisposable
                 // A settled UDP line (AmneziaWG, Hysteria2) is judged like any other: the verdict is a real request through the tunnel, not a TCP connect to the server, which says nothing about UDP. Until 2026-12-27 it was never left (issue 16).
                 string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (Held(s) && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
                 bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds); StoredServer? spare = null;
-                string code = ""; Task<(string Code, bool Slow)>? why = fast || !_outage.Silent && !_conn.ServerDialsPaused && down >= TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) ? WhyAsync(ct) : null;
+                string code = "";
+                // asked at the first unanswered request of a silence, so that the answer is there when the line is judged and leaving it takes no longer
+                if (_whyTask is null || _whyOf != _linkDownSince) { _whyOf = _linkDownSince; _whyTask = _conn.ServerDialsPaused ? null : WhyAsync(ct); }
+                var why = fast || !_outage.Silent && down >= TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) ? _whyTask : null;
                 if (why is not null && !fast)
                 {
                     (code, bool slow) = await why; if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } settled) continue;
