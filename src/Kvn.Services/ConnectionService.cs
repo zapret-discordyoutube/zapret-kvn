@@ -44,6 +44,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool ServerIpv6First { get; set; } = true;
     /// «Только IPv4» ("v4") / «Только IPv6" ("v6"): the server is reached over that family ONLY and a failure is reported as that family's failure, never hidden by a fallback. Empty = automatic (`ServerIpv6First` decides).
     public string StrictFamily { get; set; } = "";
+    /// Is this a line of our own service (its servers take WebSocket early data, `WsEarlyData`)? Null = no line is.
+    public Func<StoredServer, bool>? OfService { get; set; }
+    PlanNode Early(StoredServer x) { var node = PlanNode.From(x.ToImported(), x.Id); return OfService?.Invoke(x) == true ? WsEarlyData.Apply(node) : node; }
     /// Whether the exit of a NaiveProxy line takes UDP apart (`LineNote.Packets`).
     public Func<StoredServer, bool>? TakesPackets { get; set; }
     /// «Только IPv4 для приложений» (on by default): the programs get no IPv6 addresses (the template's DNS strategy stays); off takes that strategy out of the plan.
@@ -407,7 +410,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var doc = SingboxContracts.Parse("default.json", File.ReadAllText(paths.TemplateFile));
                 var completed = RegionLocked.Complete(doc.Payload, out var regionNote); if (regionNote.Length > 0) { doc = doc with { Payload = completed }; Log?.Invoke(new SessionEvent(DateTime.Now, "log", regionNote)); }
                 var bundle = new CoreBundle(paths.CoreDirectory);
-                var node = PlanNode.From(server.ToImported(), server.Id);
+                var node = Early(server);
                 if (Masking is { } masking)
                 {
                     var notes = new List<string>(); var masked = masking.Mask(node, notes); bool changed = !ReferenceEquals(masked, node); node = masked;
@@ -423,7 +426,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 var env = new SystemPlanEnvironment(bundle, paths.DataDirectory, Dns) { RequestedProxyPorts = (ProxySocksPort, ProxyHttpPort), AvoidPorts = AvoidSnapshot(), LocalProxyAuth = proxyAuth, LocalProxyBlocksUdp = proxyAuth is not null && !(LocalProxyAllowUdp?.Invoke() ?? false), PhoneLogins = PhoneLogins?.Invoke() ?? Array.Empty<(string, string)>(), RequestedPhonesPort = RequestedPhonesPort, DeviceLogin = DeviceLogin?.Invoke(), RequestedDevicesPort = RequestedDevicesPort };
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
-                var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(x => PlanNode.From(x.ToImported(), x.Id)).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
+                var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(Early).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
                 bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4;
                 if (mode == TunnelMode.Tun) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "TUN: выход наружу через адаптеры со шлюзом: " + NetworkFingerprint.Describe()));   // more than one = the core picks one of them for every direct connection
                 Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")}, IPv6 у сети: {(UplinkHasIpv6() ? "есть" : "нет")})"));
@@ -436,12 +439,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                     IReadOnlySet<string> Keys(SlotNode n) { var keys = new HashSet<string>(SlotAssigner.DefaultHostKeys(n)); if (!string.IsNullOrEmpty(n.Server)) foreach (var a in env.CachedAddresses(n.Server)) keys.Add(a); return keys; }
                     var assignments = SlotAssigner.Assign(slotIds, nodes, server.Id, SlotPins?.Invoke() ?? new Dictionary<string, string>(), SlotFailed, Keys, SlotAllowed(all));
                     var assigned = new Dictionary<string, SlotAssigned?>();
-                    foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, PlanNode.From(byId[a.Node.Id].Server.ToImported(), a.Node.Id));
+                    foreach (var a in assignments) assigned[a.SlotId] = a.Node is null ? null : new SlotAssigned(a.Node, Early(byId[a.Node.Id].Server));
                     bool helpersAllowed = mode == TunnelMode.Tun || _warpActive is not { Length: > 0 };
                     slotPlans = SlotPlanner.Attach(plan, assigned, server.Id, v6, helpersAllowed, env, HelperExecutable, strict);
                     var reasons = assignments.Where(a => a.Reason.Length > 0).ToDictionary(a => a.SlotId, a => a.Reason);
                     slotPlans = slotPlans.Select(p => reasons.TryGetValue(p.SlotId, out var why) ? p with { Note = string.Join("; ", new[] { p.Note, why }.Where(x => x.Length > 0)) } : p).ToList();
-                    foreach (var c in all) slotNodeCache[c.Server.Id] = PlanNode.From(c.Server.ToImported(), c.Server.Id);
+                    foreach (var c in all) slotNodeCache[c.Server.Id] = Early(c.Server);
                 }
                 SlotPlans = slotPlans; Stage(0.34, "План подключения собран");
                 if (_warpActive is { Length: > 0 } warpDir)

@@ -96,6 +96,6 @@ public class HotSwitchServiceTests
             var nothing = await probe.CandidateSpeedAsync(PlanNode.From(dead.ToImported(), dead.Id), cts.Token); Assert.Null(nothing);
             await svc.DisconnectAsync();
         }
-        finally { foreach (var s in servers) { try { if (!s.HasExited) s.Kill(true); } catch (InvalidOperationException) { } } try { Directory.Delete(paths.AppDirectory, true); } catch (IOException) { } }
+        finally { foreach (var s in servers) { try { if (!s.HasExited) s.Kill(true); } catch (InvalidOperationException) { } } try { Directory.Delete(paths.AppDirectory, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }   // Windows may still hold the exe of a core that has just ended
     }
 }

@@ -1,0 +1,57 @@
+diff --git a/common/dialer/race.go b/common/dialer/race.go
+index f94888349519bf2144efa973a9bff3d08dc30b3f..579fc988743f3d6d7cff84029b1374bf7140b4e7 100644
+--- a/common/dialer/race.go
++++ b/common/dialer/race.go
+@@ -26,6 +26,24 @@ import (
+ // A refusal or an unreachable network is an answer, not silence: it ends the dial at once, as before, without new sockets.
+ var RaceDelays = []time.Duration{time.Second, 2500 * time.Millisecond}
+ 
++// lateRaceDelays: more sockets for a dialer whose connect timeout is longer than the usual five seconds. The app gives one to the
++// servers whose client cannot repeat a failed dial: with WebSocket early data Xray dials when the first bytes of the program are
++// already taken, so a dial that fails is a lost request, where the ordinary one would be made again.
++var lateRaceDelays = []time.Duration{4 * time.Second, 5500 * time.Millisecond}
++
++func raceDelays(timeout time.Duration) []time.Duration {
++	if timeout <= C.TCPConnectTimeout || len(RaceDelays) == 0 {
++		return RaceDelays
++	}
++	delays := append([]time.Duration(nil), RaceDelays...)
++	for _, late := range lateRaceDelays {
++		if late+time.Second <= timeout {
++			delays = append(delays, late)
++		}
++	}
++	return delays
++}
++
+ // raceTCP runs dial for the first socket and, while nothing has connected or answered, again at every offset of delays. It
+ // returns the first connection and the index of the socket that made it, or the first socket's error once every started
+ // socket has failed. ctx bounds the whole race.
+@@ -98,7 +116,7 @@ func dialRace(ctx context.Context, dialer *net.Dialer, network string, address M
+ 	raceCtx, cancel := context.WithTimeout(ctx, timeout)
+ 	defer cancel()
+ 	startedAt := time.Now()
+-	conn, index, err := raceTCP(raceCtx, RaceDelays, func(ctx context.Context) (net.Conn, error) {
++	conn, index, err := raceTCP(raceCtx, raceDelays(timeout), func(ctx context.Context) (net.Conn, error) {
+ 		return dialer.DialContext(ctx, network, address.String())
+ 	})
+ 	if err == nil && index > 0 {
+diff --git a/common/dialer/race_test.go b/common/dialer/race_test.go
+index eda0a78c19a25e6827c4c5bc931335196495d101..1b921cc438483dc0fcb9649ea8ec88e44738d9f9 100644
+--- a/common/dialer/race_test.go
++++ b/common/dialer/race_test.go
+@@ -101,3 +101,14 @@ func TestRaceClosesALateWinner(t *testing.T) {
+ 		t.Fatalf("%d of 2 server sides saw the close; want exactly the late loser closed", closedSeen)
+ 	}
+ }
++
++func TestRaceGoesOnOnlyForALongerTimeout(t *testing.T) {
++	for timeout, want := range map[time.Duration]int{5 * time.Second: 2, 5500 * time.Millisecond: 3, 7500 * time.Millisecond: 4} {
++		if got := len(raceDelays(timeout)); got != want {
++			t.Fatalf("%s: %d later sockets, want %d", timeout, got, want)
++		}
++	}
++	if len(RaceDelays) != 2 {
++		t.Fatal("the ordinary delays were changed")
++	}
++}

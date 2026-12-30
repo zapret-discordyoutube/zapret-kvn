@@ -122,6 +122,9 @@ UDP_PACKET_NUMBERS_PATCH = "udp-packet-numbers.patch"
 # build, which is still 1.14.10: broken data in the TUN of Windows at high speed, its hangs and leaked connections, connections of the TUN that left
 # through another adapter, slow BBR of QUIC, stuck multiplexed DNS. The same as Android 0069. Goes away with an extended build on 1.14.12 or newer.
 UPSTREAM_1_14_12_PATCH = "singbox-1-14-12.patch"
+# 2026-12-30: a dial with a connect timeout longer than 5 s gets more fresh sockets (4 s, 5.5 s). The app gives 7.5 s to the servers: with WebSocket
+# early data Xray cannot repeat a dial that failed (the same code as Android 0075).
+DIAL_RACE_LONGER_PATCH = "dial-race-longer.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -307,6 +310,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     upstream_patch = manifest.parent / UPSTREAM_1_14_12_PATCH
     apply_exact_patch(source, upstream_patch, what="исправления sing-box 1.14.11 и 1.14.12", port_hint=(
         f"новая версия ядра уже содержит {upstream_patch.name}: удалите его"))
+    dial_race_longer_patch = manifest.parent / DIAL_RACE_LONGER_PATCH
+    apply_exact_patch(source, dial_race_longer_patch, what="гонка подключений дольше 5 с", port_hint=(
+        f"перенесите патч {dial_race_longer_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь

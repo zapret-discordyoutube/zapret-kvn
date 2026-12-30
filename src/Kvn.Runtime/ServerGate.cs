@@ -19,6 +19,6 @@ public static class ServerGate
         foreach (var o in outbounds.OfType<JsonObject>()) if (o["type"]?.ToString() is { } type && TcpServers.Contains(type) && !IsLoopback(o)) o[Field] = true;
         var protect = (copy["route"]?["rules"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(r => r["outbound"]?.ToString() == "direct" && r["inbound"] is JsonArray { Count: 1 } ib && ib[0]?.ToString() == RuntimePlanner.ProtectInboundTag);
         if (protect is null || outbounds.OfType<JsonObject>().FirstOrDefault(o => o["tag"]?.ToString() == "direct" && o["type"]?.ToString() == "direct") is not { } direct) return copy;
-        var server = (JsonObject)direct.DeepClone(); server["tag"] = DirectTag; server[Field] = true; outbounds.Add(server); protect["outbound"] = DirectTag; return copy;
+        var server = (JsonObject)direct.DeepClone(); server["tag"] = DirectTag; server[Field] = true; if (WsEarlyData.Enabled) server["connect_timeout"] ??= WsEarlyData.ConnectTimeout; outbounds.Add(server); protect["outbound"] = DirectTag; return copy;
     }
 }

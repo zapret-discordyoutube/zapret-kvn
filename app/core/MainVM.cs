@@ -188,6 +188,7 @@ public sealed partial class MainVM : Obs
         _conn.TakesPackets = s => { lock (_lib.State) return LineNote.TakesPackets(s, _lib.State.Subscriptions); };
         _sup.OnlyByHand = s => { lock (_lib.State) return LineNote.OnlyByHand(s, _lib.State.Subscriptions); };
         _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
+        _conn.OfService = s => { lock (_lib.State) return ReportBridge.ServerRefFor(s, _lib.State.Subscriptions) is not null; };
         _sup.ExitOf = s => { lock (_lib.State) return ReportBridge.ServerRefFor(s, _lib.State.Subscriptions)?.ServerId; };
         _sup.ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => Cfg.ServerFamilyMode != "v4", () => _conn.TunInterface);
         // «До сервера»: the kernel's own round trip of the tunnel's live TCP connection, read without sending anything (see ServerRttSampler).
