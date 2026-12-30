@@ -1,0 +1,58 @@
+diff --git a/dns/router.go b/dns/router.go
+index 17bc17e1db2cd7d248c9ff6df223fd8340954142..439f96b7ffea587f8067edd5614d5777d3859c19 100644
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -1118,6 +1118,8 @@ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsEx
+ 	}, nil, nil
+ }
+ 
++const reverseMappingFloor = time.Minute
++
+ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, transport adapter.DNSTransport) {
+ 	if r.dnsReverseMapping == nil || len(message.Question) == 0 || response == nil || response.Rcode != mDNS.RcodeSuccess {
+ 		return
+@@ -1139,7 +1141,8 @@ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, tra
+ 		if !address.IsValid() {
+ 			continue
+ 		}
+-		lifetime := time.Duration(max(answer.Header().Ttl, 1)) * time.Second
++		// A program uses an address for longer than its TTL says; a stale answer (`optimistic`) is handed out with one second, and the rules would lose the name of the site.
++		lifetime := max(time.Duration(answer.Header().Ttl)*time.Second, reverseMappingFloor)
+ 		mappedDomain, expireAt, loaded := r.dnsReverseMapping.GetWithLifetime(address)
+ 		if loaded && mappedDomain == domain && time.Until(expireAt) >= lifetime {
+ 			continue
+diff --git a/dns/zapret_mapping_test.go b/dns/zapret_mapping_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3c0460ef7afee66d1c2e37486a0e3d0ad0a619a
+--- /dev/null
++++ b/dns/zapret_mapping_test.go
+@@ -0,0 +1,29 @@
++package dns
++
++import (
++	"net"
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing/common"
++	"github.com/sagernet/sing/contrab/freelru"
++	"github.com/sagernet/sing/contrab/maphash"
++
++	mDNS "github.com/miekg/dns"
++)
++
++// A stale answer is handed out with a TTL of one second; the rules still need the name of the site when the program connects later.
++func TestZapretMappingOutlivesAShortAnswer(t *testing.T) {
++	router := &Router{dnsReverseMapping: common.Must1(freelru.New[netip.Addr, string](16, maphash.NewHasher[netip.Addr]().Hash32, true))}
++	question := new(mDNS.Msg)
++	question.SetQuestion("site.example.", mDNS.TypeA)
++	answer := new(mDNS.Msg)
++	answer.SetReply(question)
++	answer.Answer = []mDNS.RR{&mDNS.A{Hdr: mDNS.RR_Header{Name: "site.example.", Rrtype: mDNS.TypeA, Class: mDNS.ClassINET, Ttl: 1}, A: net.IPv4(192, 0, 2, 1).To4()}}
++	router.recordReverseMapping(question, answer, nil)
++	domain, expireAt, loaded := router.dnsReverseMapping.GetWithLifetime(netip.MustParseAddr("192.0.2.1"))
++	if !loaded || domain != "site.example" || time.Until(expireAt) < 50*time.Second {
++		t.Fatalf("%v %q %v", loaded, domain, time.Until(expireAt))
++	}
++}
