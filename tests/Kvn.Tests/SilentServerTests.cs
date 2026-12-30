@@ -86,6 +86,21 @@ public class SilentServerTests
         await sup.DisconnectAsync();
     }
 
+    /// What happened to people on 1.0.29-1.0.32: the front of the tunnel leads to a loopback port where nobody listens, and the server is well. The report says it is our own trouble, and the connection starts again by itself with the same server.
+    [RealNaiveFact]
+    public async Task A_front_that_leads_nowhere_is_our_own_trouble_and_the_connection_starts_again()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-local-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns() };
+        using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings(FreshWindowSeconds: 15)) { NetworkPoll = TimeSpan.FromMinutes(5) }; var log = new List<string>(); void Add(string l) { lock (log) log.Add($"{DateTime.UtcNow:HH:mm:ss} {l}"); } sup.Log += Add; svc.Log += e => Add(e.Text); string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(40)); }
+        var told = new List<ConnectionSupervisor.ServerSilence>(); sup.SilenceChanged += s => { if (s is not null) lock (told) told.Add(s); }; int ups = 0; svc.StateChanged += s => { if (s == LinkState.On) Interlocked.Increment(ref ups); };
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4)); await sup.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token); await Task.Delay(TimeSpan.FromSeconds(18), cts.Token); Assert.Equal(true, await svc.ClientAnswersAsync(TimeSpan.FromSeconds(8), cts.Token));
+        await ConnectionSession.SelectOutboundAsync(svc.ClashApiPort, "proxy", Kvn.Runtime.NaiveTwin.Tags[1], cts.Token);
+        for (var until = DateTime.UtcNow.AddSeconds(100); DateTime.UtcNow < until && Volatile.Read(ref ups) < 2;) await Task.Delay(300, cts.Token); Assert.True(ups == 2 && svc.Current?.Id == server.Id, Lines());
+        ConnectionSupervisor.ServerSilence said; lock (told) said = Assert.Single(told); Assert.True(said.Local, said.Code); using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(20) };
+        using var page = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)page.StatusCode); await sup.DisconnectAsync();
+    }
+
     /// The second case of 2026-12-27: an old download goes on, new requests get nothing. They get a second client and a connection of their own, the download ends whole, the first client goes by itself, the session is the same. Real key, client and server.
     [RealNaiveFact]
     public async Task New_requests_get_a_connection_beside_a_running_download()

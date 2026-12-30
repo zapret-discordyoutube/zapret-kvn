@@ -62,7 +62,37 @@ public sealed class ConnectionSupervisor : IDisposable
     /// rules are `Kvn.Outage.OutageWatch`. Null = it answers again, or the session is over.
     public event Action<ServerSilence?>? SilenceChanged;
     /// `Answered`: the server carried at least one request in this connection before it went silent. A VLESS line counts as connected before its server says anything, so a line left in its first minute may never have worked at all.
-    public sealed record ServerSilence(StoredServer Server, ServerCheck Check, TimeSpan Down, bool Leaving, bool Answered = false);
+    public sealed record ServerSilence(StoredServer Server, ServerCheck Check, TimeSpan Down, bool Leaving, bool Answered = false, string Code = "") { public bool Local => Code == LocalTrouble; }
+    /// Why no request through the tunnel is answered, for the report (it was empty until 1.0.37 whenever the server itself took a connection): the way between the front of the tunnel and the client of the server is broken on this PC; sites open and the
+    /// DNS through the tunnel is silent; the server is there and nothing comes through it.
+    public const string LocalTrouble = "LOCAL_TUNNEL_BROKEN", DnsSilent = "TARGET_DNS_NO_ANSWER", NoData = "TARGET_NO_DATA"; static readonly TimeSpan WhyWait = TimeSpan.FromSeconds(6);
+    /// `Slow`: a site opened after three seconds, so the DNS of the core had no chance inside its own limit and the line is alive.
+    async Task<(string Code, bool Slow)> WhyAsync(CancellationToken ct)
+    {
+        try
+        {
+            var client = _conn.ClientAnswersAsync(WhyWait, ct); var site = await _conn.FirstSiteAsync(WhyWait + SlowAnswer, ct); if (site is { } took) return (DnsSilent, took >= SlowAnswer);
+            return (await client == true ? LocalTrouble : NoData, false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return (NoData, false); }
+    }
+    DateTime _localRestart = DateTime.MinValue; static readonly TimeSpan LocalRestartEvery = TimeSpan.FromMinutes(10);
+    /// The server is well and our own part is not: the connection starts again with the same server. False = done lately, then the ordinary rules go on.
+    async Task<bool> RestartForLocalTroubleAsync(StoredServer server, TimeSpan down, CancellationToken ct)
+    {
+        if (DateTime.UtcNow - _localRestart < LocalRestartEvery || !_settings().AutoReconnect) return false; _localRestart = DateTime.UtcNow;
+        SilenceChanged?.Invoke(new ServerSilence(server, ServerCheck.Answered, down, Leaving: true, Answered: _worked == server.Id, Code: LocalTrouble));
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != server.Id) return true;
+            Log?.Invoke($"[supervisor] «{server.Name}» отвечает своему клиенту, а запросы через туннель до него не доходят: сервер ни при чём, запускаю соединение заново"); _linkDownSince = null;
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(server, _mode, ct, Reports.AttemptBlock.Restart); BeginWarmup(server);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[supervisor] повторный запуск не удался: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
+        finally { _busy.Release(); }
+        return true;
+    }
     /// The line that answered since it was connected (its id): set by a request through the tunnel, or by the connect itself where the core proves the server at the start (NaiveProxy, Hysteria2, Amnezia).
     string _worked = "";
     static bool ProvenAtStart(StoredServer s) => Kvn.Runtime.PlanNode.From(s.ToImported(), s.Id).Core is Kvn.Domain.ProtocolCore.Naive or Kvn.Domain.ProtocolCore.Hysteria or Kvn.Domain.ProtocolCore.Amnezia;
@@ -97,13 +127,13 @@ public sealed class ConnectionSupervisor : IDisposable
     static readonly TimeSpan ServerCheckTimeout = TimeSpan.FromSeconds(8);
     readonly OutageWatch _outage = new();
 
-    async Task HoldSilentAsync(OutageStep step, StoredServer server, TimeSpan down, CancellationToken ct)
+    async Task HoldSilentAsync(OutageStep step, StoredServer server, TimeSpan down, string code, CancellationToken ct)
     {
         if (step is not (OutageStep.Begin or OutageStep.HoldAgain)) return;
         await _conn.PauseServerDialsAsync(); if (step == OutageStep.HoldAgain) { _outage.PlanCheck(DateTime.UtcNow); return; }
         var check = await _conn.CheckServerAsync(ServerCheckTimeout, ct); if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != server.Id) return;
         if (NetworkGone()) { _outage.Reset(); _linkDownSince = null; SetNoNetwork(true); return; }   // the network went away while the server was being checked
-        SetNoNetwork(false); _outage.PlanCheck(DateTime.UtcNow); Silence = new ServerSilence(server, check, down, Leaving: false, Answered: _worked == server.Id);
+        SetNoNetwork(false); _outage.PlanCheck(DateTime.UtcNow); Silence = new ServerSilence(server, check, down, Leaving: false, Answered: _worked == server.Id, Code: code);
         Log?.Invoke($"[supervisor] сервер «{server.Name}» молчит {down.TotalSeconds:0} с: {_probeWhy}; проверка самого сервера: {check switch { ServerCheck.NoConnection => "не открывается соединение", ServerCheck.NoHandshake => "соединение открывается, TLS обрывается", ServerCheck.Answered => "TLS отвечает, данные не идут", _ => "не проводилась" }}{(_conn.ServerDialsPaused ? "; новые подключения к нему остановлены" : "")}");
         SilenceChanged?.Invoke(Silence);
     }
@@ -591,16 +621,24 @@ public sealed class ConnectionSupervisor : IDisposable
                 // A settled UDP line (AmneziaWG, Hysteria2) is judged like any other: the verdict is a real request through the tunnel, not a TCP connect to the server, which says nothing about UDP. Until 2026-12-27 it was never left (issue 16).
                 string? staying = !s.AutoSwitch ? "автозамена выключена" : !s.AutoReconnect ? "автопереподключение выключено" : (Held(s) && !fast) ? "сервер выбран вручную" : _exhausted ? "все линии цикла уже пробовались" : down < needDown ? $"молчит {down.TotalSeconds:0} с из {needDown.TotalSeconds:0}" : null;
                 bool cooling = staying is null && !fast && now - _lastSwitch < TimeSpan.FromSeconds(s.CooldownSeconds); StoredServer? spare = null;
+                string code = ""; Task<(string Code, bool Slow)>? why = fast || !_outage.Silent && !_conn.ServerDialsPaused && down >= TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) ? WhyAsync(ct) : null;
+                if (why is not null && !fast)
+                {
+                    (code, bool slow) = await why; if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } settled) continue;
+                    if (slow) { _linkDownSince = null; ClearSilence("сайт через туннель открылся, путь медленный"); NoteKept("сайты открываются медленно, DNS не успевает", fresh); continue; }
+                    if (code == LocalTrouble && await RestartForLocalTroubleAsync(settled, down, ct)) continue;
+                }
                 if (staying is null && fast && ReturnProbe is not null && !_conn.UnderWarpEntry && _lastTarget is { } line)
                 {   // five seconds of silence do not say whose fault it is (2026-12-30): another line that answers does
                     (bool answers, spare) = await AskBesideAsync(line, ct); if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != line.Id) continue;
+                    if (!answers && why is not null) { (code, _) = await why; if (code == LocalTrouble && await RestartForLocalTroubleAsync(line, down, ct)) continue; if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != line.Id) continue; }
                     if (answers) { Log?.Invoke($"[supervisor] «{line.Name}» ответил позже обычного: остаюсь на нём"); _linkDownSince = null; _noneAnswered = ""; _worked = line.Id; ClearSilence("запрос через туннель прошёл"); continue; }
                     down = DateTime.UtcNow - (_linkDownSince ?? now); if (spare is null) { staying = "другие серверы тоже не отвечают"; NoteNoneAnswered(line.Id); }
                 }
-                await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, ct);
+                await HoldSilentAsync(_outage.OnTunnelRequest(answered: false, trafficFlows: false, down, TimeSpan.FromSeconds(Math.Clamp(s.DeadLinkSeconds, 5, 120)) /* a line that stays is judged by the ordinary limit, also in its first minute */, leaving: staying is null && !cooling, held: _conn.CanPauseServerDials ? _conn.ServerDialsPaused : true), _lastTarget, down, code, ct);
                 if (staying is not null) { NoteKept(staying, fresh); continue; }
                 if (cooling) continue;
-                if (Silence is null) SilenceChanged?.Invoke(new ServerSilence(_lastTarget, ServerCheck.NotPossible, down, Leaving: true, Answered: _worked == _lastTarget.Id));   // left at once: the service is told too, without holding the switch for a check
+                if (Silence is null) SilenceChanged?.Invoke(new ServerSilence(_lastTarget, ServerCheck.NotPossible, down, Leaving: true, Answered: _worked == _lastTarget.Id, Code: code));   // left at once: the service is told too, without holding the switch for a check
                 _linkDownSince = null; Log?.Invoke($"[supervisor] проверка через туннель: {_probeWhy}");
                 await _busy.WaitAsync(ct);
                 try { if (_desired && _conn.State == LinkState.On) { if (fast) _freshLeaves++; await SwitchNextLocked(fast ? "линия молчит: нет ответа через туннель" : $"активный сервер недоступен {down.TotalSeconds:0} с", ignoreHold: fast, to: spare); } } finally { _busy.Release(); }

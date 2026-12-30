@@ -731,6 +731,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool CanOpenBeside => _session?.CanOpenBeside ?? false;
     public Task<bool> OpenBesideAsync(CancellationToken ct) => _session?.OpenBesideAsync(ct) ?? Task.FromResult(false);
     public Task<(string Text, int Reconnects)?> PacketReportAsync(bool probe, CancellationToken ct) => _session?.PacketReportAsync(probe, ct) ?? Task.FromResult<(string, int)?>(null);
+    public Task<bool?> ClientAnswersAsync(TimeSpan limit, CancellationToken ct) => _session?.ClientAnswersAsync(limit, ct) ?? Task.FromResult<bool?>(null);
     public Task<TimeSpan?> FirstSiteAsync(TimeSpan limit, CancellationToken ct) => _session?.FirstSiteAsync(limit, ct) ?? Task.FromResult<TimeSpan?>(null);
     /// The connection enters through Cloudflare WARP: the servers are not touched from here, so no spare line can be asked.
     public bool UnderWarpEntry => _hop is not null;

@@ -888,6 +888,16 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
 
     /// Three sites of three owners for `Kvn.Outage.SickExit`: asked at once, each through a connection of its own.
     static readonly string[] ExitSites = { "http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204", "http://www.msftconnecttest.com/connecttest.txt" };
+    /// Does the client of the server (NaiveProxy, Hysteria, Amnezia, Xray) carry a request that is given to it directly, past the front of the tunnel? True while no request through the tunnel is answered = something between the two is broken on
+    /// this PC, and the server has nothing to do with it (until 1.0.33 the front could lead a NaiveProxy line to a port where nobody listened, and every such session was reported as a dead server). Null = this connection has no client of its own.
+    public async Task<bool?> ClientAnswersAsync(TimeSpan limit, CancellationToken ct)
+    {
+        if (State != SessionState.Connected || ServerDialsPaused || new[] { "naive_sidecar", "hysteria_sidecar", "amnezia_sidecar", "xray_sidecar" }.Select(k => _plan?[k] as JsonObject).FirstOrDefault(x => x is not null) is not { } sc || sc["relay_port"] is not JsonValue v || !v.TryGetValue<int>(out var port)) return null;
+        if (_naivePorts is { } places) port = places[_naiveAt]; string user = sc["relay_username"]?.ToString() ?? "", pass = sc["relay_password"]?.ToString() ?? ""; if (user.Length == 0) return null;
+        var asked = HttpsEndpoints.Take(2).Select(e => Socks5Probe.HttpsAsync(port, user, pass, e.Host, e.Path, limit, ct)).ToList();
+        while (asked.Count > 0) { var done = await Task.WhenAny(asked); asked.Remove(done); try { if (await done is null) return true; } catch (Exception) when (!ct.IsCancellationRequested) { } }
+        return false;
+    }
     /// How long the first of the three sites took to answer through the line, null = none within `limit`. Without the question to the core's DNS: that one has a short limit of its own (about 6 s), and on a slow path it fails while the sites open.
     public async Task<TimeSpan?> FirstSiteAsync(TimeSpan limit, CancellationToken ct)
     {

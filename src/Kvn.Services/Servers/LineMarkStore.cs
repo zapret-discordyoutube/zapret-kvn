@@ -39,7 +39,7 @@ public sealed class LineMarkStore : IDisposable
         conn.Attempt += a => Note(a); sup.LineAnswered += s => Note(s, LineSign.Worked); sup.MarkedLines = servers => Marked(servers).Keys.ToHashSet();
         sup.SilenceChanged += s =>
         {
-            if (s is null) return; if (s.Check == ServerCheck.NoHandshake) InternetWorks();   // its address answered: the way out of this PC works
+            if (s is null or { Local: true }) return; if (s.Check == ServerCheck.NoHandshake) InternetWorks();   // its address answered: the way out of this PC works
             Note(s.Server, s.Down < FirmSilence ? LineSign.NoAnswer : LineSign.ConnectFailed);   // a fresh line is left after 5 s: enough to try another one, too little for a verdict
         };
     }

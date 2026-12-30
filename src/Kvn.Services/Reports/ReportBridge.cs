@@ -92,7 +92,7 @@ public static class ReportBridge
     public static Task ReportSilence(ClientReporter reporter, ConnectionSupervisor.ServerSilence s, int attempt, IEnumerable<StoredSubscription> subscriptions)
     {
         var reference = ServerRefFor(s.Server, subscriptions); var target = ProbeTargetFor(s.Server);
-        var facts = new ReportContract.AttemptFacts(CoreCode: s.Check switch { Kvn.Outage.ServerCheck.NoConnection => "TARGET_NETWORK_TIMEOUT", Kvn.Outage.ServerCheck.NoHandshake => "TARGET_TLS_INTERNAL", _ => null }, TrafficFailed: s.Check is not (Kvn.Outage.ServerCheck.NoConnection or Kvn.Outage.ServerCheck.NoHandshake), Attempt: new AttemptBlock(AttemptBlock.Session));
+        var facts = new ReportContract.AttemptFacts(CoreCode: s.Check switch { Kvn.Outage.ServerCheck.NoConnection => "TARGET_NETWORK_TIMEOUT", Kvn.Outage.ServerCheck.NoHandshake => "TARGET_TLS_INTERNAL", _ => s.Code.Length > 0 ? s.Code : null }, TrafficFailed: !s.Local && s.Check is not (Kvn.Outage.ServerCheck.NoConnection or Kvn.Outage.ServerCheck.NoHandshake), Attempt: new AttemptBlock(AttemptBlock.Session));
         long down = (long)s.Down.TotalMilliseconds; var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprintOf(s.Server) : "";
         return reporter.OnAttempt(reference, s.Server.Scheme, facts, down, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - down, null, target, attempt, s.Server.Name, keyFp: keyFp, running: s.Answered);
     }
