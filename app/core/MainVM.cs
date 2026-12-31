@@ -110,7 +110,7 @@ public sealed partial class MainVM : Obs
         });
         _sup.GaveUp += why => _post(() => { _endReason = "lost"; Log("ERROR", "auto", why); ShowToast(why); });
         // Waiting for the network after a failed connect (owner 2026-12-19): the window shows it as a connect in progress («Жду сеть…»), so a click on the sphere cancels it the way it cancels a connect.
-        _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast, key: LineToast); });
+        _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; _waitingServer = waiting && _sup.WaitingForServer; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast, key: LineToast); });
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
         {
@@ -1064,10 +1064,10 @@ public sealed partial class MainVM : Obs
     public string StateKey => SilentShown ? "silent" : WaitingShown || NoNetworkShown ? "waiting" : _state.ToString().ToLowerInvariant();   // «waiting» is drawn still by the scene: the wait for the network can last hours
     bool WaitingShown => _waitingNet && _state == ConnState.Connecting && _conn.State == LinkState.Off;
     string _stageText = ""; public string ConnectStageText { get => _stageText; private set { if (Set(ref _stageText, value)) Raise(nameof(StateText), nameof(TrayTitle)); } }
-    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", _ => "Отключение…" };
+    public string StateText => _state switch { ConnState.Off => "Отключено", ConnState.Connecting when WaitingShown => _waitingServer ? "Восстанавливаю связь…" : "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", _ => "Отключение…" };
     /// «по IPv6» / «по IPv4»: the family of the connection to the server as the OS shows it; empty while unknown.
     public string FamilyText => ConnectionFamily.Label(_conn.Family) is { Length: > 0 } f ? "по " + f : "";
-    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On when NoNetworkShown => "У компьютера нет сети: проверьте кабель или Wi-Fi. VPN продолжит сам, когда она вернётся", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
+    public string StateHint => _state switch { ConnState.Off => "Нажмите на сферу, чтобы подключиться", ConnState.Connecting when WaitingShown => _waitingServer ? "Серверы пока не отвечают, пробую снова сам. Нажмите, чтобы отменить" : "Подключусь сам, когда интернет вернётся. Нажмите, чтобы отменить", ConnState.Connecting => "Запускаю родное ядро и поднимаю TUN", ConnState.On when SilentShown => "VPN сейчас не работает. Проверяю сервер сам, соединение продолжится, когда он ответит. Можно выбрать другой сервер", ConnState.On when NoNetworkShown => "У компьютера нет сети: проверьте кабель или Wi-Fi. VPN продолжит сам, когда она вернётся", ConnState.On => $"Через {CurrentServer?.Name} · ядро {CurrentServer?.Core}{(FamilyText.Length > 0 ? " · " + FamilyText : "")}", _ => "Закрываю соединения" };
     public bool IsOn => _state == ConnState.On; public bool IsOff => _state == ConnState.Off; public bool IsBusy => _state is ConnState.Connecting or ConnState.Stopping; public bool NotBusy => !IsBusy; public bool Connecting => _state == ConnState.Connecting;
     public string ButtonText => _state switch { ConnState.Off => "Подключиться", ConnState.On => "Отключиться", ConnState.Connecting when WaitingShown => "Отменить", _ => "Подождите…" };
     public ServerItem? CurrentServer { get => _cur; set { if (Set(ref _cur, value)) Raise(nameof(CurrentCountry), nameof(CurrentName), nameof(CurrentProto), nameof(CurrentCore), nameof(ServerLine), nameof(StateHint)); RaiseEnded(); } }
@@ -1225,10 +1225,10 @@ public sealed partial class MainVM : Obs
     public bool Tun { get => Cfg.Tun; set { Cfg.Tun = value; Raise(); } }
     static string FormatBytes(double mb) => mb >= 1024 ? $"{mb / 1024:0.00} ГБ" : $"{mb:0.0} МБ";
 
-    bool _waitingNet;
+    bool _waitingNet, _waitingServer;
     /// Render only: the dashboard as it looks while the app waits for the network after a failed connect (and the toast it shows).
-    public void PreviewWaitingForNetwork(bool on) { _waitingNet = on; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (on) ShowToast(WaitingToast, key: LineToast); }
-    const string WaitingToast = "Нет интернета: подключусь сам, когда он вернётся";
+    public void PreviewWaitingForNetwork(bool on, bool server = false) { _waitingNet = on; _waitingServer = on && server; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (on) ShowToast(WaitingToast, key: LineToast); }
+    string WaitingToast => _sup.WaitingForServer || _waitingServer ? "Связь с сервером потеряна: подключусь сам, как только он ответит" : "Нет интернета: подключусь сам, когда он вернётся";
     ConnState UiState(LinkState s) => s switch { LinkState.Off => _waitingNet ? ConnState.Connecting : ConnState.Off, LinkState.Connecting => ConnState.Connecting, LinkState.On => ConnState.On, _ => ConnState.Stopping };
     async Task ToggleConnect() { if (_state == ConnState.Off) await Connect(); else if (_state == ConnState.On) await Disconnect(); else if (_state == ConnState.Connecting) await _sup.DisconnectAsync(); }
     /// Connects to THIS server (the one a button names), whatever the table shows: a server in a collapsed group or behind a filter has no row, so it can never be reached through the selection (found on the owner's journal 2026-12-01: «Подключиться» on a found server did nothing).
@@ -1619,7 +1619,7 @@ public sealed partial class MainVM : Obs
     /// Switch to this server (the tray menu): select its row and connect.
     public Cmd ConnectToCmd => new(p => { if (p is ServerItem s) { SelectedRow = Rows.FirstOrDefault(r => r.Server == s); ConnectSelectedCmd.Execute(null); } });
     /// The two lines at the top of the tray menu.
-    public string TrayTitle => State switch { ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
+    public string TrayTitle => State switch { ConnState.On when SilentShown => "Сервер не отвечает", ConnState.On when NoNetworkShown => "Жду сеть…", ConnState.On => "Подключено", ConnState.Connecting when WaitingShown => _waitingServer ? "Восстанавливаю связь…" : "Жду сеть…", ConnState.Connecting => ConnectStageText.Length > 0 ? ConnectStageText + "…" : "Подключение…", ConnState.Stopping => "Отключение…", _ => "Отключено" };
     public string TraySub => CurrentServer is null ? "Сервер не выбран" : CurrentServer.Name + (State == ConnState.On ? "  ·  " + CurrentServer.PingText : "");
     /// The star of a row: toggles the favourite of THAT server (not only of the selected one) and saves it.
     public Cmd ToggleFavoriteCmd => new(p => { if (p is ServerItem s) { s.Favorite = !s.Favorite; _lib.SetFavorite(s.StoredId, s.Favorite); Rebuild(); } });

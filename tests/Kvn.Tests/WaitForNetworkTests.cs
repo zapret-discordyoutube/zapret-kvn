@@ -124,6 +124,21 @@ public class WaitForNetworkTests
         lock (told) Assert.Equal(new[] { (true, false), (false, true) }, told); Assert.False(r.Svc.ServerDialsPaused); lock (seen) Assert.True(silent == 0 && states == 0, $"silences {silent}, states {string.Join(", ", seen)}\n" + r.Journal()); Assert.Equal(LinkState.On, r.Svc.State);
     }
 
+    /// The network is there and every server is gone for a while: until 1.0.39 the cycle ended with «все серверы уже проверены» and the VPN stayed off. The program goes on trying and connects by itself; the person's word ends it.
+    [RealCoreFact]
+    public async Task A_connection_that_worked_is_brought_back_after_all_servers_were_gone()
+    {
+        await using var r = Rig.Make(); r.Sup.ServerFirstPause = TimeSpan.FromSeconds(2); var gaveUp = new List<string>(); r.Sup.GaveUp += why => { lock (gaveUp) gaveUp.Add(why); };
+        using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60))) await r.Sup.ConnectAsync(r.SA, TunnelMode.Proxy, manual: false, ct: cts.Token);
+        r.A.Kill(); r.B.Kill();
+        Assert.True(await r.Until(() => r.Sup.WaitingForServer, TimeSpan.FromSeconds(150)), "the program does not wait for the servers:\n" + r.Journal());
+        Assert.True(r.Sup.Desired); lock (gaveUp) Assert.Empty(gaveUp);
+        r.A.Start(); r.B.Start();
+        Assert.True(await r.Until(() => r.Svc.State == LinkState.On && !r.Sup.WaitingForServer, TimeSpan.FromSeconds(120)), "the program did not come back by itself:\n" + r.Journal());
+        r.A.Kill(); r.B.Kill(); Assert.True(await r.Until(() => r.Sup.WaitingForServer, TimeSpan.FromSeconds(150)), "the second loss:\n" + r.Journal());
+        await r.Sup.DisconnectAsync(); r.A.Start(); r.B.Start(); await Task.Delay(8000); Assert.False(r.Sup.Desired); Assert.Equal(LinkState.Off, r.Svc.State);
+    }
+
     /// Windows' own verdict is really read on this machine (win10 has the internet): the call works and says so.
     [RealCoreFact]
     public void Windows_answers_whether_the_internet_is_there()
