@@ -1,5 +1,5 @@
 diff --git a/route/conn.go b/route/conn.go
-index 2646f28..bad1e3a 100644
+index 2646f287cb2cd2c110ffec97a2ac9c625a6dbbba..bad1e3aedbe6f7c210b3433a7be14ca53cc55658 100644
 --- a/route/conn.go
 +++ b/route/conn.go
 @@ -340,7 +340,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
@@ -35,7 +35,7 @@ index 2646f28..bad1e3a 100644
  		return false, false
 diff --git a/route/conn_close_test.go b/route/conn_close_test.go
 new file mode 100644
-index 0000000..0cdd128
+index 0000000000000000000000000000000000000000..0cdd128d4bf654d6afc6ca8230558a90757fcf57
 --- /dev/null
 +++ b/route/conn_close_test.go
 @@ -0,0 +1,20 @@

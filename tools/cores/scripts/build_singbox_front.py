@@ -347,12 +347,12 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     line_pauses_any_moment_patch = manifest.parent / LINE_PAUSES_ANY_MOMENT_PATCH
     apply_exact_patch(source, line_pauses_any_moment_patch, what="обрыв в любой момент отрезка", port_hint=(
         f"перенесите патч {line_pauses_any_moment_patch.name} на новую версию sing-box"))
-    udp_flow_nobody_takes_patch = manifest.parent / UDP_FLOW_NOBODY_TAKES_PATCH
-    apply_exact_patch(source, udp_flow_nobody_takes_patch, what="поток UDP, который никто не принимает", port_hint=(
-        f"перенесите патч {udp_flow_nobody_takes_patch.name} на новую версию sing-box"))
     program_gone_patch = manifest.parent / PROGRAM_GONE_PATCH
     apply_exact_patch(source, program_gone_patch, what="программа закрыла соединение первой", port_hint=(
         f"перенесите патч {program_gone_patch.name} на новую версию sing-box"))
+    udp_flow_nobody_takes_patch = manifest.parent / UDP_FLOW_NOBODY_TAKES_PATCH
+    apply_exact_patch(source, udp_flow_nobody_takes_patch, what="поток UDP, который никто не принимает", port_hint=(
+        f"перенесите патч {udp_flow_nobody_takes_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь

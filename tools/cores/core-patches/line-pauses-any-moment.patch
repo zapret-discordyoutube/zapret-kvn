@@ -1,5 +1,5 @@
 diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
-index 16b659c..74523b2 100644
+index 16b659c1dd3f54890ca5bcee9d15e266b871e31e..74523b2a62f384ba185181b30d063b0515b90e7b 100644
 --- a/common/linepause/linepause.go
 +++ b/common/linepause/linepause.go
 @@ -20,6 +20,8 @@ const (
@@ -23,7 +23,7 @@ index 16b659c..74523b2 100644
  		}
  		f.window, f.up, f.down = now, 0, 0
 diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
-index ac5778b..90693b6 100644
+index ac5778bfb0544bdca4c20e81c7644b8b2fd93263..90693b642ea01285af97eaa5df92ae641c7b7bb2 100644
 --- a/common/linepause/linepause_test.go
 +++ b/common/linepause/linepause_test.go
 @@ -239,3 +239,27 @@ func TestEachLongBreakIsToldWithItsMoment(t *testing.T) {

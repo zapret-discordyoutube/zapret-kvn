@@ -1,6 +1,6 @@
 diff --git a/common/linepause/beside.go b/common/linepause/beside.go
 new file mode 100644
-index 0000000..159633a
+index 0000000000000000000000000000000000000000..159633a1bb4b86315b8cb3e90bb78d1459bbeb16
 --- /dev/null
 +++ b/common/linepause/beside.go
 @@ -0,0 +1,45 @@
@@ -51,7 +51,7 @@ index 0000000..159633a
 +}
 diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
 new file mode 100644
-index 0000000..64085b3
+index 0000000000000000000000000000000000000000..64085b39a64cd2abd59978928954f08281244838
 --- /dev/null
 +++ b/common/linepause/linepause.go
 @@ -0,0 +1,315 @@
@@ -372,7 +372,7 @@ index 0000000..64085b3
 +}
 diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
 new file mode 100644
-index 0000000..5b25176
+index 0000000000000000000000000000000000000000..5b251760b73cc2d44c45b9014e1527485cb269ef
 --- /dev/null
 +++ b/common/linepause/linepause_test.go
 @@ -0,0 +1,214 @@
@@ -592,7 +592,7 @@ index 0000000..5b25176
 +}
 diff --git a/common/trafficcontrol/line_pauses.go b/common/trafficcontrol/line_pauses.go
 new file mode 100644
-index 0000000..6ed6fce
+index 0000000000000000000000000000000000000000..6ed6fce0e1e4f5e732843041d23898d9351ab403
 --- /dev/null
 +++ b/common/trafficcontrol/line_pauses.go
 @@ -0,0 +1,63 @@
@@ -661,7 +661,7 @@ index 0000000..6ed6fce
 +}
 diff --git a/common/trafficcontrol/line_pauses_test.go b/common/trafficcontrol/line_pauses_test.go
 new file mode 100644
-index 0000000..4bfc60f
+index 0000000000000000000000000000000000000000..4bfc60f21ff662bd8ab6173a101b89ec753053f5
 --- /dev/null
 +++ b/common/trafficcontrol/line_pauses_test.go
 @@ -0,0 +1,33 @@
@@ -699,7 +699,7 @@ index 0000000..4bfc60f
 +	}
 +}
 diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
-index 5e938cf..5bf6df6 100644
+index 5e938cf6fcaa3a37c73258e546480f2c11304d0f..5bf6df611ed6406cb3c331a27c45fbc840f76f50 100644
 --- a/common/trafficcontrol/manager.go
 +++ b/common/trafficcontrol/manager.go
 @@ -6,6 +6,7 @@ import (
@@ -727,7 +727,7 @@ index 5e938cf..5bf6df6 100644
  	}
  }
 diff --git a/common/trafficcontrol/tracker.go b/common/trafficcontrol/tracker.go
-index 2424b5a..22c7727 100644
+index 2424b5abc97756dd0e1da0d2c4a116f6382f2f10..22c7727ffd9307df869642358013616e61fd612e 100644
 --- a/common/trafficcontrol/tracker.go
 +++ b/common/trafficcontrol/tracker.go
 @@ -8,6 +8,7 @@ import (
@@ -816,7 +816,7 @@ index 2424b5a..22c7727 100644
  	return t.PacketConn.Close()
  }
 diff --git a/experimental/clashapi/connections.go b/experimental/clashapi/connections.go
-index a218ee6..6c767ed 100644
+index a218ee6a5480af00c993b8fccf0b5ae7ff3e4b09..6c767ed348f3f6829e82b27d7a7f346c50f22134 100644
 --- a/experimental/clashapi/connections.go
 +++ b/experimental/clashapi/connections.go
 @@ -24,11 +24,27 @@ import (

@@ -1,6 +1,6 @@
 diff --git a/common/flowpause/flowpause.go b/common/flowpause/flowpause.go
 new file mode 100644
-index 0000000..8047a5b
+index 0000000000000000000000000000000000000000..8047a5b52ca073341725f63dab59f5a45decb53f
 --- /dev/null
 +++ b/common/flowpause/flowpause.go
 @@ -0,0 +1,108 @@
@@ -114,7 +114,7 @@ index 0000000..8047a5b
 +func (p *Pauses) Kept() int64 { return p.kept.Load() }
 diff --git a/common/flowpause/flowpause_test.go b/common/flowpause/flowpause_test.go
 new file mode 100644
-index 0000000..11cb402
+index 0000000000000000000000000000000000000000..11cb402521f85c8d5f0387ad4d5e5a86cc674729
 --- /dev/null
 +++ b/common/flowpause/flowpause_test.go
 @@ -0,0 +1,77 @@
@@ -196,7 +196,7 @@ index 0000000..11cb402
 +	}
 +}
 diff --git a/constant/timeout.go b/constant/timeout.go
-index bedfddf..31b4d22 100644
+index bedfddf5508217ca94d1b174af5447c6f2dd254f..31b4d22935d1698193f6cfbefafac0c1fbbfa8a2 100644
 --- a/constant/timeout.go
 +++ b/constant/timeout.go
 @@ -10,6 +10,7 @@ const (
@@ -208,7 +208,7 @@ index bedfddf..31b4d22 100644
  	DefaultURLTestInterval    = 3 * time.Minute
  	DefaultURLTestIdleTimeout = 30 * time.Minute
 diff --git a/route/conn.go b/route/conn.go
-index bad1e3a..ca5a702 100644
+index bad1e3aedbe6f7c210b3433a7be14ca53cc55658..ca5a7029b49630cf74d33d62beef75ca861c3e5c 100644
 --- a/route/conn.go
 +++ b/route/conn.go
 @@ -24,7 +24,6 @@ import (
@@ -232,7 +232,7 @@ index bad1e3a..ca5a702 100644
  	go m.packetConnectionCopy(ctx, conn, destination, false, &done, onClose)
 diff --git a/route/flow_pause.go b/route/flow_pause.go
 new file mode 100644
-index 0000000..421f534
+index 0000000000000000000000000000000000000000..421f534147ddc91758a04464c86d276e59d7ec8f
 --- /dev/null
 +++ b/route/flow_pause.go
 @@ -0,0 +1,64 @@
@@ -302,7 +302,7 @@ index 0000000..421f534
 +}
 diff --git a/route/flow_pause_test.go b/route/flow_pause_test.go
 new file mode 100644
-index 0000000..e71f359
+index 0000000000000000000000000000000000000000..e71f3594e02f8487170dc1ca5219a5a653ede6cf
 --- /dev/null
 +++ b/route/flow_pause_test.go
 @@ -0,0 +1,212 @@
@@ -519,7 +519,7 @@ index 0000000..e71f359
 +	require.EqualValues(t, 0, count.ended.Load())
 +}
 diff --git a/route/route.go b/route/route.go
-index 7b15661..00abf46 100644
+index 7b156614836443a0d261684afb382e0a7c107498..00abf4668262b18a9e99d54a5fa0e403f3ec311f 100644
 --- a/route/route.go
 +++ b/route/route.go
 @@ -350,6 +350,10 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
@@ -552,7 +552,7 @@ index 7b15661..00abf46 100644
  	if !isFlowOutbound {
  		return continueResult
 diff --git a/route/router.go b/route/router.go
-index f7e049b..ea38223 100644
+index f7e049bdecf95c86b0537a8e0afbebfcdb0f3d77..ea38223644f3fc1c0e2d71a89d2d3368f71f6367 100644
 --- a/route/router.go
 +++ b/route/router.go
 @@ -10,6 +10,7 @@ import (

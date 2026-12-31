@@ -1,5 +1,5 @@
 diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
-index 64085b3..16b659c 100644
+index 64085b39a64cd2abd59978928954f08281244838..16b659c1dd3f54890ca5bcee9d15e266b871e31e 100644
 --- a/common/linepause/linepause.go
 +++ b/common/linepause/linepause.go
 @@ -28,6 +28,8 @@ const (
@@ -46,7 +46,7 @@ index 64085b3..16b659c 100644
  
  // Take gives the numbers of a line since the last call; nil when nothing was sent over it.
 diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
-index 5b25176..ac5778b 100644
+index 5b251760b73cc2d44c45b9014e1527485cb269ef..ac5778bfb0544bdca4c20e81c7644b8b2fd93263 100644
 --- a/common/linepause/linepause_test.go
 +++ b/common/linepause/linepause_test.go
 @@ -212,3 +212,30 @@ func BenchmarkPortion(b *testing.B) {
