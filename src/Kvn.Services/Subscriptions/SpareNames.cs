@@ -50,7 +50,7 @@ public static class SpareNames
                 if (running.Count == 0) StartNext();
             }
         }
-        finally { if (!won) all.Cancel(); foreach (var (_, work) in running) _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); _ = Task.WhenAll(running.Select(r => r.Work)).ContinueWith(_ => all.Dispose(), TaskScheduler.Default); }
+        finally { if (!won) all.Cancel(); foreach (var (_, work) in running) _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); _ = Task.WhenAll(running.Select(r => r.Work)).ContinueWith(t => { _ = t.Exception; all.Dispose(); }, TaskScheduler.Default); }   // the task of WhenAll keeps the failures too: unread, .NET calls it a forgotten one
     }
 }
 

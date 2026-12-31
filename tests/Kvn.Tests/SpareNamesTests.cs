@@ -67,6 +67,27 @@ public class SpareNamesTests
         Assert.Equal("timeout", Assert.Single(n.Troubles).Kind); Assert.Contains("two.example", n.Asked);
     }
 
+    /// 1.0.38 and 1.0.39 told the service of «crashes» SubscriptionUnreachableException and TimeoutException (LinksAsync): the slower name failed after the race was won, and the task that waited for all of them kept that failure to itself.
+    [Fact]
+    public async Task A_name_that_fails_after_the_race_is_won_leaves_no_forgotten_task()
+    {
+        var mark = "late " + Guid.NewGuid().ToString("N"); int forgotten = 0; void Heard(object? _, UnobservedTaskExceptionEventArgs e) { if (e.Exception.Flatten().InnerExceptions.Any(x => x.Message == mark)) { Interlocked.Increment(ref forgotten); e.SetObserved(); } }
+        TaskScheduler.UnobservedTaskException += Heard;
+        try
+        {
+            await RaceWithALateFailureAsync(mark); for (int i = 0; i < 20; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await Task.Delay(50); }
+            Assert.Equal(0, Volatile.Read(ref forgotten));
+        }
+        finally { TaskScheduler.UnobservedTaskException -= Heard; }
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static async Task RaceWithALateFailureAsync(string mark)
+    {
+        var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var told = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var won = await SpareNames.RaceAsync(new[] { "one", "two" }, async (link, _) => { if (link == "one") { await fail.Task; throw new TimeoutException(mark); } return link; }, _ => false, default, TimeSpan.FromMilliseconds(20), (_, _, e) => told.TrySetResult(e));
+        Assert.Equal("two", won.Value); fail.SetResult(); Assert.IsType<TimeoutException>(await told.Task.WaitAsync(TimeSpan.FromSeconds(60)));
+    }
+
     [RealDataFact]
     public async Task The_list_is_the_whole_truth_and_no_header_leaves_it_alone()
     {

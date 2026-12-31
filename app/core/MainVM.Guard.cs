@@ -28,7 +28,7 @@ public sealed partial class MainVM
     {
         if (_faults.GoOn(DateTime.UtcNow))
         {
-            AppErrors.NoteCrash(e, survived: true); Kvn.Domain.Tracing.Write("ERROR", "app", "ошибка окна, программа работает дальше: " + Flat(e)); return true;
+            AppErrors.NoteCrash(e, survived: true, window: true); Kvn.Domain.Tracing.Write("ERROR", "app", "ошибка окна, программа работает дальше: " + Flat(e)); return true;
         }
         try { Kvn.Domain.Tracing.Write("ERROR", "app", "ошибки окна идут подряд, программа закрывается: " + Flat(e)); if (_persist) Journal.FlushAndWait(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         AppErrors.NoteCrash(e); try { _conn.ReleaseProxyForSessionEnd(); } catch (Exception) { }
@@ -43,7 +43,7 @@ public sealed partial class MainVM
         foreach (var c in NativeCrashes.TakeNew(Path.Combine(_paths.DataDirectory, "client-reports", "native-crash-seen.txt"), exe, DateTimeOffset.UtcNow))
         {
             Kvn.Domain.Tracing.Write("ERROR", "app", $"прошлый запуск упал {c.At.ToLocalTime():dd.MM HH:mm:ss}, версия {c.Version}: модуль {c.Module} {c.ModuleVersion}, код {c.Exception}, место {c.Offset}");
-            AppErrors.Note(new AppError(AppErrors.StepCrash, c.Code));
+            AppErrors.Note(new AppError(AppErrors.StepCrash, c.Code, Version: c.AppVersion));
         }
     }
 }

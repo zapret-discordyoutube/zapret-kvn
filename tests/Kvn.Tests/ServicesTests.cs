@@ -129,6 +129,20 @@ public class ServicesTests
         Assert.Contains("VPN не был подключён", sub.LastError);   // ...and the user is told why
     }
 
+    /// The service gives some lines a new key and changes nothing else (asked 2026-12-31): the row is the same one for the person, and a running connection has to be made anew only when it is their chosen line.
+    [RealDataFact]
+    public async Task A_new_key_in_the_same_line_keeps_the_choice_the_name_and_the_star()
+    {
+        var real = RealData.Body("vless"); using var server = new RealBodyServer(real) { Etag = "\"v1\"" }; var lib = new Library(new StateStore(TempPaths().StateFile), new SubscriptionService()); var sub = await lib.AddSubscriptionAsync("", server.Url);
+        var ids = lib.State.Servers.Select(s => s.Id).ToList(); var chosen = lib.State.Servers[2]; lib.Rename(chosen.Id, "My own name"); lib.SetFavorite(chosen.Id, true); lib.Select(chosen.Id);
+        var lines = Kvn.Import.SubscriptionPayload.BodyText(real).Split('\n').Select(l => l.Trim()).ToArray(); string NewKey(string l) => System.Text.RegularExpressions.Regex.Replace(l, "^vless://[^@]+@", _ => $"vless://{Guid.NewGuid()}@");
+        server.Body = Encoding.UTF8.GetBytes(string.Join("\n", lines.Select(l => l == chosen.Link ? l : NewKey(l)))); server.Etag = "\"v2\""; var others = await lib.UpdateSubscriptionAsync(sub.Id);
+        Assert.Equal((0, 0, false), (others.Added, others.Removed, others.ReconnectRequired)); Assert.Equal(ids, lib.State.Servers.Select(s => s.Id));
+        server.Body = Encoding.UTF8.GetBytes(string.Join("\n", lines.Select(NewKey))); server.Etag = "\"v3\""; var own = await lib.UpdateSubscriptionAsync(sub.Id);
+        Assert.Equal((0, 0, true, ""), (own.Added, own.Removed, own.ReconnectRequired, own.LostRow)); Assert.Equal(ids, lib.State.Servers.Select(s => s.Id));
+        var now = lib.Selected!; Assert.Equal((chosen.Id, "My own name", true), (now.Id, now.Name, now.Favorite)); Assert.NotEqual(chosen.Link, now.Link);
+    }
+
     [RealDataFact]
     public async Task Refresh_keeps_what_the_user_did_asks_the_server_with_validators_and_pauses_after_a_refusal()
     {

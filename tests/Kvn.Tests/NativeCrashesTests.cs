@@ -13,6 +13,7 @@ public class NativeCrashesTests
     public void Only_the_crashes_of_this_program_file_count_oldest_first()
     {
         var found = NativeCrashes.Parse(Xml, Exe.ToUpperInvariant(), Before); Assert.Equal(2, found.Count); Assert.True(found[0].At < found[1].At);
+        Assert.Equal("0.9.0", found[1].AppVersion);   // told by the next start, which is often a newer version
         Assert.Equal(("CoreMessaging.dll", "10.0.19041.5915", "c0000602", "72e16", "0.9.0.0"), (found[1].Module, found[1].ModuleVersion, found[1].Exception, found[1].Offset, found[1].Version));
         Assert.Empty(NativeCrashes.Parse(Xml, @"C:\Program Files\ZapretKVN\app\ZapretKVN.exe", Before));
     }

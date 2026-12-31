@@ -381,15 +381,16 @@ public sealed class ClientReporter
     public void OnAppError(AppError error, long? atMs = null)
     {
         if (!_enabled) return; AttemptDetails details; try { details = _context(); } catch (Exception) { details = new AttemptDetails(); }
-        var record = _appErrors.Add(error, _app.Version, _tokens.Current(_now()), details, atMs); if (record is null) return;
+        var record = _appErrors.Add(error, error.Version.Length > 0 ? SafeVersion(error.Version) : _app.Version, _tokens.Current(_now()), details, atMs); if (record is null) return;
         _log($"[client-report] app error {error.Code} ({error.Step}), times: {record.Count}"); _stoppedUntilNext = false; _ = Flush();
     }
 
     readonly ErrorGroupStore _errorGroups;
     /// Error signatures of a closed window (app_error schema 2): kept on disk and sent with the next pass while the intake takes them (ErrorSignatures.Live); one window is one call.
-    public void OnErrorGroups(IReadOnlyList<ErrorGroup> groups)
+    /// `version`: the version they happened in, when it was an earlier one.
+    public void OnErrorGroups(IReadOnlyList<ErrorGroup> groups, string version = "")
     {
-        if (!_enabled || groups.Count == 0) return; _errorGroups.Add(groups, _app.Version);
+        if (!_enabled || groups.Count == 0) return; _errorGroups.Add(groups, version.Length > 0 ? SafeVersion(version) : _app.Version);
         _log($"[client-report] error signatures: {groups.Count} group(s), {groups.Sum(g => g.Count)} event(s), waiting {_errorGroups.Size()}"); if (ErrorSignatures.Live) { _stoppedUntilNext = false; _ = Flush(); }
     }
 

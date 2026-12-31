@@ -50,8 +50,13 @@ public sealed partial class MainVM
     void NoteErrorException(AppError e)
     {
         if (!_persist || e.Step != AppErrors.StepCrash) return;
-        var problem = ProblemCatalog.ExceptionOf(e.Survived);
-        try { lock (_errorGate) _errors ??= new ErrorCollector(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); _errors.Note("exception", "app", "ERROR", e.Code, e.FramesOrEmpty, e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere)), problem.Code, ProblemCatalog.SeverityCode(problem.Severity)); NoteProblem(DateTime.Now, problem, "exception", "app", e.Code, e.Code + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere))); Problems.Save(); TakeErrors(); }   // a crash may end the process: its window goes to disk at once
+        var problem = ProblemCatalog.ExceptionOf(e.Survived); var severity = ProblemCatalog.SeverityCode(problem.Severity); var (source, type, sample) = AppErrors.SignatureOf(e); ErrorCollector New() => new(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        try
+        {
+            NoteProblem(DateTime.Now, problem, "exception", source, type, sample);
+            if (e.Version.Length > 0 && e.Version != Version) { var past = New(); past.Note("exception", source, "ERROR", type, e.FramesOrEmpty, type, sample, problem.Code, severity); Problems.Save(); _reporter.OnErrorGroups(past.Take(), e.Version); return; }   // it happened before an update: a window of its own, under the version that failed
+            lock (_errorGate) _errors ??= New(); _errors.Note("exception", source, "ERROR", type, e.FramesOrEmpty, type, sample, problem.Code, severity); Problems.Save(); TakeErrors();   // a crash may end the process: its window goes to disk at once
+        }
         catch (Exception) { }
     }
     void TakeErrors() { try { var groups = _errors?.Take(); if (groups is { Count: > 0 }) _reporter.OnErrorGroups(groups); } catch (Exception) { } }

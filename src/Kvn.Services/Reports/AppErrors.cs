@@ -13,7 +13,8 @@ namespace Kvn.Services.Reports;
 /// `SpareHost` the name that helped. The same as Android.
 public sealed record SubscriptionFact(bool Ours, string Route, string Host = "", string Spare = "", string SpareHost = "", string Direct = "") { public bool Extended => Host.Length + Spare.Length + Direct.Length > 0; }
 /// `Survived`: the exception was caught and the program goes on, so it is an error and not a critical one. It stays on this computer: only the severity of the error's group is made of it.
-public sealed record AppError(string Step, string Code, IReadOnlyList<string>? Frames = null, SubscriptionFact? Subscription = null, bool Survived = false) { public IReadOnlyList<string> FramesOrEmpty => Frames ?? Array.Empty<string>(); }
+/// `Layer`: where a survived one happened, `window` or `background`. `Version`: the version that failed, when it is not the one that tells it (a crash is told by the next start, often after an update); empty = this one.
+public sealed record AppError(string Step, string Code, IReadOnlyList<string>? Frames = null, SubscriptionFact? Subscription = null, bool Survived = false, string Layer = "", string Version = "") { public IReadOnlyList<string> FramesOrEmpty => Frames ?? Array.Empty<string>(); }
 public sealed record AppErrorRecord(string ReportId, AppError Error, int Count, long OccurredAtMs, string AppVersion, string NetworkToken = "", AttemptDetails? Details = null) { public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails(); }
 
 /// App errors not about any server (port of `client_reports/app_errors.py`; vpnbot «app_error live» 2026-11-20, owner's decision). A code from a closed set of steps, how often it happened and, for a crash, only the frames - never a message, a path, an
@@ -159,7 +160,14 @@ public static class AppErrors
         Call(sink, error);
     }
 
-    public static void NoteCrash(Exception error, bool survived = false) { try { Note(CrashOf(error) is { } e ? e with { Survived = survived } : null); } catch (Exception) { } }
+    /// `survived`: the program goes on; `window`: the failure came from the window and not from the work behind it.
+    public static void NoteCrash(Exception error, bool survived = false, bool window = false) { try { Note(CrashOf(error) is { } e ? e with { Survived = survived, Layer = !survived ? "" : window ? "window" : "background" } : null); } catch (Exception) { } }
+
+    /// How an exception is written into the error signatures: `crash:<name>` of the layer `app` only when the program has ended; one it lived through goes by its bare name with its layer, as on Android (until 1.0.39 both were `crash:*` and were counted as crashes).
+    public static (string Source, string Type, string Sample) SignatureOf(AppError e)
+    {
+        var type = e.Survived && e.Code.StartsWith("crash:", StringComparison.Ordinal) ? e.Code["crash:".Length..] : e.Code; return (e.Survived ? e.Layer.Length > 0 ? e.Layer : "background" : "app", type, type + " " + string.Join(" < ", e.FramesOrEmpty.Take(ErrorSignatures.MaxWhere)));
+    }
     static void Call(Action<AppError> sink, AppError e) { try { sink(e); } catch (Exception) { } }
 
     /// Pending app errors on disk (one small JSON file): the same error while unsent adds to its count; after a send the next one of the same code and version waits `SendEveryMs`; at most `MaxPending`, dropped after the ingest's 7 days.

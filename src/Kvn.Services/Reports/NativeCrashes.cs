@@ -6,6 +6,9 @@ namespace Kvn.Services.Reports;
 /// One crash of this program that Windows wrote down: the module that failed, the exception code and the place in the module.
 public sealed record NativeCrash(DateTimeOffset At, string Version, string Module, string ModuleVersion, string Exception, string Offset)
 {
+    /// The version of the program that crashed, written as the program names itself: Windows says «1.0.38.0».
+    public string AppVersion => System.Version.TryParse(Version, out var v) && v.Build >= 0 ? v.ToString(3) : "";
+
     /// `crash:native_c000027b_Microsoft.UI.Xaml.dll_1a2b3c`: the same crash has the same code on every PC with the same Windows App SDK. Outside any module Windows gives a bare address, another one at each start, so it is left out.
     /// The contract takes 64 characters after the colon: a long module name is cut, the place in the module stays whole.
     public string Code

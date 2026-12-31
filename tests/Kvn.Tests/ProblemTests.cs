@@ -68,6 +68,7 @@ public class ProblemTests
         var seen = new List<AppError>(); AppErrors.SetSink(seen.Add);
         try { AppErrors.NoteCrash(new ObjectDisposedException("x"), survived: true); AppErrors.NoteCrash(new ObjectDisposedException("x")); } finally { AppErrors.SetSink(null); }
         Assert.Equal(new[] { "error", "critical" }, seen.Where(e => e.Code == "crash:ObjectDisposedException").Select(e => ProblemCatalog.SeverityCode(ProblemCatalog.ExceptionOf(e.Survived).Severity))); Assert.Equal(ProblemCatalog.Crash, ProblemCatalog.ExceptionOf(true).Code);
+        Assert.Equal(new[] { ("background", "ObjectDisposedException"), ("app", "crash:ObjectDisposedException") }, seen.Where(e => e.Code == "crash:ObjectDisposedException").Select(AppErrors.SignatureOf).Select(s => (s.Source, s.Type)));
     }
 
     /// Schema 2 as the intake has it now; with the switch on the two fields go as schema 3 (from 28.12.2026).
