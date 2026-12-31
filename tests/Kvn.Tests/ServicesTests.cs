@@ -561,6 +561,21 @@ public class SupervisorTests
         rig.Sup.DropsConnections = s => s.Id != good.Id; await rig.Sup.ConnectAsync(bad, TunnelMode.Proxy, ct: cts.Token); await using var talk = await UdpTalk.BeginAsync(rig.Svc.SocksPort, cts.Token); await Task.Delay(4000, cts.Token);
         Assert.True(await rig.Sup.LeaveDroppingAsync(), rig.Lines); Assert.Equal(good.Id, rig.Svc.Current?.Id); int before = talk.Answers; await Task.Delay(5000, cts.Token); Assert.True(talk.Answers >= before + 60, $"{before} -> {talk.Answers}"); Assert.Equal((good.Id, false), (rig.Sup.Failback.PickId, rig.Sup.Failback.Pending));
     }
+    /// Owner 2026-12-31: a live connection is never cut by us. The line in use dies: another line of the running pool takes its place, no core is started again, so a connection past the VPN goes on. The second line is dead too and never answers: then the core starts anew
+    /// on the third one, which also cures a core that hangs.
+    [RealCoreFact] public Task A_dead_line_is_replaced_in_the_running_pool() => DeadLine(secondIsDeadToo: false);
+    [RealCoreFact] public Task A_replacement_that_never_answers_is_left_by_a_new_start() => DeadLine(secondIsDeadToo: true);
+    static async Task DeadLine(bool secondIsDeadToo)
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var first = new RecoveringListener(real.Server, real.Port) { Forward = true }; using var second = new RecoveringListener(real.Server, real.Port) { Forward = true }; using var third = new RecoveringListener(real.Server, real.Port) { Forward = true };
+        var a = lib.AddLink(RaceRig.At(real, first.Port)); var b = lib.AddLink(RaceRig.At(real, second.Port)); var c = lib.AddLink(RaceRig.At(real, third.Port)); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings(FreshWindowSeconds: 15, DeadLinkSeconds: 8, CooldownSeconds: 1, ReplaceHandPicked: true)); rig.Svc.PoolProvider = () => lib.State.Servers.ToList();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(200)); await rig.Sup.ConnectAsync(a, TunnelMode.Proxy, ct: cts.Token); Assert.True(await Fresh(rig.Svc.HttpPort), rig.Lines); await Task.Delay(TimeSpan.FromSeconds(17), cts.Token);
+        HashSet<int> Cores() => System.Diagnostics.Process.GetProcesses().Where(p => p.ProcessName.StartsWith("xray") || p.ProcessName.StartsWith("sing-box")).Select(p => p.Id).ToHashSet(); var before = Cores();
+        async Task<StoredServer> LeftAsync(StoredServer from) { while (rig.Svc.State != LinkState.On || rig.Svc.Current?.Id == from.Id) await Task.Delay(200, cts.Token); return rig.Svc.Current!; }
+        var clock = System.Diagnostics.Stopwatch.StartNew(); second.Hush = secondIsDeadToo; first.Hush = true; var next = await LeftAsync(a); var left = clock.Elapsed; Assert.True(Cores().SetEquals(before), "a core was started again\n" + rig.Lines); Assert.Contains("переключено без перезапуска", rig.Lines);
+        if (secondIsDeadToo) { Assert.Equal(b.Id, next.Id); next = await LeftAsync(b); Assert.Equal(c.Id, next.Id); Assert.False(Cores().SetEquals(before), "no new start after a replacement that never answered\n" + rig.Lines); }
+        Assert.True(await Fresh(rig.Svc.HttpPort), rig.Lines); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"dead line replaced in the pool (the second dead too: {secondIsDeadToo}): left after {left.TotalSeconds:0.0} s, a page after {clock.Elapsed.TotalSeconds:0.0} s\n" + string.Join("\n", rig.Lines.Split('\n').Where(l => l.Contains("[supervisor]") || l.Contains("[auto-switch]")).TakeLast(14)) + "\n");
+    }
     static async Task<bool> Fresh(int port) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}") }) { Timeout = TimeSpan.FromSeconds(20) }; return (await http.GetAsync("http://www.gstatic.com/generate_204")).StatusCode == HttpStatusCode.NoContent; }
 
     /// A call where both sides are quiet for a while keeps its socket: the address the other side sees (the answer of a public STUN server) is the same after 15 and 40 seconds of silence. Until 1.0.41 the core closed it after 10 s.

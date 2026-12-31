@@ -571,9 +571,17 @@ public sealed class ConnectionSupervisor : IDisposable
         if (_attempts >= Math.Max(1, servers.Count - 1)) { _exhausted = true; Log?.Invoke("[auto-switch] exhausted all nodes for current session"); if (KeepTrying("все серверы уже проверены")) return; GaveUp?.Invoke("Автопереключение остановлено: все серверы уже проверены"); _desired = false; return; }
         if (_lastTarget is { } leaving) { var pause = _book.NoteFailure(leaving.Id, DateTime.UtcNow); Log?.Invoke($"[auto-switch] {leaving.Name}: вне очереди на {pause.TotalMinutes:0} мин"); }
         var next = to ?? PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); if (!KeepTrying("заменить сервер нечем")) _desired = false; return; }
+        // A line that worked has gone silent, the core has not: another line of the running pool takes its place and nothing is started again, so what goes past the VPN, through a service on a server of its own or through the home port lives on (owner 2026-12-31). What waits
+        // on the dead line is closed, so that programs ask again at once; while its downloads still go, they are left alone. A line taken that way which never answers is replaced by a new start: that also cures a core that hangs.
+        bool inPlace = _conn.State == LinkState.On && _lastTarget is { } dead && _worked == dead.Id && _conn.HotIds.Contains(next.Id), carries = _downBps >= IdleBps;
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
         _lib.Select(next.Id); if (_lastTarget is { } prev) { NoteLeftFailed(prev, next); if (_silentFrom is { } since) LeftSilent?.Invoke(prev, next, since); } _silentFrom = null; _lastTarget = next;
+        if (inPlace && await _conn.TrySwitchAsync(next, _cts.Token, keepOpen: carries))
+        {
+            if (_conn.ServerDialsPaused) await _conn.ResumeServerDialsAsync(_cts.Token);
+            Log?.Invoke($"[auto-switch] переключено без перезапуска: {next.Name}{(carries ? ", открытые загрузки не обрываются" : "")}"); BeginWarmup(next); return;
+        }
         using var hold = HoldTraffic(_mode);   // also over the next try, when this server does not come up
         try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
