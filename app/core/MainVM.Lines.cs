@@ -11,7 +11,7 @@ public sealed partial class MainVM
     void StartLines()
     {
         _reporter.LinesChanged += () => _post(ApplyLines);
-        _reporter.ComplaintChanged += (id, state) => _post(() => _complaint?.Moved(id, state));
+        _reporter.ComplaintChanged += (id, state) => _post(() => { _complaint?.Moved(id, state); BreaksMoved(id, state); });
         WindowVisibleChanged += WatchLines;
         // What waits on disk goes as soon as there is a way (owner 2026-12-25): the VPN connected, or the addresses of this PC changed. The change is announced before the network answers, so the look comes a little later.
         _conn.StateChanged += s => { if (s == LinkState.On) _ = _reporter.OnNetwork(); };

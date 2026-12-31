@@ -21,8 +21,33 @@ public class BreakHistoryTests
     [Fact]
     public void Thirty_days_are_kept_and_short_pauses_are_a_number()
     {
-        var (h, f) = Make(); h.Add(new(Eve.AddDays(-30), 9, "a", "Playge", BreakEnd.CameBack)); h.AddDay(Eve.AddDays(-30), 5, 100); h.Add(new(Eve.AddDays(-29), 9, "a", "Playge", BreakEnd.CameBack)); h.AddDay(Eve, 2, 60); h.AddDay(Eve, 1, 60);
+        var (h, f) = Make(); h.Add(new(Eve.AddDays(-30), 9, "a", "Playge", BreakEnd.CameBack)); h.AddDay(Eve.AddDays(-30), 5, 100, "a"); h.Add(new(Eve.AddDays(-29), 9, "a", "Playge", BreakEnd.CameBack)); h.AddDay(Eve, 2, 60, "a"); h.AddDay(Eve, 1, 60, "b");
+        Assert.Equal(new int?[] { 2, 1, 0 }, new[] { "a", "b", "c" }.Select(id => new BreakHistory(f).ShortOf(Eve.AddDays(-29), id)));
         Assert.Single(h.Since(DateTime.MinValue)); Assert.Equal(3, h.ShortSince(Eve.AddDays(-29))); File.WriteAllText(f, "{spoilt"); Assert.Empty(new BreakHistory(f).Since(DateTime.MinValue)); Directory.Delete(Path.GetDirectoryName(f)!, true);
+    }
+
+    /// The form of 1.1.1 does not say whose the short pauses were: nobody's name is put to them.
+    [Fact]
+    public void Short_pauses_of_an_older_version_belong_to_no_line()
+    {
+        var (_, f) = Make(); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, """{"V":1,"Breaks":[],"ByDay":[{"Day":"2026-12-31","Short":11,"WatchedSec":9000}]}"""); var h = new BreakHistory(f);
+        Assert.Equal(11, h.ShortSince(Eve.AddDays(-29))); Assert.Null(h.ShortOf(Eve.AddDays(-29), "a")); Directory.Delete(Path.GetDirectoryName(f)!, true);
+    }
+
+    [Fact]
+    public void Only_lines_of_ours_that_really_broke_are_sent_the_worst_first()
+    {
+        var (h, f) = Make(); h.Add(new(Eve.AddHours(-2), 5.4, "b", "Hipolyak", BreakEnd.CameBack)); h.Add(new(Eve.AddHours(-1), 7, "a", "Playge", BreakEnd.CameBack)); h.Add(new(Eve, 80, "a", "Playge", BreakEnd.OtherServer, "Playfindep"));
+        h.Add(new(Eve.AddHours(-3), 41, "c", "Riga", BreakEnd.OwnNetwork)); h.Add(new(Eve.AddHours(-4), 9, "mine", "my own", BreakEnd.CameBack)); h.AddDay(Eve, 3, 60, "a");
+        var lines = MainVM.BreaksToSend(h, Eve.AddMinutes(10), id => id == "mine" ? null : (new ServerRef(id, "naive", ""), id == "a", "k")); Assert.Equal(new[] { "a", "b" }, lines.Select(l => l.Line.ServerId)); Assert.Equal(new int?[] { 3, 0 }, lines.Select(l => l.ShortPauses)); Assert.Equal(new[] { true, false }, lines.Select(l => l.Connected));
+        Assert.Equal(new[] { (80, "other_server"), (7, "back") }, lines[0].Breaks.Select(b => (b.Seconds, b.End))); Assert.Equal(new DateTimeOffset(Eve).ToUnixTimeMilliseconds(), lines[0].Breaks[0].AtMs); Directory.Delete(Path.GetDirectoryName(f)!, true);
+    }
+
+    [Fact]
+    public void One_answer_for_several_complaints()
+    {
+        string Title(params ComplaintState[] s) => MainVM.SentText(s).Title; Assert.Equal("Отправляем…", Title(ComplaintState.Accepted, ComplaintState.Sending)); Assert.Equal("История отправлена", Title(ComplaintState.Accepted, ComplaintState.Refused));
+        Assert.Equal("Отправим, когда появится связь", Title(ComplaintState.Accepted, ComplaintState.Waiting)); Assert.Equal("Отправить не получилось", Title(ComplaintState.Refused)); foreach (var end in Enum.GetValues<BreakEnd>()) Assert.True(new ComplaintBreak(1, 5, ComplaintBreak.EndOf(end)).Valid);
     }
 
     /// The agreed form of 2026-12-31 21:23; a word this program does not know says nothing, an old answer is not told.

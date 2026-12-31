@@ -4,28 +4,41 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 namespace Kvn.Services.Reports;
 
-/// The person's own complaint about one of our lines; the words are the owner's (2026-12-25). Contract `complaint` schema 1 (c_xfrbtpryge). `Words` is only what the person typed for «Другое», cleaned by `CleanWords`: a control or an invisible character makes
-/// the intake refuse the whole batch. Kept on disk until it is sent. Same rules as Android `Complaint.kt`. `Connected`: through this very line at the minute of the complaint; `PingMs`, `SpeedKbit`: the PC's own last measurements, not older than an hour.
-public sealed record ComplaintRecord(string ReportId, ServerRef Line, long ObservedAtMs, string Problem, string Resource, string Words, bool Connected, int? PingMs, int? SpeedKbit, string KeyFp, string NetworkType, string AppVersion, string NetworkToken = "") : ILineFactRecord
+/// One break of the person's own history as it goes with a complaint: no name of a server, a site or a program. `End` is a word of the contract.
+public sealed record ComplaintBreak(long AtMs, int Seconds, string End)
 {
-    public const string KindName = "complaint", ResourceProblem = "resource", OtherResource = "other"; public const int Schema = 1, MaxWords = 100;
+    static readonly string[] Ends = { "back", "other_server", "own_network", "reconnected", "off", "unknown" };
+    public static string EndOf(BreakEnd end) => end switch { BreakEnd.CameBack => "back", BreakEnd.OtherServer => "other_server", BreakEnd.OwnNetwork => "own_network", BreakEnd.Reconnected => "reconnected", BreakEnd.SwitchedOff => "off", _ => "unknown" };
+    public bool Valid => AtMs > 0 && Seconds is >= 5 and <= 86_400 && Ends.Contains(End);
+}
+
+/// What the person had on one line, for «Отправить в поддержку»; `Connected`: through it right now.
+public sealed record BreaksOfLine(ServerRef Line, IReadOnlyList<ComplaintBreak> Breaks, int? ShortPauses, bool Connected, string KeyFp);
+
+/// The person's own complaint about one of our lines; the words are the owner's (2026-12-25). Contract `complaint` schema 1 (c_xfrbtpryge); with `Breaks` it is schema 2 (c_m0ioo1n8ee, live since 2027-01-01 00:08 MSK): the history the person sent by «Отправить в поддержку», newest first. `Words` is only what the person typed for «Другое», cleaned by `CleanWords`: a control or an invisible character makes
+/// the intake refuse the whole batch. Kept on disk until it is sent. Same rules as Android `Complaint.kt`. `Connected`: through this very line at the minute of the complaint; `PingMs`, `SpeedKbit`: the PC's own last measurements, not older than an hour.
+public sealed record ComplaintRecord(string ReportId, ServerRef Line, long ObservedAtMs, string Problem, string Resource, string Words, bool Connected, int? PingMs, int? SpeedKbit, string KeyFp, string NetworkType, string AppVersion, string NetworkToken = "", IReadOnlyList<ComplaintBreak>? Breaks = null, int? ShortPauses = null) : ILineFactRecord
+{
+    public const string KindName = "complaint", ResourceProblem = "resource", OtherResource = "other"; public const int Schema = 1, SchemaWithBreaks = 2, MaxWords = 100, MaxBreaks = 50;
     public static readonly (string Code, string Word)[] Problems = { ("not_working", "Не работает"), ("not_connecting", "Не подключается"), ("slow", "Работает медленно"), ("losing", "Теряет соединение"), (ResourceProblem, "Не работает на определённых ресурсах") };
     public static readonly (string Code, string Word)[] Resources = { ("youtube", "YouTube"), ("telegram", "Telegram"), ("ai", "Искусственный интеллект"), (OtherResource, "Другое") };
     static readonly string[] NetworkTypes = { "wifi", "cellular", "ethernet", "other" };
     public string Kind => KindName;
 
     public bool IsValid => ReportId.Length == 32 && Problems.Any(p => p.Code == Problem) && (Problem == ResourceProblem ? Resources.Any(r => r.Code == Resource) : Resource.Length == 0)
-        && (Words.Length == 0 || Resource == OtherResource && Words == CleanWords(Words)) && PingMs is null or > 0 && SpeedKbit is null or > 0 && (NetworkType.Length == 0 || NetworkTypes.Contains(NetworkType));
+        && (Words.Length == 0 || Resource == OtherResource && Words == CleanWords(Words)) && PingMs is null or > 0 && SpeedKbit is null or > 0 && (NetworkType.Length == 0 || NetworkTypes.Contains(NetworkType))
+        && (Breaks is null || Breaks.Count <= MaxBreaks && Breaks.All(b => b is { Valid: true })) && (ShortPauses is null || Breaks is not null && ShortPauses is >= 0 and <= 100_000);
 
     public JsonObject Json(string installId, string appName, string platform, string sentVia, long clockOffsetMs = 0)
     {
         var item = new JsonObject
         {
-            ["kind"] = KindName, ["schema"] = Schema, ["install_id"] = installId, ["report_id"] = ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = AppVersion, ["platform"] = platform }, ["sent_via"] = sentVia,
+            ["kind"] = KindName, ["schema"] = Breaks is null ? Schema : SchemaWithBreaks, ["install_id"] = installId, ["report_id"] = ReportId, ["app"] = new JsonObject { ["name"] = appName, ["version"] = AppVersion, ["platform"] = platform }, ["sent_via"] = sentVia,
             ["complained_at"] = ReportContract.IsoUtc(ObservedAtMs + clockOffsetMs), ["server_id"] = Line.ServerId, ["product"] = Line.Product, ["problem"] = Problem, ["connected"] = Connected,
         };
         if (Line.Via.Length > 0) item["via"] = Line.Via; if (Resource.Length > 0) item["resource"] = Resource; if (Words.Length > 0) item["words"] = Words; if (PingMs is { } p) item["ping_ms"] = p; if (SpeedKbit is { } s) item["speed_kbit"] = s;
-        if (NetworkToken.Length > 0) item["network_token"] = NetworkToken; if (KeyFp.Length > 0) item["key_fp"] = KeyFp; if (NetworkType.Length > 0) item["network_type"] = NetworkType; return item;
+        if (NetworkToken.Length > 0) item["network_token"] = NetworkToken; if (KeyFp.Length > 0) item["key_fp"] = KeyFp; if (NetworkType.Length > 0) item["network_type"] = NetworkType;
+        if (Breaks is { } all) item["breaks"] = new JsonArray(all.Select(b => (JsonNode?)new JsonObject { ["at"] = ReportContract.IsoUtc(b.AtMs + clockOffsetMs), ["s"] = b.Seconds, ["end"] = b.End }).ToArray()); if (ShortPauses is { } brief) item["short_30d"] = brief; return item;
     }
 
     /// One row of the queue file; anything unreadable is dropped: a broken row must not hold the queue.

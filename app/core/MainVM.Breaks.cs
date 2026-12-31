@@ -5,7 +5,7 @@ namespace Kvn.Core;
 /// One line of the lists of breaks.
 public sealed record BreakRow(string When, string Length, string Server, string End, string Kind);
 
-/// The person's own history of breaks (`BreakHistory`, owner 2026-12-31): what the core saw, a server the program left because it was silent, a computer without a network. On this device only.
+/// The person's own history of breaks (`BreakHistory`, owner 2026-12-31): what the core saw, a server the program left because it was silent, a computer without a network. On this device until the person sends it by the button.
 public sealed partial class MainVM
 {
     BreakHistory _breaks = null!; DateTime? _noNetworkFrom;
@@ -13,7 +13,9 @@ public sealed partial class MainVM
 
     void InitBreaks()
     {
-        _breaks = new BreakHistory(Path.Combine(_paths.DataDirectory, "breaks.json"));
+        _breaks = new BreakHistory(Path.Combine(_paths.DataDirectory, "breaks.json")); SendBreaksCmd = new Cmd(SendBreaks);
+        // the page can stay on this tab for days: a new break is shown at once and may be sent again
+        _breaks.Changed += () => _post(() => { if (_breaksSent.Values.All(s => s is ComplaintState.Accepted or ComplaintState.Refused)) _breaksSent.Clear(); if (_historyTab == 1) RefreshBreaks(); });
         _sup.LeftSilent += (from, to, since) => _breaks.Add(new(since.ToLocalTime(), (DateTime.UtcNow - since).TotalSeconds, from.Id, ServerNaming.WithoutFlag(from.Name), BreakEnd.OtherServer, ServerNaming.WithoutFlag(to.Name)));
         _sup.NetworkLostChanged += (lost, _) =>
         {
@@ -24,7 +26,7 @@ public sealed partial class MainVM
 
     void NoteBreaks(StoredServer line, LinePauses? said)
     {
-        if (said is null) return; _breaks.AddDay(DateTime.Now, said.Step[0], said.WatchedSec);
+        if (said is null) return; _breaks.AddDay(DateTime.Now, said.Step[0], said.WatchedSec, line.Id);
         foreach (var b in said.Breaks) _breaks.Add(new(DateTimeOffset.FromUnixTimeMilliseconds(b.FromMs).LocalDateTime, b.LongMs / 1000.0, line.Id, ServerNaming.WithoutFlag(line.Name), EndOf(b)));
     }
     /// The network of the person is named only with a proof: the programs past the VPN asked and got nothing either.
@@ -47,9 +49,44 @@ public sealed partial class MainVM
     {
         var today = DateTime.Now.Date; var from = today.AddDays(1 - BreakHistory.Days); var all = _breaks.Since(from); BreakRows = all.Take(200).Select(Row).ToList(); BreaksTotal = all.Count.ToString(); BreaksLongest = all.Count == 0 ? "—" : LengthText(all.Max(b => b.Seconds));
         var most = all.GroupBy(b => b.Server).OrderByDescending(g => g.Count()).FirstOrDefault(); BreaksMost = most is null ? "—" : $"{most.Key} — {most.Count()} из {all.Count}"; BreaksOwn = all.Count == 0 ? "—" : $"{all.Count(b => b.End == BreakEnd.OwnNetwork)} из {all.Count}";
-        BreaksNote = $"Здесь обрывы от 5 секунд. Пауз на 2–5 секунд за 30 дней: {_breaks.ShortSince(from)}. История хранится только на этом компьютере."; BreakDays = Enumerable.Range(0, BreakHistory.Days).Select(i => from.AddDays(i)).Select(d => new BreakDay(d, all.Count(b => b.At.Date == d))).ToList();
+        BreaksNote = $"Здесь обрывы от 5 секунд. Пауз на 2–5 секунд за 30 дней: {_breaks.ShortSince(from)}. История хранится на этом компьютере."; BreakDays = Enumerable.Range(0, BreakHistory.Days).Select(i => from.AddDays(i)).Select(d => new BreakDay(d, all.Count(b => b.At.Date == d))).ToList();
+        _breakLines = BreaksToSend(_breaks, DateTime.Now, _previewLine ?? OurLine); RaiseSending();
         Raise(nameof(BreakRows), nameof(BreakDays), nameof(BreaksTotal), nameof(BreaksLongest), nameof(BreaksMost), nameof(BreaksOwn), nameof(BreaksNote), nameof(NoBreaks), nameof(AnyBreaks));
     }
+
+    // ---- «Отправить в поддержку» ----
+    readonly Dictionary<string, ComplaintState> _breaksSent = new(); IReadOnlyList<BreaksOfLine> _breakLines = Array.Empty<BreaksOfLine>(); Func<string, (ServerRef Line, bool Connected, string KeyFp)?>? _previewLine; public Cmd SendBreaksCmd { get; private set; } = null!;
+    /// No break on a line of our service = there is nobody to send it to.
+    public bool CanSendBreaks => _breaksSent.Count == 0 && _breakLines.Count > 0; public bool BreaksWereSent => _breaksSent.Count > 0;
+    public string BreaksAnswer => SentText(_breaksSent.Values).Title; public string BreaksAnswerText => SentText(_breaksSent.Values).Text; public string BreaksAnswerKind => SentText(_breaksSent.Values).Kind;
+    void RaiseSending() => Raise(nameof(CanSendBreaks), nameof(BreaksWereSent), nameof(BreaksAnswer), nameof(BreaksAnswerText), nameof(BreaksAnswerKind));
+
+    void SendBreaks()
+    {
+        if (!CanSendBreaks) return; var ids = _reporter.SendBreaks(_breakLines); foreach (var id in ids) _breaksSent[id] = ComplaintState.Sending; if (ids.Count == 0) _breaksSent[""] = ComplaintState.Refused; RaiseSending();
+    }
+    void BreaksMoved(string id, ComplaintState state) { if (!_breaksSent.ContainsKey(id)) return; _breaksSent[id] = state; RaiseSending(); }
+
+    (ServerRef Line, bool Connected, string KeyFp)? OurLine(string storedId) => _lib.State.Servers.FirstOrDefault(s => s.Id == storedId) is { } stored && LineOf(storedId) is { } line ? (line, _conn.State == LinkState.On && _conn.Current?.Id == storedId, ReportBridge.KeyFingerprintOf(stored)) : null;
+
+    /// For each line of ours its breaks of 30 days, the lines with the most of them first. A line where only the network of the person was missing is left out: a complaint about it would not be true. The same rules as Android `breaksToSend`.
+    public static IReadOnlyList<BreaksOfLine> BreaksToSend(BreakHistory history, DateTime now, Func<string, (ServerRef Line, bool Connected, string KeyFp)?> ours)
+    {
+        var from = now.AddDays(-BreakHistory.Days); var lines = new List<BreaksOfLine>();
+        foreach (var g in history.Since(from).GroupBy(b => b.ServerId).Where(g => g.Any(b => b.End != BreakEnd.OwnNetwork)).OrderByDescending(g => g.Count()))
+        {
+            if (lines.Count == LinesSent) break; if (ours(g.Key) is not { } line) continue;
+            lines.Add(new(line.Line, g.Take(ComplaintRecord.MaxBreaks).Select(b => new ComplaintBreak(new DateTimeOffset(b.At).ToUnixTimeMilliseconds(), Math.Clamp((int)Math.Round(b.Seconds), 5, 86_400), ComplaintBreak.EndOf(b.End))).ToList(), history.ShortOf(from, g.Key), line.Connected, line.KeyFp));
+        }
+        return lines;
+    }
+    /// A person with a long list of servers sends the worst of them, not a hundred complaints.
+    const int LinesSent = 10;
+
+    /// Several complaints, one answer: the worst news that asks something of the person comes first.
+    public static (string Title, string Text, string Kind) SentText(IReadOnlyCollection<ComplaintState> states) =>
+        states.Count == 0 ? ("", "", "none") : states.Contains(ComplaintState.Sending) ? ("Отправляем…", "", "none") : states.All(s => s == ComplaintState.Refused) ? ("Отправить не получилось", "Напишите об этом в поддержку", "bad")
+        : states.Contains(ComplaintState.Waiting) ? ("Отправим, когда появится связь", "История сохранена на этом компьютере", "mid") : ("История отправлена", "Сверим её со своими проверками этих серверов", "good");
 
     // ---- the page of a server ----
     /// «Качество сервера» in the words of the person. People are told, not breaks an hour: «1,4 в час» reads as «mine breaks every hour».
@@ -72,6 +109,7 @@ public sealed partial class MainVM
     public void PreviewBreaks(ServerItem s)
     {
         var name = ServerNaming.WithoutFlag(s.Name); var now = DateTime.Now; foreach (var (hours, seconds, end, to) in new[] { (3.2, 80.0, BreakEnd.OtherServer, "Playfindep"), (4.4, 7, BreakEnd.CameBack, ""), (25, 12, BreakEnd.CameBack, ""), (25.1, 41, BreakEnd.OwnNetwork, ""), (60, 5, BreakEnd.Unknown, ""), (200, 9, BreakEnd.CameBack, ""), (420, 16, BreakEnd.CameBack, "") }) _breaks.Add(new(now.AddHours(-hours), seconds, s.StoredId, name, end, to));
-        _breaks.AddDay(now, 11, 9000); s.Ours = true; s.Service = new LineState(Array.Empty<LineMark>(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Quality: new LineQuality("fair", DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds(), 7, 24, 48, 0.2, 310, "good")); HistoryTab = 1; RefreshBreaks();
+        _breaks.AddDay(now, 11, 9000, s.StoredId); s.Ours = true; s.Service = new LineState(Array.Empty<LineMark>(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Quality: new LineQuality("fair", DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds(), 7, 24, 48, 0.2, 310, "good")); _previewLine = _ => (new ServerRef("shot", "naive", ""), true, ""); HistoryTab = 1; RefreshBreaks();
     }
+    public void PreviewBreaksSent(ComplaintState state) { _breaksSent["shot"] = state; RaiseSending(); }
 }

@@ -26,6 +26,9 @@ public static class DnsRuleStrategy
         return new(dropped, left.Count, 0);
     }
 
+    /// No rule holds the DNS of `config` in the core's old mode: a condition on the query may be added.
+    public static bool NewMode(JsonObject config) => (config["dns"] as JsonObject)?["rules"] is not JsonArray rules || !rules.OfType<JsonObject>().Any(r => r.ContainsKey("strategy")) && !rules.Any(NeedsOldMode) && DomainSetsOnly(config, rules);
+
     /// The DNS servers of the services (`Kvn.Slots.SlotConfig`). Their rules follow the general word; when the start takes `ipv4_only` out for the programs, it gives the word back to these rules (`KeepServicesIpv4Only`):
     /// the server of a service may have no IPv6.
     public const string ServicePrefix = "zapret-slot-dns-";

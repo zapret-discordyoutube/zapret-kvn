@@ -433,17 +433,32 @@ public static class Ipv6Refusal
         Insert(config); return plan;
     }
 
-    /// Puts the rule after the leading service rules of `config` (idempotent).
-    public static void Insert(JsonObject config)
+    /// The mode of an ordinary start.
+    public const string PlainMode = "Rule";
+
+    /// A start with both families must be able to move to a server without IPv6 while it runs (owner 2026-12-31: a live connection is never cut by us; until 1.1.2 that was a new start of the core). The same refusals and «no AAAA» stand in the config from the
+    /// beginning and act only in the mode `ipv4Mode`: a mode is changed by one request, closes no connection and clears the DNS cache. False = the template uses modes for its own ends or holds the DNS in the core's old mode (a condition on the query would stop such a core at
+    /// the start), then nothing is added and such a move stays a reconnect. Called after `DnsRuleStrategy.Apply`. Same as Android `AppsIpv4Mode`.
+    /// `ipv4Mode`: another name for every start, because the core writes its mode to the cache file and would begin the next session in it.
+    public static bool Prepare(JsonObject config, string ipv4Mode)
+    {
+        if (UsesModes(config["route"]) || UsesModes(config["dns"]) || (config["experimental"]?["clash_api"] as JsonObject)?.ContainsKey("default_mode") == true || config["dns"] is not JsonObject dns || !DnsRuleStrategy.NewMode(config)) return false;
+        Insert(config, ipv4Mode); SingboxContracts.EnsureArray(dns, "rules").Insert(0, new JsonObject { ["clash_mode"] = ipv4Mode, ["query_type"] = new JsonArray("AAAA"), ["action"] = "predefined", ["rcode"] = "NOERROR" }); return true;
+    }
+    static bool UsesModes(JsonNode? node) => node switch { JsonObject o => o.ContainsKey("clash_mode") || o.Any(p => UsesModes(p.Value)), JsonArray a => a.Any(UsesModes), _ => false };
+    static JsonObject In(JsonObject rule, string? mode) { if (mode is not null) ((JsonArray)rule["rules"]!).Insert(0, new JsonObject { ["clash_mode"] = mode }); return rule; }
+
+    /// Puts the rule after the leading service rules of `config` (idempotent); `mode`: only while the core is in it.
+    public static void Insert(JsonObject config, string? mode = null)
     {
         var rules = SingboxContracts.EnsureArray(SingboxContracts.EnsureObject(config, "route"), "rules");
         if (rules.Any(r => JsonNode.DeepEquals(r, Rule))) return;
         int at = 0;
         while (at < rules.Count && rules[at] is JsonObject r && (r["action"]?.ToString() is "sniff" or "hijack-dns" || r["process_path"] is not null || r["process_name"] is not null || r["inbound"] is not null)) at++;   // the app's own relays (an internal inbound) are never refused
         int sniff = rules.Take(at).ToList().FindIndex(r => r!["action"]?.ToString() == "sniff"); var own = sniff < 0 ? new() : rules.Skip(sniff).Take(at - sniff).OfType<JsonObject>().Where(r => r["process_path"] is not null || r["process_name"] is not null).ToList();
-        rules.Insert(at, Rule.DeepClone());
+        rules.Insert(at, In((JsonObject)Rule.DeepClone(), mode));
         var fronts = (config["inbounds"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(i => i["tag"]?.ToString() is { Length: > 0 } tag && (i["type"]?.ToString() == "tun" || Fronts.Contains(tag))).Select(i => i["tag"]!.ToString()).ToList();
-        if (sniff >= 0 && fronts.Count > 0) rules.Insert(sniff, FirstPacketRule(fronts, own));
+        if (sniff >= 0 && fronts.Count > 0) rules.Insert(sniff, In(FirstPacketRule(fronts, own), mode));
     }
 
     /// The ports people, phones and other devices come in through, besides the TUN; the inbounds of the app itself are not among them.

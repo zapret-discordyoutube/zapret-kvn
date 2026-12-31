@@ -260,6 +260,18 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         }
     }
 
+    /// PATCH /configs {"mode"}: the rules that stand behind another mode begin to act, no connection is closed (`Ipv6Refusal.Prepare`).
+    public static async Task SetModeAsync(int clashApiPort, string mode, CancellationToken ct)
+    {
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(4) };
+            using var reply = await http.PatchAsync($"http://127.0.0.1:{clashApiPort}/configs", new StringContent(new JsonObject { ["mode"] = mode }.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+            if (!reply.IsSuccessStatusCode) throw new SessionException("StartFailed", $"sing-box не сменил режим: HTTP {(int)reply.StatusCode}", Array.Empty<string>());
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { throw new SessionException("NotReady", "sing-box не отвечает на смену режима: " + e.Message, Array.Empty<string>()); }
+    }
+
     /// The native core that owns the protocol, up and ready (its loopback relay accepts connections).
     async Task StartSidecarAsync(JsonObject plan, string outcome, CancellationToken ct)
     {

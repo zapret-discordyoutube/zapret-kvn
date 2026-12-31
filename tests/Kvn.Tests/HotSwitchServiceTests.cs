@@ -76,6 +76,55 @@ public class HotSwitchServiceTests
         finally { try { Directory.Delete(paths.AppDirectory, true); } catch (IOException) { } }
     }
 
+    /// Owner 2026-12-31: a live connection is never cut by us. The session began on a server with IPv6 and moves to one without it: nothing is started again, a download goes on, the programs get no AAAA and public IPv6 is refused at once; and back. The person's own
+    /// choice of both families never asks for it. The servers and the file are on this computer, the core, the template and the switch are the real ones.
+    [RealCoreFact]
+    public async Task A_move_to_a_server_without_IPv6_restarts_nothing_and_cuts_nothing()
+    {
+        var bundle = new CoreBundle(RealCoreFactAttribute.CoreDir); var paths = TempPaths(RealCoreFactAttribute.CoreDir); Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var uuid = Guid.NewGuid().ToString(); var servers = new[] { XrayPoolTests.StartServer(bundle, paths.DataDirectory, 18431, uuid), XrayPoolTests.StartServer(bundle, paths.DataDirectory, 18432, uuid) };
+        try
+        {
+            await Task.Delay(1500); var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService());
+            var both = lib.AddLink($"vless://{uuid}@127.0.0.1:18431?type=tcp&security=none&encryption=none#six"); var four = lib.AddLink($"vless://{uuid}@127.0.0.1:18432?type=tcp&security=none&encryption=none#four"); var log = new List<string>(); string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(30)); }
+            await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, PoolProvider = () => lib.State.Servers, RowHasIpv6 = s => s.Id == both.Id, UplinkHasIpv6 = () => true }; svc.Log += e => { lock (log) log.Add(e.Text); };
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(150)); await svc.ConnectAsync(both, TunnelMode.Proxy, cts.Token);
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(100) };
+            using var answer = await http.GetAsync("http://ipv4.download.thinkbroadband.com/20MB.zip", HttpCompletionOption.ResponseHeadersRead, cts.Token); long size = answer.Content.Headers.ContentLength!.Value, got = 0; using var body = await answer.Content.ReadAsStreamAsync(cts.Token); var buffer = new byte[8192]; int n;
+            while (got < size / 40 && (n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;
+            Assert.True(await Aaaa(svc.SocksPort) > 0, "a session with both families gives the programs IPv6 addresses\n" + Lines()); Assert.True(await Six(svc.SocksPort), "public IPv6 is refused before the move");
+            var before = Process.GetProcessesByName("xray").Concat(Process.GetProcessesByName("sing-box")).Select(p => p.Id).ToHashSet();
+            Assert.True(await svc.TrySwitchAsync(four, cts.Token, keepOpen: true), "the move is refused: the caller would start the core again\n" + Lines()); Assert.Equal(four.Id, svc.Current!.Id);
+            Assert.Equal(0, await Aaaa(svc.SocksPort)); var clock = Stopwatch.StartNew(); Assert.False(await Six(svc.SocksPort), "public IPv6 is not refused"); Assert.True(clock.ElapsedMilliseconds < 1500, $"refused after {clock.ElapsedMilliseconds} ms");
+            while ((n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n; Assert.Equal(size, got);
+            Assert.True(await svc.TrySwitchAsync(both, cts.Token, keepOpen: true)); Assert.True(await Aaaa(svc.SocksPort) > 0, "and both families again\n" + Lines());
+            var newcomers = await XrayPoolTests.CoresStartedSince(before); Assert.True(newcomers.Count == 0, "a core was started by the move: " + string.Join("; ", newcomers));
+            // the core remembers its mode on the disk: the next session must not begin in it
+            Assert.True(await svc.TrySwitchAsync(four, cts.Token)); await svc.DisconnectAsync(); await svc.ConnectAsync(both, TunnelMode.Proxy, cts.Token); Assert.True(await Aaaa(svc.SocksPort) > 0, "the mode of the last session came back\n" + Lines()); await svc.DisconnectAsync();
+        }
+        finally { foreach (var s in servers) { try { if (!s.HasExited) s.Kill(true); } catch (InvalidOperationException) { } } try { Directory.Delete(paths.AppDirectory, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    }
+
+    /// How many IPv6 addresses the DNS of the core gives for a name that has them: the question of a program, as UDP through the SOCKS port to a public resolver, where the core takes it over.
+    static async Task<int> Aaaa(int socksPort)
+    {
+        using var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync(IPAddress.Loopback, socksPort); var s = tcp.GetStream(); var b = new byte[600]; await s.WriteAsync(new byte[] { 5, 1, 0 }); await s.ReadExactlyAsync(b.AsMemory(0, 2)); await s.WriteAsync(new byte[] { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 }); await s.ReadExactlyAsync(b.AsMemory(0, 10)); int port = b[8] << 8 | b[9];
+        var q = new List<byte> { 0, 0, 0, 1, 8, 8, 8, 8, 0, 53, 0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0 }; foreach (var label in "www.cloudflare.com".Split('.')) { q.Add((byte)label.Length); q.AddRange(System.Text.Encoding.ASCII.GetBytes(label)); } q.AddRange(new byte[] { 0, 0, 28, 0, 1 });
+        using var udp = new System.Net.Sockets.UdpClient(System.Net.Sockets.AddressFamily.InterNetwork);
+        for (int i = 0; ; i++)
+        {
+            await udp.SendAsync(q.ToArray(), q.Count, new IPEndPoint(IPAddress.Loopback, port)); using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            try { var r = (await udp.ReceiveAsync(limit.Token)).Buffer; return r[10 + 6] << 8 | r[10 + 7]; } catch (OperationCanceledException) when (i < 3) { }
+        }
+    }
+    /// A program dials a public IPv6 address; the SOCKS answer of the core.
+    static async Task<bool> Six(int socksPort)
+    {
+        using var tcp = new System.Net.Sockets.TcpClient(); await tcp.ConnectAsync(IPAddress.Loopback, socksPort); var s = tcp.GetStream(); var b = new byte[64]; await s.WriteAsync(new byte[] { 5, 1, 0 }); await s.ReadExactlyAsync(b.AsMemory(0, 2));
+        await s.WriteAsync(new byte[] { 5, 1, 0, 4 }.Concat(IPAddress.Parse("2606:4700::6810:84e5").GetAddressBytes()).Concat(new byte[] { 1, 187 }).ToArray()); using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        try { await s.ReadExactlyAsync(b.AsMemory(0, 2), limit.Token); return b[1] == 0; } catch (Exception e) when (e is IOException or EndOfStreamException) { return false; }
+    }
+
     /// The two measurements of the smart check on REAL cores: the control download through the running tunnel (a real file, at most 3 MiB, 6 s) and the speed of a candidate through a temporary core of its own; a dead
     /// candidate gives nothing. The decision logic itself is proven against Python; a really throttled server is not simulated here (unproven).
     [RealCoreFact]

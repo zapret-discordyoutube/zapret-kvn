@@ -198,7 +198,13 @@ public class LineMarksTests
             service = new Service(); var second = Make(service); await second.Flush(); await Until(() => service.Posts.Count == 1 && !File.Exists(file));
             Assert.Equal("complaint", service.Posts[0]["kind"]!.ToString()); Assert.Equal("сайт банка", service.Posts[0]["words"]!.ToString()); Assert.Equal("3f9a0c21be", service.Posts[0]["via"]!.ToString()); Assert.Null(service.Posts[0]["speed_kbit"]);
             seen.Clear(); second.ComplaintChanged += (_, s) => { lock (seen) seen.Add(s); }; second.Complain(Good, "slow", "", "x", false, null, null, ""); await Until(() => { lock (seen) return seen.Contains(ComplaintState.Accepted); }); Assert.Null(service.Posts[1]["words"]);
-            service.Post = 400; second.Complain(Good, "slow", "", "", false, null, null, ""); await Until(() => { lock (seen) return seen.Contains(ComplaintState.Refused); }); Assert.False(File.Exists(file));
+            service.Post = 400; second.Complain(Good, "slow", "", "", false, null, null, ""); await Until(() => { lock (seen) return seen.Contains(ComplaintState.Refused); }); Assert.False(File.Exists(file)); Assert.Equal("1", service.Posts[2]["schema"]!.ToString());
+
+            // the history of breaks (contract `complaint` schema 2): waits on disk like any complaint and keeps its breaks
+            var breaks = new[] { new ComplaintBreak(1_798_733_733_000, 80, "other_server"), new ComplaintBreak(1_798_729_353_000, 7, "back") }; var third = Make(new Service { Post = null }); seen.Clear(); third.ComplaintChanged += (_, s) => { lock (seen) seen.Add(s); };
+            Assert.Single(third.SendBreaks(new[] { new BreaksOfLine(Relay, breaks, 11, true, ""), new BreaksOfLine(Good, new[] { breaks[0] with { Seconds = 4 } }, null, false, "") })); await Until(() => { lock (seen) return seen.Contains(ComplaintState.Waiting); });
+            var taking = new Service(); await Make(taking).Flush(); await Until(() => taking.Posts.Count == 1 && !File.Exists(file)); var told = taking.Posts[0]; Assert.Equal(("2", "losing", "11"), (told["schema"]!.ToString(), told["problem"]!.ToString(), told["short_30d"]!.ToString()));
+            Assert.Equal("""[{"at":"2026-12-31T16:15:33Z","s":80,"end":"other_server"},{"at":"2026-12-31T15:02:33Z","s":7,"end":"back"}]""", told["breaks"]!.ToJsonString());
 
             await second.AskLines(); Assert.Equal(LineMark.Loses, Assert.Single(second.LineStateOf(Relay)!.Marks)); await second.AskLines(); Assert.Single(service.Asked);   // the copy is fresh
             now += 16 * Minute; service.Lines = (304, null, null); await second.AskLines(); Assert.Equal(new[] { null, "W/a1" }, service.Asked); Assert.Equal(now, second.LineStateOf(Relay)!.CheckedAt);

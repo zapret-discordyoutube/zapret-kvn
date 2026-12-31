@@ -10,7 +10,8 @@ public sealed record LineBreak(DateTime At, double Seconds, string ServerId, str
 /// One day of the chart «Обрывы по дням».
 public sealed record BreakDay(DateTime Day, int Count);
 
-public sealed record DayPauses(string Day, int Short, double WatchedSec);
+/// `By`: whose the short pauses were, by the stored server; the days before 1.1.2 do not say it.
+public sealed record DayPauses(string Day, int Short, double WatchedSec, Dictionary<string, int>? By = null);
 
 /// The person's own history of breaks (owner 2026-12-31, the pictures approved at 21:28): thirty days, on this device only. Breaks of five seconds and more are kept one by one, those of two to five seconds as a number of the day. The program tells only what it saw itself; a break the
 /// core has not told and the program noticed (a server left, no network) is put in by the program, and the two are one when they overlap. The same rules as Android `BreakHistory`. Thread-safe.
@@ -42,12 +43,13 @@ public sealed class BreakHistory
     static int Weight(BreakEnd e) => e switch { BreakEnd.Unknown => 0, BreakEnd.CameBack => 1, _ => 2 };
 
     /// The short pauses and the seconds something was sent in, by the day of the person.
-    public void AddDay(DateTime now, int shortPauses, double watchedSec)
+    public void AddDay(DateTime now, int shortPauses, double watchedSec, string serverId)
     {
         if (shortPauses <= 0 && watchedSec <= 0) return;
         lock (_gate)
         {
-            var day = now.ToString("yyyy-MM-dd"); int at = _data.ByDay.FindIndex(d => d.Day == day); if (at < 0) _data.ByDay.Add(new(day, shortPauses, watchedSec)); else _data.ByDay[at] = _data.ByDay[at] with { Short = _data.ByDay[at].Short + shortPauses, WatchedSec = _data.ByDay[at].WatchedSec + watchedSec };
+            var day = now.ToString("yyyy-MM-dd"); int at = _data.ByDay.FindIndex(d => d.Day == day); if (at < 0) { at = _data.ByDay.Count; _data.ByDay.Add(new(day, 0, 0)); }
+            var was = _data.ByDay[at]; var by = new Dictionary<string, int>(was.By ?? new()); if (shortPauses > 0) by[serverId] = by.GetValueOrDefault(serverId) + shortPauses; _data.ByDay[at] = new(day, was.Short + shortPauses, was.WatchedSec + watchedSec, by);
             Trim(now); Save();
         }
         if (shortPauses > 0) Changed?.Invoke();
@@ -65,4 +67,10 @@ public sealed class BreakHistory
     /// Newest first.
     public IReadOnlyList<LineBreak> Since(DateTime from, string? serverId = null) { lock (_gate) return _data.Breaks.Where(b => b.At >= from && (serverId is null || b.ServerId == serverId)).Reverse().ToList(); }
     public int ShortSince(DateTime from) { var day = from.ToString("yyyy-MM-dd"); lock (_gate) return _data.ByDay.Where(d => string.CompareOrdinal(d.Day, day) >= 0).Sum(d => d.Short); }
+    /// The short pauses of one line; null = some day does not say whose they were.
+    public int? ShortOf(DateTime from, string serverId)
+    {
+        var day = from.ToString("yyyy-MM-dd");
+        lock (_gate) { var told = _data.ByDay.Where(d => string.CompareOrdinal(d.Day, day) >= 0).ToList(); return told.Any(d => d.Short != (d.By?.Values.Sum() ?? 0)) ? null : told.Sum(d => d.By?.GetValueOrDefault(serverId) ?? 0); }
+    }
 }

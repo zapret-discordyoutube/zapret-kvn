@@ -510,13 +510,27 @@ public sealed class ClientReporter
     {
         if (!LinesLive) return null; long at = _now();
         var record = new ComplaintRecord(ReportContract.NewReportId(), line, at, problem, resource, resource == ComplaintRecord.OtherResource ? ComplaintRecord.CleanWords(words) : "", connected, pingMs is > 0 ? pingMs : null, speedKbit is > 0 ? speedKbit : null, keyFp, "", _app.Version, _tokens.Current(at));
-        if (!record.IsValid) return null; SetComplaint(record.ReportId, ComplaintState.Sending);
+        return KeepComplaints(new[] { record }, $"complaint about a server written: {problem}{(resource.Length > 0 ? "/" + resource : "")}").SingleOrDefault();
+    }
+
+    /// «Отправить в поддержку» of the history of breaks: one complaint for each line of ours. The ids for `ComplaintChanged`.
+    public IReadOnlyList<string> SendBreaks(IReadOnlyList<BreaksOfLine> lines)
+    {
+        if (!LinesLive) return Array.Empty<string>(); long at = _now();
+        var records = lines.Select(l => new ComplaintRecord(ReportContract.NewReportId(), l.Line, at, "losing", "", "", l.Connected, null, null, l.KeyFp, "", _app.Version, _tokens.Current(at), l.Breaks.Take(ComplaintRecord.MaxBreaks).ToList(), l.ShortPauses)).ToList();
+        return KeepComplaints(records, $"the history of breaks written to be sent, servers: {records.Count}");
+    }
+
+    /// On disk first, then sent. The ids of those that fit the contract.
+    IReadOnlyList<string> KeepComplaints(IReadOnlyList<ComplaintRecord> asked, string told)
+    {
+        var records = asked.Where(r => r.IsValid).ToList(); if (records.Count == 0) return Array.Empty<string>(); foreach (var r in records) SetComplaint(r.ReportId, ComplaintState.Sending);
         _ = Spawn(async () =>
         {
-            try { Complaints.Add(record); _log($"[client-report] complaint about a server written: {problem}{(resource.Length > 0 ? "/" + resource : "")}"); await _flushGate.RunAsync(FlushComplaintsAsync, true); }
-            finally { bool waiting; lock (_lock) waiting = _complaintStates.TryGetValue(record.ReportId, out var s) && s == ComplaintState.Sending; if (waiting) SetComplaint(record.ReportId, ComplaintState.Waiting); }   // it is on disk and goes with the next connection
+            try { foreach (var r in records) Complaints.Add(r); _log("[client-report] " + told); await _flushGate.RunAsync(FlushComplaintsAsync, true); }
+            finally { foreach (var r in records) { bool waiting; lock (_lock) waiting = _complaintStates.TryGetValue(r.ReportId, out var s) && s == ComplaintState.Sending; if (waiting) SetComplaint(r.ReportId, ComplaintState.Waiting); } }   // it is on disk and goes with the next connection
         });
-        return record.ReportId;
+        return records.Select(r => r.ReportId).ToList();
     }
     void SetComplaint(string id, ComplaintState state) { lock (_lock) { _complaintStates[id] = state; if (_complaintStates.Count > 32) _complaintStates.Remove(_complaintStates.Keys.First()); } ComplaintChanged?.Invoke(id, state); }
 

@@ -22,6 +22,10 @@
           <TextBlock Text="{Binding BreaksNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,4"/>
         </StackPanel>
       </Border>
+      <Grid ColumnSpacing="16" Margin="2,16,0,0" Visibility="{Vis CanSendBreaks}"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Button Content="Отправить в поддержку" Command="{Binding SendBreaksCmd}" Style="{StaticResource PrimaryButton}" Padding="18,8"/>
+        <TextBlock Grid.Column="1" Text="Уйдут время, длительность, сервер и чем кончилось. Сайты и программы не отправляются." Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/></Grid>
+      <StackPanel Spacing="4" Margin="2,16,0,0" Visibility="{Vis BreaksWereSent}"><TextBlock Text="{Binding BreaksAnswer}" FontSize="16" FontWeight="SemiBold" Foreground="{Brush PingBrush BreaksAnswerKind}"/><TextBlock Text="{Binding BreaksAnswerText}" Style="{StaticResource Muted}" TextWrapping="Wrap"/></StackPanel>
     </StackPanel>
     <StackPanel Visibility="{Vis HistoryShowsTraffic}">
     <Border Style="{StaticResource Card}" Padding="22,16" Margin="0,0,0,18">

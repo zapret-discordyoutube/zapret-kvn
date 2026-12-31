@@ -66,6 +66,16 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Func<bool> UplinkHasIpv6 { get; set; } = () => UplinkIpv6.Has();
     bool AppsIpv4Only(StoredServer server) => AppsIpv4For(AppsFamily, RowHasIpv6?.Invoke(server) ?? false, UplinkHasIpv6());
     bool _launchAppsIpv4 = true;
+    /// Whether the running core can serve the programs of `server`: IPv4 only suits every server, both families suit one without IPv6 only when the core can be told so on the way (`Ipv6Refusal.Prepare`).
+    bool FamilyFits(StoredServer server) => _launchAppsIpv4 || !AppsIpv4Only(server) || _plan?["apps_ipv4_mode"] is not null;
+    /// Before the new server takes the connections: a program that is told IPv4 only a moment too early loses nothing.
+    async Task TellFamilyAsync(StoredServer server, int clash, CancellationToken ct)
+    {
+        if (_launchAppsIpv4 || _plan?["apps_ipv4_mode"]?.ToString() is not { } mode) return; bool ipv4 = AppsIpv4Only(server); if (ipv4 == _toldIpv4) return;
+        await ConnectionSession.SetModeAsync(clash, ipv4 ? mode : Ipv6Refusal.PlainMode, ct); _toldIpv4 = ipv4;
+        Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(ipv4 ? "только IPv4, у нового сервера нет IPv6" : "IPv4 и IPv6")}, соединения не прерваны"));
+    }
+    bool _toldIpv4;
     /// A connection over IPv4 did not answer, the server has an IPv6 address and the cause could be the family setting or the network: the sentence to show (and, for the setting, a button). Nothing is changed here.
     public event Action<StoredServer, FamilyAdviceKind>? FamilyAdviceReady;
     /// What the setting says now: "auto" (IPv6 first), "v4" (off, or strict IPv4) or "v6".
@@ -427,7 +437,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 string? strict = StrictFamily switch { "v4" => "ipv4_only", "v6" => "ipv6_only", _ => null }; bool v6 = strict is null && ServerIpv6First && UplinkIpv6.Has();
                 if (strict is not null) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Семейство адреса сервера: только {(StrictFamily == "v4" ? "IPv4" : "IPv6")}, без запасного пути"));
                 var pool = node.Core is not (Kvn.Domain.ProtocolCore.SingBox or Kvn.Domain.ProtocolCore.Xray) ? null : PoolProvider?.Invoke().Where(x => x.Id == server.Id || !XrayQuarantined(x)).Select(Early).Select(x => Masking is { } m ? m.Mask(x) : x).ToList();
-                bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4;
+                bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4; _toldIpv4 = false;
                 if (mode == TunnelMode.Tun) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "TUN: выход наружу через адаптеры со шлюзом: " + NetworkFingerprint.Describe()));   // more than one = the core picks one of them for every direct connection
                 Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")}, IPv6 у сети: {(UplinkHasIpv6() ? "есть" : "нет")})"));
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, shareLan, v6, strict, appsIpv4) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, appsIpv4, shareLan);
@@ -464,6 +474,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 }
                 StaleDns.Apply((JsonObject)plan["singbox_config"]!);
                 if (DnsRuleStrategy.Apply((JsonObject)plan["singbox_config"]!) is { Left: > 0 } old) Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"DNS: правил со своей стратегией адресов, которые ядро понимает только по-старому: {old.Left}"));
+                if (!appsIpv4 && "kvn-ipv4-" + Guid.NewGuid().ToString("N")[..8] is var ipv4Mode && Ipv6Refusal.Prepare((JsonObject)plan["singbox_config"]!, ipv4Mode)) plan["apps_ipv4_mode"] = ipv4Mode;
                 if (mode == TunnelMode.Tun) await KeepSlotHelpersOutOfTunAsync(plan, slotPlans, slotNodeCache, _connectCts.Token);   // the slots' own NaiveProxy / Hysteria copies, like the main helper (HelperOutsideTun)
                 if (mode == TunnelMode.Tun) await LetGoOfTunAsync();
                 session.Event += OnSessionEvent; Stage(0.38, "Запускаю ядра");
@@ -702,9 +713,10 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         if (keepOpen && MovesBeside(server)) return await MoveNaiveAsync(server, ct);
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
         if (Zapret is { } z && !z.IdleForSwitch) return false;
-        if (AppsIpv4Only(server) != _launchAppsIpv4) return false;   // the address family of the programs is fixed at launch (DNS strategy, IPv6 refusal): another family = a reconnect
+        if (!FamilyFits(server)) return false;   // the person's template uses the modes of the core itself: another family = a reconnect
         try
         {
+            await TellFamilyAsync(server, clash, ct);
             switch (_plan["outcome"]?.ToString())
             {
                 case "native_singbox": await ConnectionSession.SelectOutboundAsync(clash, "proxy", tag.ToString(), ct, 4.0, keepOpen); break;
@@ -722,10 +734,11 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     /// NaiveProxy has no pool: one client is one server. The new connections go to the client of ANOTHER server beside the running one (`ConnectionSession.MoveNaiveAsync`), the open ones stay where they are.
     static readonly TimeSpan KeepOldServer = TimeSpan.FromMinutes(45);
     bool MovesBeside(StoredServer server) => State == LinkState.On && _session is { } session && _hop is null && Zapret is null or { IdleForSwitch: true } && _plan?["naive_sidecar"] is JsonObject && server.Id != Current?.Id
-        && PlanNode.From(server.ToImported(), server.Id).Core == Kvn.Domain.ProtocolCore.Naive && _session!.CanMoveNaive(TakesPackets?.Invoke(server) == true) && AppsIpv4Only(server) == _launchAppsIpv4;
+        && PlanNode.From(server.ToImported(), server.Id).Core == Kvn.Domain.ProtocolCore.Naive && _session!.CanMoveNaive(TakesPackets?.Invoke(server) == true) && FamilyFits(server);
     async Task<bool> MoveNaiveAsync(StoredServer server, CancellationToken ct)
     {
         if (_session is not { } session || _plan?["naive_sidecar"] is not JsonObject running) return false; Kvn.Import.NaiveKey key; try { key = Kvn.Import.NaiveKey.Parse((server.ToImported().Link ?? "").Trim()); } catch (Kvn.Import.NaiveKeyException) { return false; }
+        try { await TellFamilyAsync(server, _plan["clash_api_port"]?.GetValue<int>() ?? 0, ct); } catch (SessionException) { return false; }
         if (!await session.MoveNaiveAsync(NaiveTwin.OfServer(running, key, null), KeepOldServer, ct)) return false; Current = server; return true;
     }
 
