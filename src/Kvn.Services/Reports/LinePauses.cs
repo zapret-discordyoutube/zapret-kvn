@@ -51,7 +51,7 @@ public sealed record LinePausesRecord(string ReportId, ServerRef Line, string Ke
 {
     public const string KindName = "line_pauses"; public const int Schema = 1; public static readonly HashSet<string> Transports = new() { "grpc", "ws", "tcp", "quic" }; public string Kind => KindName; static readonly string[] Names = { "s2", "s5", "s10", "s23" };
     public bool IsValid => ReportId.Length == 32 && Window.WindowSec is >= LinePausesTracker.MinWindowSec and <= LinePausesTracker.MaxWindowSec && Transports.Contains(Transport) && UdpHourRecord.Networks.Contains(NetworkType) && Window.Pauses is var p && p.WatchedSec >= 0 && p.WatchedSec <= Window.WindowSec
-        && p.UdpOnly + p.TcpOnly <= p.Count && p.BesideDead + p.BesideUnknown <= p.Count && p.Broken <= p.Count;
+        && p.UdpOnly + p.TcpOnly <= p.Count && p.BesideDead + p.BesideUnknown <= p.Count && p.Broken <= p.Count && (p.Count > 0 ? p.LongestMs >= 2000 : p.LongestMs == 0);   // one refused record refuses the whole batch
 
     /// The name of the contract for the transport of a line; AmneziaWG and WireGuard are plain UDP and are told as quic, the other datagram way.
     public static string TransportOf(string? transport) => transport?.ToLowerInvariant() switch { "grpc" or "gun" => "grpc", "ws" or "websocket" or "httpupgrade" => "ws", "quic" or "udp" or "kcp" or "mkcp" => "quic", _ => "tcp" };
