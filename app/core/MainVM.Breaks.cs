@@ -41,17 +41,19 @@ public sealed partial class MainVM
     static BreakRow Row(LineBreak b) => new(b.At.ToString("dd.MM, HH:mm", System.Globalization.CultureInfo.InvariantCulture), LengthText(b.Seconds), b.Server, EndText(b), b.End switch { BreakEnd.CameBack => "good", BreakEnd.OtherServer => "mid", _ => "none" });
 
     // ---- «История» → «Обрывы связи» ----
-    int _historyTab; public int HistoryTab { get => _historyTab; set { if (Set(ref _historyTab, value)) { Raise(nameof(HistoryShowsTraffic), nameof(HistoryShowsBreaks)); if (value == 1) RefreshBreaks(); } } }
+    int _historyTab; public int HistoryTab { get => _historyTab; set { if (Set(ref _historyTab, value)) { Raise(nameof(HistoryShowsTraffic), nameof(HistoryShowsBreaks)); if (value == 1) { _allBreaks = false; RefreshBreaks(); } } } }
     public bool HistoryShowsTraffic => _historyTab == 0; public bool HistoryShowsBreaks => _historyTab == 1; public static readonly string[] HistoryTabNames = { "Трафик", "Обрывы связи" }; public string[] HistoryTabs => HistoryTabNames;
     public IReadOnlyList<BreakRow> BreakRows { get; private set; } = Array.Empty<BreakRow>(); public object BreakDays { get; private set; } = Array.Empty<BreakDay>();
     public string BreaksTotal { get; private set; } = "0"; public string BreaksLongest { get; private set; } = "—"; public string BreaksMost { get; private set; } = "—"; public string BreaksOwn { get; private set; } = "—"; public string BreaksNote { get; private set; } = ""; public bool NoBreaks => BreakRows.Count == 0; public bool AnyBreaks => !NoBreaks;
+    /// The last ten first: with a long list «Отправить в поддержку» would lie a hundred rows below.
+    const int FewBreaks = 10; bool _allBreaks; public string MoreBreaks { get; private set; } = ""; public bool HasMoreBreaks => MoreBreaks.Length > 0; public Cmd MoreBreaksCmd => new(() => { _allBreaks = true; RefreshBreaks(); });
     public void RefreshBreaks()
     {
-        var today = DateTime.Now.Date; var from = today.AddDays(1 - BreakHistory.Days); var all = _breaks.Since(from); BreakRows = all.Take(200).Select(Row).ToList(); BreaksTotal = all.Count.ToString(); BreaksLongest = all.Count == 0 ? "—" : LengthText(all.Max(b => b.Seconds));
+        var today = DateTime.Now.Date; var from = today.AddDays(1 - BreakHistory.Days); var all = _breaks.Since(from); BreakRows = all.Take(_allBreaks ? 200 : FewBreaks).Select(Row).ToList(); MoreBreaks = _allBreaks || all.Count <= FewBreaks ? "" : $"Показать все ({Math.Min(all.Count, 200)})"; BreaksTotal = all.Count.ToString(); BreaksLongest = all.Count == 0 ? "—" : LengthText(all.Max(b => b.Seconds));
         var most = all.GroupBy(b => b.Server).OrderByDescending(g => g.Count()).FirstOrDefault(); BreaksMost = most is null ? "—" : $"{most.Key} — {most.Count()} из {all.Count}"; BreaksOwn = all.Count == 0 ? "—" : $"{all.Count(b => b.End == BreakEnd.OwnNetwork)} из {all.Count}";
         BreaksNote = $"Здесь обрывы от 5 секунд. Пауз на 2–5 секунд за 30 дней: {_breaks.ShortSince(from)}. История хранится на этом компьютере."; BreakDays = Enumerable.Range(0, BreakHistory.Days).Select(i => from.AddDays(i)).Select(d => new BreakDay(d, all.Count(b => b.At.Date == d))).ToList();
         _breakLines = BreaksToSend(_breaks, DateTime.Now, _previewLine ?? OurLine); RaiseSending();
-        Raise(nameof(BreakRows), nameof(BreakDays), nameof(BreaksTotal), nameof(BreaksLongest), nameof(BreaksMost), nameof(BreaksOwn), nameof(BreaksNote), nameof(NoBreaks), nameof(AnyBreaks));
+        Raise(nameof(MoreBreaks), nameof(HasMoreBreaks), nameof(BreakRows), nameof(BreakDays), nameof(BreaksTotal), nameof(BreaksLongest), nameof(BreaksMost), nameof(BreaksOwn), nameof(BreaksNote), nameof(NoBreaks), nameof(AnyBreaks));
     }
 
     // ---- «Отправить в поддержку» ----
@@ -108,8 +110,10 @@ public sealed partial class MainVM
     /// Picture runs only: the breaks of the probe of 2026-12-31 and a word of the service, on the server that is shown.
     public void PreviewBreaks(ServerItem s)
     {
+        var file = Path.Combine(Path.GetTempPath(), "kvn-shot-breaks.json"); File.Delete(file); _breaks = new BreakHistory(file);   // every run of pictures begins with the same history
         var name = ServerNaming.WithoutFlag(s.Name); var now = DateTime.Now; foreach (var (hours, seconds, end, to) in new[] { (3.2, 80.0, BreakEnd.OtherServer, "Playfindep"), (4.4, 7, BreakEnd.CameBack, ""), (25, 12, BreakEnd.CameBack, ""), (25.1, 41, BreakEnd.OwnNetwork, ""), (60, 5, BreakEnd.Unknown, ""), (200, 9, BreakEnd.CameBack, ""), (420, 16, BreakEnd.CameBack, "") }) _breaks.Add(new(now.AddHours(-hours), seconds, s.StoredId, name, end, to));
         _breaks.AddDay(now, 11, 9000, s.StoredId); s.Ours = true; s.Service = new LineState(Array.Empty<LineMark>(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Quality: new LineQuality("fair", DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds(), 7, 24, 48, 0.2, 310, "good")); _previewLine = _ => (new ServerRef("shot", "naive", ""), true, ""); HistoryTab = 1; RefreshBreaks();
     }
+    public void PreviewManyBreaks() { for (int i = 0; i < 40; i++) _breaks.Add(new(DateTime.Now.AddHours(-30 - 5 * i), 6 + i % 9, _breaks.Since(DateTime.MinValue)[0].ServerId, _breaks.Since(DateTime.MinValue)[0].Server, BreakEnd.CameBack)); RefreshBreaks(); }
     public void PreviewBreaksSent(ComplaintState state) { _breaksSent["shot"] = state; RaiseSending(); }
 }

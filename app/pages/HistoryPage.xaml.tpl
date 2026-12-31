@@ -19,6 +19,7 @@
       <Border Style="{StaticResource Card}" Padding="18,10">
         <StackPanel Spacing="4"><TextBlock Text="Обрывов не было" Visibility="{Vis NoBreaks}" Margin="0,6"/>
           <ItemsControl ItemsSource="{Binding BreakRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Height="38" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding When}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Length}" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding Server}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Brush PingBrush Kind}" Margin="0,0,8,0"/><TextBlock Text="{Binding End}"/></StackPanel></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <Button Content="{Binding MoreBreaks}" Command="{Binding MoreBreaksCmd}" Visibility="{Vis HasMoreBreaks}" Padding="16,6" Margin="0,4,0,4"/>
           <TextBlock Text="{Binding BreaksNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,4"/>
         </StackPanel>
       </Border>
