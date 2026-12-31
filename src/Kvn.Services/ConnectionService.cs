@@ -744,6 +744,12 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool UnderWarpEntry => _hop is not null;
     public Task<int> SilentSitesAsync(TimeSpan limit, CancellationToken ct) => _session?.SilentSitesAsync(limit, ct) ?? Task.FromResult(0);
     public Task CloseConnectionsAsync(IEnumerable<string> ids, CancellationToken ct) => _session?.CloseConnectionsAsync(ids, ct) ?? Task.CompletedTask;
+    /// The connections of the main server that are open now, as the rule of `TalkFlows` sees them.
+    public async Task<TalkFlows> OpenFlowsAsync(CancellationToken ct)
+    {
+        if (_plan?["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0 || await ClashApi.ConnectionsBytesAsync(clash, ct) is not { } bytes) return TalkFlows.None;
+        try { using var doc = JsonDocument.Parse(bytes); return TalkFlows.Of(doc.RootElement, IsOfMainServer); } catch (JsonException) { return TalkFlows.None; }
+    }
     /// Does a connection with this chain of outbounds go through the main server (a service on a server of its own does not).
     public bool IsOfMainServer(IReadOnlyList<string> chain) => Slots is not { } slots || !slots.ActiveSlots.Any(id => chain.Contains(Kvn.Slots.SlotConfig.SelectorTag(id)));
     public Task<bool> ResumeServerDialsAsync(CancellationToken ct) => _session?.ResumeServerDialsAsync(ct) ?? Task.FromResult(false);

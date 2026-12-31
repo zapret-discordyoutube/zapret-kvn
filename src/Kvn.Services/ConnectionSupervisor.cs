@@ -587,8 +587,11 @@ public sealed class ConnectionSupervisor : IDisposable
         try
         {
             if (!_desired || _conn.State != LinkState.On) return;
+            // a call lives on where it began, only the downloads are closed and asked again through the faster server; a move that needs a restart would cut the call and waits for the next check
+            var open = await _conn.OpenFlowsAsync(_cts.Token); bool moved = await _conn.TrySwitchAsync(target, _cts.Token, keepOpen: true);
+            if (!moved && open.Talks > 0) { Log?.Invoke($"[auto-switch] {reason}: переход на «{target.Name}» оборвал бы разговор или игру ({open.Talks}), остаёмся до следующей проверки"); return; }
             _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {target.Name}"); Switched?.Invoke(target, reason); _lib.Select(target.Id); NoteMoved(target); _lastTarget = target;
-            if (await _conn.TrySwitchAsync(target, _cts.Token)) { BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}"); return; }
+            if (moved) { await _conn.CloseConnectionsAsync(open.Close, _cts.Token); BeginWarmup(target); Log?.Invoke($"[auto-switch] переключено без перезапуска: {target.Name}{(open.Talks > 0 ? $", разговоров оставлено на прежнем сервере: {open.Talks}" : "")}"); return; }
             using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(target, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(target);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
