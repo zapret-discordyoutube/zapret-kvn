@@ -74,7 +74,7 @@ public class SilentServerTests
         int silences = 0, answered = 0; sup.Log += Note; svc.StateChanged += s => Note("state " + s); sup.SilenceChanged += s => { if (s is not null) Interlocked.Increment(ref silences); }; sup.LineAnswered += _ => Interlocked.Increment(ref answered);
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         await sup.ConnectAsync(server, TunnelMode.Proxy, ct: cts.Token);
-        async Task<bool> Page(double seconds) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(seconds) }; try { using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204"); return (int)r.StatusCode == 204; } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; } }
+        async Task<bool> Page(double seconds) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(seconds) }; try { using var r = await http.GetAsync("https://www.gstatic.com/generate_204"); return (int)r.StatusCode == 204; } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; } }
         Assert.True(await Page(20), "no page before\n" + Lines());
         while (Volatile.Read(ref answered) == 0 || clock.Elapsed < TimeSpan.FromSeconds(65)) await Task.Delay(200, cts.Token);   // a settled line: the first minute has rules of its own
         way.Freeze(); var frozen = clock.Elapsed; Note("frozen"); Assert.False(await Page(5), "the dead connection answered: the test does not reproduce the case");
@@ -98,7 +98,7 @@ public class SilentServerTests
         await ConnectionSession.SelectOutboundAsync(svc.ClashApiPort, "proxy", Kvn.Runtime.NaiveTwin.Tags[1], cts.Token);
         for (var until = DateTime.UtcNow.AddSeconds(100); DateTime.UtcNow < until && Volatile.Read(ref ups) < 2;) await Task.Delay(300, cts.Token); Assert.True(ups == 2 && svc.Current?.Id == server.Id, Lines());
         ConnectionSupervisor.ServerSilence said; lock (told) said = Assert.Single(told); Assert.True(said.Local, said.Code); using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(20) };
-        using var page = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)page.StatusCode); await sup.DisconnectAsync();
+        using var page = await http.GetAsync("https://www.gstatic.com/generate_204", cts.Token); Assert.Equal(204, (int)page.StatusCode); await sup.DisconnectAsync();
     }
 
     /// The second case of 2026-12-27: an old download goes on, new requests get nothing. They get a second client and a connection of their own, the download ends whole, the first client goes by itself, the session is the same. Real key, client and server.
@@ -111,7 +111,7 @@ public class SilentServerTests
         await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns() }; var log = new List<string>(); svc.Log += e => { lock (log) log.Add(e.Text); }; string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(30)); }
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4)); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); Assert.True(svc.CanOpenBeside);
         HttpClient Client() => new(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(120) };
-        async Task Page() { using var http = Client(); using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); }
+        async Task Page() { using var http = Client(); using var r = await http.GetAsync("https://www.gstatic.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); }
         await Page();
         using var slow = Client(); using var answer = await slow.GetAsync("https://proof.ovh.net/files/10Mb.dat", HttpCompletionOption.ResponseHeadersRead, cts.Token); long size = answer.Content.Headers.ContentLength!.Value, got = 0; using var body = await answer.Content.ReadAsStreamAsync(cts.Token); var buffer = new byte[32768]; int n;
         while (got < size / 4 && (n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;

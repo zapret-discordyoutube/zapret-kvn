@@ -56,7 +56,7 @@ public class RealNaiveCallTests
         {
             await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(), TakesPackets = _ => takes }; var clock = Stopwatch.StartNew(); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); var up = clock.ElapsedMilliseconds;
             Assert.Equal(takes ? 2 : 1, Clients().Length - before); long memory = Clients().Sum(p => p.PrivateMemorySize64) >> 20;
-            using (var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(30) }) using (var r = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token)) Assert.Equal(204, (int)r.StatusCode);
+            using (var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(30) }) using (var r = await http.GetAsync("https://www.gstatic.com/generate_204", cts.Token)) Assert.Equal(204, (int)r.StatusCode);
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"naive clients {(takes ? 2 : 1)}: up in {up} ms, {memory} MB\n");
             await svc.DisconnectAsync(); await Task.Delay(500, cts.Token); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
         }
@@ -73,7 +73,7 @@ public class RealNaiveCallTests
         // without an answer of the trusted DNS the clients dial the server themselves, and there is no relay to renew or to stop: another start
         for (int i = 0; i < 4 && !svc.CanRenewServerConnection; i++) { await svc.DisconnectAsync(); await Task.Delay(1000, cts.Token); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); }
         Assert.True(svc.CanRenewServerConnection, "the trusted DNS does not know the server"); int Naives() => Clients().Length - before;
-        async Task Page() { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(30) }; try { using var r = await http.GetAsync("https://cp.cloudflare.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); } catch (HttpRequestException e) { Assert.Fail(DateTime.Now.ToString("HH:mm:ss.fff") + " no page: " + (e.InnerException ?? e).Message + "\n" + Lines()); } }
+        async Task Page() { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(30) }; try { using var r = await http.GetAsync("https://www.gstatic.com/generate_204", cts.Token); Assert.Equal(204, (int)r.StatusCode); } catch (HttpRequestException e) { Assert.Fail(DateTime.Now.ToString("HH:mm:ss.fff") + " no page: " + (e.InnerException ?? e).Message + "\n" + Lines()); } }
         Assert.Equal(2, Naives()); await Page();
         using var call = await Call.StartAsync(svc.SocksPort, cts.Token); Assert.True(await call.SpeaksAsync(15, cts.Token), "no answer to a packet\n" + Lines());
 

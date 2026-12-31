@@ -927,11 +927,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         _ = dnsCheck.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);   // observed even when the request below fails first
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = Timeout.InfiniteTimeSpan };   // the limit is the probe's own, for both sites together
         _probe ??= new TunnelProbe(line => Emit("log", "[probe] " + line));
-        var elapsed = await _probe.AskAsync(sites ?? TunnelProbe.Sites, timeout ?? TimeSpan.FromSeconds(20), async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return (int)reply.StatusCode; }, ct: ct);
+        var elapsed = await _probe.AskAsync(sites ?? TunnelProbe.Sites, timeout ?? TimeSpan.FromSeconds(20), async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return LineStatus(reply); }, ct: ct);
         await dnsCheck; return elapsed;
     }
 
     /// Three sites of three owners for `Kvn.Outage.SickExit`: asked at once, each through a connection of its own.
+    /// What a reply of a check site is worth. Cloudflare asks the address of many exits for a proof of a person (`403`, «Just a moment…», 9 of our 19 exits on 2026-12-31): its own word, so the line carried the request there and back. Until 1.0.41 it counted as no answer:
+    /// one of the three sites of `SilentSitesAsync` was «silent» for ever, a single slow one more took a working server out for an hour. Any other refusal of a plain HTTP request may come from something on the way.
+    public static int LineStatus(HttpResponseMessage reply) => (int)reply.StatusCode is >= 400 and < 500 && reply.Headers.Contains("cf-ray") ? 204 : (int)reply.StatusCode;
     static readonly string[] ExitSites = { "http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204", "http://www.msftconnecttest.com/connecttest.txt" };
     /// Does the client of the server (NaiveProxy, Hysteria, Amnezia, Xray) carry a request that is given to it directly, past the front of the tunnel? True while no request through the tunnel is answered = something between the two is broken on
     /// this PC, and the server has nothing to do with it (until 1.0.33 the front could lead a NaiveProxy line to a port where nobody listened, and every such session was reported as a dead server). Null = this connection has no client of its own.
@@ -948,7 +951,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = Timeout.InfiniteTimeSpan };
-        try { return await new TunnelProbe().AskAsync(ExitSites, limit, async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return (int)reply.StatusCode; }, ct: ct); }
+        try { return await new TunnelProbe().AskAsync(ExitSites, limit, async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return LineStatus(reply); }, ct: ct); }
         catch (SessionException) { return null; }
     }
     /// How many of three sites say nothing through the line within `limit`. One answer is not enough here: a sick exit always answers for some addresses. The names go to the exit, so our DNS has no part in it.
@@ -956,7 +959,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = limit };
-        async Task<bool> Silent(string site) { try { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, ct); return (int)reply.StatusCode >= 400; } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { return true; } }
+        async Task<bool> Silent(string site) { try { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, ct); return LineStatus(reply) >= 400; } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { return true; } }
         return (await Task.WhenAll(ExitSites.Select(Silent))).Count(x => x);
     }
 

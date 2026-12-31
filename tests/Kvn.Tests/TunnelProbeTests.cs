@@ -8,6 +8,14 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class TunnelProbeTests
 {
+    /// Cloudflare asks the address of an exit for a proof of a person: its own word came back, the line works. The same status without its mark may come from anything on the way.
+    [Fact]
+    public void A_challenge_of_Cloudflare_is_an_answer()
+    {
+        using var challenge = new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden); challenge.Headers.TryAddWithoutValidation("cf-ray", "9b6a0c1d2e3f4a5b-AMS"); challenge.Headers.TryAddWithoutValidation("cf-mitigated", "challenge"); Assert.Equal(204, Kvn.Cores.ConnectionSession.LineStatus(challenge));
+        using var other = new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden); Assert.Equal(403, Kvn.Cores.ConnectionSession.LineStatus(other)); using var outage = new HttpResponseMessage(System.Net.HttpStatusCode.BadGateway); outage.Headers.TryAddWithoutValidation("cf-ray", "x"); Assert.Equal(502, Kvn.Cores.ConnectionSession.LineStatus(outage));
+    }
+
     const string Silent = "http://cp.cloudflare.com:81/generate_204", SilentToo = "http://connectivitycheck.gstatic.com:81/generate_204", Refused = "http://192.0.2.80/generate_204";
 
     [RealCoreFact]

@@ -34,7 +34,7 @@ public class WsEarlyDataTests
                     for (int n = 0; n < 5; n++)
                     {
                         using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(15) }; var clock = Stopwatch.StartNew(); var took = ways[early ? 1 : 0].Took;
-                        try { using var r = await http.GetAsync("http://cp.cloudflare.com/generate_204", cts.Token); took.Add(r.StatusCode == HttpStatusCode.NoContent ? clock.Elapsed.TotalMilliseconds : null); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cts.IsCancellationRequested) { took.Add(null); }
+                        try { using var r = await http.GetAsync("http://www.gstatic.com/generate_204", cts.Token); took.Add(r.StatusCode == HttpStatusCode.NoContent ? clock.Elapsed.TotalMilliseconds : null); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cts.IsCancellationRequested) { took.Add(null); }
                         await Task.Delay(300, cts.Token);
                     }
                 }
