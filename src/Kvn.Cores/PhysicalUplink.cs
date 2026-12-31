@@ -35,6 +35,9 @@ public static class PhysicalUplink
         return false;
     }
 
+    /// The name of the card that leads to this address past our own TUN; null = none is known. A core of its own that looks for «the main card» beside a running TUN finds the TUN (win10, 2027-01-01).
+    public static string? CardPast(string destinationIpv4, string ownTun) => IPAddress.TryParse(destinationIpv4, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && TryResolve(destinationIpv4, ownTun) is { } up ? NetworkAdapters.All().FirstOrDefault(n => NetworkAdapters.IPv4Index(n) == up.InterfaceIndex && n.Name != ownTun)?.Name : null;
+
     /// `ownTun`: our own adapter while a connection is up. Windows names it as the best way to any address then, and its kind does not always say «tunnel».
     public static Uplink? TryResolve(string destinationIpv4, string? ownTun = null)
     {

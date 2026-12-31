@@ -614,7 +614,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public Task<bool> OpenBesideAsync(CancellationToken ct) => OpenBesideAsync(null, ct);
 
     /// Can the new connections go to another NaiveProxy server while the open ones stay (`MoveNaiveAsync`)? What the front was told at the start about packets has to be true for that server too, and its client must be able to leave directly.
-    public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
+    /// Not under the TUN yet: on win10 the client of the other server did not get out past it (2027-01-01, `The_same_move_under_the_TUN`), the line stays as it was and waits for a quiet minute as before.
+    public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && TunInterface is null && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
 
     /// Another server of NaiveProxy takes the new connections (a planned restart of this one, owner 2026-12-31: a live connection is never cut by us). Its client comes up in the free place and proves itself with a request; the client of the old server lives until
     /// everything it carries has ended or the server ends it, `keepOld` at the longest. A call stays with the old server too: the packets move when no socket is open. False = the other server did not answer, the line is as it was.
@@ -774,7 +775,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     RunningRelay StartNaiveRelay(string address, int serverPort, CancellationToken ct, int samePort = 0)
     {
         int port = samePort > 0 ? samePort : NaiveRelay.FreePort(); var clock = System.Diagnostics.Stopwatch.StartNew();
-        var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort, _movedServer && TunInterface is not null));
+        var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort, _movedServer && TunInterface is { } tun ? PhysicalUplink.CardPast(address, tun) ?? throw new SessionException("TunnelNotReady", "не найдена сетевая карта, через которую выйти мимо TUN", Array.Empty<string>()) : null));
         var relay = Launch("naive-relay", bundle.SingBox, "run", "--disable-color", "-c", cfg);
         async Task WaitReady()
         {
