@@ -14,7 +14,7 @@
                 <Border Style="{StaticResource Pill}"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE774;" FontSize="11" /><TextBlock Text="{Binding Server.Core}"/></StackPanel></Border>
                 <Border Style="{StaticResource Pill}" Visibility="{Binding Server.IsCurrent, Converter={StaticResource Vis}}" Background="#332EC27E"><TextBlock Text="Подключено сейчас" Foreground="#2EC27E"/></Border>
                 <Border Style="{StaticResource Pill}" Visibility="{Binding Server.IsDead, Converter={StaticResource Vis}}" Background="#33E5484D" ToolTipService.ToolTip="{Binding Server.DeadNote}"><TextBlock Text="Не подключается с этого компьютера" Foreground="#E5484D"/></Border>
-                <Border Style="{StaticResource Pill}" Visibility="{Binding Server.HasService, Converter={StaticResource Vis}}" ToolTipService.ToolTip="{Binding Server.ServiceChecked}"><TextBlock Text="{Binding Server.ServiceState}" Foreground="{Binding Server.ServiceStateKind, Converter={StaticResource PingBrush}}"/></Border>
+                <Border Style="{StaticResource Pill}" Visibility="{Binding Server.HasServiceMark, Converter={StaticResource Vis}}" ToolTipService.ToolTip="{Binding Server.ServiceChecked}"><TextBlock Text="{Binding Server.ServiceState}" Foreground="{Binding Server.ServiceStateKind, Converter={StaticResource PingBrush}}"/></Border>
               </StackPanel>
               <TextBlock Text="{Binding Server.NoteFull}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding Server.HasNoteFull, Converter={StaticResource Vis}}"/>
             </StackPanel>
