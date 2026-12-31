@@ -110,12 +110,14 @@ public sealed class ConnectionScene : UserControl
         vm.Log("INFO", "ui", "Отрисовка: " + GpuInfo.Summary + (GpuInfo.Hardware ? " — спокойная картинка идёт на видеокарте" : " — без видеокарты картинка рисуется редко, чтобы не греть процессор"));
         vm.PropertyChanged += (_, e) => Safely(() =>
         {
-            if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
+            if (e.PropertyName is nameof(MainVM.StateKey) or nameof(MainVM.StateText)) SetWait(vm.StateText); if (e.PropertyName == nameof(MainVM.StateKey)) SetState(vm.StateKey); if (e.PropertyName == nameof(MainVM.CurrentName)) SetServer(vm.CurrentName); if (e.PropertyName == nameof(MainVM.CurrentCountry)) SetFlag(vm.CurrentCountry);
             if (e.PropertyName == nameof(MainVM.SpeedLook)) ApplyLook();
             if (e.PropertyName is nameof(MainVM.DownValue) or nameof(MainVM.UpValue) && !_running && _state == "on") Kick();
         });
-        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; ApplyLook(); Kick();
+        SetServer(vm.CurrentName); SetFlag(vm.CurrentCountry); _silent = vm.StateKey == "silent"; _state = _silent ? "on" : vm.StateKey; SetWait(vm.StateText); ApplyLook(); Kick();
     }
+    /// The words of a wait are those of the window: it waits for the network or for the server. The picture stands still then, so a change of the words asks for one frame.
+    string _waitText = "ЖДУ СЕТЬ…"; void SetWait(string text) { if (_state != "waiting" && _vm?.StateKey != "waiting") return; text = text.ToUpperInvariant(); if (text == _waitText) return; _waitText = text; Kick(); }
     int SpeedUnit => _vm?.Cfg.SpeedUnitIndex ?? SpeedFormat.Mbit;
     /// The two settings of the picture: the dial (with its cells) shown or not, and the unit of the numbers.
     void ApplyLook()
@@ -348,7 +350,7 @@ public sealed class ConnectionScene : UserControl
         }
         double bp = (now - _burstAt) / BurstS;
         // texts
-        if (!ReferenceEquals(_stateText.Foreground, silent ? _red : _muted)) _stateText.Foreground = silent ? _red : _muted; string st = silent ? "СЕРВЕР НЕ ОТВЕЧАЕТ" : on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? "ЖДУ СЕТЬ…" : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
+        if (!ReferenceEquals(_stateText.Foreground, silent ? _red : _muted)) _stateText.Foreground = silent ? _red : _muted; string st = silent ? "СЕРВЕР НЕ ОТВЕЧАЕТ" : on ? "ПОДКЛЮЧЕНО" : conn ? (_state == "stopping" ? "ОТКЛЮЧЕНИЕ…" : "ПОДКЛЮЧЕНИЕ…") : _state == "waiting" ? _waitText : "ОТКЛЮЧЕНО"; if (st != _lastStateText) { _stateText.Text = st; _lastStateText = st; }
         // a reading that changed is written again however small it is: a threshold of 0.04 Mbit/s hid everything below 40 kbit/s
         if (on ? down != _lastNum : _lastNum != -2)
         {
