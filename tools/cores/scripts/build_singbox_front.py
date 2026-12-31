@@ -137,6 +137,8 @@ ENTRY_ANSWER_PATCH = "entry-answer.patch"
 LINE_PAUSES_PATCH = "line-pauses.patch"
 # 2026-12-31 (owner: the person's own history of breaks): each break of five seconds and more with its moment and length. The same code as Android 0084.
 LINE_PAUSES_EACH_PATCH = "line-pauses-each.patch"
+# 2026-12-31: a break that began early in a two-second window was not counted (up to a quarter of them). The same code as Android 0085.
+LINE_PAUSES_ANY_MOMENT_PATCH = "line-pauses-any-moment.patch"
 # 2026-12-31: a program that closed its connection before the end of the answer is no error of the journal («endpoint not connected»; Android 0082).
 PROGRAM_GONE_PATCH = "program-gone.patch"
 # Signs that upstream already stopped scanning the whole connection table per
@@ -339,6 +341,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     line_pauses_each_patch = manifest.parent / LINE_PAUSES_EACH_PATCH
     apply_exact_patch(source, line_pauses_each_patch, what="обрывы линии по одному", port_hint=(
         f"перенесите патч {line_pauses_each_patch.name} на новую версию sing-box"))
+    line_pauses_any_moment_patch = manifest.parent / LINE_PAUSES_ANY_MOMENT_PATCH
+    apply_exact_patch(source, line_pauses_any_moment_patch, what="обрыв в любой момент отрезка", port_hint=(
+        f"перенесите патч {line_pauses_any_moment_patch.name} на новую версию sing-box"))
     program_gone_patch = manifest.parent / PROGRAM_GONE_PATCH
     apply_exact_patch(source, program_gone_patch, what="программа закрыла соединение первой", port_hint=(
         f"перенесите патч {program_gone_patch.name} на новую версию sing-box"))

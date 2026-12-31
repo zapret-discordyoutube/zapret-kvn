@@ -1,0 +1,56 @@
+diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
+index 16b659c..74523b2 100644
+--- a/common/linepause/linepause.go
++++ b/common/linepause/linepause.go
+@@ -20,6 +20,8 @@ const (
+ 	// So many portions each way within talkWindow make a flow a conversation; so many sent into the silence show that it goes on.
+ 	talkPortions = 10
+ 	talkWindow   = 2 * time.Second
++	// A window whose last answer is older than that ends in a silence.
++	answersEnd = 500 * time.Millisecond
+ 	// A sender that was silent this long itself (sleep, a paused call) says nothing about the line.
+ 	senderPause = 1500 * time.Millisecond
+ 	// Several streams waiting at once: how many streams, how many requests; more bytes than that is an upload.
+@@ -205,8 +207,8 @@ func (f *Flow) Close() {
+ // turn starts a new counting window when the old one is over; the flow talks when the old one was full both ways.
+ func (f *Flow) turn(now time.Time) {
+ 	if f.window.IsZero() || now.Sub(f.window) >= talkWindow {
+-		// the windows of a silence do not take the word back: only a window in which something came is judged
+-		if f.down > 0 {
++		// a silence does not take the word back: only a window in which answers came to its end is judged
++		if f.down > 0 && now.Sub(f.lastDown) < answersEnd {
+ 			f.talked = f.up >= talkPortions && f.down >= talkPortions && now.Sub(f.window) < 2*talkWindow
+ 		}
+ 		f.window, f.up, f.down = now, 0, 0
+diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
+index ac5778b..90693b6 100644
+--- a/common/linepause/linepause_test.go
++++ b/common/linepause/linepause_test.go
+@@ -239,3 +239,27 @@ func TestEachLongBreakIsToldWithItsMoment(t *testing.T) {
+ 		t.Fatalf("told twice: %+v", again)
+ 	}
+ }
++
++// The windows in which a talk is judged begin at any moment: a break that begins early in one left it with few answers, and the word
++// «conversation» was taken back in the middle of the silence (emulator, 2026-12-31: 3 and 7 s counted, 15 s not).
++func TestABreakIsCountedAtAnyMomentOfTheWindow(t *testing.T) {
++	for _, pace := range []int{1, 3} { // 50 and 17 portions a second
++		for shift := time.Duration(0); shift < 2*time.Second; shift += 100 * time.Millisecond {
++			b, c := newTestBook()
++			call := b.Flow("a", true)
++			step := func(cut bool) func(int) {
++				return func(i int) {
++					if i%pace == 0 {
++						talk(call, cut)(i)
++					}
++				}
++			}
++			c.run(10*time.Second+shift, step(false))
++			c.run(15*time.Second, step(true))
++			c.run(5*time.Second, step(false))
++			if r := b.Take("a"); r.Steps != [4]int{0, 0, 1, 0} {
++				t.Errorf("pace %d, shift %v: %+v", pace, shift, r.Steps)
++			}
++		}
++	}
++}
