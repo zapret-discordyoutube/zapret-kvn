@@ -266,6 +266,24 @@ public class ReportsV4Tests : IDisposable
         Assert.All(next, x => Assert.Null(x["core_err"]));
     }
 
+    /// A VLESS start goes out after one request through its server: until 1.0.39 the facts made after that request had no `attempt`, and no VLESS start of Windows ever had it (found by the server side, 2026-12-31).
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task What_stood_around_a_VLESS_start_outlives_its_check(bool passes)
+    {
+        bool v4 = ReportChecks.V4Live, phase = ReportChecks.PhaseLive, live = ReportChecks.AttemptLive;
+        try
+        {
+            ReportChecks.V4Live = ReportChecks.PhaseLive = ReportChecks.AttemptLive = true; var ingest = new Ingest();
+            var r = new ClientReporter(_dir, "0.9.14.0", () => null, () => true, _ => { }, () => _now, ingest, enabled: true, random: new Random(3), relayCheck: _ => Task.FromResult(passes ? ReportChecks.Answered : ReportChecks.Timeout));
+            await r.OnAttempt(new ServerRef("srv-a", "vless"), "vless", new ReportContract.AttemptFacts(Succeeded: true, Attempt: new AttemptBlock(AttemptBlock.User)), 900, _now - 4000, new Relay(1, "u", "p"), new("a.test", 443, "srv.test", true, false, "vless", "tcp", "reality", "tcp"), keyFp: "2b490e866ec4",
+                entry: () => Task.FromResult<(long?, long)?>((210, 640)));
+            var end = Environment.TickCount64 + 60_000; while (ingest.Reports().Count < 1 && Environment.TickCount64 < end) await Task.Delay(20);
+            var report = ingest.Reports()[0]; Assert.Equal(passes ? "connected" : "failed", report["outcome"]!.ToString()); var around = report["attempt"]!;
+            Assert.Equal("user", around["trigger"]!.ToString()); Assert.Equal(210, (long)around["entry_answer_ms"]!); Assert.Equal(passes ? 640 : null, (long?)around["first_data_ms"]); Assert.True((long)around["limit_ms"]! >= 10_000);
+        }
+        finally { ReportChecks.V4Live = v4; ReportChecks.PhaseLive = phase; ReportChecks.AttemptLive = live; }
+    }
+
     /// Schema 7 (intake 2026-12-30): the object `attempt`, the same words as Android; nothing outside the contract, both ways through the queue.
     [Fact]
     public void What_stood_around_an_attempt_goes_as_schema_7()

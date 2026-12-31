@@ -128,6 +128,10 @@ DIAL_RACE_LONGER_PATCH = "dial-race-longer.patch"
 # 2026-12-30: an answer of the last day is handed out at once with a TTL of one second (`optimistic`), and the rules by domain need the name of the
 # address for longer: at least a minute (the same code as Android 0076).
 DNS_NAME_OUTLIVES_PATCH = "dns-name-outlives-stale-answer.patch"
+# 2026-12-31 (the server side: «the attempt never reached the entry» and «it reached it and vanished» look the same in a report): the server gate
+# remembers when a server sent its first byte, PUT and GET /entry?server=host:port of the Clash API begin the watch and read it (the same code of
+# common/entryanswer as Android 0077).
+ENTRY_ANSWER_PATCH = "entry-answer.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -319,6 +323,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     dns_name_outlives_patch = manifest.parent / DNS_NAME_OUTLIVES_PATCH
     apply_exact_patch(source, dns_name_outlives_patch, what="имя адреса после устаревшего ответа DNS", port_hint=(
         f"перенесите патч {dns_name_outlives_patch.name} на новую версию sing-box"))
+    entry_answer_patch = manifest.parent / ENTRY_ANSWER_PATCH
+    apply_exact_patch(source, entry_answer_patch, what="первый байт от входа", port_hint=(
+        f"перенесите патч {entry_answer_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь
@@ -341,7 +348,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './common/quicrefusal', './protocol/socks', './common/packetstats', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
-    subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', './common/servergate', '-count=1'],
+    subprocess.run([go, 'test', '-mod=readonly', './common/familymemory', './common/dialer', './common/servergate', './common/entryanswer', '-count=1'],
                    cwd=source, check=True)
     # protocol/warp links tfo-go on Windows, whose linkname needs the release's -checklinkname=0 (release/LDFLAGS).
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', './protocol/warp', './protocol/masque', '-count=1'],
@@ -351,7 +358,7 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', '.', '-run', '^TestSwitchReleases',
                     '-count=1'], cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     subprocess.run([go, 'test', '-mod=readonly', '-tags', tags, '-ldflags=-checklinkname=0', '.', './experimental/clashapi',
-                    '-run', 'Held|Hold|TestChoice', '-count=1'],
+                    '-run', 'Held|Hold|TestChoice|EntryAnswer', '-count=1'],
                    cwd=source, check=True, env={**os.environ, "CGO_ENABLED": "0"})
     for tags_variant in ("", "with_low_memory"):
         subprocess.run([go, "test", "-mod=readonly", "-tags", tags_variant,

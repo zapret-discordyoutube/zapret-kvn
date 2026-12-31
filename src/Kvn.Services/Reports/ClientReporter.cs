@@ -141,7 +141,7 @@ public sealed class ClientReporter
         _app = new AppIdentity(AppName, SafeVersion(appVersion), Platform); _queue = new ReportQueue(Path.Combine(root, "queue.jsonl"));
         // «-2»: vpnbot's v2 (2026-11-19 19:37 UTC) no longer places a v1 value in any network, so one kept by an older version is left behind and a fresh one is asked (the value itself stays opaque)
         _tokens = new ReportContract.NetworkTokenCache(Path.Combine(root, "network-token-2")); _ingest = new IngestHostCache(Path.Combine(root, "ingest-hosts")); _random = random ?? Random.Shared; _tunnelProxyPort = tunnelProxyPort; _directIsDirect = directIsDirect ?? (() => true);
-        _transport = transport ?? new HttpReportTransport(); _probe = probe; _flowProbe = flowProbe ?? (port => ReportProbes.MeasureFlowAsync(port)); _noDataProbe = noDataProbe; _relayCheck = relayCheck ?? (async r => await ReportProbes.RelayHealthAsync(r, ReportProbes.HttpsEndpoints, TimeSpan.FromSeconds(10)));
+        _transport = transport ?? new HttpReportTransport(); _probe = probe; _flowProbe = flowProbe ?? (port => ReportProbes.MeasureFlowAsync(port)); _noDataProbe = noDataProbe; _relayCheck = relayCheck ?? (async r => await ReportProbes.RelayHealthAsync(r, ReportProbes.HttpsEndpoints, RelayCheckWait));
         _context = context ?? (() => new AttemptDetails()); _serverAddress = serverAddress ?? (_ => null); _appErrors = new AppErrors.Store(Path.Combine(root, "app-errors.json"), _now); _errorGroups = new ErrorGroupStore(Path.Combine(root, "error-groups.json"), _now);
     }
 
@@ -151,10 +151,10 @@ public sealed class ClientReporter
 
     /// One finished attempt; `relay` asks for the VLESS probe before the verdict. A report is written only for a server of the service; the path check and the notice work for any server.
     public Task OnAttempt(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay = null, ProbeTarget? target = null, int attempt = 0, string name = "", object? warp = null,
-        string keyFp = "", string? startError = null, bool running = false)
+        string keyFp = "", string? startError = null, bool running = false, Func<Task<(long? AnswerMs, long SinceMs)?>>? entry = null)
     {
         if (reference is null && (facts.Succeeded || facts.Cancelled) && relay is null) { if (facts.Succeeded) ClearFailure(); return Task.CompletedTask; }
-        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp, keyFp, startError ?? "", running));
+        return Spawn(() => AttemptAsync(reference, scheme, facts, elapsedMs, attemptedAtMs, relay, target, attempt, name, warp, keyFp, startError ?? "", running, entry));
     }
 
     static string LineKey(ServerRef? reference, ProbeTarget? target) => reference is not null ? $"{reference.ServerId}|{reference.Via}" : "foreign|" + (target?.Host ?? "");
@@ -207,13 +207,19 @@ public sealed class ClientReporter
 
     // ---- work ----
 
-    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp, string keyFp, string startError, bool running)
+    /// The longest the VLESS check may take: every address of it in turn.
+    static readonly long RelayCheckMs = (long)RelayCheckWait.TotalMilliseconds * ReportProbes.HttpsEndpoints.Count(); static TimeSpan RelayCheckWait => TimeSpan.FromSeconds(10);
+
+    async Task AttemptAsync(ServerRef? reference, string scheme, ReportContract.AttemptFacts facts, long elapsedMs, long attemptedAtMs, Relay? relay, ProbeTarget? target, int attempt, string name, object? warp, string keyFp, string startError, bool running, Func<Task<(long? AnswerMs, long SinceMs)?>>? entry = null)
     {
         bool udp = ReportChecks.IsUdpScheme(scheme); Relay? noData = null; Check? health = null;
         if (relay is not null)
         {
             var started = Environment.TickCount64; var result = await _relayCheck(relay); long waited = Environment.TickCount64 - started; elapsedMs += waited; bool passed = result == ReportChecks.Answered;
-            facts = new ReportContract.AttemptFacts(Succeeded: passed, TrafficFailed: !passed); noData = passed ? null : relay; if (!passed) health = new Check(result, Math.Min(waited, ReportChecks.MaxCheckMs));
+            // Until 1.0.39 the facts were made anew here and lost what stood around the attempt: no VLESS start of Windows had it (the server side found it on 2026-12-31).
+            var heard = entry is null ? null : await entry(); var around = (facts.Attempt ?? new AttemptBlock()) with { LimitMs = facts.Attempt?.LimitMs ?? RelayCheckMs };
+            if (heard is { } h) around = around with { EntryAnswerMs = h.AnswerMs is { } ms ? Math.Min(ms, ReportContract.MaxElapsedMs) : null, FirstDataMs = passed ? Math.Min(h.SinceMs, ReportContract.MaxElapsedMs) : null };
+            facts = new ReportContract.AttemptFacts(Succeeded: passed, TrafficFailed: !passed, Attempt: around); noData = passed ? null : relay; if (!passed) health = new Check(result, Math.Min(waited, ReportChecks.MaxCheckMs));
             _log($"[client-report] VLESS check through the server: {(passed ? "passed" : "no answer")}");
         }
         facts = facts with { UdpTransport = udp };

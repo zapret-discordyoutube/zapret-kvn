@@ -180,6 +180,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (outcome == "hybrid_xray_sidecar") await PinXrayPoolAsync(plan, ct);
             // The core remembers the choice of a selector on the disk: after a session that had moved to the second place (`OpenBesideAsync`) every request of the next one went to that place, where nobody listens (found 2026-12-29).
             if (_naivePorts is not null) await SelectOutboundAsync(clash, "proxy", Kvn.Runtime.NaiveTwin.Tags[0], ct);
+            await WatchEntryAsync(plan, outcome!, ct);
             State = SessionState.Connected; Emit("connected", "соединение поднято");
             _watchCts = new CancellationTokenSource(); var watchToken = _watchCts.Token; _ = Task.Run(() => WatchAsync(watchToken));   // detached from the caller's context (see ConnectionService)
         }
@@ -361,6 +362,42 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// From the first request to the server: when it took a stream, and when the first site answered through it (null = never, or the core of this line does not say). For the reports.
     public long? EntryAnswerMs { get; private set; }
     public long? FirstDataMs { get; private set; }
+
+    // ---- the first byte from the entry of a line that dials through the front ----
+    // Xray and sing-box itself say nothing about their servers; their connections pass the server gate of the front, and it remembers when the server spoke (core patch entry-answer, the same code as Android 0077).
+    // Not measured: a line behind the WARP entry (its connections go into the tunnel of WARP) and XHTTP over QUIC.
+    string? _entry; System.Diagnostics.Stopwatch? _entryClock;
+    static string? EntryOf(JsonObject plan, string outcome)
+    {
+        var tag = plan["selected_outbound_tag"]?.ToString() ?? ""; if (tag.Length == 0) return null;
+        static JsonObject? Tagged(JsonNode? list, string tag) => (list as JsonArray)?.OfType<JsonObject>().FirstOrDefault(o => o["tag"]?.ToString() == tag);
+        (string Host, int Port)? target = null;
+        if (outcome == "hybrid_xray_sidecar" && plan["warp_entry"] is null && Tagged(plan["xray_sidecar"]?["config"]?["outbounds"], tag) is { } xray && Kvn.Runtime.XrayOutbound.TcpTarget(xray) is { } t) target = (t.Host, t.Port);
+        else if (outcome == "native_singbox" && (Tagged(plan["singbox_config"]?["outbounds"], tag) ?? Tagged(plan["provider_payload"]?["outbounds"], tag)) is { } own && own["server"]?.ToString() is { Length: > 0 } host && int.TryParse(own["server_port"]?.ToString(), out var port)) target = (host.Trim('[', ']'), port);
+        return target is not { } found ? null : $"{(found.Host.Contains(':') ? $"[{found.Host}]" : found.Host)}:{found.Port}";
+    }
+
+    static HttpClient EntryClient() => new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1) };
+    string EntryAddress => $"http://127.0.0.1:{ClashApiPort}/entry?server={Uri.EscapeDataString(_entry!)}";
+
+    async Task WatchEntryAsync(JsonObject plan, string outcome, CancellationToken ct)
+    {
+        _entry = ClashApiPort > 0 ? EntryOf(plan, outcome) : null; if (_entry is null) return;
+        try { using var http = EntryClient(); using var reply = await http.PutAsync(EntryAddress, null, ct); if (!reply.IsSuccessStatusCode) _entry = null; else _entryClock = System.Diagnostics.Stopwatch.StartNew(); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { _entry = null; }   // a number for a report never stops a connect
+    }
+
+    /// When the entry of this line sent its first byte, from the end of the start (null: nothing came), and how long ago that start was. Null: not measured for this line.
+    public async Task<(long? AnswerMs, long SinceMs)?> AskEntryAsync()
+    {
+        if (_entry is null || _entryClock is not { } clock || State != SessionState.Connected) return null; long since = clock.ElapsedMilliseconds;
+        try
+        {
+            using var http = EntryClient(); long ms = JsonNode.Parse(await http.GetStringAsync(EntryAddress))?["ms"]?.GetValue<long>() ?? -1;
+            if (ms >= 0) EntryAnswerMs ??= ms; Emit("log", $"[entry] первый байт от входа: {(ms >= 0 ? $"{ms} мс" : "не пришёл")}, прошло {since} мс"); return (ms >= 0 ? ms : null, since);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return null; }
+    }
     /// Called when the first request goes to the server: names, files and processes are ready, so the time of the SERVER counts from here (a slow PC needs seconds before it).
     public Action? ServerAsked { get; set; }
     TimeSpan Rescue(TimeSpan deadline, string core, long acceptedMs)
@@ -831,7 +868,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         foreach (var (host, port) in _amneziaWave)
             _ = Socks5Probe.ConnectAsync(relayPort, user, pass, host, port, TimeSpan.FromSeconds(8), ct);
         var handshakeClock = System.Diagnostics.Stopwatch.StartNew(); ServerAsked?.Invoke();
-        await Await(handshake.Task, AmneziaHandshakeWait, AmneziaHandshake);
+        await Await(handshake.Task, AmneziaHandshakeWait, AmneziaHandshake); EntryAnswerMs ??= handshakeClock.ElapsedMilliseconds;
         Emit("log", $"[amnezia][stage=handshake] рукопожатие за {handshakeClock.Elapsed.TotalSeconds:0.0} с (предел {AmneziaHandshakeWait.TotalSeconds:0} с)");   // the real times of healthy lines: evidence for the limit
     }
 

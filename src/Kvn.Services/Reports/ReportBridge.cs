@@ -10,6 +10,8 @@ public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool S
 {
     /// Who began it and how long the line was given (`AttemptBlock`).
     public string Trigger { get; init; } = ""; public long? LimitMs { get; init; } public long? EntryAnswerMs { get; init; } public long? FirstDataMs { get; init; }
+    /// For a line whose own check comes after the start (VLESS): asked when that check has ended (`ConnectionSession.AskEntryAsync`).
+    public Func<Task<(long? AnswerMs, long SinceMs)?>>? Entry { get; init; }
 }
 
 /// Whether this build may report to the service. The reports go to a production service (vpnbot's ingest). Owner decision 2026-11-28: Dev builds report too. The switch stays a constant (not a setting) so a test or tool build can turn it off in one place;
@@ -119,6 +121,6 @@ public static class ReportBridge
         var relay = a.Succeeded && a.Relay is not null && ReportContract.ProductsForScheme(a.Server.Scheme).Contains("vless") ? a.Relay : null;
         // reports v4: the key's fingerprint only for a server of the service (vpnbot holds those keys; a person's own key means nothing there), the start's error for the core's error class
         var keyFp = reference is not null && ReportChecks.V4Live ? KeyFingerprintOf(a.Server) : "";
-        return reporter.OnAttempt(reference, a.Server.Scheme, facts, a.ElapsedMs, a.StartedAtMs, relay, target, a.Number, a.Server.Name, keyFp: keyFp, startError: a.Succeeded || a.Cancelled ? null : a.ErrorMessage);
+        return reporter.OnAttempt(reference, a.Server.Scheme, facts, a.ElapsedMs, a.StartedAtMs, relay, target, a.Number, a.Server.Name, keyFp: keyFp, startError: a.Succeeded || a.Cancelled ? null : a.ErrorMessage, entry: a.Entry);
     }
 }
