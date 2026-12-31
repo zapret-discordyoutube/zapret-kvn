@@ -46,7 +46,8 @@ public sealed class ConnectionSupervisor : IDisposable
     readonly LineBook _book = new(); DateTime _freshFrom = DateTime.MinValue, _freshUntil = DateTime.MinValue; int _freshLeaves;
     public LineBook Book => _book;
     /// The way back to the person's own server after a failure leave (owner 2026-12-11); kept in the library across restarts.
-    readonly FailbackPlan _failback = new();
+    readonly FailbackPlan _failback = new(); readonly QuietMoment _quiet = new(); bool _returnWaitTold;
+    bool QuietNow() { lock (_quiet) return _quiet.Quiet(Environment.TickCount64); }
     public FailbackPlan Failback => _failback;
     /// Checks the person's own server from the person's own network (a real request through its native core, outside the tunnel): (answered, what the journal says). Null = no way back.
     public Func<StoredServer, CancellationToken, Task<(bool Ok, string Detail)>>? ReturnProbe { get; set; }
@@ -224,7 +225,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
-        _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => _downBps = t.DownBps;        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
+        _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => { _downBps = t.DownBps; lock (_quiet) _quiet.Note((t.DownBps + t.UpBps) / 8, Environment.TickCount64); };        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
     }
 
@@ -727,6 +728,8 @@ public sealed class ConnectionSupervisor : IDisposable
         var s = _settings(); if (!s.ReturnToPick || !s.AutoSwitch || !s.AutoReconnect || ReturnProbe is null) return;   // switched off: the plan waits, nothing is checked
         if (!_desired || _conn.State != LinkState.On || _busy.CurrentCount == 0) return;   // only while a connection is up and nothing else is switching: no knocking while disconnected
         if (_book.OutUntil(pickId, now) is { } until) { lock (_failback) _failback.Postpone(until); return; }
+        // a server of the running pool is reached without cutting anything; any other one needs a restart, and a restart waits until nobody would notice it (the server is not asked in the meantime either)
+        if (!_conn.HotIds.Contains(pick.Id) && !QuietNow()) { WaitForQuiet(pick, now); return; }
         (bool Ok, string Detail) answer;
         try { answer = await ReturnProbe(pick, ct); } catch (Exception e) when (e is not OperationCanceledException) { answer = (false, e.GetType().Name); }
         if (!answer.Ok)
@@ -751,6 +754,15 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { gate.Turn.Release(); }
     };
 
+    /// The way back needs a restart and something is going on (a call, a page, a download): look again in a minute, say it once.
+    void WaitForQuiet(StoredServer pick, DateTime now)
+    {
+        lock (_failback) _failback.Postpone(now + QuietRetry); if (_returnWaitTold) return; _returnWaitTold = true;
+        Log?.Invoke($"[failback] возврат на «{pick.Name}» потребует перезапуска, а через VPN идут данные: жду минуту тишины");
+    }
+    /// How soon the quiet is looked for again (tests shorten it).
+    public TimeSpan QuietRetry { get; set; } = TimeSpan.FromMinutes(1);
+
     async Task ReturnToPickAsync(StoredServer pick)
     {
         try { await _busy.WaitAsync(_cts.Token); } catch (OperationCanceledException) { return; }
@@ -760,10 +772,12 @@ public sealed class ConnectionSupervisor : IDisposable
             // the check took seconds: the person may have chosen another server meanwhile (a new pick ends the wait) or be switching right now; their choice wins
             lock (_failback) if (!_failback.Pending || _failback.PickId != pick.Id) return;
             if (_switchGate.CurrentCount == 0) { Log?.Invoke("[failback] идёт ручное переключение: возврат отложен до следующей проверки"); return; }
-            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {ReturnReason} → {pick.Name}"); Switched?.Invoke(pick, ReturnReason);
+            bool moved = await _conn.TrySwitchAsync(pick, _cts.Token, keepOpen: true);   // new connections go to the pick, the open ones (a call, a download) live on where they began
+            if (!moved && !QuietNow()) { WaitForQuiet(pick, DateTime.UtcNow); return; }
+            _returnWaitTold = false; _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {ReturnReason} → {pick.Name}"); Switched?.Invoke(pick, ReturnReason);
             _lib.Select(pick.Id); _lastTarget = pick; lock (_failback) _failback.Returned(DateTime.UtcNow); SavePick();
             ResetCycle(true); _manualHold = true;   // the person's own choice again: held exactly as when they chose it
-            if (await _conn.TrySwitchAsync(pick, _cts.Token)) { BeginWarmup(pick); Log?.Invoke($"[auto-switch] переключено без перезапуска: {pick.Name}"); return; }
+            if (moved) { BeginWarmup(pick); Log?.Invoke($"[auto-switch] новые соединения идут через «{pick.Name}», открытые не обрываются"); return; }
             using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(pick, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(pick);
         }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[failback] вернуться не удалось: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); }

@@ -467,7 +467,7 @@ public class SupervisorTests
         var lib = await RealLibraryAsync(paths.StateFile); var real = lib.State.Servers.First(s => s.Scheme == "vless");
         using var line = new RecoveringListener(real.Server, real.Port); var pickLink = System.Text.RegularExpressions.Regex.Replace(real.Link, @"@[^:/?#]+:\d+", $"@127.0.0.1:{line.Port}"); Assert.NotEqual(real.Link, pickLink);
         var pick = lib.AddLink(pickLink);
-        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false };
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, PoolProvider = () => lib.State.Servers.ToList() };   // the pool of the app: the pick is reached without a restart
         var probe = new LatencyProbe(new CoreBundle(paths.CoreDirectory), Path.Combine(d, "speedtest"), svc.Dns); var gate = new ProbeGate();
         using var sup = new ConnectionSupervisor(svc, lib, () => new SupervisorSettings()) { SameServerDelay = TimeSpan.FromMilliseconds(500), NetworkPoll = TimeSpan.FromMinutes(5), FailbackPoll = TimeSpan.FromSeconds(1), ReturnProbe = ConnectionSupervisor.DirectReturnProbe(probe, gate, () => false) };
         sup.Failback.Scale = 1.0 / 60;   // the minutes of the schedule become seconds
@@ -488,7 +488,8 @@ public class SupervisorTests
         while (clock.Elapsed < TimeSpan.FromSeconds(150) && !Lines().Contains("пока не отвечает")) await Task.Delay(500, cts.Token);
         Assert.Contains("пока не отвечает", Lines()); Assert.Equal(away, svc.Current?.Id); Assert.True(sup.Failback.Pending);
         var noAnswerAt = clock.Elapsed;
-        // 3. the pick answers again: the app goes back to it by itself, says why, and the wait is over
+        // 3. the pick answers again: the app goes back to it by itself, says why, and the wait is over; what is open on the other line (a call) is not cut
+        await using var call = await OpenCall.BeginAsync(svc.HttpPort, cts.Token); await Task.Delay(3000, cts.Token); Assert.True(call.Answers > 0, call.Ended);
         line.Forward = true; var answering = clock.Elapsed;
         while (clock.Elapsed < answering + TimeSpan.FromSeconds(60) && !(svc.State == LinkState.On && svc.Current?.Id == pick.Id)) await Task.Delay(300, cts.Token);
         Assert.True(svc.State == LinkState.On && svc.Current?.Id == pick.Id, "the app did not return to the pick: " + Lines());
@@ -496,7 +497,7 @@ public class SupervisorTests
         lock (switched) Assert.Contains(switched, x => x == pick.Id + " | " + ConnectionSupervisor.ReturnReason);
         Assert.False(sup.Failback.Pending); Assert.Null(lib.State.PickLeftAt); Assert.Equal(pick.Id, lib.State.SelectedServerId); Assert.Equal(pick.Id, lib.State.PickedServerId);
         Assert.Contains(gate.Journal(), r => r.Kind == ProbeGate.Kind.Return);
-        Assert.True(line.Forwarded > 0);
+        Assert.True(line.Forwarded > 0); int before = call.Answers; await Task.Delay(6000, cts.Token); Assert.True(call.Ended.Length == 0 && call.Answers >= before + 3, $"the return cut an open connection ({call.Ended}, {before} -> {call.Answers}): " + Lines());
         // the returned line carries traffic (it stays after its fresh window too)
         using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(25) };
         Assert.Contains("Example Domain", await http.GetStringAsync("http://example.com/", cts.Token));
@@ -504,6 +505,40 @@ public class SupervisorTests
         int checks = gate.Journal().Count(r => r.Kind == ProbeGate.Kind.Return);
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"failback: pick left after {left.TotalSeconds:0.0} s, first no-answer check at {noAnswerAt.TotalSeconds:0.0} s, line answering from {answering.TotalSeconds:0.0} s, back on the pick at {back.TotalSeconds:0.0} s ({(back - answering).TotalSeconds:0.0} s later), {checks} return checks\n");
         await sup.DisconnectAsync();
+    }
+
+    /// The pick is outside the running pool (as every NaiveProxy, Hysteria2 and AmneziaWG line is): the way back needs a restart. While something goes on (a call) the app stays where it is and does not even ask, and goes back after a quiet minute.
+    [RealCoreFact]
+    public async Task A_return_that_needs_a_restart_waits_until_nothing_is_going_on()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var line = new RecoveringListener(real.Server, real.Port); var pick = lib.AddLink(RaceRig.At(real, line.Port)); var spare = lib.AddLink(real.Link);
+        await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); rig.Sup.FailbackPoll = TimeSpan.FromSeconds(1); rig.Sup.Failback.Scale = 1.0 / 60; rig.Sup.QuietRetry = TimeSpan.FromSeconds(3); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(400));
+        await rig.Sup.ConnectAsync(pick, TunnelMode.Proxy, ct: cts.Token); for (var until = DateTime.UtcNow.AddSeconds(60); DateTime.UtcNow < until && !(rig.Svc.State == LinkState.On && rig.Svc.Current?.Id == spare.Id); await Task.Delay(300, cts.Token)) { }
+        Assert.True(rig.Svc.Current?.Id == spare.Id && rig.Sup.Failback.Pending, rig.Lines); Assert.Empty(rig.Svc.HotIds.Where(id => id == pick.Id));
+        line.Forward = true; await using (var call = await OpenCall.BeginAsync(rig.Svc.HttpPort, cts.Token, heavy: true))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(100), cts.Token);   // past the pick's 1-minute back-off and the first check
+            Assert.True(rig.Svc.Current?.Id == spare.Id && call.Ended.Length == 0, call.Ended + " | " + rig.Lines); Assert.Contains("жду минуту тишины", rig.Lines); Assert.True(rig.Sup.Failback.Pending);
+        }
+        for (var until = DateTime.UtcNow.AddSeconds(120); DateTime.UtcNow < until && rig.Svc.Current?.Id != pick.Id; await Task.Delay(1000, cts.Token)) { }
+        Assert.True(rig.Svc.Current?.Id == pick.Id && !rig.Sup.Failback.Pending, rig.Lines);
+    }
+
+    /// One connection through the proxy that goes on and on, like a call: a small request every quarter of a second to a site that keeps the connection. `heavy`: a bigger answer, about the traffic of a voice call.
+    sealed class OpenCall : IAsyncDisposable
+    {
+        readonly TcpClient _tcp = new(); readonly CancellationTokenSource _stop = new(); Task _run = Task.CompletedTask; public volatile int Answers; public volatile string Ended = "";
+        public static async Task<OpenCall> BeginAsync(int proxyPort, CancellationToken ct, bool heavy = false)
+        {
+            var c = new OpenCall(); await c._tcp.ConnectAsync("127.0.0.1", proxyPort, ct); var s = c._tcp.GetStream(); await s.WriteAsync(Encoding.ASCII.GetBytes("CONNECT www.gstatic.com:80 HTTP/1.1\r\nHost: www.gstatic.com:80\r\n\r\n"), ct);
+            var buffer = new byte[65536]; int n = await s.ReadAsync(buffer, ct); Assert.Contains(" 200", Encoding.ASCII.GetString(buffer, 0, n)); var ask = Encoding.ASCII.GetBytes($"GET {(heavy ? "/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png" : "/generate_204")} HTTP/1.1\r\nHost: www.gstatic.com\r\n\r\n");
+            c._run = Task.Run(async () =>
+            {
+                try { while (!c._stop.IsCancellationRequested) { await s.WriteAsync(ask, c._stop.Token); int got = await s.ReadAsync(buffer, c._stop.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(15)); if (got == 0) { c.Ended = "closed"; return; } c.Answers++; await Task.Delay(250, c._stop.Token); } }
+                catch (OperationCanceledException) { } catch (Exception e) { c.Ended = e.GetType().Name; }
+            }); return c;
+        }
+        public async ValueTask DisposeAsync() { _stop.Cancel(); await _run; _tcp.Dispose(); _stop.Dispose(); }
     }
 
     /// The two single-route refreshes of the subscription menu (owner via vpnbot 2026-12-11: the old app had «Обновить напрямую / через прокси») on the REAL subscription address of the test person (KVN_SUB_URL_FILE, never
