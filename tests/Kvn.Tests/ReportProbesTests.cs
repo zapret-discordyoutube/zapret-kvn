@@ -24,7 +24,7 @@ public class ReportProbesTests
     static async Task<string> Hello(Func<TcpClient, Task> server, TimeSpan? timeout = null)
     {
         var (l, port) = Listen(); var accepted = Task.Run(async () => { using var c = await l.AcceptTcpClientAsync(); await server(c); });
-        try { var s = new Socket(SocketType.Stream, ProtocolType.Tcp); await s.ConnectAsync(IPAddress.Loopback, port); var result = await ReportProbes.SystemHelloAsync(s, "example.test", timeout ?? TimeSpan.FromSeconds(2)); await Task.WhenAny(accepted, Task.Delay(1500)); return result; } finally { l.Stop(); }
+        try { var s = new Socket(SocketType.Stream, ProtocolType.Tcp); await s.ConnectAsync(IPAddress.Loopback, port); var result = await ReportProbes.SystemHelloAsync(s, "example.test", timeout ?? TimeSpan.FromSeconds(30) /* a guard against a hang, not a measure: a loaded host needed more than 2 s for a loopback connection (gate of 1.1.1) */); await Task.WhenAny(accepted, Task.Delay(1500)); return result; } finally { l.Stop(); }
     }
 
     [Fact]
