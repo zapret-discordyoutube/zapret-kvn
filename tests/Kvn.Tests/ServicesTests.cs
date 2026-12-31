@@ -370,11 +370,17 @@ public class SupervisorTests
         public volatile bool Forward; public int Forwarded, Taken;
         /// Every new connection waits this long for the server (a slow path); only one of `OneOf` is led to the server, the others stay silent (a sick exit). What is open lives on.
         public volatile int DelayMs, OneOf = 1;
+        /// Nothing comes from the server while this is on; what we send still leaves, and what waited comes afterwards (a short break of the road).
+        public volatile bool Hush;
         public int Port => ((System.Net.IPEndPoint)_l.LocalEndpoint).Port;
         public RecoveringListener(string host, int port)
         {
             _host = host; _port = port; _l.Start();
             _ = Task.Run(async () => { try { while (!_cts.IsCancellationRequested) { var c = await _l.AcceptTcpClientAsync(_cts.Token); lock (_held) _held.Add(c); if (Forward && Interlocked.Increment(ref Taken) % OneOf == 0) _ = PipeAsync(c); } } catch (Exception) { } });
+        }
+        async Task BackAsync(System.Net.Sockets.NetworkStream from, System.Net.Sockets.NetworkStream to)
+        {
+            var buffer = new byte[65536]; int n; while ((n = await from.ReadAsync(buffer, _cts.Token)) > 0) { while (Hush) await Task.Delay(10, _cts.Token); await to.WriteAsync(buffer.AsMemory(0, n), _cts.Token); }
         }
         async Task PipeAsync(System.Net.Sockets.TcpClient inbound)
         {
@@ -382,7 +388,7 @@ public class SupervisorTests
             {
                 if (DelayMs > 0) await Task.Delay(DelayMs, _cts.Token); var outbound = new System.Net.Sockets.TcpClient(); lock (_held) _held.Add(outbound); await outbound.ConnectAsync(_host, _port, _cts.Token); Interlocked.Increment(ref Forwarded);
                 var a = inbound.GetStream(); var b = outbound.GetStream();
-                await Task.WhenAny(a.CopyToAsync(b, _cts.Token), b.CopyToAsync(a, _cts.Token));
+                await Task.WhenAny(a.CopyToAsync(b, _cts.Token), BackAsync(b, a));
             }
             catch (Exception) { }
             finally { inbound.Dispose(); }
@@ -539,6 +545,23 @@ public class SupervisorTests
             }); return c;
         }
         public async ValueTask DisposeAsync() { _stop.Cancel(); await _run; _tcp.Dispose(); _stop.Dispose(); }
+    }
+
+    /// Owner 2026-12-31: «системы должны даже короткие обрывы находить». A real VLESS line whose road is cut for 3, 7, 15 and 30 seconds under a talk with a public STUN server: the core tells one break of every step and nothing more, and an hour nobody talks tells nothing.
+    [RealCoreFact]
+    public async Task Short_breaks_of_a_real_line_are_counted_one_of_each_step()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var road = new RecoveringListener(real.Server, real.Port) { Forward = true }; var line = lib.AddLink(RaceRig.At(real, road.Port)); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(200));
+        await svc.ConnectAsync(line, TunnelMode.Proxy, cts.Token); Assert.Equal(LinkState.On, svc.State); await svc.LinePausesAsync(line, false, cts.Token);
+        using var control = new TcpClient(); await control.ConnectAsync("127.0.0.1", svc.SocksPort, cts.Token); var s = control.GetStream(); await s.WriteAsync(new byte[] { 5, 1, 0 }, cts.Token); var b = new byte[64]; await s.ReadExactlyAsync(b.AsMemory(0, 2), cts.Token);
+        await s.WriteAsync(new byte[] { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 }, cts.Token); await s.ReadExactlyAsync(b.AsMemory(0, 10), cts.Token); Assert.Equal(0, b[1]); var relay = new IPEndPoint(IPAddress.Loopback, (b[8] << 8) | b[9]);
+        var stun = (await Dns.GetHostAddressesAsync("stun.cloudflare.com", AddressFamily.InterNetwork, cts.Token))[0].GetAddressBytes(); var ask = new byte[30]; ask[3] = 1; stun.CopyTo(ask, 4); ask[8] = 3478 >> 8; ask[9] = 3478 & 255; ask[11] = 1; new byte[] { 0x21, 0x12, 0xA4, 0x42 }.CopyTo(ask, 14);
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)); int came = 0; using var talk = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        var speaks = Task.Run(async () => { try { while (true) { Random.Shared.NextBytes(ask.AsSpan(18)); await udp.SendAsync(ask, relay, talk.Token); await Task.Delay(50, talk.Token); } } catch (OperationCanceledException) { } }); var hears = Task.Run(async () => { try { while (true) { await udp.ReceiveAsync(talk.Token); Interlocked.Increment(ref came); } } catch (OperationCanceledException) { } });
+        await Task.Delay(8000, cts.Token); Assert.True(came > 40, $"the line does not carry the talk: {came} answers");
+        foreach (var seconds in new[] { 3, 7, 15, 30 }) { road.Hush = true; await Task.Delay(TimeSpan.FromSeconds(seconds), cts.Token); road.Hush = false; await Task.Delay(8000, cts.Token); }
+        var said = await svc.LinePausesAsync(line, false, cts.Token); talk.Cancel(); await Task.WhenAll(speaks, hears); Assert.NotNull(said); Assert.True(said!.Step.SequenceEqual(new[] { 1, 1, 1, 1 }), said.ToString() + " " + string.Join(',', said.Step)); Assert.Equal(4, said.UdpOnly); Assert.Equal(0, said.Broken); Assert.InRange(said.LongestMs, 29_000, 33_000); Assert.InRange(said.WatchedSec, 85, 110);
+        await Task.Delay(3000, cts.Token); Assert.True(await svc.LinePausesAsync(line, false, cts.Token) is null or { Count: 0 });
     }
 
     /// The two single-route refreshes of the subscription menu (owner via vpnbot 2026-12-11: the old app had «Обновить напрямую / через прокси») on the REAL subscription address of the test person (KVN_SUB_URL_FILE, never

@@ -1,0 +1,849 @@
+diff --git a/common/linepause/beside.go b/common/linepause/beside.go
+new file mode 100644
+index 0000000..159633a
+--- /dev/null
++++ b/common/linepause/beside.go
+@@ -0,0 +1,45 @@
++package linepause
++
++import "time"
++
++// beside remembers in which seconds connections past the VPN sent and got something.
++type beside struct {
++	sent, got [besideSeconds]int64
++}
++
++func (s *beside) note(ring *[besideSeconds]int64, now time.Time) {
++	second := now.Unix()
++	ring[second%besideSeconds] = second
++}
++
++// during: an answer came in that time; or several seconds of sending stayed without one. The first second is left out, what comes
++// in it may have been on its way before.
++func (s *beside) during(from, to time.Time) (answered, dead bool) {
++	asked := 0
++	first, last := from.Unix()+1, to.Unix()
++	if last-first >= besideSeconds {
++		first = last - besideSeconds + 1
++	}
++	for second := first; second <= last; second++ {
++		if s.got[second%besideSeconds] == second {
++			return true, false
++		}
++		if s.sent[second%besideSeconds] == second {
++			asked++
++		}
++	}
++	return false, asked >= 2
++}
++
++// BesideUp and BesideDown: a portion of a connection that goes past the VPN.
++func (b *Book) BesideUp(int64) {
++	b.access.Lock()
++	b.beside.note(&b.beside.sent, b.now())
++	b.access.Unlock()
++}
++
++func (b *Book) BesideDown(int64) {
++	b.access.Lock()
++	b.beside.note(&b.beside.got, b.now())
++	b.access.Unlock()
++}
+diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
+new file mode 100644
+index 0000000..64085b3
+--- /dev/null
++++ b/common/linepause/linepause.go
+@@ -0,0 +1,315 @@
++// Package linepause counts the short breaks of a running line: data went both ways, then for two seconds or more nothing came
++// although we kept sending (owner 2026-12-31: «системы должны даже короткие обрывы находить»; the reports saw a silence only from
++// 23 s on). Nothing here runs by itself: the byte counters of the flows call it, a break is told by the first byte after it.
++//
++// A silence alone is no break. A long upload, one slow site and a sleeping phone are silent too. Two things are taken for one:
++// a flow that was a conversation (a call, a game: many portions both ways a second) gets nothing while it goes on sending, or
++// several streams of the line wait at once and nothing comes for any of them.
++package linepause
++
++import (
++	"sync"
++	"time"
++)
++
++const (
++	// Shortest is the shortest break counted.
++	Shortest = 2 * time.Second
++	// A conversation ends with a few seconds of one side alone; only a longer silence before the end is a line that broke.
++	brokenFrom = 5 * time.Second
++	// So many portions each way within talkWindow make a flow a conversation; so many sent into the silence show that it goes on.
++	talkPortions = 10
++	talkWindow   = 2 * time.Second
++	// A sender that was silent this long itself (sleep, a paused call) says nothing about the line.
++	senderPause = 1500 * time.Millisecond
++	// Several streams waiting at once: how many streams, how many requests; more bytes than that is an upload.
++	waitingStreams  = 2
++	waitingRequests = 3
++	waitingBytes    = 64 << 10
++	// Breaks of several flows this close together are one break of the line.
++	joinWithin = time.Second
++	// Seconds remembered of the traffic beside the VPN.
++	besideSeconds = 64
++)
++
++// Report is what happened on one line since the last report. Numbers only.
++type Report struct {
++	// Watched: seconds in which something was sent over the line.
++	Watched int `json:"watched"`
++	// Steps: breaks of 2-5, 5-10, 10-23 seconds and longer.
++	Steps [4]int `json:"steps"`
++	// UDPOnly and TCPOnly of them, the rest was seen in both.
++	UDPOnly int `json:"udp_only"`
++	TCPOnly int `json:"tcp_only"`
++	// BesideDead: connections past the VPN got no answer in that time either; BesideUnknown: there were none to judge by.
++	BesideDead    int `json:"beside_dead"`
++	BesideUnknown int `json:"beside_unknown"`
++	// Broken: the data never came back.
++	Broken int `json:"broken"`
++	// Longest break, milliseconds.
++	Longest int64 `json:"longest"`
++}
++
++// Book holds the lines of one core.
++type Book struct {
++	access sync.Mutex
++	now    func() time.Time
++	lines  map[string]*line
++	beside beside
++	// Silences that began before this moment are not judged (another network).
++	from time.Time
++}
++
++type line struct {
++	report   Report
++	lastSent int64
++	flows    int
++	// The silence of all streams together.
++	waitFrom  time.Time
++	waitLast  time.Time
++	waitCount int
++	waitBytes int64
++	waiting   map[*Flow]struct{}
++	open      *pause
++}
++
++type pause struct {
++	from, to       time.Time
++	udp, tcp       bool
++	broken         bool
++	dead, answered bool
++}
++
++// Flow is one connection of a line; a nil Flow counts nothing.
++type Flow struct {
++	book *Book
++	line *line
++	udp  bool
++	// The window in which the portions each way are counted, and whether the one before the silence was a conversation.
++	window   time.Time
++	up, down int
++	talked   bool
++	lastDown time.Time
++	sent     int
++	lastSent time.Time
++	closed   bool
++}
++
++func NewBook() *Book {
++	return &Book{now: time.Now, lines: make(map[string]*line)}
++}
++
++// Flow starts to watch a connection of the line with this tag.
++func (b *Book) Flow(tag string, udp bool) *Flow {
++	b.access.Lock()
++	defer b.access.Unlock()
++	l := b.line(tag)
++	l.flows++
++	return &Flow{book: b, line: l, udp: udp}
++}
++
++func (b *Book) line(tag string) *line {
++	l := b.lines[tag]
++	if l == nil {
++		l = &line{waiting: make(map[*Flow]struct{})}
++		b.lines[tag] = l
++	}
++	return l
++}
++
++// Up: a portion was sent.
++func (f *Flow) Up(n int64) {
++	if f == nil || n <= 0 {
++		return
++	}
++	f.book.access.Lock()
++	defer f.book.access.Unlock()
++	now := f.book.now()
++	if second := now.Unix(); second != f.line.lastSent {
++		f.line.lastSent = second
++		f.line.report.Watched++
++	}
++	f.turn(now)
++	f.up++
++	if !f.lastSent.IsZero() && now.Sub(f.lastSent) > senderPause {
++		f.talked, f.sent = false, 0
++	}
++	f.sent++
++	f.lastSent = now
++	if f.udp {
++		return
++	}
++	l := f.line
++	if l.waitCount == 0 || now.Sub(l.waitLast) > 2*Shortest {
++		l.waitFrom, l.waitCount, l.waitBytes = now, 0, 0
++		clear(l.waiting)
++	}
++	l.waitLast = now
++	l.waitCount++
++	l.waitBytes += n
++	l.waiting[f] = struct{}{}
++}
++
++// Down: a portion came.
++func (f *Flow) Down(n int64) {
++	if f == nil || n <= 0 {
++		return
++	}
++	f.book.access.Lock()
++	defer f.book.access.Unlock()
++	now := f.book.now()
++	f.judge(now, false)
++	f.turn(now)
++	f.down++
++	f.lastDown = now
++	f.sent = 0
++	l := f.line
++	if l.waitCount > 0 {
++		if now.Sub(l.waitFrom) >= Shortest && l.waitCount >= waitingRequests && len(l.waiting) >= waitingStreams && l.waitBytes <= waitingBytes {
++			f.book.note(l, pause{from: l.waitFrom, to: now, tcp: true})
++		}
++		l.waitCount = 0
++		clear(l.waiting)
++	}
++}
++
++// Close: the connection is over.
++func (f *Flow) Close() {
++	if f == nil {
++		return
++	}
++	f.book.access.Lock()
++	defer f.book.access.Unlock()
++	if f.closed {
++		return
++	}
++	f.closed = true
++	f.judge(f.book.now(), true)
++	delete(f.line.waiting, f)
++	f.line.flows--
++}
++
++// turn starts a new counting window when the old one is over; the flow talks when the old one was full both ways.
++func (f *Flow) turn(now time.Time) {
++	if f.window.IsZero() || now.Sub(f.window) >= talkWindow {
++		// the windows of a silence do not take the word back: only a window in which something came is judged
++		if f.down > 0 {
++			f.talked = f.up >= talkPortions && f.down >= talkPortions && now.Sub(f.window) < 2*talkWindow
++		}
++		f.window, f.up, f.down = now, 0, 0
++	}
++}
++
++func (f *Flow) judge(now time.Time, end bool) {
++	if f.lastDown.IsZero() {
++		return
++	}
++	silent := now.Sub(f.lastDown)
++	talked := f.talked || f.up >= talkPortions && f.down >= talkPortions
++	if silent < Shortest || !talked || f.sent < talkPortions || now.Sub(f.lastSent) > senderPause || end && silent < brokenFrom {
++		return
++	}
++	f.book.note(f.line, pause{from: f.lastDown, to: now, udp: f.udp, tcp: !f.udp, broken: end})
++}
++
++func (b *Book) note(l *line, p pause) {
++	if p.from.Before(b.from) {
++		return
++	}
++	if o := l.open; o != nil && !p.from.After(o.to.Add(joinWithin)) && !o.from.After(p.to.Add(joinWithin)) {
++		if p.from.Before(o.from) {
++			o.from = p.from
++		}
++		if p.to.After(o.to) {
++			o.to = p.to
++		}
++		o.udp, o.tcp = o.udp || p.udp, o.tcp || p.tcp
++		// one flow that came back shows that the line did
++		o.broken = o.broken && p.broken
++		o.answered, o.dead = b.beside.during(o.from, o.to)
++		return
++	}
++	b.settle(l)
++	p.answered, p.dead = b.beside.during(p.from, p.to)
++	l.open = &p
++}
++
++// settle counts the open break: no other flow can add to it any more.
++func (b *Book) settle(l *line) {
++	p := l.open
++	if p == nil {
++		return
++	}
++	l.open = nil
++	long := p.to.Sub(p.from)
++	step := 0
++	switch {
++	case long >= 23*time.Second:
++		step = 3
++	case long >= 10*time.Second:
++		step = 2
++	case long >= 5*time.Second:
++		step = 1
++	}
++	r := &l.report
++	r.Steps[step]++
++	if p.udp && !p.tcp {
++		r.UDPOnly++
++	}
++	if p.tcp && !p.udp {
++		r.TCPOnly++
++	}
++	if !p.answered {
++		if p.dead {
++			r.BesideDead++
++		} else {
++			r.BesideUnknown++
++		}
++	}
++	if p.broken {
++		r.Broken++
++	}
++	r.Longest = max(r.Longest, long.Milliseconds())
++}
++
++// Take gives the numbers of a line since the last call; nil when nothing was sent over it.
++func (b *Book) Take(tag string) *Report {
++	b.access.Lock()
++	defer b.access.Unlock()
++	if l := b.lines[tag]; l != nil {
++		return b.take(l)
++	}
++	return nil
++}
++
++func (b *Book) take(l *line) *Report {
++	b.settle(l)
++	if l.report.Watched == 0 {
++		return nil
++	}
++	report := l.report
++	l.report = Report{}
++	return &report
++}
++
++// TakeAll gives the numbers of every line something was sent over since the last call, and forgets the lines nobody uses.
++func (b *Book) TakeAll() map[string]Report {
++	reports := make(map[string]Report)
++	b.access.Lock()
++	defer b.access.Unlock()
++	for tag, l := range b.lines {
++		if report := b.take(l); report != nil {
++			reports[tag] = *report
++		} else if l.flows == 0 {
++			delete(b.lines, tag)
++		}
++	}
++	return reports
++}
++
++// NewNetwork: a silence that is going on belongs to the change of the network, not to the line.
++func (b *Book) NewNetwork() {
++	b.access.Lock()
++	defer b.access.Unlock()
++	b.from = b.now()
++}
+diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
+new file mode 100644
+index 0000000..5b25176
+--- /dev/null
++++ b/common/linepause/linepause_test.go
+@@ -0,0 +1,214 @@
++package linepause
++
++import (
++	"testing"
++	"time"
++)
++
++// clock runs a story in steps of 20 ms, the pace of a voice call.
++type clock struct{ at time.Time }
++
++func newTestBook() (*Book, *clock) {
++	c := &clock{time.Unix(1_798_731_328, 0)}
++	b := NewBook()
++	b.now = func() time.Time { return c.at }
++	return b, c
++}
++
++func (c *clock) run(d time.Duration, each func(i int)) {
++	for i := 0; i < int(d/(20*time.Millisecond)); i++ {
++		each(i)
++		c.at = c.at.Add(20 * time.Millisecond)
++	}
++}
++
++func talk(f *Flow, cut bool) func(int) {
++	return func(int) {
++		f.Up(160)
++		if !cut {
++			f.Down(160)
++		}
++	}
++}
++
++func TestEveryStepIsCountedOnce(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	c.run(10*time.Second, talk(call, false))
++	for _, seconds := range []time.Duration{3, 7, 15, 30} {
++		c.run(seconds*time.Second, talk(call, true))
++		c.run(10*time.Second, talk(call, false))
++	}
++	r := b.Take("a")
++	if r == nil || r.Steps != [4]int{1, 1, 1, 1} || r.UDPOnly != 4 || r.TCPOnly != 0 || r.Broken != 0 || r.BesideUnknown != 4 || r.Longest < 29_900 || r.Longest > 30_100 {
++		t.Fatalf("%+v", r)
++	}
++	if r.Watched < 104 || r.Watched > 106 {
++		t.Fatal("watched", r.Watched)
++	}
++	if b.Take("a") != nil {
++		t.Fatal("told twice")
++	}
++}
++
++func TestAShorterGapIsNoBreak(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	c.run(5*time.Second, talk(call, false))
++	c.run(1900*time.Millisecond, talk(call, true))
++	c.run(5*time.Second, talk(call, false))
++	if r := b.Take("a"); r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestAnHourWithoutSendingIsNotWatched(t *testing.T) {
++	b, c := newTestBook()
++	push := b.Flow("a", false)
++	push.Up(300)
++	push.Down(3000)
++	for i := 0; i < 12; i++ {
++		c.at = c.at.Add(5 * time.Minute)
++		push.Up(40)
++		c.at = c.at.Add(100 * time.Millisecond)
++		push.Down(40)
++	}
++	if r := b.Take("a"); r.Watched > 13 || r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestASleepingPhoneIsNoBreak(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	c.run(5*time.Second, talk(call, false))
++	c.at = c.at.Add(40 * time.Second)
++	c.run(400*time.Millisecond, talk(call, true))
++	c.run(5*time.Second, talk(call, false))
++	if r := b.Take("a"); r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestAnUploadAndOneSlowSiteAreNoBreak(t *testing.T) {
++	b, c := newTestBook()
++	upload := b.Flow("a", false)
++	upload.Up(2000)
++	upload.Down(4000)
++	c.run(20*time.Second, func(int) { upload.Up(32 << 10) })
++	upload.Down(300)
++	c.at = c.at.Add(10 * time.Second)
++	slow := b.Flow("a", false)
++	for i := 0; i < 5; i++ {
++		slow.Up(600)
++	}
++	c.at = c.at.Add(8 * time.Second)
++	slow.Down(5000)
++	if r := b.Take("a"); r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestSeveralStreamsThatWaitTogetherAreABreak(t *testing.T) {
++	b, c := newTestBook()
++	one, two := b.Flow("a", false), b.Flow("a", false)
++	one.Up(600)
++	one.Down(9000)
++	c.at = c.at.Add(time.Second)
++	one.Up(600)
++	c.at = c.at.Add(time.Second)
++	two.Up(517)
++	c.at = c.at.Add(3 * time.Second)
++	one.Up(600)
++	c.at = c.at.Add(2 * time.Second)
++	two.Down(4000)
++	one.Down(4000)
++	if r := b.Take("a"); r.Steps != [4]int{0, 1} || r.TCPOnly != 1 || r.Longest != 6000 {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestACallAndPagesThatStopTogetherAreOneBreak(t *testing.T) {
++	b, c := newTestBook()
++	call, one, two := b.Flow("a", true), b.Flow("a", false), b.Flow("a", false)
++	direct := func(i int) {
++		if i%25 == 0 {
++			b.BesideUp(100)
++			b.BesideDown(100)
++		}
++	}
++	c.run(5*time.Second, func(i int) { talk(call, false)(i); direct(i) })
++	c.run(8*time.Second, func(i int) {
++		talk(call, true)(i)
++		direct(i)
++		if i%100 == 50 {
++			one.Up(600)
++			two.Up(600)
++		}
++	})
++	one.Down(4000)
++	c.run(3*time.Second, talk(call, false))
++	if r := b.Take("a"); r.Steps != [4]int{0, 1} || r.UDPOnly+r.TCPOnly != 0 || r.BesideDead+r.BesideUnknown != 0 {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestTheInternetBesideTheVPNWasDeadToo(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	c.run(5*time.Second, talk(call, false))
++	c.run(6*time.Second, func(i int) {
++		talk(call, true)(i)
++		if i%50 == 0 {
++			b.BesideUp(100)
++		}
++	})
++	c.run(time.Second, talk(call, false))
++	if r := b.Take("a"); r.BesideDead != 1 || r.BesideUnknown != 0 {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestALineThatNeverCameBackIsBroken(t *testing.T) {
++	b, c := newTestBook()
++	call, other := b.Flow("a", true), b.Flow("b", true)
++	c.run(5*time.Second, func(i int) { talk(call, false)(i); talk(other, false)(i) })
++	c.run(12*time.Second, talk(call, true))
++	call.Close()
++	call.Close()
++	// the other side hung up, ours followed three seconds later
++	c.run(5*time.Second, talk(other, false))
++	c.run(3*time.Second, talk(other, true))
++	other.Close()
++	if r := b.Take("a"); r.Broken != 1 || r.Steps != [4]int{0, 0, 1} {
++		t.Fatalf("%+v", r)
++	}
++	if r := b.Take("b"); r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func TestAnotherNetworkIsNoBreak(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	c.run(5*time.Second, talk(call, false))
++	c.run(3*time.Second, talk(call, true))
++	b.NewNetwork()
++	c.run(3*time.Second, talk(call, true))
++	c.run(5*time.Second, talk(call, false))
++	if r := b.Take("a"); r.Steps != [4]int{} {
++		t.Fatalf("%+v", r)
++	}
++	c.run(3*time.Second, talk(call, true))
++	c.run(time.Second, talk(call, false))
++	if r := b.Take("a"); r.Steps != [4]int{1} {
++		t.Fatalf("%+v", r)
++	}
++}
++
++func BenchmarkPortion(b *testing.B) {
++	f := NewBook().Flow("a", false)
++	for b.Loop() {
++		f.Down(65536)
++	}
++}
+diff --git a/common/trafficcontrol/line_pauses.go b/common/trafficcontrol/line_pauses.go
+new file mode 100644
+index 0000000..6ed6fce
+--- /dev/null
++++ b/common/trafficcontrol/line_pauses.go
+@@ -0,0 +1,63 @@
++package trafficcontrol
++
++import (
++	"encoding/json"
++	"strings"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/linepause"
++	C "github.com/sagernet/sing-box/constant"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// pauseCounters are the counters of one connection for the short breaks of its line (see package linepause). A connection past
++// the VPN is the witness: it shows whether the internet of the device itself was alive in that second.
++func (m *Manager) pauseCounters(metadata adapter.InboundContext) (up N.CountFunc, down N.CountFunc, flow *linepause.Flow) {
++	outbound := metadata.OutboundChain[len(metadata.OutboundChain)-1]
++	switch outbound.Type() {
++	case C.TypeDirect:
++		// AmneziaWG of the Windows app: "direct" into the adapter of its own client, under the name of the line.
++		if outbound.Tag() == "proxy" {
++			break
++		}
++		if isWitness(metadata) {
++			return m.pauses.BesideUp, m.pauses.BesideDown, nil
++		}
++		return func(int64) {}, func(int64) {}, nil
++	case "", C.TypeBlock, C.TypeDNS, C.TypeTailscale:
++		return func(int64) {}, func(int64) {}, nil
++	}
++	flow = m.pauses.Flow(outbound.Tag(), metadata.Network == N.NetworkUDP)
++	return flow.Up, flow.Down, flow
++}
++
++// isWitness: a connection of a program to the internet. The home network lives without the internet, and the way of a helper core
++// to its own VPN server goes past the VPN as well: it is silent together with the line.
++func isWitness(metadata adapter.InboundContext) bool {
++	address := metadata.Destination.Addr
++	if address.IsValid() && !N.IsPublicAddr(address) {
++		return false
++	}
++	if metadata.InboundType != C.TypeTun && metadata.Inbound != "socks-in" && metadata.Inbound != "http-in" {
++		return false
++	}
++	if metadata.ProcessInfo != nil {
++		path := strings.ToLower(metadata.ProcessInfo.ProcessPath)
++		name := path[strings.LastIndexAny(path, "/\\")+1:]
++		for _, core := range []string{"xray", "naive", "hysteria", "amnezia", "sing-box"} {
++			if strings.HasPrefix(name, core) {
++				return false
++			}
++		}
++	}
++	return true
++}
++
++// LinePausesJSON gives the numbers of every line since the last call: {"tag": {...}}. newNetwork: the device changed its network,
++// a silence that is going on is not the fault of a line. The app asks at its own pace; nothing here runs by itself.
++func (m *Manager) LinePausesJSON(newNetwork bool) ([]byte, error) {
++	if newNetwork {
++		m.pauses.NewNetwork()
++	}
++	return json.Marshal(m.pauses.TakeAll())
++}
+diff --git a/common/trafficcontrol/line_pauses_test.go b/common/trafficcontrol/line_pauses_test.go
+new file mode 100644
+index 0000000..4bfc60f
+--- /dev/null
++++ b/common/trafficcontrol/line_pauses_test.go
+@@ -0,0 +1,33 @@
++package trafficcontrol
++
++import (
++	"net/netip"
++	"testing"
++
++	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++func TestWhoIsAWitness(t *testing.T) {
++	from := func(inboundType, inbound, address, path string) adapter.InboundContext {
++		return adapter.InboundContext{
++			InboundType: inboundType, Inbound: inbound, Destination: M.SocksaddrFrom(netip.MustParseAddr(address), 443),
++			ProcessInfo: &adapter.ConnectionOwner{ProcessPath: path},
++		}
++	}
++	for _, c := range []struct {
++		metadata adapter.InboundContext
++		want     bool
++	}{
++		{from(C.TypeTun, "tun-in", "92.122.72.215", "C:\\Program Files\\Vivaldi\\Application\\vivaldi.exe"), true},
++		{from(C.TypeHTTP, "http-in", "92.122.72.215", ""), true},
++		{from(C.TypeTun, "tun-in", "192.168.1.5", ""), false},
++		{from(C.TypeTun, "tun-in", "92.122.72.215", "C:\\Users\\a\\AppData\\Local\\Programs\\Zapret KVN\\app\\core\\xray.exe"), false},
++		{from(C.TypeSOCKS, "naive-relay-in", "92.122.72.215", ""), false},
++	} {
++		if got := isWitness(c.metadata); got != c.want {
++			t.Errorf("%s %s: %v", c.metadata.Inbound, c.metadata.Destination, got)
++		}
++	}
++}
+diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
+index 5e938cf..5bf6df6 100644
+--- a/common/trafficcontrol/manager.go
++++ b/common/trafficcontrol/manager.go
+@@ -6,6 +6,7 @@ import (
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+ 	"github.com/sagernet/sing-box/common/compatible"
++	"github.com/sagernet/sing-box/common/linepause"
+ 	"github.com/sagernet/sing/common/cleanup"
+ 	"github.com/sagernet/sing/common/observable"
+ 	"github.com/sagernet/sing/common/x/list"
+@@ -35,6 +36,7 @@ var (
+ )
+ 
+ type Manager struct {
++	pauses                  *linepause.Book
+ 	connections             compatible.Map[uuid.UUID, Tracker]
+ 	closedConnectionsAccess sync.Mutex
+ 	closedConnections       list.List[TrackerMetadata]
+@@ -47,6 +49,7 @@ type Manager struct {
+ 
+ func NewManager() *Manager {
+ 	return &Manager{
++		pauses:          linepause.NewBook(),
+ 		eventSubscriber: observable.NewSubscriber[ConnectionEvent](256),
+ 	}
+ }
+diff --git a/common/trafficcontrol/tracker.go b/common/trafficcontrol/tracker.go
+index 2424b5a..22c7727 100644
+--- a/common/trafficcontrol/tracker.go
++++ b/common/trafficcontrol/tracker.go
+@@ -8,6 +8,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/linepause"
+ 	"github.com/sagernet/sing-tun"
+ 	"github.com/sagernet/sing/common"
+ 	"github.com/sagernet/sing/common/bufio"
+@@ -40,18 +41,22 @@ func (m *Manager) RoutedConnection(ctx context.Context, conn net.Conn, metadata
+ 	upload := new(atomic.Int64)
+ 	download := new(atomic.Int64)
+ 	times := newFlowTimes()
++	pauseUp, pauseDown, pauses := m.pauseCounters(metadata)
+ 	tracker := &connTracker{
+ 		ExtendedConn: bufio.NewCounterConn(conn, []N.CountFunc{func(n int64) {
+ 			upload.Add(n)
+ 			times.countUp(n)
++			pauseUp(n)
+ 		}}, []N.CountFunc{func(n int64) {
+ 			download.Add(n)
+ 			times.countDown(n)
++			pauseDown(n)
+ 		}}),
+ 		metadata: m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
+ 		manager:  m,
+ 	}
+ 	tracker.metadata.Times = times
++	tracker.pauses = pauses
+ 	m.join(tracker)
+ 	return tracker
+ }
+@@ -59,10 +64,18 @@ func (m *Manager) RoutedConnection(ctx context.Context, conn net.Conn, metadata
+ func (m *Manager) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
+ 	upload := new(atomic.Int64)
+ 	download := new(atomic.Int64)
++	pauseUp, pauseDown, pauses := m.pauseCounters(metadata)
+ 	tracker := &packetConnTracker{
+-		PacketConn: bufio.NewInt64CounterPacketConn(conn, []*atomic.Int64{upload}, nil, []*atomic.Int64{download}, nil),
+-		metadata:   m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
+-		manager:    m,
++		PacketConn: bufio.NewCounterPacketConn(conn, []N.CountFunc{func(n int64) {
++			upload.Add(n)
++			pauseUp(n)
++		}}, []N.CountFunc{func(n int64) {
++			download.Add(n)
++			pauseDown(n)
++		}}),
++		pauses:   pauses,
++		metadata: m.newTrackerMetadata(metadata, matchedRule, matchOutbound, upload, download),
++		manager:  m,
+ 	}
+ 	m.join(tracker)
+ 	return tracker
+@@ -97,6 +110,7 @@ type connTracker struct {
+ 	N.ExtendedConn
+ 	metadata TrackerMetadata
+ 	manager  *Manager
++	pauses   *linepause.Flow
+ }
+ 
+ func (t *connTracker) Metadata() *TrackerMetadata {
+@@ -104,6 +118,7 @@ func (t *connTracker) Metadata() *TrackerMetadata {
+ }
+ 
+ func (t *connTracker) Close() error {
++	t.pauses.Close()
+ 	t.manager.leave(t)
+ 	return t.ExtendedConn.Close()
+ }
+@@ -169,6 +184,7 @@ type packetConnTracker struct {
+ 	N.PacketConn
+ 	metadata TrackerMetadata
+ 	manager  *Manager
++	pauses   *linepause.Flow
+ }
+ 
+ func (t *packetConnTracker) Metadata() *TrackerMetadata {
+@@ -176,6 +192,7 @@ func (t *packetConnTracker) Metadata() *TrackerMetadata {
+ }
+ 
+ func (t *packetConnTracker) Close() error {
++	t.pauses.Close()
+ 	t.manager.leave(t)
+ 	return t.PacketConn.Close()
+ }
+diff --git a/experimental/clashapi/connections.go b/experimental/clashapi/connections.go
+index a218ee6..6c767ed 100644
+--- a/experimental/clashapi/connections.go
++++ b/experimental/clashapi/connections.go
+@@ -24,11 +24,27 @@ import (
+ func connectionRouter(ctx context.Context, network adapter.NetworkManager, trafficManager *trafficcontrol.Manager) http.Handler {
+ 	r := chi.NewRouter()
+ 	r.Get("/", getConnections(ctx, trafficManager))
++	r.Get("/pauses", getLinePauses(trafficManager))
+ 	r.Delete("/", closeAllConnections(ctx, network, trafficManager))
+ 	r.Delete("/{id}", closeConnection(trafficManager))
+ 	return r
+ }
+ 
++// getLinePauses: GET /connections/pauses gives the short breaks of every line since the last call; `?network=new` = the device has just
++// changed its network (see trafficcontrol.Manager.LinePausesJSON).
++func getLinePauses(trafficManager *trafficcontrol.Manager) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		data, err := trafficManager.LinePausesJSON(r.URL.Query().Get("network") == "new")
++		if err != nil {
++			render.Status(r, http.StatusInternalServerError)
++			render.JSON(w, r, newError(err.Error()))
++			return
++		}
++		w.Header().Set("Content-Type", "application/json")
++		_, _ = w.Write(data)
++	}
++}
++
+ func connectionsSnapshot(trafficManager *trafficcontrol.Manager) render.M {
+ 	uplinkTotal, downlinkTotal := trafficManager.Total()
+ 	connections := common.Filter(trafficManager.Connections(), func(metadata *trafficcontrol.TrackerMetadata) bool {

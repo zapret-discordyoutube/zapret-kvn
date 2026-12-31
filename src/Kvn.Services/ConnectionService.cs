@@ -731,6 +731,13 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public bool CanOpenBeside => _session?.CanOpenBeside ?? false;
     public Task<bool> OpenBesideAsync(CancellationToken ct) => _session?.OpenBesideAsync(ct) ?? Task.FromResult(false);
     public Task<(string Text, int Reconnects)?> PacketReportAsync(bool probe, CancellationToken ct) => _session?.PacketReportAsync(probe, ct) ?? Task.FromResult<(string, int)?>(null);
+    /// The short breaks of the main line since the last call (`ConnectionSession.LinePausesAsync`): the outbounds that lead to the main server under their fixed names and, in the pool of sing-box, the server's own; a service on a server of its own is another line.
+    public async Task<Kvn.Services.Reports.LinePauses?> LinePausesAsync(StoredServer server, bool newNetwork, CancellationToken ct)
+    {
+        if (_session is not { } session || await session.LinePausesAsync(newNetwork, ct) is not { } text) return null; var own = _plan?["selector_tags"] is JsonObject tags ? tags[server.Id]?.ToString() : null;
+        var names = new HashSet<string>(RuntimePlanner.HybridRelayTags.Concat(NaiveTwin.Tags)) { "proxy" }; if (own is not null) { names.Add(own); names.Add(own[(own.IndexOf('/') + 1)..]); }
+        return Kvn.Services.Reports.LinePauses.Parse(text).Where(kv => names.Contains(kv.Key)).Select(kv => kv.Value).Aggregate((Kvn.Services.Reports.LinePauses?)null, (sum, x) => sum is null ? x : sum + x);
+    }
     public Task<bool?> ClientAnswersAsync(TimeSpan limit, CancellationToken ct) => _session?.ClientAnswersAsync(limit, ct) ?? Task.FromResult<bool?>(null);
     public Task<TimeSpan?> FirstSiteAsync(TimeSpan limit, CancellationToken ct) => _session?.FirstSiteAsync(limit, ct) ?? Task.FromResult<TimeSpan?>(null);
     /// The connection enters through Cloudflare WARP: the servers are not touched from here, so no spare line can be asked.

@@ -29,6 +29,8 @@ public static class ReportChecks
     /// `udp_hour` records and schema 4 of a failed subscription (both agreed 2026-12-29). Off until the intake says it takes them: an unknown kind is refused. Same flags as Android.
     public static bool UdpHourLive { get; set; }
     public static bool SubscriptionNamesLive { get; set; }
+    /// `line_pauses` records (the short breaks of a line, agreed 2026-12-31). Off until the intake says it takes them. Same flag as Android `linePausesLive`.
+    public static bool LinePausesLive { get; set; }
     /// `foreign_connected` records (a server of the person's own that worked: protocol and version only, owner 2026-12-26). Off until the intake says it takes them. Same flag as Android `foreignConnectedLive`.
     public static bool ForeignConnectedLive { get; set; }
     /// `complaint` records and `GET /v1/lines` (owner 2026-12-25): the button, the marks and both requests stay out until the intake says both are live. Same flag as Android `lineMarksLive`.

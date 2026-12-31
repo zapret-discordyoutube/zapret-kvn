@@ -511,6 +511,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
     int _packetReconnects;
 
+    /// The short breaks of every outbound since the last call (core patch line-pauses): the core counts them while data moves, nothing runs for it. `newNetwork`: a silence that is going on belongs to the change of the network. Null: the core did not answer.
+    public async Task<string?> LinePausesAsync(bool newNetwork, CancellationToken ct)
+    {
+        if (State != SessionState.Connected || ClashApiPort <= 0) return null;
+        try { using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) }; using var reply = await http.GetAsync($"http://127.0.0.1:{ClashApiPort}/connections/pauses{(newNetwork ? "?network=new" : "")}", ct); return reply.IsSuccessStatusCode ? await reply.Content.ReadAsStringAsync(ct) : null; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+    }
+
     async Task StopPacketRelayAsync() { if (_packetRelay is not { } relay) return; _packetRelay = null; await StopSlotHelperAsync(relay.Process); Emit("log", "[naive][stage=packets] путь UDP к серверу закрыт"); }
     async Task StartPacketRelayAsync(CancellationToken ct)
     {

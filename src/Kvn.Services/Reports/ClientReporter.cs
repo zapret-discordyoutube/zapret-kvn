@@ -447,6 +447,15 @@ public sealed class ClientReporter
         KeepLineFact(record); _log($"[client-report] udp_hour: {window.Numbers.Opened} socket(s), {window.Numbers.Failed} not opened, round trip {(window.Numbers.Rtts.Count > 0 ? window.Numbers.Rtts.Order().ElementAt(window.Numbers.Rtts.Count / 2) + " ms" : "-")}"); _stoppedUntilNext = false; _ = Flush();
     }
 
+    /// The short breaks of one line during a window (`LinePausesTracker`). Only a line of our service.
+    public void OnLinePauses(ServerRef line, string keyFp, string transport, LinePausesWindow window)
+    {
+        if (!_enabled || !ReportChecks.LinePausesLive) return; string network; try { network = _context().NetworkType ?? ""; } catch (Exception) { network = ""; }
+        var record = new LinePausesRecord(ReportContract.NewReportId(), line, keyFp, _now(), window, transport, UdpHourRecord.Networks.Contains(network) ? network : "other", _app.Version, _tokens.Current(_now()));
+        if (!record.IsValid) return;
+        KeepLineFact(record); _log($"[client-report] line_pauses: {window.Pauses.Count} break(s) in {window.Pauses.WatchedSec} s of sending"); _stoppedUntilNext = false; _ = Flush();
+    }
+
     readonly ForeignConnectedGate _foreignGate = new();
 
     /// A server of the person's own carried data (`ServerProof`): the protocol and the version of the app, nothing about the server.

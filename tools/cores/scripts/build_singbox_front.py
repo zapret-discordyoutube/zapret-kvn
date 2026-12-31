@@ -132,6 +132,11 @@ DNS_NAME_OUTLIVES_PATCH = "dns-name-outlives-stale-answer.patch"
 # remembers when a server sent its first byte, PUT and GET /entry?server=host:port of the Clash API begin the watch and read it (the same code of
 # common/entryanswer as Android 0077).
 ENTRY_ANSWER_PATCH = "entry-answer.patch"
+# 2026-12-31 (owner: «системы должны даже короткие обрывы находить»): breaks of a running line from two seconds on are counted while data moves,
+# read and emptied by the app (GET /connections/pauses). The same code of common/linepause as Android 0081.
+LINE_PAUSES_PATCH = "line-pauses.patch"
+# 2026-12-31: a program that closed its connection before the end of the answer is no error of the journal («endpoint not connected»; Android 0082).
+PROGRAM_GONE_PATCH = "program-gone.patch"
 # Signs that upstream already stopped scanning the whole connection table per
 # lookup (sing dev 4ca3bebe: keyed TCP owner lookup; any table cache/single-flight).
 UPSTREAM_OWNER_LOOKUP_MARKERS = ("FindSocketOwner", "nsiGetTCPConnection", "singleflight")
@@ -326,6 +331,12 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     entry_answer_patch = manifest.parent / ENTRY_ANSWER_PATCH
     apply_exact_patch(source, entry_answer_patch, what="первый байт от входа", port_hint=(
         f"перенесите патч {entry_answer_patch.name} на новую версию sing-box"))
+    line_pauses_patch = manifest.parent / LINE_PAUSES_PATCH
+    apply_exact_patch(source, line_pauses_patch, what="короткие обрывы линии", port_hint=(
+        f"перенесите патч {line_pauses_patch.name} на новую версию sing-box"))
+    program_gone_patch = manifest.parent / PROGRAM_GONE_PATCH
+    apply_exact_patch(source, program_gone_patch, what="программа закрыла соединение первой", port_hint=(
+        f"перенесите патч {program_gone_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь

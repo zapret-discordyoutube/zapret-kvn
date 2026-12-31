@@ -206,11 +206,11 @@ public sealed partial class MainVM : Obs
         // The smart check: a server that is slow under real demand (or whose YouTube cluster is dead) is left for a better one, after a control measurement.
         _smart = new SmartSwitchService(_conn, _sup, probe, gate, SmartNodes, () => _conn.Current?.Id, id => _lib.State.Servers.FirstOrDefault(x => x.Id == id), () => (Cfg.AutoSwitch && Cfg.SmartSwitch, Cfg.AutoReconnect), () => _speeding, () => _pinging, _post);
         _smart.Message += (level, text) => _post(() => Log(level, "auto", text)); _smart.Warning += text => _post(() => ShowToast(text));
-        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); UdpHourRead(root, seconds); ForeignProofRead(root); };
+        _conn.ConnectionsRead += (root, seconds, dead) => { _smart.OnConnections(root, seconds, dead); LiveFlowsRead(root, seconds); ZeroDownRead(root, seconds); VideoNodesRead(root, seconds); UdpHourRead(root, seconds); LinePausesRead(seconds); ForeignProofRead(root); };
         _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
-        _conn.StateChanged += s => { if (s == LinkState.Off) { TellVideoNodes(_videoNodes.Take(_videoNodesAt)); TellUdpHour(_udpHour.Take(_udpAt)); } };
+        _conn.StateChanged += s => { if (s == LinkState.Off) { TellVideoNodes(_videoNodes.Take(_videoNodesAt)); TellUdpHour(_udpHour.Take(_udpAt)); TellLinePauses(_linePauses.Take(_pausesAt)); } };
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
         _conn.CurrentChanged += _ => _post(ApplyActive);
         _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));
@@ -370,6 +370,37 @@ public sealed partial class MainVM : Obs
         {
             StoredServer? server; List<StoredSubscription> subscriptions; lock (_lib.State) { server = _lib.State.Servers.FirstOrDefault(s => s.Id == window.ServerId); subscriptions = _lib.State.Subscriptions.ToList(); }
             if (server is not null && ReportBridge.ServerRefFor(server, subscriptions) is { } line) _reporter.OnUdpHour(line, ReportBridge.KeyFingerprintOf(server), window);
+        }
+    }
+
+    readonly Kvn.Services.Reports.LinePausesTracker _linePauses = new(); double _pausesAt, _pausesAsked = double.NegativeInfinity; string _pausesOf = "", _pausesNetwork = ""; int _pausesBusy;
+
+    /// The short breaks of the line: the core counts them, its sums are taken once a minute beside the reading of the connections. What was counted before a change of the server belongs to the server before it; a silence during a change of the network to nobody.
+    void LinePausesRead(double seconds)
+    {
+        if (_conn.Current is not { } server) return; _pausesAt = seconds; bool moved = _pausesOf.Length > 0 && _pausesOf != server.Id; if (!moved && seconds - _pausesAsked < Kvn.Services.Reports.LinePausesTracker.ReadEverySec || Interlocked.Exchange(ref _pausesBusy, 1) != 0) return;
+        var of = moved ? _pausesOf : server.Id; _pausesOf = server.Id; _pausesAsked = seconds;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var network = NetworkFingerprint.Current(_conn.TunInterface); bool changed = _pausesNetwork.Length > 0 && network.Length > 0 && network != _pausesNetwork; if (network.Length > 0) _pausesNetwork = network;
+                StoredServer? line; lock (_lib.State) line = _lib.State.Servers.FirstOrDefault(s => s.Id == of); if (line is null) return; var said = await _conn.LinePausesAsync(line, changed, CancellationToken.None);
+                if (said is { Count: > 0 } p) { var words = $"[pauses] паузы линии «{line.Name}»: 2–5 с {p.Step[0]}, 5–10 с {p.Step[1]}, 10–23 с {p.Step[2]}, дольше {p.Step[3]}; самая длинная {p.LongestMs / 1000} с, мимо VPN тоже молчало {p.BesideDead}, не ожило {p.Broken}"; _post(() => Log("info", "server", words)); }
+                TellLinePauses(_linePauses.Observe(of, said, seconds));
+            }
+            catch (Exception) { }   // never let a report break a connection
+            finally { Volatile.Write(ref _pausesBusy, 0); }
+        });
+    }
+
+    void TellLinePauses(IReadOnlyList<Kvn.Services.Reports.LinePausesWindow> windows)
+    {
+        if (!Kvn.Services.Reports.ReportChecks.LinePausesLive) return;
+        foreach (var window in windows)
+        {
+            StoredServer? server; List<StoredSubscription> subscriptions; lock (_lib.State) { server = _lib.State.Servers.FirstOrDefault(s => s.Id == window.ServerId); subscriptions = _lib.State.Subscriptions.ToList(); }
+            if (server is not null && ReportBridge.ServerRefFor(server, subscriptions) is { } line) _reporter.OnLinePauses(line, ReportBridge.KeyFingerprintOf(server), Kvn.Services.Reports.LinePausesRecord.TransportOf(ReportBridge.ProbeTargetFor(server)?.Transport), window);
         }
     }
 

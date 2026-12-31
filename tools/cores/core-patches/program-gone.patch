@@ -1,0 +1,61 @@
+diff --git a/route/conn.go b/route/conn.go
+index 2646f28..bad1e3a 100644
+--- a/route/conn.go
++++ b/route/conn.go
+@@ -340,7 +340,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
+ 	if !direction {
+ 		if err == nil {
+ 			m.logger.DebugContext(ctx, "connection upload finished")
+-		} else if !E.IsClosedOrCanceled(err) && !strings.Contains(err.Error(), "NO_ERROR") && !strings.Contains(err.Error(), "CANCEL") && !strings.Contains(err.Error(), "body closed") {
++		} else if !isOrdinaryClose(err) && !strings.Contains(err.Error(), "NO_ERROR") && !strings.Contains(err.Error(), "CANCEL") && !strings.Contains(err.Error(), "body closed") {
+ 			m.logger.ErrorContext(ctx, "connection upload closed: ", err)
+ 		} else {
+ 			m.logger.TraceContext(ctx, "connection upload closed")
+@@ -348,7 +348,7 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
+ 	} else {
+ 		if err == nil {
+ 			m.logger.DebugContext(ctx, "connection download finished")
+-		} else if !E.IsClosedOrCanceled(err) && !strings.Contains(err.Error(), "NO_ERROR") && !strings.Contains(err.Error(), "response body closed") {
++		} else if !isOrdinaryClose(err) && !strings.Contains(err.Error(), "NO_ERROR") && !strings.Contains(err.Error(), "response body closed") {
+ 			m.logger.ErrorContext(ctx, "connection download closed: ", err)
+ 		} else {
+ 			m.logger.TraceContext(ctx, "connection download closed")
+@@ -356,6 +356,12 @@ func (m *ConnectionManager) finishConnectionCopy(ctx context.Context, source net
+ 	}
+ }
+ 
++// isOrdinaryClose: the program on this device was gone before the end of the answer reached it. The network stack of the TUN says
++// "endpoint not connected" then, and the journal showed it as an error of the connection (field journal 2026-12-31).
++func isOrdinaryClose(err error) bool {
++	return E.IsClosedOrCanceled(err) || strings.Contains(err.Error(), "endpoint not connected")
++}
++
+ func (m *ConnectionManager) kickWriteHandshake(ctx context.Context, source net.Conn, destination net.Conn, waitPayload bool, direction bool, done *atomic.Bool, onClose N.CloseHandlerFunc) (bool, bool) {
+ 	if !N.NeedHandshakeForWrite(destination) {
+ 		return false, false
+diff --git a/route/conn_close_test.go b/route/conn_close_test.go
+new file mode 100644
+index 0000000..0cdd128
+--- /dev/null
++++ b/route/conn_close_test.go
+@@ -0,0 +1,20 @@
++package route
++
++import (
++	"errors"
++	"net"
++	"testing"
++
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func TestAProgramThatIsGoneIsNoError(t *testing.T) {
++	// the words of the field journal, the addresses changed
++	gone := &net.OpError{Op: "close", Net: "tcp", Err: errors.New("endpoint not connected")}
++	if !isOrdinaryClose(gone) || !isOrdinaryClose(E.Cause(net.ErrClosed, "read")) {
++		t.Fatal("an ordinary end is told as an error")
++	}
++	if isOrdinaryClose(errors.New("tls: bad record MAC")) {
++		t.Fatal("a real error is hidden")
++	}
++}
