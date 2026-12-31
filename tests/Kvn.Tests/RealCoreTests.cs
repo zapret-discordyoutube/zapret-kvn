@@ -64,6 +64,7 @@ public class RealCoreTests
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             await session.StartAsync(plan, cts.Token); connectedMs = clock.ElapsedMilliseconds;
             Assert.Equal(SessionState.Connected, session.State);
+            if (source == "hysteria2") Assert.Contains("\"maxIdleTimeout\": \"120s\"", File.ReadAllText(Path.Combine(work, "runtime", "hysteria.json")));   // a gap of 40 s of the network must not end the connections
             using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{session.HttpPort}"), UseProxy = true }) { Timeout = TimeSpan.FromSeconds(25) };
             var page = Stopwatch.StartNew(); var body = await http.GetStringAsync("http://example.com/", cts.Token); pageMs = page.ElapsedMilliseconds;
             Assert.Contains("Example Domain", body);

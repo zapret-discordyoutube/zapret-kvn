@@ -109,7 +109,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         var coreName = core switch { Kvn.Domain.ProtocolCore.Hysteria => "hysteria", Kvn.Domain.ProtocolCore.Naive => "naive", _ => "xray" };   // the same words as SlotRuntime.HelperCoreName (Cores does not reference Slots)
         CollectSecrets(config, _redactor); if (secrets is not null) foreach (var s in secrets) if (!string.IsNullOrEmpty(s)) _redactor.Add(s);
         var exe = PrepareHelperExe(core switch { Kvn.Domain.ProtocolCore.Hysteria => bundle.Hysteria, Kvn.Domain.ProtocolCore.Naive => bundle.Naive, _ => bundle.Xray }, coreName, slotId);
-        var cfg = Write($"{coreName}-slot-{slotId}.json", core switch { Kvn.Domain.ProtocolCore.Hysteria => (await PinHysteriaServerAsync(config, ct)).Config, Kvn.Domain.ProtocolCore.Naive => await PinNaiveSlotServerAsync(config, ct), _ => Kvn.Runtime.XrayPatience.Apply(config) });
+        var cfg = Write($"{coreName}-slot-{slotId}.json", core switch { Kvn.Domain.ProtocolCore.Hysteria => Kvn.Runtime.HysteriaConfig.Patient((await PinHysteriaServerAsync(config, ct)).Config), Kvn.Domain.ProtocolCore.Naive => await PinNaiveSlotServerAsync(config, ct), _ => Kvn.Runtime.XrayPatience.Apply(config) });
         var args = core switch { Kvn.Domain.ProtocolCore.Hysteria => new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" }, Kvn.Domain.ProtocolCore.Naive => new[] { cfg }, _ => new[] { "run", "-c", cfg } };
         var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
         process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
@@ -332,7 +332,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         while (true)
         {
             var (config, pin) = await PinHysteriaServerAsync(sc["config"]!.AsObject(), ct, Ipv6First, retryAddress);
-            var cfg = Write("hysteria.json", config);
+            var cfg = Write("hysteria.json", Kvn.Runtime.HysteriaConfig.Patient(config));
             var proc = Launch("hysteria", bundle.Hysteria, "--config", cfg, "--disable-update-check", "--log-level", "info", "client");
             await Readiness.WaitTcpAsync("127.0.0.1", relayPort, proc.Exited, TimeSpan.FromSeconds(15), "Hysteria", ct);
             string? fallback = pin is { IsV6: true, Fallback: { } other } && retryAddress is null && StrictFamily is null ? other : null;

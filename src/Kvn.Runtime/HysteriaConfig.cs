@@ -52,6 +52,17 @@ public static class HysteriaConfig
         return parsed.With(netloc: $"{userinfo}{host}:{string.Join(",", ports)}").Geturl();
     }
 
+    /// How long the connection to the server may hear nothing before it counts as dead (owner 2026-12-31: a live connection is never cut by us). The 30 s of the official client broke every open connection when the network was gone for 40 s (a lift, a tunnel of the metro); with 120 s,
+    /// the most the core takes, they go on, also from another outside port. QUIC takes the smaller number of the two sides, so a server that says 30 s keeps its 30. Measured on the official client and server 2.14.1. Written into the config of a running line, like `XrayPatience`.
+    public const string MaxIdle = "120s";
+
+    public static JsonNode Patient(JsonNode config)
+    {
+        if (config is not JsonObject o) return config;
+        if (o["quic"] is not JsonObject quic) { if (o["quic"] is not null) return config; quic = new JsonObject(); o["quic"] = quic; }
+        quic["maxIdleTimeout"] ??= MaxIdle; return config;
+    }
+
     public static JsonObject BuildUriClientConfig(string rawUri, JsonObject outbound, string relayHost, int relayPort, string relayUser, string relayPassword)
     {
         var pairs = UrlSplit.ParseQueryPairs(UrlSplit.Parse(rawUri).Query);
