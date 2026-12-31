@@ -14,6 +14,8 @@ ASM="$VER.0"; [ "$(echo "$VER" | tr -cd . | wc -c)" -ge 3 ] && ASM="$VER"; NOTES
 [ -f "$NOTES" ] || { echo "missing $NOTES"; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "the tree is not committed: release what is committed"; git status --short | head; exit 2; }
 T0=$(date +%s); step() { echo "[$(( $(date +%s) - T0 )) s] $1"; }
+# the core of the package is built apart from the app (tools/win10_core_bundle.sh); 1.0.41-1.1.0 went out with a core two days old and without its new patches
+scp -q "win10:C:/Users/privacy/kvn-next-core-min/sing-box.build.json" "$LOG.core.json" && python3 -I tools/cores/scripts/check_packaged_core.py "$LOG.core.json" || exit 3
 if [ -z "$SKIP_TESTS" ]; then
 step "sync + fast tests"
 sh tools/win10_test_fast.sh > "$LOG.tests" 2>&1 || true

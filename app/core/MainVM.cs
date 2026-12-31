@@ -213,7 +213,7 @@ public sealed partial class MainVM : Obs
         _conn.CurrentChanged += _ => _zeroDown.ResetLine();   // a new line: what the old one could not reach says nothing about it
         All = new(); Subs = new(); Cores = new(LoadCores());
         _conn.StateChanged += s => _post(() => OnLinkState(s));
-        _conn.StateChanged += s => { if (s == LinkState.Off) { TellVideoNodes(_videoNodes.Take(_videoNodesAt)); TellUdpHour(_udpHour.Take(_udpAt)); TellLinePauses(_linePauses.Take(_pausesAt)); } };
+        _conn.StateChanged += s => { if (s == LinkState.Off) { TellVideoNodes(_videoNodes.Take(_videoNodesAt)); TellUdpHour(_udpHour.Take(_udpAt)); TellLinePauses(_linePauses.Take(_pausesAt)); _pausesAsked = double.NegativeInfinity; _udpAsked = _udpProbed = double.NegativeInfinity; _udpSampled = -1; } };   // the seconds of the next connection count from its own beginning
         _conn.FamilyAdviceReady += (_, kind) => _post(() => SetFamilyAdvice(kind));
         _conn.CurrentChanged += _ => _post(ApplyActive);
         _conn.FamilyChanged += _ => _post(() => Raise(nameof(StateHint), nameof(FamilyText)));

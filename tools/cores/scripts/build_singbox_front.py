@@ -139,6 +139,9 @@ LINE_PAUSES_PATCH = "line-pauses.patch"
 LINE_PAUSES_EACH_PATCH = "line-pauses-each.patch"
 # 2026-12-31: a break that began early in a two-second window was not counted (up to a quarter of them). The same code as Android 0085.
 LINE_PAUSES_ANY_MOMENT_PATCH = "line-pauses-any-moment.patch"
+# 2026-12-31 (owner: about a thousand connections for a person, never thousands): a UDP flow that the server ends at once began again with the next packet, fifty
+# times a second; now it waits 1, 2, 4 s. A flow nobody has answered is kept 30 s, not 5 min. The same code as Android 0087.
+UDP_FLOW_NOBODY_TAKES_PATCH = "udp-flow-nobody-takes.patch"
 # 2026-12-31: a program that closed its connection before the end of the answer is no error of the journal («endpoint not connected»; Android 0082).
 PROGRAM_GONE_PATCH = "program-gone.patch"
 # Signs that upstream already stopped scanning the whole connection table per
@@ -344,6 +347,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     line_pauses_any_moment_patch = manifest.parent / LINE_PAUSES_ANY_MOMENT_PATCH
     apply_exact_patch(source, line_pauses_any_moment_patch, what="обрыв в любой момент отрезка", port_hint=(
         f"перенесите патч {line_pauses_any_moment_patch.name} на новую версию sing-box"))
+    udp_flow_nobody_takes_patch = manifest.parent / UDP_FLOW_NOBODY_TAKES_PATCH
+    apply_exact_patch(source, udp_flow_nobody_takes_patch, what="поток UDP, который никто не принимает", port_hint=(
+        f"перенесите патч {udp_flow_nobody_takes_patch.name} на новую версию sing-box"))
     program_gone_patch = manifest.parent / PROGRAM_GONE_PATCH
     apply_exact_patch(source, program_gone_patch, what="программа закрыла соединение первой", port_hint=(
         f"перенесите патч {program_gone_patch.name} на новую версию sing-box"))
@@ -416,7 +422,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
                   "selector_hold_patch_sha256": sha256(selector_hold_patch),
                   "warp_masque_lifecycle_patch_sha256": sha256(masque_lifecycle_patch),
                   "server_gate_patch_sha256": sha256(server_gate_patch),
-                  "torrent_refused_patch_sha256": sha256(torrent_refused_patch)}
+                  "torrent_refused_patch_sha256": sha256(torrent_refused_patch),
+                  # every patch of the folder: a release compares them with its tree (check_packaged_core.py)
+                  "patches": {p.name: sha256(p) for p in sorted(manifest.parent.glob("*.patch"))}}
     output.with_suffix(".build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
     return provenance
 

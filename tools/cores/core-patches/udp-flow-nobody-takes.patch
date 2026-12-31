@@ -1,0 +1,581 @@
+diff --git a/common/flowpause/flowpause.go b/common/flowpause/flowpause.go
+new file mode 100644
+index 0000000..8047a5b
+--- /dev/null
++++ b/common/flowpause/flowpause.go
+@@ -0,0 +1,108 @@
++// Package flowpause slows a program down whose UDP flow nobody takes. Under a TUN a flow is a source port: the server closes it, the program sends its next
++// packet and the flow begins again, with a new stream through the line. A program that sends fifty packets a second opened fifty streams a second that way
++// (owner 2026-12-31: a person has about a thousand, never thousands). Pure bookkeeping: no timer, no address, no name, nothing is written down.
++package flowpause
++
++import (
++	"net/netip"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	// AtOnce: a flow that ends sooner without an answer was not taken.
++	AtOnce = 5 * time.Second
++	// free: so many ends in a row cost nothing. A server that is changed, or a line that broke, ends a flow once.
++	free = 2
++	// longest: a program may have one port for many addresses, and the next one may be alive, so the pause stays short: 1, 2, 4 seconds.
++	longest = 4 * time.Second
++	// forgotten: how long an end is remembered after its pause.
++	forgotten = time.Minute
++	most      = 1024
++)
++
++// Key: the port of the program and the outbound that did not take its packets. Another server begins with nothing against it.
++type Key struct {
++	Source   netip.AddrPort
++	Outbound string
++}
++
++type state struct {
++	ends  int
++	until time.Time
++}
++
++type Pauses struct {
++	access sync.Mutex
++	known  map[Key]state
++	count  atomic.Int32
++	kept   atomic.Int64
++}
++
++// Holds says whether the packet has to wait: it is dropped and opens nothing.
++func (p *Pauses) Holds(key Key, now time.Time) bool {
++	if p.count.Load() == 0 {
++		return false
++	}
++	p.access.Lock()
++	defer p.access.Unlock()
++	if one, found := p.known[key]; !found || !now.Before(one.until) {
++		return false
++	}
++	p.kept.Add(1)
++	return true
++}
++
++// Ended is told every flow that is over.
++func (p *Pauses) Ended(key Key, lived time.Duration, answered bool, now time.Time) {
++	if answered {
++		if p.count.Load() > 0 {
++			p.access.Lock()
++			delete(p.known, key)
++			p.count.Store(int32(len(p.known)))
++			p.access.Unlock()
++		}
++		return
++	}
++	if lived >= AtOnce {
++		return
++	}
++	p.access.Lock()
++	defer p.access.Unlock()
++	if p.known == nil {
++		p.known = make(map[Key]state)
++	}
++	one, found := p.known[key]
++	if found && now.Sub(one.until) > forgotten {
++		one = state{}
++	}
++	if !found && len(p.known) >= most {
++		for other, old := range p.known {
++			if now.Sub(old.until) > forgotten {
++				delete(p.known, other)
++			}
++		}
++		if len(p.known) >= most {
++			return
++		}
++	}
++	one.ends++
++	one.until = now
++	if over := one.ends - free; over > 0 {
++		one.until = now.Add(min(longest, time.Second<<min(over-1, 8)))
++	}
++	p.known[key] = one
++	p.count.Store(int32(len(p.known)))
++}
++
++// Reset: the network changed, everybody may try again.
++func (p *Pauses) Reset() {
++	p.access.Lock()
++	defer p.access.Unlock()
++	clear(p.known)
++	p.count.Store(0)
++}
++
++// Kept: how many packets waited since the start.
++func (p *Pauses) Kept() int64 { return p.kept.Load() }
+diff --git a/common/flowpause/flowpause_test.go b/common/flowpause/flowpause_test.go
+new file mode 100644
+index 0000000..11cb402
+--- /dev/null
++++ b/common/flowpause/flowpause_test.go
+@@ -0,0 +1,77 @@
++package flowpause
++
++import (
++	"net/netip"
++	"testing"
++	"time"
++)
++
++var port = Key{netip.MustParseAddrPort("172.19.0.1:40000"), "one"}
++
++// A program sends fifty packets a second for a minute to a server that closes every flow at once.
++func flood(p *Pauses, key Key, from time.Time, long time.Duration) (opened int) {
++	for at := from; at.Before(from.Add(long)); at = at.Add(20 * time.Millisecond) {
++		if !p.Holds(key, at) {
++			opened++
++			p.Ended(key, 10*time.Millisecond, false, at)
++		}
++	}
++	return
++}
++
++func TestAFloodOpensFewFlows(t *testing.T) {
++	var p Pauses
++	now := time.Now()
++	if opened := flood(&p, port, now, time.Minute); opened < 15 || opened > 20 {
++		t.Fatal("opened in a minute: ", opened)
++	}
++	if other := (Key{port.Source, "two"}); p.Holds(other, now.Add(time.Minute)) {
++		t.Fatal("another server has to wait too")
++	}
++	p.Reset()
++	if p.Holds(port, now.Add(time.Minute)) {
++		t.Fatal("waits after the network changed")
++	}
++}
++
++func TestALiveProgramIsNeverHeld(t *testing.T) {
++	var p Pauses
++	now := time.Now()
++	for i := range 2 { // the server was changed and the line broke
++		p.Ended(port, time.Second, false, now)
++		if p.Holds(port, now.Add(time.Millisecond)) {
++			t.Fatal("held after end ", i+1)
++		}
++	}
++	p.Ended(port, time.Second, false, now)
++	if !p.Holds(port, now.Add(900*time.Millisecond)) || p.Holds(port, now.Add(1100*time.Millisecond)) {
++		t.Fatal("the first pause is not a second")
++	}
++	p.Ended(port, time.Second, true, now) // answered: nothing is held against it
++	p.Ended(port, 6*time.Second, false, now)
++	p.Ended(port, time.Second, false, now)
++	if p.Holds(port, now.Add(time.Millisecond)) {
++		t.Fatal("held although it was answered")
++	}
++	flood(&p, port, now, time.Minute)
++	later := now.Add(3 * time.Minute)
++	p.Ended(port, time.Second, false, later)
++	if p.Holds(port, later.Add(time.Millisecond)) {
++		t.Fatal("old ends are not forgotten")
++	}
++}
++
++func TestManyPortsStayWithinTheLimit(t *testing.T) {
++	var p Pauses
++	now := time.Now()
++	for i := range 5000 {
++		p.Ended(Key{netip.AddrPortFrom(port.Source.Addr(), uint16(i)), "one"}, 0, false, now)
++	}
++	if len(p.known) != most {
++		t.Fatal("remembered: ", len(p.known))
++	}
++	p.Ended(port, 0, false, now.Add(2*time.Minute))
++	if len(p.known) != 1 {
++		t.Fatal("the old ones are still there: ", len(p.known))
++	}
++}
+diff --git a/constant/timeout.go b/constant/timeout.go
+index bedfddf..31b4d22 100644
+--- a/constant/timeout.go
++++ b/constant/timeout.go
+@@ -10,6 +10,7 @@ const (
+ 	ReadPayloadTimeout        = 300 * time.Millisecond
+ 	DNSTimeout                = 10 * time.Second
+ 	UDPTimeout                = 5 * time.Minute
++	UDPAskTimeout             = 30 * time.Second // of a flow nobody has answered yet
+ 	ICMPTimeout               = 10 * time.Second
+ 	DefaultURLTestInterval    = 3 * time.Minute
+ 	DefaultURLTestIdleTimeout = 30 * time.Minute
+diff --git a/route/conn.go b/route/conn.go
+index bad1e3a..ca5a702 100644
+--- a/route/conn.go
++++ b/route/conn.go
+@@ -24,7 +24,6 @@ import (
+ 	"github.com/sagernet/sing/common"
+ 	"github.com/sagernet/sing/common/buf"
+ 	"github.com/sagernet/sing/common/bufio"
+-	"github.com/sagernet/sing/common/canceler"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ 	"github.com/sagernet/sing/common/logger"
+ 	M "github.com/sagernet/sing/common/metadata"
+@@ -285,9 +284,7 @@ func (m *ConnectionManager) NewPacketConnection(ctx context.Context, this N.Dial
+ 			udpTimeout = C.ProtocolTimeouts[protocol]
+ 		}
+ 	}
+-	if udpTimeout > 0 {
+-		ctx, conn = canceler.NewPacketConn(ctx, conn, udpTimeout)
+-	}
++	ctx, conn = askFirst(ctx, conn, udpTimeout)
+ 	destination := bufio.NewPacketConn(remotePacketConn)
+ 	var done atomic.Bool
+ 	go m.packetConnectionCopy(ctx, conn, destination, false, &done, onClose)
+diff --git a/route/flow_pause.go b/route/flow_pause.go
+new file mode 100644
+index 0000000..421f534
+--- /dev/null
++++ b/route/flow_pause.go
+@@ -0,0 +1,64 @@
++package route
++
++import (
++	"context"
++	"sync/atomic"
++	"time"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/flowpause"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing/common"
++	"github.com/sagernet/sing/common/bufio"
++	"github.com/sagernet/sing/common/canceler"
++	N "github.com/sagernet/sing/common/network"
++)
++
++func pauseKey(metadata *adapter.InboundContext, chain []adapter.Outbound) flowpause.Key {
++	return flowpause.Key{Source: metadata.Source.AddrPort(), Outbound: chain[len(chain)-1].Tag()}
++}
++
++// watchFlow tells the pauses how a flow ended. Only a flow whose packets went out counts: a dial that failed has limits of its own (server gate).
++func (r *Router) watchFlow(conn N.PacketConn, key flowpause.Key, onClose N.CloseHandlerFunc) (N.PacketConn, N.CloseHandlerFunc) {
++	started := time.Now()
++	var asked, answered, over atomic.Bool
++	conn = bufio.NewCounterPacketConn(conn,
++		[]N.CountFunc{func(int64) { asked.Store(true) }},
++		[]N.CountFunc{func(int64) { answered.Store(true) }})
++	return conn, func(err error) {
++		if asked.Load() && !over.Swap(true) {
++			r.flowPauses.Ended(key, time.Since(started), answered.Load(), time.Now())
++		}
++		if onClose != nil {
++			onClose(err)
++		}
++	}
++}
++
++// askFirst: a flow nobody has answered is kept for half a minute of silence, an answered one for its whole time, as before. A program that asks
++// thousands of dead addresses held a stream of the server for five minutes with each of them.
++func askFirst(ctx context.Context, conn N.PacketConn, limit time.Duration) (context.Context, N.PacketConn) {
++	whole := limit
++	if timed, isTimed := common.Cast[canceler.PacketConn](conn); isTimed {
++		if own := timed.Timeout(); own > 0 && (whole == 0 || own < whole) {
++			whole = own
++		}
++	}
++	if whole <= C.UDPAskTimeout {
++		if limit > 0 {
++			return canceler.NewPacketConn(ctx, conn, limit)
++		}
++		return ctx, conn
++	}
++	ctx, conn = canceler.NewPacketConn(ctx, conn, C.UDPAskTimeout)
++	timed, isTimed := common.Cast[canceler.PacketConn](conn)
++	if !isTimed {
++		return ctx, conn
++	}
++	var answered atomic.Bool
++	return ctx, bufio.NewCounterPacketConn(conn, nil, []N.CountFunc{func(int64) {
++		if !answered.Load() && !answered.Swap(true) {
++			timed.SetTimeout(whole)
++		}
++	}})
++}
+diff --git a/route/flow_pause_test.go b/route/flow_pause_test.go
+new file mode 100644
+index 0000000..e71f359
+--- /dev/null
++++ b/route/flow_pause_test.go
+@@ -0,0 +1,212 @@
++package route_test
++
++import (
++	"context"
++	"fmt"
++	"io"
++	"net"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	box "github.com/sagernet/sing-box"
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/include"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing-tun"
++	"github.com/sagernet/sing/common/buf"
++	"github.com/sagernet/sing/common/json"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++
++	"github.com/stretchr/testify/require"
++)
++
++// opened counts the flows that went to the line and those that are over.
++type opened struct{ began, ended, connections atomic.Int32 }
++
++// road leads to the server and counts the connections.
++func (o *opened) road(t *testing.T, server int) int {
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	t.Cleanup(func() { l.Close() })
++	go func() {
++		for {
++			near, acceptErr := l.Accept()
++			if acceptErr != nil {
++				return
++			}
++			o.connections.Add(1)
++			far, dialErr := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", server))
++			if dialErr != nil {
++				near.Close()
++				continue
++			}
++			go func() { io.Copy(far, near); far.Close() }()
++			go func() { io.Copy(near, far); near.Close() }()
++		}
++	}()
++	return l.Addr().(*net.TCPAddr).Port
++}
++
++func (o *opened) RoutedConnection(_ context.Context, conn net.Conn, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
++	return conn
++}
++
++func (o *opened) RoutedPacketConnection(_ context.Context, conn N.PacketConn, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) N.PacketConn {
++	o.began.Add(1)
++	return &told{PacketConn: conn, over: &o.ended}
++}
++
++func (o *opened) RoutedFlow(context.Context, adapter.InboundContext, adapter.Rule, adapter.Outbound) tun.FlowTracker {
++	return nil
++}
++
++type told struct {
++	N.PacketConn
++	over   *atomic.Int32
++	closed atomic.Bool
++}
++
++func (t *told) Close() error {
++	if !t.closed.Swap(true) {
++		t.over.Add(1)
++	}
++	return t.PacketConn.Close()
++}
++
++func (t *told) Upstream() any { return t.PacketConn }
++
++func freePort(t *testing.T) int {
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer l.Close()
++	return l.Addr().(*net.TCPAddr).Port
++}
++
++func run(t *testing.T, content string) *box.Box {
++	ctx := include.Context(context.Background())
++	options, err := json.UnmarshalExtendedContext[option.Options](ctx, []byte(content))
++	require.NoError(t, err)
++	instance, err := box.New(box.Options{Context: ctx, Options: options})
++	require.NoError(t, err)
++	t.Cleanup(func() { instance.Close() })
++	require.NoError(t, instance.Start())
++	return instance
++}
++
++// program: one port of a program under the TUN, with the NAT of the TUN itself.
++type program struct {
++	router  adapter.Router
++	nat     *tun.UDPNat
++	target  M.Socksaddr
++	answers chan []byte
++}
++
++func (p *program) WritePacket(buffer *buf.Buffer, _ M.Socksaddr) error {
++	p.answers <- append([]byte(nil), buffer.Bytes()...)
++	buffer.Release()
++	return nil
++}
++
++func (p *program) metadata(source, destination M.Socksaddr) adapter.InboundContext {
++	return adapter.InboundContext{InboundType: "tun", Network: N.NetworkUDP, Source: source, Destination: destination}
++}
++
++func (p *program) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, source, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
++	p.router.RoutePacketConnectionEx(ctx, conn, p.metadata(source, destination), onClose)
++}
++
++func (p *program) send(content string) {
++	p.nat.NewPacket([][]byte{[]byte(content)}, M.ParseSocksaddr("172.19.0.1:40000"), p.target, nil)
++}
++
++// line: a program on this side, a real server on the other (shadowsocks: UDP over TCP). The server takes the flow and ends it at once, or leads it to an echo.
++func line(t *testing.T, protocol string, refuses bool) (*opened, *program) {
++	echo, err := net.ListenPacket("udp", "127.0.0.1:0")
++	require.NoError(t, err)
++	t.Cleanup(func() { echo.Close() })
++	go func() {
++		buffer := make([]byte, 1500)
++		for {
++			n, from, readErr := echo.ReadFrom(buffer)
++			if readErr != nil {
++				return
++			}
++			if string(buffer[:n]) != "silent" {
++				echo.WriteTo(buffer[:n], from)
++			}
++		}
++	}()
++	server, id := freePort(t), "2dd61d93-75d8-4da4-ac0e-6aece7eac365"
++	rules := ""
++	if refuses {
++		rules = `"rules":[{"network":"udp","action":"reject"}],`
++	}
++	count := new(opened)
++	road := count.road(t, server)
++	inbound, outbound := fmt.Sprintf(`"users":[{"uuid":"%s"}]`, id), fmt.Sprintf(`"uuid":"%s","packet_encoding":"xudp"`, id)
++	if protocol == "shadowsocks" {
++		inbound = `"method":"aes-128-gcm","password":"p"`
++		outbound = inbound + `,"udp_over_tcp":true`
++	}
++	run(t, fmt.Sprintf(`{"log":{"disabled":true},"inbounds":[{"type":"%s","listen":"127.0.0.1","listen_port":%d,%s}],
++		"outbounds":[{"type":"direct","tag":"direct"}],"route":{%s"final":"direct"}}`, protocol, server, inbound, rules))
++	client := run(t, fmt.Sprintf(`{"log":{"disabled":true},"outbounds":[{"type":"%s","tag":"proxy","server":"127.0.0.1","server_port":%d,%s}],
++		"route":{"final":"proxy"}}`, protocol, road, outbound))
++	client.Router().AppendTracker(count)
++	p := &program{router: client.Router(), target: M.SocksaddrFromNet(echo.LocalAddr()), answers: make(chan []byte, 100)}
++	p.nat = tun.NewUDPNat(tun.UDPNatOptions{Handler: p, Timeout: 5 * time.Minute, Prepare: func(source, destination M.Socksaddr, _ any) (bool, context.Context, N.PacketWriter, N.CloseHandlerFunc) {
++		result := p.router.PreMatch(p.metadata(source, destination), []byte("packet"))
++		return result.Action == adapter.PreMatchContinue, context.Background(), p, nil
++	}})
++	require.NoError(t, p.nat.Start())
++	t.Cleanup(func() { p.nat.Close() })
++	return count, p
++}
++
++// A program sends fifty packets a second to a server that ends every flow at once.
++func TestAFlowNobodyTakesOpensSeldom(t *testing.T) {
++	for _, protocol := range []string{"vless", "shadowsocks"} {
++		t.Run(protocol, func(t *testing.T) {
++			count, program := line(t, protocol, true)
++			for range 350 {
++				program.send("packet")
++				time.Sleep(20 * time.Millisecond)
++			}
++			if made := count.connections.Load(); made < 4 || made > 7 {
++				t.Fatal("connections to the server in 7 s: ", made, ", flows: ", count.began.Load())
++			}
++		})
++	}
++}
++
++// An answered flow stays one flow, and lives longer in silence than one nobody has answered.
++func TestAnAnsweredFlowIsLeftAlone(t *testing.T) {
++	if testing.Short() {
++		t.Skip("waits for 45 s")
++	}
++	t.Parallel()
++	count, program := line(t, "vless", false)
++	silentCount, silent := line(t, "vless", false)
++	ask := func() {
++		program.send("packet")
++		select {
++		case answer := <-program.answers:
++			require.Equal(t, "packet", string(answer))
++		case <-time.After(3 * time.Second):
++			t.Fatal("no answer")
++		}
++	}
++	for range 200 {
++		ask()
++	}
++	silent.send("silent")
++	time.Sleep(25 * time.Second)
++	require.EqualValues(t, 0, silentCount.ended.Load(), "ended before its time")
++	time.Sleep(20 * time.Second)
++	require.EqualValues(t, 1, silentCount.ended.Load(), "a flow nobody answers is still kept")
++	ask()
++	require.EqualValues(t, 1, count.began.Load())
++	require.EqualValues(t, 0, count.ended.Load())
++}
+diff --git a/route/route.go b/route/route.go
+index 7b15661..00abf46 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -350,6 +350,10 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 	if err == nil && refusesPackets(chain[len(chain)-1], metadata.Destination) {
+ 		err = E.New("UDP port ", metadata.Destination.Port, " is refused by outbound: ", chain[len(chain)-1].Tag())
+ 	}
++	if err == nil && r.flowPauses.Holds(pauseKey(&metadata, chain), time.Now()) {
++		N.ReleaseMultiPacketBuffer(packetBuffers)
++		return &R.RejectedError{Cause: R.ErrDrop}
++	}
+ 	if err != nil {
+ 		if C.IsWindows {
+ 			refuseQUIC(conn, packetBuffers)
+@@ -372,6 +376,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 	if metadata.FakeIP {
+ 		conn = newFakeIPNATPacketConn(bufio.NewNetPacketConn(conn), metadata.OriginDestination, metadata.Destination)
+ 	}
++	conn, onClose = r.watchFlow(conn, pauseKey(&metadata, chain), onClose)
+ 	ctx = interrupt.ContextWithIsExternalConnection(ctx, true)
+ 	onClose = registerInterrupt(chain, conn, onClose)
+ 	outbound := chain[len(chain)-1]
+@@ -542,6 +547,9 @@ func (r *Router) preMatchFlow(ctx context.Context, metadata *adapter.InboundCont
+ 		r.logger.DebugContext(ctx, "pre-match: refuse the packet to UDP port ", metadata.Destination.Port, " on outbound/", outbound.Type(), "[", outbound.Tag(), "]")
+ 		return adapter.PreMatchResult{Action: adapter.PreMatchReject}
+ 	}
++	if metadata.Network == N.NetworkUDP && r.flowPauses.Holds(pauseKey(metadata, chain), time.Now()) {
++		return adapter.PreMatchResult{Action: adapter.PreMatchDrop}
++	}
+ 	flowOutbound, isFlowOutbound := outbound.(adapter.FlowOutbound)
+ 	if !isFlowOutbound {
+ 		return continueResult
+diff --git a/route/router.go b/route/router.go
+index f7e049b..ea38223 100644
+--- a/route/router.go
++++ b/route/router.go
+@@ -10,6 +10,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/flowpause"
+ 	"github.com/sagernet/sing-box/common/process"
+ 	"github.com/sagernet/sing-box/common/taskmonitor"
+ 	C "github.com/sagernet/sing-box/constant"
+@@ -29,6 +30,7 @@ import (
+ var _ adapter.Router = (*Router)(nil)
+ 
+ type Router struct {
++	flowPauses                   flowpause.Pauses
+ 	ctx                          context.Context
+ 	logger                       log.ContextLogger
+ 	inbound                      adapter.InboundManager
+@@ -323,6 +325,7 @@ func (r *Router) NeighborResolver() adapter.NeighborResolver {
+ }
+ 
+ func (r *Router) ResetNetwork() {
++	r.flowPauses.Reset()
+ 	r.httpClientManager.ResetNetwork()
+ 	r.dns.ResetNetwork()
+ 	if r.processCache != nil {
