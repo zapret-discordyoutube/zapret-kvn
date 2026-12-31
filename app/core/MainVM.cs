@@ -111,6 +111,7 @@ public sealed partial class MainVM : Obs
         _sup.GaveUp += why => _post(() => { _endReason = "lost"; Log("ERROR", "auto", why); ShowToast(why); });
         // Waiting for the network after a failed connect (owner 2026-12-19): the window shows it as a connect in progress («Жду сеть…»), so a click on the sphere cancels it the way it cancels a connect.
         _sup.WaitingChanged += waiting => _post(() => { _waitingNet = waiting; _waitingServer = waiting && _sup.WaitingForServer; State = UiState(_conn.State); Raise(nameof(StateKey), nameof(StateText), nameof(StateHint), nameof(ButtonText), nameof(TrayTitle), nameof(DiagnosisText)); if (waiting) ShowToast(WaitingToast, key: LineToast); });
+        lock (_lib.State) Kvn.Cores.CheckSites.Use(_lib.State.Subscriptions.FirstOrDefault(s => s.Service && s.CheckSites.Length > 0)?.CheckSites);
         _sched = new SubscriptionScheduler(_lib, () => TunnelProxyPort, () => new SubscriptionSchedule(Cfg.SubscriptionsAutoUpdate, Cfg.SubscriptionsCheckOnStartup, Cfg.SubscriptionsCheckMinutes, Cfg.AutoReconnect)) { Connected = () => _conn.State == LinkState.On };
         _sched.Finished += (name, outcome, error) => _post(() =>
         {
@@ -118,13 +119,13 @@ public sealed partial class MainVM : Obs
             if (outcome!.NotModified) { Log("INFO", "subs", $"Подписка «{name}»: не изменилась"); return; }
             Log("INFO", "subs", $"Подписка «{name}» обновлена: {outcome.Message}, добавлено {outcome.Added}, убрано {outcome.Removed}"); SyncFromLibrary(); TellLostRow(outcome);
         });
-        _sched.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        _sched.ReconnectNeeded += () => ReconnectWhenQuiet();
         // Zapret: winws2 and the rule for the selected server, brought up BEFORE the cores and stopped with the session.
         _zapret = new ZapretService(_paths.ZapretDirectory, _conn.Dns, () => Cfg.ZapretTargets(), () => Cfg.ZapretPreset, p => Cfg.ZapretPreset = p, node => _masking.DesyncOf(node) is not null, Path.Combine(_paths.DataDirectory, "zapret-bypass-hurts.json"));
         _conn.AttachZapret(_zapret);
         _conn.Notice += text => _post(() => { Log("WARN", "zapret", text); ShowToast(text); });
         _conn.WarpHopGaveUp += () => _post(() => _ = ReconnectToSelected());   // the tunnel of the hop carries nothing: restart without it
-        _conn.WarpAccountRegistered += () => _post(() => _ = ReconnectToSelected());   // registered through the VPN: restart so that the connection enters through the hop
+        _conn.WarpAccountRegistered += () => ReconnectWhenQuiet();   // registered through the VPN: restart so that the connection enters through the hop
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
         Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
@@ -372,6 +373,9 @@ public sealed partial class MainVM : Obs
             if (server is not null && ReportBridge.ServerRefFor(server, subscriptions) is { } line) _reporter.OnUdpHour(line, ReportBridge.KeyFingerprintOf(server), window);
         }
     }
+
+    /// A restart the program wants for a reason of its own: a live connection is never cut for it (owner 2026-12-31), it comes after a quiet minute or with the next connection.
+    void ReconnectWhenQuiet() => _ = Task.Run(async () => { try { if (await _sup.WhenQuietAsync()) _post(() => _ = ReconnectToSelected()); } catch (OperationCanceledException) { } });
 
     readonly Kvn.Services.Reports.LinePausesTracker _linePauses = new(); double _pausesAt, _pausesAsked = double.NegativeInfinity; string _pausesOf = "", _pausesNetwork = ""; int _pausesBusy;
 

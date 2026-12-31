@@ -163,7 +163,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null;
             if (outcome == "naive_sidecar" && Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets, NaiveTakesPackets ? NaiveRelay.FreePort() : 0) && NaiveTakesPackets) _packetPort = plan["singbox_config"]!["outbounds"]!.AsArray().OfType<JsonObject>().Last(o => o["udp_server_port"] is not null)["udp_server_port"]!.GetValue<int>();
             _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
-            var front = Write("sing-box.json", Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!)));
+            var front = Write("sing-box.json", Kvn.Runtime.UdpPatience.Apply(Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!))));
             // The servers of the pool that sing-box owns are a provider file next to the config (deleted with the runtime folder: it holds the servers' keys).
             if (plan["provider_payload"] is JsonObject providerPayload) WriteProviderFile(plan["singbox_config"]!, providerPayload);
             SocksPort = plan["socks_port"]!.GetValue<int>(); HttpPort = plan["http_port"]!.GetValue<int>(); InternalSocksPort = plan["internal_socks_port"]?.GetValue<int>() ?? SocksPort; InternalHttpPort = plan["internal_http_port"]?.GetValue<int>() ?? HttpPort; int clash = plan["clash_api_port"]?.GetValue<int>() ?? 0; ClashApiPort = clash;
@@ -932,10 +932,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     /// Three sites of three owners for `Kvn.Outage.SickExit`: asked at once, each through a connection of its own.
-    /// What a reply of a check site is worth. Cloudflare asks the address of many exits for a proof of a person (`403`, «Just a moment…», 9 of our 19 exits on 2026-12-31): its own word, so the line carried the request there and back. Until 1.0.41 it counted as no answer:
-    /// one of the three sites of `SilentSitesAsync` was «silent» for ever, a single slow one more took a working server out for an hour. Any other refusal of a plain HTTP request may come from something on the way.
-    public static int LineStatus(HttpResponseMessage reply) => (int)reply.StatusCode is >= 400 and < 500 && reply.Headers.Contains("cf-ray") ? 204 : (int)reply.StatusCode;
-    static readonly string[] ExitSites = { "http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204", "http://www.msftconnecttest.com/connecttest.txt" };
+    /// What a reply of a check site is worth. Any word of the site itself went there and back through the line: Cloudflare asks the address of many exits for a proof of a person (`403`, «Just a moment…», 9 of our 19 exits on 2026-12-31), and until 1.0.41 that counted
+    /// as no answer: one site was «silent» for ever and a single slow one more took a working server out for an hour. A web server names itself in `Server`; the front on this PC, which answers 502 when it cannot reach anybody, does not.
+    public static int LineStatus(HttpResponseMessage reply) => (int)reply.StatusCode >= 400 && (reply.Headers.Contains("Server") || reply.Headers.Contains("cf-ray")) ? 204 : (int)reply.StatusCode;
     /// Does the client of the server (NaiveProxy, Hysteria, Amnezia, Xray) carry a request that is given to it directly, past the front of the tunnel? True while no request through the tunnel is answered = something between the two is broken on
     /// this PC, and the server has nothing to do with it (until 1.0.33 the front could lead a NaiveProxy line to a port where nobody listened, and every such session was reported as a dead server). Null = this connection has no client of its own.
     public async Task<bool?> ClientAnswersAsync(TimeSpan limit, CancellationToken ct)
@@ -951,7 +950,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     {
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = Timeout.InfiniteTimeSpan };
-        try { return await new TunnelProbe().AskAsync(ExitSites, limit, async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return LineStatus(reply); }, ct: ct); }
+        try { return await new TunnelProbe().AskAsync(CheckSites.Asked, limit, async (site, stop) => { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, stop); return LineStatus(reply); }, ct: ct); }
         catch (SessionException) { return null; }
     }
     /// How many of three sites say nothing through the line within `limit`. One answer is not enough here: a sick exit always answers for some addresses. The names go to the exit, so our DNS has no part in it.
@@ -960,7 +959,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         if (State != SessionState.Connected) throw new InvalidOperationException("Соединение не установлено");
         using var http = new HttpClient(new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{InternalHttpPort}"), UseProxy = true }) { Timeout = limit };
         async Task<bool> Silent(string site) { try { using var reply = await http.GetAsync(site, HttpCompletionOption.ResponseHeadersRead, ct); return LineStatus(reply) >= 400; } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested) { return true; } }
-        return (await Task.WhenAll(ExitSites.Select(Silent))).Count(x => x);
+        return (await Task.WhenAll(CheckSites.Asked.Select(Silent))).Count(x => x);
     }
 
     /// The switch (engineering rule 5): off leaves the probe as it was before 0.9.12.

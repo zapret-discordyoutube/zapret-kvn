@@ -64,6 +64,8 @@ public sealed class StoredSubscription
     public Dictionary<string, LineNote> LineNotes { get; set; } = new();
     /// `zapret-row-caps` of the last reply: the catalogue server ids whose row carries IPv6. Empty = the header did not come (every row IPv4 only).
     public HashSet<string> RowsWithIpv6 { get; set; } = new();
+    /// `zapret-check-sites` of the last reply of our own service: the sites a line is checked by (`CheckSites`); "" = the built-in ones.
+    public string CheckSites { get; set; } = "";
     /// zapret | happ | incy | v2raytun | custom: the headers the request imitates.
     public string ClientProfile { get; set; } = "zapret";
     public string UserAgent { get; set; } = "";
@@ -232,6 +234,7 @@ public sealed class Library
         string? Get(string name) => headers.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
         var ids = Get(Kvn.Services.Reports.ReportContract.ServerIdsHeader); if (ids is not null) { sub.ServerIds = Kvn.Services.Reports.ReportContract.ParseServerIds(ids); sub.LineWeights = Get(SubscriptionService.ServiceHeader) is not null ? Kvn.Services.Reports.ReportContract.ParseLineWeights(ids) : new(); sub.LineNotes = Get(SubscriptionService.ServiceHeader) is not null ? Kvn.Services.Reports.ReportContract.ParseLineNotes(ids) : new(); }
         sub.RowsWithIpv6 = Kvn.Services.Reports.ReportContract.ParseRowCaps(Get(Kvn.Services.Reports.ReportContract.RowCapsHeader));   // absent = no row carries IPv6
+        if (Get(SubscriptionService.ServiceHeader) is not null) { sub.CheckSites = Get(Kvn.Cores.CheckSites.Header) is { Length: <= Kvn.Cores.CheckSites.MaxLength } sites ? sites : ""; Kvn.Cores.CheckSites.Use(sub.CheckSites); }
     }
 
     /// Whether the row of `server` carries IPv6 (`zapret-row-caps` of its subscription, joined through `zapret-server-ids` by the link name). A server without both headers, of another provider or

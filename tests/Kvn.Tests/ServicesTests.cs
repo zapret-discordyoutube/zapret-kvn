@@ -543,6 +543,34 @@ public class SupervisorTests
     }
     static async Task<bool> Fresh(int port) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}") }) { Timeout = TimeSpan.FromSeconds(20) }; return (await http.GetAsync("http://www.gstatic.com/generate_204")).StatusCode == HttpStatusCode.NoContent; }
 
+    /// A call where both sides are quiet for a while keeps its socket: the address the other side sees (the answer of a public STUN server) is the same after 15 and 40 seconds of silence. Until 1.0.41 the core closed it after 10 s.
+    [RealCoreFact]
+    public async Task A_quiet_call_keeps_the_address_the_other_side_sends_to()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180)); await svc.ConnectAsync(lib.AddLink(real.Link), TunnelMode.Proxy, cts.Token);
+        using var c = new TcpClient(); await c.ConnectAsync("127.0.0.1", svc.SocksPort, cts.Token); var s = c.GetStream(); var b = new byte[64]; await s.WriteAsync(new byte[] { 5, 1, 0 }, cts.Token); await s.ReadExactlyAsync(b.AsMemory(0, 2), cts.Token); await s.WriteAsync(new byte[] { 5, 3, 0, 1, 0, 0, 0, 0, 0, 0 }, cts.Token); await s.ReadExactlyAsync(b.AsMemory(0, 10), cts.Token);
+        var relay = new IPEndPoint(IPAddress.Loopback, (b[8] << 8) | b[9]); using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)); var ask = new byte[30]; ask[3] = 1; new byte[] { 162, 159, 207, 0, 3478 >> 8, 3478 & 255, 0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42 }.CopyTo(ask, 4);
+        async Task<string> Seen()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                Random.Shared.NextBytes(ask.AsSpan(18)); await udp.SendAsync(ask, relay, cts.Token); byte[] a; try { a = (await udp.ReceiveAsync(cts.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(3), cts.Token)).Buffer; } catch (TimeoutException) { continue; }
+                for (int at = 30; at + 4 <= a.Length; at += 4 + ((a[at + 2] << 8 | a[at + 3]) + 3 & ~3)) if (a[at] == 0 && a[at + 1] == 0x20) return Convert.ToHexString(a, at + 4, a[at + 2] << 8 | a[at + 3]);
+            }
+            return "no answer";
+        }
+        var first = await Seen(); Assert.NotEqual("no answer", first); foreach (var quiet in new[] { 15, 40 }) { await Task.Delay(TimeSpan.FromSeconds(quiet), cts.Token); Assert.Equal(first, await Seen()); }
+    }
+
+    /// The hourly refresh changed the selected server: the restart waits while something goes on and comes after a quiet minute; a connection that ended meanwhile needs none.
+    [RealCoreFact]
+    public async Task A_restart_the_refresh_asks_for_waits_for_a_quiet_minute()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); var line = lib.AddLink(real.Link); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); rig.Sup.QuietPoll = TimeSpan.FromSeconds(1); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(260));
+        await rig.Sup.ConnectAsync(line, TunnelMode.Proxy, ct: cts.Token); Task<bool> wait; await using (var call = await OpenCall.BeginAsync(rig.Svc.HttpPort, cts.Token, heavy: true)) { wait = rig.Sup.WhenQuietAsync(cts.Token); await Task.Delay(TimeSpan.FromSeconds(75), cts.Token); Assert.False(wait.IsCompleted, rig.Lines); Assert.Equal("", call.Ended); }
+        Assert.True(await wait.WaitAsync(TimeSpan.FromSeconds(110), cts.Token)); var again = rig.Sup.WhenQuietAsync(cts.Token); if (!again.IsCompleted) await rig.Sup.DisconnectAsync(); Assert.True(await again || rig.Svc.State != LinkState.On);
+    }
+
     /// A talk with a public STUN server over the SOCKS port, 20 packets a second, as a call.
     sealed class UdpTalk : IAsyncDisposable
     {

@@ -2,14 +2,17 @@ namespace Kvn.Outage;
 
 /// The exit of a line loses part of the new connections while the tunnel and what is open live on (an exit of 2026-12-29, attacks of five minutes every 20-60: YouTube, 1.1.1.1 and 8.8.8.8 did not answer at all, 9.9.9.9 always did).
 /// `SilentLine` misses it: something new IS answered. The sign: of the connections opened in the last `WindowMs` at least `UnansweredMin` to `SitesMin` different sites never got a byte, and they are `Share` or more of those that can be
-/// judged. An alarm only starts a check of its own: three sites asked at once through the line, and the line is sick when two of them say nothing. The Android twin is `io.github.zapretkvn.outage.SickExit` (its replay: 7 alarms in a week
+/// judged. An alarm only starts a check of its own: the check sites asked at once through the line, twice. The Android twin is `io.github.zapretkvn.outage.SickExit` (its replay: 7 alarms in a week
 /// of one phone, 4 went on in the next minute). Pure, the same snapshots as `SilentLine`, not thread-safe.
 public sealed class SickExit
 {
     /// False turns the rule off as a whole.
     public const bool Enabled = true;
     public const long WindowMs = 30_000, CooldownMs = 10 * 60_000;
-    public const int UnansweredMin = 5, SitesMin = 3, SilentSitesMin = 2;
+    public const int UnansweredMin = 5, SitesMin = 3;
+    /// How many of the asked sites must say nothing, twice in a row with `AgainAfter` between: all but one, because such an exit always answers for some addresses (2026-12-31; until then two of three, once).
+    public static int SilentOf(int sites) => Math.Max(2, sites - 1);
+    public static readonly TimeSpan AgainAfter = TimeSpan.FromSeconds(4);
     public const double Share = 0.6;
     /// How long the sites of the check may take, and how long the lines of this exit are out: the attacks come back after 20-60 minutes.
     public static readonly TimeSpan CheckWait = TimeSpan.FromSeconds(10), Out = TimeSpan.FromHours(1);

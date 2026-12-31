@@ -208,7 +208,7 @@ public sealed partial class MainVM
     // goes anyway. Never while the window is open: the person may be in the middle of something.
     // KVN_SILENT_UPDATE_SECONDS shortens the three waits for the self-update proof on win10 (tools/win10_silent_update.ps1); the app in the field never sets it
     static readonly double SilentScale = double.TryParse(Environment.GetEnvironmentVariable("KVN_SILENT_UPDATE_SECONDS"), out var sec) && sec > 0 ? sec / 1800.0 : 1.0;
-    public static readonly TimeSpan SilentUpdateAfter = TimeSpan.FromMinutes(30 * SilentScale), SilentUpdateQuietWait = TimeSpan.FromMinutes(30 * SilentScale), QuietFor = TimeSpan.FromMinutes(2 * SilentScale);
+    public static readonly TimeSpan SilentUpdateAfter = TimeSpan.FromMinutes(30 * SilentScale), QuietFor = TimeSpan.FromMinutes(2 * SilentScale);
     Timer? _silentTimer; DateTime _lastBusy = DateTime.UtcNow;
     void StartSilentUpdates() { var every = TimeSpan.FromSeconds(Math.Clamp(60 * SilentScale, 5, 60)); _silentTimer ??= new Timer(_ => _post(CheckSilentUpdate), null, every, every); }
     void CheckSilentUpdate()
@@ -216,10 +216,10 @@ public sealed partial class MainVM
         if (_down + _up >= 0.05) _lastBusy = DateTime.UtcNow;
         if (!_persist || !Cfg.AutoUpdate || !Updates.Staged || Updates.StagedAt is not { } at || WindowVisible) return;
         var now = DateTime.UtcNow; if (now - at < SilentUpdateAfter) return;
-        bool quiet = now - _lastBusy >= QuietFor, late = now - at >= SilentUpdateAfter + SilentUpdateQuietWait;
-        if (!quiet && !late) return;
+        // Owner 2026-12-31: a live connection is never cut by us. Until 1.0.41 the update came an hour after it was ready whatever went through the VPN, and a thin call (under 6 KB/s) passed for silence.
+        bool quiet = now - _lastBusy >= QuietFor && (State != ConnState.On || _sup.Quiet); if (!quiet) return;
         bool reconnect = State == ConnState.On;
-        Log("INFO", "update", $"тихое обновление до {Updates.StagedVersion}: окно скрыто, {(quiet ? "трафика нет" : "трафик идёт, ждать дольше не стали")}; перезапуск в трей{(reconnect ? " с переподключением" : "")}");
+        Log("INFO", "update", $"тихое обновление до {Updates.StagedVersion}: окно скрыто, трафика нет; перезапуск в трей{(reconnect ? " с переподключением" : "")}");
         Journal.FlushAndWait(TimeSpan.FromSeconds(2)); Updates.RestartSilently(reconnect);
     }
 }

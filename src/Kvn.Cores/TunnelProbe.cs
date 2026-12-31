@@ -4,7 +4,7 @@ namespace Kvn.Cores;
 /// reported. The second site is asked when the first has failed or has said nothing for `Overlap`; the first answer wins, so a healthy line still sees one request. The site that answered last is asked first the next time.
 public sealed class TunnelProbe
 {
-    public static readonly IReadOnlyList<string> Sites = new[] { "http://cp.cloudflare.com/generate_204", "http://connectivitycheck.gstatic.com/generate_204" };
+    public static IReadOnlyList<string> Sites => CheckSites.Asked;
     /// Inside the shortest limit of a check (2 to 5 s on a fresh line), so the second site has time to answer.
     public static readonly TimeSpan Overlap = TimeSpan.FromMilliseconds(1500);
     static readonly TimeSpan NoteEvery = TimeSpan.FromMinutes(10);

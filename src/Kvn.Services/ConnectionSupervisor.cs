@@ -47,6 +47,8 @@ public sealed class ConnectionSupervisor : IDisposable
     public LineBook Book => _book;
     /// The way back to the person's own server after a failure leave (owner 2026-12-11); kept in the library across restarts.
     readonly FailbackPlan _failback = new(); readonly QuietMoment _quiet = new(); bool _returnWaitTold;
+    /// Nothing that a person would miss goes through the VPN (`QuietMoment`): the program asks before a restart of its own, a silent update too.
+    public bool Quiet => QuietNow();
     bool QuietNow() { lock (_quiet) return _quiet.Quiet(Environment.TickCount64); }
     public FailbackPlan Failback => _failback;
     /// Checks the person's own server from the person's own network (a real request through its native core, outside the tunnel): (answered, what the journal says). Null = no way back.
@@ -181,8 +183,9 @@ public sealed class ConnectionSupervisor : IDisposable
     async Task OnSickExitAsync(SilentLineAlarm alarm, StoredServer line, CancellationToken ct)
     {
         bool Allowed() { var s = _settings(); return !NoNetwork && !_outage.Silent && !InFresh(DateTime.UtcNow) && s.AutoSwitch && s.AutoReconnect && !Held(s) && !_exhausted && DateTime.UtcNow - _lastSwitch >= TimeSpan.FromSeconds(s.CooldownSeconds) && _desired && _conn.State == LinkState.On && _lastTarget?.Id == line.Id; }
-        if (!Allowed()) return; int silent = await _conn.SilentSitesAsync(SickExit.CheckWait, ct);
-        Log?.Invoke($"[supervisor] новых соединений без ответа: {alarm.Waiting.Count}, разных сайтов: {alarm.Destinations}, остальное идёт; из трёх проверочных сайтов молчат {silent}"); if (silent < SickExit.SilentSitesMin || NetworkGone()) return;
+        if (!Allowed()) return; int sites = Kvn.Cores.CheckSites.Now.Count, most = SickExit.SilentOf(sites), silent = await _conn.SilentSitesAsync(SickExit.CheckWait, ct);
+        Log?.Invoke($"[supervisor] новых соединений без ответа: {alarm.Waiting.Count}, разных сайтов: {alarm.Destinations}, остальное идёт; из проверочных сайтов ({sites}) молчат {silent}"); if (silent < most || NetworkGone()) return;
+        await Task.Delay(SickExit.AgainAfter, ct); if (!Allowed()) return; silent = await _conn.SilentSitesAsync(SickExit.CheckWait, ct); Log?.Invoke($"[supervisor] вторая проверка: молчат {silent} из {sites}"); if (silent < most || NetworkGone()) return;
         var exit = ExitOf?.Invoke(line); HashSet<string> same; lock (_lib.State) same = _lib.State.Servers.Where(x => x.Id == line.Id || exit is not null && ExitOf!(x) == exit).Select(x => x.Id).ToHashSet();
         if (await SpareAnswersAsync(line, ct, same) is not { } by) { Log?.Invoke("[supervisor] выход сервера теряет соединения, но другой сервер не ответил: остаюсь"); return; }
         await _busy.WaitAsync(ct);
@@ -437,6 +440,24 @@ public sealed class ConnectionSupervisor : IDisposable
     }
 
     public Task DisconnectAsync() { _desired = _wasUp = false; StopWaiting(); return _conn.DisconnectAsync(); }
+
+    /// The list was refreshed and the selected server has other settings or is gone from it: the running connection still works with the old ones, so the restart waits until nobody would notice it (`QuietMoment`). A call was cut by the hourly refresh until
+    /// 1.0.41. Over without a restart when the connection ends, moves to another server or is restarted for another reason. Told once.
+    public async Task<bool> WhenQuietAsync(CancellationToken ct = default)
+    {
+        var line = _conn.Current; var since = _conn.ConnectedAt; if (line is null || _conn.State != LinkState.On) return false; if (Interlocked.Exchange(ref _waitingForQuiet, 1) != 0) return false; bool told = false;
+        try
+        {
+            while (true)
+            {
+                if (_conn.State != LinkState.On || !ReferenceEquals(_conn.Current, line) || _conn.ConnectedAt != since) return false; if (QuietNow()) return true;
+                if (!told) { told = true; Log?.Invoke("[supervisor] новым настройкам нужно переподключение: сделаю его, когда через VPN минуту ничего не будет передаваться"); }
+                using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token); await Task.Delay(QuietPoll, both.Token);
+            }
+        }
+        finally { Volatile.Write(ref _waitingForQuiet, 0); }
+    }
+    int _waitingForQuiet; public TimeSpan QuietPoll { get; set; } = TimeSpan.FromSeconds(5);
 
     /// Restart the connection on `server` by the app's own decision (the selected server changed in a refreshed subscription): not a manual choice, nothing is pinned.
     public Task ReconnectAsync(StoredServer server, TunnelMode mode, CancellationToken ct = default) => Task.Run(() => ReconnectCoreAsync(server, mode, ct));
