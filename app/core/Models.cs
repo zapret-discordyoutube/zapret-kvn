@@ -19,6 +19,9 @@ public sealed class ServerPageVM(ServerItem server, string subtitle, IReadOnlyLi
     public IReadOnlyList<KV> ConnectionRows { get; } = connection; public IReadOnlyList<KV> ProtocolRows { get; } = protocol; public IReadOnlyList<KV> SourceRows { get; } = source;
     public Action? RequestClose { get; set; }
     public Cmd ConnectCmd { get; init; } = null!; public Cmd PingCmd { get; init; } = null!; public Cmd FavoriteCmd { get; init; } = null!; public Cmd CopyCmd { get; init; } = null!; public Cmd DeleteCmd { get; init; } = null!; public Cmd ComplainCmd { get; init; } = null!;
+    /// How the server does with everybody (the service's numbers) and what the person had on it (`MainVM.Breaks`).
+    public string QualityWord { get; init; } = ""; public string QualityKind { get; init; } = "none"; public IReadOnlyList<KV> QualityRows { get; init; } = Array.Empty<KV>(); public string QualityFrom { get; init; } = ""; public bool HasQuality => QualityWord.Length > 0;
+    public string OwnTitle { get; init; } = ""; public IReadOnlyList<KV> OwnRows { get; init; } = Array.Empty<KV>(); public IReadOnlyList<BreakRow> LastBreaks { get; init; } = Array.Empty<BreakRow>(); public bool HasBreaks => LastBreaks.Count > 0; public Cmd AllBreaksCmd { get; init; } = null!;
     /// Every measurement of this server and the charts of them, built when the page opens (`ServerHistoryVM.Build`).
     public ServerHistoryVM History { get; init; } = new();
     public string FavoriteText => Server.Favorite ? "Убрать из избранного" : "В избранное";

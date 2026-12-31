@@ -139,7 +139,7 @@ public sealed partial class MainVM : Obs
             () => new AttemptDetails(null, null, null, null, null, new ReportSettings(_conn.Mode == TunnelMode.Tun ? "tun" : "proxy", null, Cfg.MaskingValue().Enabled ? "on" : "off", ServerBypass: _zapret?.ReportState), reportsOn ? coreVersions.Value : null), host => _conn.Dns.CachedAddresses(host).FirstOrDefault(), reportsOn, coreLinesSince: since => _conn.CoreLinesSince(since));
         _reporter.SharedDevicesNow = () => Share.On && Cfg.SharedPhones.Count > 0 ? _conn.PhonesSeen.Count(DateTimeOffset.UtcNow, Cfg.SharedPhones.Count) : null;   // phones that used this PC (owner 2026-12-17); null = not sharing
         // an attempt the supervisor started after leaving a failed line keeps that failure on screen (its verdict still arrives); a person's own connect clears it
-        _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
+        InitBreaks(); _sup.Switched += (_, _) => Interlocked.Exchange(ref _autoSwitchPending, 1);
         _conn.AttemptStarted += n => _reporter.BeginAttempt(n, keepPrevious: Interlocked.Exchange(ref _autoSwitchPending, 0) == 1);
         _conn.SubscriptionHosts = () => _lib.State.Subscriptions.Select(s => Kvn.Import.UrlSplit.Parse(s.Url).Hostname ?? "").Where(h => h.Length > 0).ToList();
         _reporter.FailureChanged += f => _post(() => SetFailure(Shown(f)));
@@ -393,7 +393,7 @@ public sealed partial class MainVM : Obs
                 var network = NetworkFingerprint.Current(_conn.TunInterface); bool changed = _pausesNetwork.Length > 0 && network.Length > 0 && network != _pausesNetwork; if (network.Length > 0) _pausesNetwork = network;
                 StoredServer? line; lock (_lib.State) line = _lib.State.Servers.FirstOrDefault(s => s.Id == of); if (line is null) return; var said = await _conn.LinePausesAsync(line, changed, CancellationToken.None);
                 if (said is { Count: > 0 } p) { var words = $"[pauses] паузы линии «{line.Name}»: 2–5 с {p.Step[0]}, 5–10 с {p.Step[1]}, 10–23 с {p.Step[2]}, дольше {p.Step[3]}; самая длинная {p.LongestMs / 1000} с, мимо VPN тоже молчало {p.BesideDead}, не ожило {p.Broken}"; _post(() => Log("info", "server", words)); }
-                TellLinePauses(_linePauses.Observe(of, said, seconds));
+                NoteBreaks(line, said); TellLinePauses(_linePauses.Observe(of, said, seconds));
             }
             catch (Exception) { }   // never let a report break a connection
             finally { Volatile.Write(ref _pausesBusy, 0); }
@@ -902,13 +902,14 @@ public sealed partial class MainVM : Obs
         if (Dialogs is null) return; var stored = _lib.State.Servers.FirstOrDefault(x => x.Id == s.StoredId); var sub = stored is null || stored.SubscriptionId.Length == 0 ? null : _lib.State.Subscriptions.FirstOrDefault(x => x.Id == stored.SubscriptionId);
         var (mask, _) = MaskingMenuFor(s);
         var row = Rows.FirstOrDefault(r => r.Server == s);
-        ServerPageVM? page = null;
+        ServerPageVM? page = null; var quality = QualityOf(s.Service?.Quality, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); var ownBreaks = OwnBreaksOf(s.StoredId);
         page = new ServerPageVM(s, sub is null ? (s.Group.Length > 0 ? s.Group + " · добавлен вручную" : "добавлен вручную") : "подписка «" + sub.Name + "»" + (s.Group.Length > 0 && s.Group != sub.Name ? " · " + s.Group : ""),
             new KV[] { new("Адрес", s.Address), new("Порт", s.Port.ToString()), new("Имя сервера в TLS (SNI)", s.Sni), new("Транспорт", s.Transport) },
             new KV[] { new("Протокол", s.Proto), new("Схема ссылки", stored?.Scheme ?? ""), new("Ядро, которое ведёт протокол", s.Core), new("Маскировка для этого сервера", mask), new("UDP: звонки и игры", (stored?.Scheme ?? "").StartsWith("naive", StringComparison.OrdinalIgnoreCase) ? stored is not null && LineNote.TakesPackets(stored, _lib.State.Subscriptions) ? "проходит" : "не проходит, только TCP" : "") },
             new KV[] { new("Название у провайдера", stored?.ProviderName ?? ""), new("Страна", s.Country == "—" ? "" : s.Country), new("Группа", s.Group), new("Источник", sub is null ? "добавлен вручную" : "подписка «" + sub.Name + "»") })
         {
-            History = Kvn.Core.ServerHistoryVM.Build(Book, s.StoredId),
+            History = Kvn.Core.ServerHistoryVM.Build(Book, s.StoredId), QualityWord = s.Ours ? quality.Word : "", QualityKind = quality.Kind, QualityRows = quality.Rows, QualityFrom = quality.From, OwnTitle = ownBreaks.Title, OwnRows = ownBreaks.Rows, LastBreaks = ownBreaks.Last,
+            AllBreaksCmd = new Cmd(() => { page?.RequestClose?.Invoke(); HistoryTab = 1; Navigate?.Invoke("history"); }),
             ConnectCmd = Cmd.Async(() => { if (row is not null) SelectedRow = row; page?.RequestClose?.Invoke(); return ConnectToAsync(s); }, e => ShowToast("Ошибка: " + e.Message)),
             PingCmd = Cmd.Async(() => { if (row is not null) SelectedRow = row; return PingOneAsync(s); }, e => ShowToast("Ошибка: " + e.Message)),
             FavoriteCmd = new Cmd(() => { ToggleFavoriteCmd.Execute(s); page?.Refresh(); }),

@@ -43,6 +43,28 @@
           </StackPanel>
         </Border>
       </Grid>
+      <Grid ColumnSpacing="16" Visibility="{Binding HasQuality, Converter={StaticResource Vis}}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Card}" Padding="24,20" VerticalAlignment="Stretch">
+          <StackPanel Spacing="12"><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE9D9;" FontSize="16" /><TextBlock Text="Качество сервера" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="10"><Ellipse Width="10" Height="10" Fill="{Binding QualityKind, Converter={StaticResource PingBrush}}" VerticalAlignment="Center"/><TextBlock Text="{Binding QualityWord}" FontSize="22" FontWeight="SemiBold"/></StackPanel>
+            <ItemsControl ItemsSource="{Binding QualityRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,5" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <TextBlock Text="{Binding QualityFrom}" Style="{StaticResource Muted}" FontSize="12"/>
+          </StackPanel>
+        </Border>
+        <Border Grid.Column="1" Style="{StaticResource Card}" Padding="24,20" VerticalAlignment="Stretch">
+          <StackPanel Spacing="12"><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE7F4;" FontSize="16" /><TextBlock Text="У вас на этом сервере" FontSize="16" FontWeight="SemiBold"/></StackPanel>
+            <TextBlock Text="{Binding OwnTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding OwnRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,5" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            <TextBlock Text="Считает программа, хранится 30 дней на этом компьютере" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <Border Style="{StaticResource Card}" Padding="24,20" Visibility="{Binding HasBreaks, Converter={StaticResource Vis}}">
+        <StackPanel Spacing="8"><Grid><TextBlock Text="Последние обрывы" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/><Button Content="Все обрывы" Command="{Binding AllBreaksCmd}" HorizontalAlignment="Right" Padding="16,6"/></Grid>
+          <ItemsControl ItemsSource="{Binding LastBreaks}"><ItemsControl.ItemTemplate><DataTemplate><Grid Height="38" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding When}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Length}" VerticalAlignment="Center"/><StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Binding Kind, Converter={StaticResource PingBrush}}" Margin="0,0,8,0"/><TextBlock Text="{Binding End}"/></StackPanel></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </Border>
       <Border Style="{StaticResource Card}" Padding="24,20">
         <StackPanel Spacing="12"><StackPanel Orientation="Horizontal" Spacing="10"><FontIcon Glyph="&#xE946;" FontSize="16" /><TextBlock Text="Источник" FontSize="16" FontWeight="SemiBold"/></StackPanel>
           <ItemsControl ItemsSource="{Binding SourceRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,5" ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Key}" Style="{StaticResource Muted}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Value}" IsTextSelectionEnabled="True" TextWrapping="Wrap"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>

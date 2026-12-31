@@ -4,10 +4,14 @@ namespace Kvn.Services.Reports;
 
 /// The short breaks of one line since the core was asked last (core patch line-pauses, `linepause.Report`): data went both ways, then for two seconds or more nothing came although we kept sending. `Steps`: 2-5, 5-10, 10-23 seconds and longer.
 /// The same as Android `LinePauses`.
-public sealed record LinePauses(int WatchedSec = 0, IReadOnlyList<int>? Steps = null, int UdpOnly = 0, int TcpOnly = 0, int BesideDead = 0, int BesideUnknown = 0, int Broken = 0, long LongestMs = 0)
+public sealed record LinePauses(int WatchedSec = 0, IReadOnlyList<int>? Steps = null, int UdpOnly = 0, int TcpOnly = 0, int BesideDead = 0, int BesideUnknown = 0, int Broken = 0, long LongestMs = 0, IReadOnlyList<SeenBreak>? Each = null)
 {
+    /// The breaks of five seconds and more one by one (core patch line-pauses-each); empty with a core that tells only sums.
+    public IReadOnlyList<SeenBreak> Breaks => Each ?? Array.Empty<SeenBreak>();
     public IReadOnlyList<int> Step => Steps is { Count: 4 } ? Steps : new int[4]; public int Count => Step.Sum();
-    public static LinePauses operator +(LinePauses a, LinePauses b) => new(a.WatchedSec + b.WatchedSec, a.Step.Zip(b.Step, (x, y) => x + y).ToList(), a.UdpOnly + b.UdpOnly, a.TcpOnly + b.TcpOnly, a.BesideDead + b.BesideDead, a.BesideUnknown + b.BesideUnknown, a.Broken + b.Broken, Math.Max(a.LongestMs, b.LongestMs));
+    public static LinePauses operator +(LinePauses a, LinePauses b) => new(a.WatchedSec + b.WatchedSec, a.Step.Zip(b.Step, (x, y) => x + y).ToList(), a.UdpOnly + b.UdpOnly, a.TcpOnly + b.TcpOnly, a.BesideDead + b.BesideDead, a.BesideUnknown + b.BesideUnknown, a.Broken + b.Broken, Math.Max(a.LongestMs, b.LongestMs), a.Breaks.Concat(b.Breaks).ToList());
+
+    static SeenBreak One(JsonElement e) { long N(string k) => e.TryGetProperty(k, out var v) && v.TryGetInt64(out var n) ? n : 0; return new(N("from"), N("long"), e.TryGetProperty("broken", out var b) && b.ValueKind == JsonValueKind.True, (int)N("beside")); }
 
     /// The outbounds the core speaks of; empty: nothing was sent, or the text is not that report.
     public static IReadOnlyDictionary<string, LinePauses> Parse(string? text)
@@ -19,13 +23,16 @@ public sealed record LinePauses(int WatchedSec = 0, IReadOnlyList<int>? Steps = 
             foreach (var line in doc.RootElement.EnumerateObject())
             {
                 var o = line.Value; long N(string k) => o.TryGetProperty(k, out var v) && v.TryGetInt64(out var n) ? n : 0; var steps = o.GetProperty("steps").EnumerateArray().Select(x => x.GetInt32()).ToList(); if (steps.Count != 4) return new Dictionary<string, LinePauses>();
-                found[line.Name] = new((int)N("watched"), steps, (int)N("udp_only"), (int)N("tcp_only"), (int)N("beside_dead"), (int)N("beside_unknown"), (int)N("broken"), N("longest"));
+                found[line.Name] = new((int)N("watched"), steps, (int)N("udp_only"), (int)N("tcp_only"), (int)N("beside_dead"), (int)N("beside_unknown"), (int)N("broken"), N("longest"), o.TryGetProperty("each", out var each) && each.ValueKind == JsonValueKind.Array ? each.EnumerateArray().Select(One).ToList() : null);
             }
             return found;
         }
         catch (Exception x) when (x is JsonException or FormatException or InvalidOperationException or KeyNotFoundException) { return new Dictionary<string, LinePauses>(); }
     }
 }
+
+/// One silence of a line as the core saw it: when it began (unix ms), how long it was, whether the data never came back, what connections past the VPN said meanwhile (1 answered, -1 silent too, 0 there were none).
+public sealed record SeenBreak(long FromMs, long LongMs, bool Broken, int Beside);
 
 public sealed record LinePausesWindow(string ServerId, int WindowSec, LinePauses Pauses);
 

@@ -1,0 +1,82 @@
+diff --git a/common/linepause/linepause.go b/common/linepause/linepause.go
+index 64085b3..16b659c 100644
+--- a/common/linepause/linepause.go
++++ b/common/linepause/linepause.go
+@@ -28,6 +28,8 @@ const (
+ 	waitingBytes    = 64 << 10
+ 	// Breaks of several flows this close together are one break of the line.
+ 	joinWithin = time.Second
++	// So many breaks of one line are told one by one between two reports.
++	keptBreaks = 32
+ 	// Seconds remembered of the traffic beside the VPN.
+ 	besideSeconds = 64
+ )
+@@ -48,6 +50,17 @@ type Report struct {
+ 	Broken int `json:"broken"`
+ 	// Longest break, milliseconds.
+ 	Longest int64 `json:"longest"`
++	// Each break of brokenFrom and longer, oldest first, for the person's own history; never more than keptBreaks.
++	Each []Break `json:"each,omitempty"`
++}
++
++// Break is one silence of a line: when it began (unix milliseconds), how long it was, whether the data never came back, and what
++// connections past the VPN said meanwhile: 1 they were answered, -1 they were silent too, 0 there were none.
++type Break struct {
++	From   int64 `json:"from"`
++	Long   int64 `json:"long"`
++	Broken bool  `json:"broken,omitempty"`
++	Beside int   `json:"beside,omitempty"`
+ }
+ 
+ // Book holds the lines of one core.
+@@ -270,6 +283,15 @@ func (b *Book) settle(l *line) {
+ 		r.Broken++
+ 	}
+ 	r.Longest = max(r.Longest, long.Milliseconds())
++	if long >= brokenFrom && len(r.Each) < keptBreaks {
++		one := Break{From: p.from.UnixMilli(), Long: long.Milliseconds(), Broken: p.broken}
++		if p.answered {
++			one.Beside = 1
++		} else if p.dead {
++			one.Beside = -1
++		}
++		r.Each = append(r.Each, one)
++	}
+ }
+ 
+ // Take gives the numbers of a line since the last call; nil when nothing was sent over it.
+diff --git a/common/linepause/linepause_test.go b/common/linepause/linepause_test.go
+index 5b25176..ac5778b 100644
+--- a/common/linepause/linepause_test.go
++++ b/common/linepause/linepause_test.go
+@@ -212,3 +212,30 @@ func BenchmarkPortion(b *testing.B) {
+ 		f.Down(65536)
+ 	}
+ }
++
++func TestEachLongBreakIsToldWithItsMoment(t *testing.T) {
++	b, c := newTestBook()
++	call := b.Flow("a", true)
++	begin := c.at
++	c.run(10*time.Second, talk(call, false))
++	c.run(3*time.Second, talk(call, true))
++	c.run(10*time.Second, talk(call, false))
++	c.run(7*time.Second, func(i int) {
++		call.Up(160)
++		b.BesideUp(100)
++		b.BesideDown(100)
++	})
++	c.run(10*time.Second, talk(call, false))
++	r := b.Take("a")
++	if r.Steps != [4]int{1, 1, 0, 0} || len(r.Each) != 1 {
++		t.Fatalf("%+v", r)
++	}
++	one := r.Each[0]
++	if at := one.From - begin.UnixMilli(); at < 22_900 || at > 23_100 || one.Long < 6_900 || one.Long > 7_100 || one.Broken || one.Beside != 1 {
++		t.Fatalf("%+v after %d", one, one.From-begin.UnixMilli())
++	}
++	c.run(time.Second, talk(call, false))
++	if again := b.Take("a"); again == nil || again.Each != nil {
++		t.Fatalf("told twice: %+v", again)
++	}
++}

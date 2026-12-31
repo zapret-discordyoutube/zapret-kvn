@@ -1,9 +1,29 @@
 <UserControl x:Class="CLASS" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ctl="using:Kvn.Ui.Controls">
   <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="36,12,36,28">
-    <PageHeader Title="История" Sub="Трафик по сессиям, дням и программам">
-      <ComboBox ItemsSource="{Binding History.Periods}" SelectedIndex="{Binding History.PeriodIndex, Mode=TwoWay}" Width="150"/>
-      <Button Content="Обновить" Command="{Binding History.RefreshCmd}" Margin="8,0,0,0" Padding="16,6"/>
+    <PageHeader Title="История" Sub="Трафик и обрывы связи">
+      <ComboBox ItemsSource="{Binding HistoryTabs}" SelectedIndex="{Binding HistoryTab, Mode=TwoWay}" Width="170" Margin="0,0,8,0"/>
+      <ComboBox Visibility="{Vis HistoryShowsTraffic}" ItemsSource="{Binding History.Periods}" SelectedIndex="{Binding History.PeriodIndex, Mode=TwoWay}" Width="150"/>
+      <Button Visibility="{Vis HistoryShowsTraffic}" Content="Обновить" Command="{Binding History.RefreshCmd}" Margin="8,0,0,0" Padding="16,6"/>
     </PageHeader>
+    <StackPanel Visibility="{Vis HistoryShowsBreaks}">
+      <Grid ColumnSpacing="12" Margin="0,0,0,18">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Обрывы за 30 дней" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding BreaksTotal}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="1" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Самый долгий" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding BreaksLongest}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Чаще всего" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding BreaksMost}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+        <Border Grid.Column="3" Style="{StaticResource Card}" Padding="16,12"><StackPanel Spacing="2"><TextBlock Text="Из-за вашего интернета" Style="{StaticResource Muted}" FontSize="12"/><TextBlock Text="{Binding BreaksOwn}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/></StackPanel></Border>
+      </Grid>
+      <TextBlock Text="Обрывы по дням" Style="{StaticResource Section}" Margin="2,0,0,8"/>
+      <Border Style="{StaticResource Card}" Padding="18,14" Margin="0,0,0,18"><ctl:BreakDaysChart Days="{Binding BreakDays}"/></Border>
+      <TextBlock Text="Список" Style="{StaticResource Section}" Margin="2,0,0,8"/>
+      <Border Style="{StaticResource Card}" Padding="18,10">
+        <StackPanel Spacing="4"><TextBlock Text="Обрывов не было" Visibility="{Vis NoBreaks}" Margin="0,6"/>
+          <ItemsControl ItemsSource="{Binding BreakRows}"><ItemsControl.ItemTemplate><DataTemplate><Grid Height="38" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="140"/><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding When}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Length}" VerticalAlignment="Center"/><TextBlock Grid.Column="2" Text="{Binding Server}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"><Ellipse Width="8" Height="8" Fill="{Brush PingBrush Kind}" Margin="0,0,8,0"/><TextBlock Text="{Binding End}"/></StackPanel></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <TextBlock Text="{Binding BreaksNote}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,4"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    <StackPanel Visibility="{Vis HistoryShowsTraffic}">
     <Border Style="{StaticResource Card}" Padding="22,16" Margin="0,0,0,18">
       <StackPanel Orientation="Horizontal">
         <StackPanel Margin="0,0,48,0"><TextBlock Text="Загрузка" Style="{StaticResource Muted}"/><TextBlock Text="{Binding History.TotalDown}" FontSize="24" FontWeight="SemiBold"/></StackPanel>
@@ -80,5 +100,6 @@
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl></StackPanel>
     </Border>
+  </StackPanel>
   </StackPanel></ScrollViewer>
 </UserControl>

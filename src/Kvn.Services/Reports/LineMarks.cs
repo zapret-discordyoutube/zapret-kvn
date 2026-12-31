@@ -30,7 +30,22 @@ public sealed record LineLeaving(string Word, long? Until)
 }
 
 /// What is said about one line; no `Marks` is «Хорошо», but only while `Known`: a line that is only on its way out has no state at all. `CheckedAt` (Unix ms): when the service last confirmed it.
-public sealed record LineState(IReadOnlyList<LineMark> Marks, long CheckedAt, LineLeaving? Leaving = null, bool Known = true)
+/// How the line does with everybody, in the numbers of the service (`quality` of a line in GET /v1/lines, agreed with c_m0ioo1n8ee 2026-12-31). Only `Level` (good | fair | poor) and `At` (Unix ms) always come; a word this program does not know is no word. The program
+/// counts none of it itself. `PeoplePct` of the people on this line had a break of five seconds or more within `PeopleHours`.
+public sealed record LineQuality(string Level, long At, int? PeoplePct = null, int? PeopleHours = null, int? DelayMs = null, double? LossPct = null, int? SpeedMbit = null, string Video = "")
+{
+    public const long FreshMs = 60 * 60_000; static readonly string[] Levels = { "good", "fair", "poor" };
+    /// Older than an hour is told as «Нет свежих данных», never as the old word.
+    public bool Fresh(long now) => now - At <= FreshMs;
+    public static LineQuality? Of(JsonNode? node)
+    {
+        if (node is not JsonObject q) return null; double? N(string k, double most) => q[k] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<double>(out var n) && n >= 0 && n <= most ? n : null; string W(string k) => q[k] is JsonValue v && v.TryGetValue<string>(out var s) && Levels.Contains(s) ? s : "";
+        long at = q["at"] is not JsonValue a ? 0 : a.TryGetValue<long>(out var seconds) ? seconds * 1000 : a.TryGetValue<string>(out var text) && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t.ToUnixTimeMilliseconds() : 0;
+        return W("level") is not { Length: > 0 } level || at <= 0 ? null : new(level, at, (int?)N("people_pct", 100), (int?)N("people_h", 720), (int?)N("delay_ms", 60_000), N("loss_pct", 100), (int?)N("speed_mbit", 100_000), W("video"));
+    }
+}
+
+public sealed record LineState(IReadOnlyList<LineMark> Marks, long CheckedAt, LineLeaving? Leaving = null, bool Known = true, LineQuality? Quality = null)
 {
     /// The service was not reached for a while: the screen says from when the marks are («данные от 18:40»).
     public bool Old(long now) => now - CheckedAt > LineMarksBook.FreshMs;
@@ -48,7 +63,7 @@ public sealed class LineMarksBook(string? file = null)
     /// How long the copy is good enough while the list stays on the screen: 10 minutes, plus up to 5 so that programs do not ask together.
     public const long AskAgainMs = 10 * 60_000, AskSpreadMs = 5 * 60_000; public const int MaxBytes = 512 * 1024;
 
-    readonly object _gate = new(); Dictionary<ServerRef, IReadOnlyList<LineMark>> _lines = new(); Dictionary<ServerRef, LineLeaving> _leaving = new(); long _checkedAt;
+    readonly object _gate = new(); Dictionary<ServerRef, IReadOnlyList<LineMark>> _lines = new(); Dictionary<ServerRef, LineLeaving> _leaving = new(); Dictionary<ServerRef, LineQuality> _quality = new(); long _checkedAt;
     /// For `If-None-Match`; null = ask for the whole answer.
     public string? Etag { get; private set; }
 
@@ -60,7 +75,7 @@ public sealed class LineMarksBook(string? file = null)
             {
                 case 200: if (!Read(body)) return false; _checkedAt = now; Etag = string.IsNullOrWhiteSpace(etag) ? null : etag; Keep(body); return true;
                 case 304: if (_checkedAt == 0) { Etag = null; return false; } _checkedAt = now; Keep(null); return true;
-                case 503: bool had = _lines.Count + _leaving.Count > 0; _lines = new(); _leaving = new(); _checkedAt = 0; Etag = null; try { if (file is not null) File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } return had;   // the service does not know now: a kept etag would bring a 304 with nothing to show
+                case 503: bool had = _lines.Count + _leaving.Count > 0; _lines = new(); _leaving = new(); _quality = new(); _checkedAt = 0; Etag = null; try { if (file is not null) File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } return had;   // the service does not know now: a kept etag would bring a 304 with nothing to show
                 default: return false;
             }
     }
@@ -109,11 +124,17 @@ public sealed class LineMarksBook(string? file = null)
         lock (_gate)
         {
             if (_checkedAt == 0 || now - _checkedAt > StaleMs) return null; var marks = _lines.GetValueOrDefault(line); var leaves = _leaving.GetValueOrDefault(line);
-            return marks is null && leaves is null ? null : new LineState(marks ?? Array.Empty<LineMark>(), _checkedAt, leaves, marks is not null);
+            return marks is null && leaves is null ? null : new LineState(marks ?? Array.Empty<LineMark>(), _checkedAt, leaves, marks is not null, _quality.GetValueOrDefault(line));
         }
     }
     /// False when it is not this contract: what we have stays.
-    bool Read(string? body) { if (Parse(body) is not { } parsed) return false; _lines = parsed; _leaving = ParseLeaving(body); return true; }
+    bool Read(string? body) { if (Parse(body) is not { } parsed) return false; _lines = parsed; _leaving = ParseLeaving(body); _quality = ParseQuality(body); return true; }
+
+    public static Dictionary<ServerRef, LineQuality> ParseQuality(string? body)
+    {
+        var result = new Dictionary<ServerRef, LineQuality>(); JsonNode? root; try { root = JsonNode.Parse(body ?? ""); } catch (JsonException) { return result; }
+        if (root is JsonObject o && o["lines"] is JsonArray list) foreach (var e in list.OfType<JsonObject>()) if (LineOf(e) is { } line && LineQuality.Of(e["quality"]) is { } q) result[line] = q; return result;
+    }
 
     static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     /// The name of a line in the answer; null = not one of the contract.

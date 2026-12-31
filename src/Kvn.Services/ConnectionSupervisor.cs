@@ -224,6 +224,9 @@ public sealed class ConnectionSupervisor : IDisposable
     }
     /// The app switched to another server by itself: (the new server, why).
     public event Action<StoredServer, string>? Switched;
+    /// The app left a server that said nothing: (it, the new one, since when it was silent). For the person's own history of breaks.
+    public event Action<StoredServer, StoredServer, DateTime>? LeftSilent;
+    DateTime? _silentFrom;
     /// The app gave up (nothing left to try): tell the user.
     public event Action<string>? GaveUp;
 
@@ -569,7 +572,7 @@ public sealed class ConnectionSupervisor : IDisposable
         var next = to ?? PickNext(servers, _lastTarget?.Id ?? "", _health, _book, marked: Skipped(servers), weight: LineWeight); if (next is null) { Log?.Invoke("[auto-switch] no eligible node for current session"); if (!KeepTrying("заменить сервер нечем")) _desired = false; return; }
         _lastSwitch = DateTime.UtcNow; _attempts++;
         Log?.Invoke($"[auto-switch] {reason} → {next.Name}"); Switched?.Invoke(next, reason);
-        _lib.Select(next.Id); if (_lastTarget is { } prev) NoteLeftFailed(prev, next); _lastTarget = next;
+        _lib.Select(next.Id); if (_lastTarget is { } prev) { NoteLeftFailed(prev, next); if (_silentFrom is { } since) LeftSilent?.Invoke(prev, next, since); } _silentFrom = null; _lastTarget = next;
         using var hold = HoldTraffic(_mode);   // also over the next try, when this server does not come up
         try { await _conn.DisconnectAsync(); await _conn.ConnectAsync(next, _mode, _cts.Token, Reports.AttemptBlock.Failover); BeginWarmup(next); }
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
@@ -707,10 +710,10 @@ public sealed class ConnectionSupervisor : IDisposable
                 {
                     if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
                     ClearSilence(alive ? "запрос через туннель прошёл" : "идёт трафик");
-                    _linkDownSince = null; if (alive && !fresh) try { await LeaveRestartingAsync(ct); await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
+                    _linkDownSince = _silentFrom = null; if (alive && !fresh) try { await LeaveRestartingAsync(ct); await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
                     continue;
                 }
-                now = DateTime.UtcNow; _linkDownSince ??= now;
+                now = DateTime.UtcNow; _linkDownSince ??= now; _silentFrom ??= _linkDownSince;
                 if (await RenewStuckConnectionAsync(fresh, now, ct)) continue;   // the next request, 3 s later, says whether that was it
                 now = DateTime.UtcNow; var down = now - _linkDownSince.Value;
                 var s = _settings(); bool fast = s.FastLeave && fresh && _freshLeaves < Math.Clamp(s.MaxLinesPerClick, 1, 5) - 1;
