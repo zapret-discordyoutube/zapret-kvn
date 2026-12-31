@@ -440,6 +440,8 @@ public sealed class Settings : Obs
     Dictionary<string, string> _slotPins = new();
     /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
     /// The lines whose word «loses connections» the person has answered (`MainVM.ShowDrops`).
+    /// The last hint about a server without room: its case and when it was shown, unix ms (`MainVM.ShowFull`).
+    string _fullTold = ""; public string FullTold { get => _fullTold; set => Set(ref _fullTold, value ?? ""); }
     List<string> _dropsTold = new(); public List<string> DropsTold { get => _dropsTold; set => Set(ref _dropsTold, value ?? new()); }
     public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
     Dictionary<string, string> _slotCountries = new();

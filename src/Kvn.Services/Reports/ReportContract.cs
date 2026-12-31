@@ -271,7 +271,8 @@ public static class ReportContract
     }
 
     /// `state` {"word":"reboot","at":unix seconds}: the moment, 0 = another word, or a moment no calendar has.
-    static long RestartAt(JsonNode? state) => state is JsonObject s && Plain(s["word"]) is PlannedRestart.Word && s["at"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<long>(out var at) && at is > 0 and < 32503680000 ? at : 0;
+    static long RestartAt(JsonNode? state) => StateAt(state, PlannedRestart.Word);
+    static long StateAt(JsonNode? state, string word) => state is JsonObject s && Plain(s["word"]) is string said && said == word && s["at"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<long>(out var at) && at is > 0 and < 32503680000 ? at : 0;
 
     /// What the service says about where a line leads, in the same header (vpnbot 2026-12-27): `egress_scope` = "ru_only" is a line with a Russian exit, and `note` {code, short, full} are the words for the person. The app has no words of its own for it.
     public static Dictionary<string, LineNote> ParseLineNotes(string? value)
@@ -282,7 +283,8 @@ public static class ReportContract
         {
             if (kv.Key.Trim().Length == 0 || kv.Value is not JsonObject entry || ServerIdEntry(entry) is null) continue;
             bool byHand = Plain(entry["egress_scope"]) is string scope && scope == LineNote.RussiaOnly; var note = entry["note"] as JsonObject; var said = new LineNote(byHand, Words(note?["short"], 120), Words(note?["full"], 600), Plain(entry["udp"]) is LineNote.UdpOverTcp, RestartAt(entry["state"]), Plain((entry["state"] as JsonObject)?["word"]) is PlannedRestart.DropsWord);
-            if (byHand || said.Short.Length > 0 || said.Packets || said.RestartAt > 0 || said.Drops) result[kv.Key] = said;
+            if (StateAt(entry["state"], PlannedRestart.FullWord) is > 0 and var since && entry["state"]!["to"] is JsonArray to && string.Join(' ', to.Select(x => Plain(x) as string).OfType<string>().Where(IsServerId).Distinct().Take(PlannedRestart.FullToMost)) is { Length: > 0 } room) said = said with { FullAt = since, FullTo = room };
+            if (byHand || said.Short.Length > 0 || said.Packets || said.RestartAt > 0 || said.Drops || said.FullAt > 0) result[kv.Key] = said;
         }
         return result;
     }

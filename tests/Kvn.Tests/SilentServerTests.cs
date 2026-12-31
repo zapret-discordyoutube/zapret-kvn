@@ -115,7 +115,7 @@ public class SilentServerTests
         await Page();
         using var slow = Client(); using var answer = await slow.GetAsync("https://proof.ovh.net/files/10Mb.dat", HttpCompletionOption.ResponseHeadersRead, cts.Token); long size = answer.Content.Headers.ContentLength!.Value, got = 0; using var body = await answer.Content.ReadAsStreamAsync(cts.Token); var buffer = new byte[32768]; int n;
         while (got < size / 4 && (n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;
-        int Naives() => System.Diagnostics.Process.GetProcessesByName("naive").Length; int one = Naives();
+        int Naives() => System.Diagnostics.Process.GetProcessesByName("naive").Length + System.Diagnostics.Process.GetProcessesByName("naive.exe").Length /* a run on Linux */; int one = Naives();
         Assert.True(await svc.OpenBesideAsync(cts.Token), Lines()); Assert.Equal(one + 1, Naives());
         await Page(); await Page();
         while ((n = await body.ReadAsync(buffer, cts.Token)) > 0) { got += n; await Task.Delay(1, cts.Token); }
@@ -125,6 +125,37 @@ public class SilentServerTests
         Assert.True(await svc.OpenBesideAsync(cts.Token), "the first place is free again\n" + Lines()); await Page();   // and back
         // a session that ended on the second place: the core remembers the choice on the disk, and the next session sent every request to a place where nobody listens (2026-12-29)
         Assert.True(await svc.OpenBesideAsync(cts.Token), Lines()); await Page(); await svc.DisconnectAsync(); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); await Page();
+        await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
+    }
+
+    static string? OtherNaiveKey => Environment.GetEnvironmentVariable("KVN_TEST_NAIVE_KEY2") is { Length: > 0 } f && File.Exists(f) ? File.ReadAllText(f).Trim() : RealNaiveSlotFactAttribute.KeyFiles.Count > 1 ? RealNaiveSlotFactAttribute.KeyText(1) : null;
+
+    /// Owner 2026-12-31: a live connection is never cut by us. The server of a NaiveProxy line restarts soon: the new connections leave through another real server, a download that began on the first one ends whole, the first client goes when it has nothing to carry.
+    [RealNaiveFact] public Task The_new_connections_go_to_another_naive_server_and_the_open_ones_stay() => Moves(TunnelMode.Proxy);
+    /// The same under the TUN: the address of the other server is not among those the running TUN leaves alone.
+    [RealTunFact] public Task The_same_move_under_the_TUN() => Moves(TunnelMode.Tun);
+
+    static async Task Moves(TunnelMode mode)
+    {
+        Assert.True(OtherNaiveKey is not null, "a second real NaiveProxy key is needed"); var d = Path.Combine(Path.GetTempPath(), "kvn-move-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var first = lib.AddLink(RealCoreTests.NaiveKeyFile is { } own ? File.ReadAllText(own).Trim() : RealNaiveSlotFactAttribute.KeyText(0)); var second = lib.AddLink(OtherNaiveKey!);
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(), HotNaive = () => lib.State.Servers.ToList() }; var log = new List<string>(); svc.Log += e => { lock (log) log.Add(e.Text); }; string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(30)); }
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5)); await svc.ConnectAsync(first, mode, cts.Token);
+        HttpClient Client() => new(mode == TunnelMode.Tun ? new HttpClientHandler { UseProxy = false } : new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }) { Timeout = TimeSpan.FromSeconds(120) };
+        async Task<string> Exit() { for (int i = 0; ; i++) try { using var http = Client(); var said = await http.GetStringAsync("https://www.cloudflare.com/cdn-cgi/trace", cts.Token); return said.Split('\n').First(l => l.StartsWith("ip=")); } catch (Exception e) when (i < 4 && e is HttpRequestException or TaskCanceledException && !cts.IsCancellationRequested) { await Task.Delay(1000, cts.Token); } }
+        var before = await Exit(); Assert.Contains(second.Id, svc.HotIds);
+        using var slow = Client(); using var answer = await slow.GetAsync("https://proof.ovh.net/files/10Mb.dat", HttpCompletionOption.ResponseHeadersRead, cts.Token); long size = answer.Content.Headers.ContentLength!.Value, got = 0; using var body = await answer.Content.ReadAsStreamAsync(cts.Token); var buffer = new byte[32768]; int n;
+        while (got < size / 4 && (n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;
+        int Naives() => System.Diagnostics.Process.GetProcessesByName("naive").Length + System.Diagnostics.Process.GetProcessesByName("naive.exe").Length; int one = Naives(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(await svc.TrySwitchAsync(second, cts.Token, keepOpen: true), Lines()); long took = clock.ElapsedMilliseconds; Assert.Equal(one + 1, Naives()); Assert.Equal(second.Id, svc.Current?.Id);
+        Assert.False(before == await Exit(), "the new connections still leave through the first server\n" + Lines());   // the addresses themselves are not written down
+        await Task.Delay(TimeSpan.FromSeconds(40), cts.Token);   // nobody reads the download for longer than the quiet half minute after which a second place to the SAME server is closed
+        while ((n = await body.ReadAsync(buffer, cts.Token)) > 0) got += n;
+        Assert.Equal(size, got); Assert.Equal(LinkState.On, svc.State);
+        slow.Dispose(); for (var until = DateTime.UtcNow.AddSeconds(50); Naives() > one && DateTime.UtcNow < until;) await Task.Delay(500, cts.Token);
+        Assert.Equal(one, Naives()); Assert.NotEqual(before, await Exit()); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"naive move ({mode}): {took} ms, the download ended whole\n");
+        Assert.True(await svc.TrySwitchAsync(first, cts.Token, keepOpen: true), "and back\n" + Lines()); Assert.Equal(before, await Exit());
         await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
     }
 

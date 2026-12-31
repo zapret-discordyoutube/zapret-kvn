@@ -48,4 +48,21 @@ public class LineNoteTests
         var slot = new SlotNode(ru.Id, ru.Server, Kvn.Domain.ProtocolCore.Xray, true, Full: true); Assert.Null(SlotAssigner.Assign(new[] { "youtube" }, new[] { slot }, null, new Dictionary<string, string>())[0].Node);
         Assert.Equal(ru.Id, SlotAssigner.Assign(new[] { "youtube" }, new[] { slot }, null, new Dictionary<string, string> { ["youtube"] = ru.Id })[0].Node?.Id);
     }
+
+    /// «full» of 2026-12-31: since when, and up to three server ids with room; without them the word says nothing. The same cases as Android `LineScopesTest`.
+    [Fact]
+    public void A_server_without_room_names_the_servers_that_have_some()
+    {
+        static Dictionary<string, LineNote> Read(string state) => ReportContract.ParseLineNotes(Pack((JsonObject)JsonNode.Parse($$$"""{"line":{"server_id":"b","product":"vless","state":{{{state}}}}}""")!));
+        var note = Assert.Single(Read("""{"word":"full","at":1798750000,"to":["tuzip","bifag","tuzip","sokid","fourth"]}""")).Value; Assert.Equal((1798750000L, "tuzip bifag sokid", 0L, false), (note.FullAt, note.FullTo, note.RestartAt, note.Drops));
+        foreach (var spoilt in new[] { """{"word":"full","at":1798750000}""", """{"word":"full","at":1798750000,"to":[]}""", """{"word":"full","at":1798750000,"to":[7,null]}""", """{"word":"full","to":["tuzip"]}""", """{"word":"full","at":"now","to":["tuzip"]}""" }) Assert.Empty(Read(spoilt));
+    }
+
+    [Fact]
+    public void Room_is_offered_once_a_case_and_once_a_day()
+    {
+        const long evening = 1_798_740_000_000, hour = 3_600_000; var told = $"100 a|{evening}";
+        Assert.True(Kvn.Core.MainVM.MayOfferRoom("", "a", 100, evening)); Assert.False(Kvn.Core.MainVM.MayOfferRoom(told, "a", 100, evening + 30 * hour)); Assert.False(Kvn.Core.MainVM.MayOfferRoom(told, "c", 200, evening + 3 * hour)); Assert.True(Kvn.Core.MainVM.MayOfferRoom(told, "a", 300, evening + 24 * hour));
+        Assert.Equal("Сервер сейчас переполнен, скорость может быть низкой. Перейти на Hosilang (Финляндия)?", Kvn.Core.MainVM.FullTextOf("Hosilang", "Финляндия"));
+    }
 }

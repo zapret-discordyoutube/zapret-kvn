@@ -62,6 +62,26 @@ public class RealNaiveCallTests
         }
     }
 
+    /// The line moves to another server (a planned restart): the call goes on where it began, and when it has ended the next one goes through the new server. One key under two names stands for the two servers when there is no second line that takes UDP.
+    [RealNaiveCallFact]
+    public async Task A_call_goes_on_when_the_line_moves_and_the_next_one_begins_on_the_new_server()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-callmove-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var key = File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim(); var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var first = lib.AddLink(key); var second = new Library(new StateStore(paths.StateFile + "2"), new SubscriptionService()).AddLink(key.Split('#')[0] + "#second"); int before = Clients().Length;
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(), TakesPackets = _ => true }; var log = new List<string>(); svc.Log += e => { lock (log) log.Add(e.Text); }; string Lines() { lock (log) return string.Join(Environment.NewLine, log.TakeLast(40)); } int Said(string words) { lock (log) return log.Count(l => l.Contains(words)); }
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(4)); await svc.ConnectAsync(first, TunnelMode.Proxy, cts.Token); Assert.Equal(2, Clients().Length - before);
+        using (var call = await Call.StartAsync(svc.SocksPort, cts.Token))
+        {
+            Assert.True(await call.SpeaksAsync(15, cts.Token), "no answer to a packet\n" + Lines()); Assert.True(await svc.TrySwitchAsync(second, cts.Token, keepOpen: true), Lines()); Assert.Equal(second.Id, svc.Current?.Id);
+            await Task.Delay(TimeSpan.FromSeconds(20), cts.Token); int heard = call.Answers; Assert.True(await call.SpeaksAsync(5, cts.Token), "the call ended with the move\n" + Lines()); Assert.True(heard > 300, "answers in 20 s: " + heard); Assert.Equal(1, Said("для него отдельное соединение"));
+        }
+        for (var until = DateTime.UtcNow.AddSeconds(60); (Said("для него отдельное соединение") < 2 || Clients().Length - before > 2) && DateTime.UtcNow < until;) await Task.Delay(500, cts.Token);
+        Assert.Equal(2, Said("для него отдельное соединение")); Assert.Equal(2, Clients().Length - before);
+        using (var next = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.True(await next.SpeaksAsync(15, cts.Token), "no call through the new server\n" + Lines());
+        await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
+    }
+
     [RealNaiveCallFact]
     public async Task A_call_has_a_connection_of_its_own_and_lives_through_what_happens_to_the_other_one()
     {

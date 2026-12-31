@@ -14,12 +14,13 @@ namespace Kvn.Cores;
 public static class NaiveRelay
 {
     /// The relay's sing-box config: one loopback `direct` inbound overriding the destination to the server, out through `direct`.
-    public static JsonObject Config(int listenPort, string serverAddress, int serverPort) => new()
+    /// `pastTun`: the server is not among the addresses the running TUN leaves alone (the line was changed after the start), so the relay takes the network card itself.
+    public static JsonObject Config(int listenPort, string serverAddress, int serverPort, bool pastTun = false) => new()
     {
         ["log"] = new JsonObject { ["level"] = "warn" },
         ["inbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "naive-relay-in", ["listen"] = "127.0.0.1", ["listen_port"] = listenPort, ["network"] = "tcp", ["override_address"] = serverAddress, ["override_port"] = serverPort }),
         ["outbounds"] = new JsonArray(new JsonObject { ["type"] = "direct", ["tag"] = "direct", [Kvn.Runtime.ServerGate.Field] = true }),   // everything here goes to the server
-        ["route"] = new JsonObject { ["final"] = "direct" },
+        ["route"] = pastTun ? new JsonObject { ["final"] = "direct", ["auto_detect_interface"] = true } : new JsonObject { ["final"] = "direct" },
     };
 
     /// The TCP port of the naive server from the helper config's `proxy` (https only: a QUIC key is UDP and is not raced), or null.

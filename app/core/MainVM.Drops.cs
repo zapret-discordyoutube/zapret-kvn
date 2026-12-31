@@ -15,6 +15,7 @@ public sealed partial class MainVM
     {
         bool Drops(string id) { lock (_lib.State) return _lib.State.Servers.FirstOrDefault(s => s.Id == id) is { } s && LineNote.Of(s, _lib.State.Subscriptions) is { Drops: true }; }
         var told = Cfg.DropsTold; var still = told.Where(Drops).ToList(); if (still.Count != told.Count) Cfg.DropsTold = still;
+        ShowFull();
         if (_conn.State == LinkState.On && _conn.Current is { } now && !still.Contains(now.Id) && Drops(now.Id)) SetDrops(now.Id, now.Name); else SetDrops("", "");
     }
     void AnswerDrops() { if (_dropsLine.Length > 0) Cfg.DropsTold = Cfg.DropsTold.Append(_dropsLine).Distinct().ToList(); SetDrops("", ""); }

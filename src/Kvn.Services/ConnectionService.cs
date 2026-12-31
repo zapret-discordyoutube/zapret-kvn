@@ -699,6 +699,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Task<bool> TrySwitchAsync(StoredServer server, CancellationToken ct = default, bool keepOpen = false) => Task.Run(() => TrySwitchCoreAsync(server, ct, keepOpen), CancellationToken.None);
     async Task<bool> TrySwitchCoreAsync(StoredServer server, CancellationToken ct, bool keepOpen)
     {
+        if (keepOpen && MovesBeside(server)) return await MoveNaiveAsync(server, ct);
         if (State != LinkState.On || _session is null || _plan is null || _plan["selector_tags"] is not JsonObject tags || tags[server.Id] is not { } tag || _plan["clash_api_port"] is not JsonValue p || !p.TryGetValue<int>(out var clash) || clash <= 0) return false;
         if (Zapret is { } z && !z.IdleForSwitch) return false;
         if (AppsIpv4Only(server) != _launchAppsIpv4) return false;   // the address family of the programs is fixed at launch (DNS strategy, IPv6 refusal): another family = a reconnect
@@ -718,8 +719,21 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
         Current = server; return true;
     }
 
-    /// The servers a switch reaches without a restart in the running session (the pool of its core); empty = none.
-    public IReadOnlySet<string> HotIds => State == LinkState.On && _plan?["selector_tags"] is JsonObject tags ? tags.Select(kv => kv.Key).ToHashSet() : new HashSet<string>();
+    /// NaiveProxy has no pool: one client is one server. The new connections go to the client of ANOTHER server beside the running one (`ConnectionSession.MoveNaiveAsync`), the open ones stay where they are.
+    static readonly TimeSpan KeepOldServer = TimeSpan.FromMinutes(45);
+    bool MovesBeside(StoredServer server) => State == LinkState.On && _session is { } session && _hop is null && Zapret is null or { IdleForSwitch: true } && _plan?["naive_sidecar"] is JsonObject && server.Id != Current?.Id
+        && PlanNode.From(server.ToImported(), server.Id).Core == Kvn.Domain.ProtocolCore.Naive && _session!.CanMoveNaive(TakesPackets?.Invoke(server) == true) && AppsIpv4Only(server) == _launchAppsIpv4;
+    async Task<bool> MoveNaiveAsync(StoredServer server, CancellationToken ct)
+    {
+        if (_session is not { } session || _plan?["naive_sidecar"] is not JsonObject running) return false; Kvn.Import.NaiveKey key; try { key = Kvn.Import.NaiveKey.Parse((server.ToImported().Link ?? "").Trim()); } catch (Kvn.Import.NaiveKeyException) { return false; }
+        if (!await session.MoveNaiveAsync(NaiveTwin.OfServer(running, key, null), KeepOldServer, ct)) return false; Current = server; return true;
+    }
+
+    /// The servers a switch that keeps the open connections reaches without a restart: the pool of the core, or every NaiveProxy server the running front fits; empty = none.
+    public IReadOnlySet<string> HotIds => State == LinkState.On && _plan?["naive_sidecar"] is JsonObject ? HotNaive?.Invoke().Where(s => s.Id == Current?.Id || MovesBeside(s)).Select(s => s.Id).ToHashSet() ?? new HashSet<string>() : PoolIds;
+    /// Every stored server (the supervisor gives them).
+    public Func<IReadOnlyList<StoredServer>>? HotNaive { get; set; }
+    IReadOnlySet<string> PoolIds => State == LinkState.On && _plan?["selector_tags"] is JsonObject tags ? tags.Select(kv => kv.Key).ToHashSet() : new HashSet<string>();
 
     /// A server that went silent in the running session is not dialled any more (see `ConnectionSession.PauseServerDialsAsync`); false = this connection has nothing to pause.
     public bool ServerDialsPaused => _session?.ServerDialsPaused ?? false;
@@ -735,7 +749,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public async Task<Kvn.Services.Reports.LinePauses?> LinePausesAsync(StoredServer server, bool newNetwork, CancellationToken ct)
     {
         if (_session is not { } session || await session.LinePausesAsync(newNetwork, ct) is not { } text) return null; var own = _plan?["selector_tags"] is JsonObject tags ? tags[server.Id]?.ToString() : null;
-        var names = new HashSet<string>(RuntimePlanner.HybridRelayTags.Concat(NaiveTwin.Tags)) { "proxy" }; if (own is not null) { names.Add(own); names.Add(own[(own.IndexOf('/') + 1)..]); }
+        var names = new HashSet<string>(RuntimePlanner.HybridRelayTags.Concat(session.NaiveTags)) { "proxy" }; if (own is not null) { names.Add(own); names.Add(own[(own.IndexOf('/') + 1)..]); }
         return Kvn.Services.Reports.LinePauses.Parse(text).Where(kv => names.Contains(kv.Key)).Select(kv => kv.Value).Aggregate((Kvn.Services.Reports.LinePauses?)null, (sum, x) => sum is null ? x : sum + x);
     }
     public Task<bool?> ClientAnswersAsync(TimeSpan limit, CancellationToken ct) => _session?.ClientAnswersAsync(limit, ct) ?? Task.FromResult<bool?>(null);

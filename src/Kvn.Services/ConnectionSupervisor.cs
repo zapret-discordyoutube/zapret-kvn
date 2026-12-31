@@ -233,6 +233,7 @@ public sealed class ConnectionSupervisor : IDisposable
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
         _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
+        _conn.HotNaive = () => { lock (_lib.State) return _lib.State.Servers.ToList(); };
         _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => { _downBps = t.DownBps; lock (_quiet) _quiet.Note((t.DownBps + t.UpBps) / 8, Environment.TickCount64); };        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
     }
@@ -580,19 +581,35 @@ public sealed class ConnectionSupervisor : IDisposable
 
     /// Whether the service says that a line loses connections (`LineNote.Drops`): not a place to go to from such a line.
     public Func<StoredServer, bool>? DropsConnections { get; set; }
-    public const string DropsReason = "прежний сервер терял связь";
+    public const string DropsReason = "прежний сервер терял связь", FullReason = "прежний сервер был переполнен";
+    /// The person chose the line in use themselves (the app does not leave it on its own).
+    public bool OnOwnPick => _desired && _manualHold && _conn.State == LinkState.On;
+
+    /// The first of these lines that answers a check, asked one after another; nothing moves. Null = none.
+    public async Task<StoredServer?> FirstThatAnswersAsync(IReadOnlyList<StoredServer> lines)
+    {
+        if (ReturnProbe is not { } ask) return null;
+        foreach (var line in lines)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token); limit.CancelAfter(SpareWait);
+            try { var (ok, detail) = await ask(line, limit.Token); Log?.Invoke($"[auto-switch] сервер с местом «{line.Name}»: {(ok ? "ответил" : "не ответил")}, {detail}"); if (ok) return line; } catch (Exception) when (!_cts.IsCancellationRequested) { }
+        }
+        return null;
+    }
+
     /// «Перейти» of the hint about a line that loses connections: the person said yes, so the line that answered becomes their choice. The open connections live on where the pool allows it. False = no other line answered.
-    public Task<bool> LeaveDroppingAsync() => Task.Run(async () =>
+    /// `to`: the line the person was offered by name (a server without room, `FullReason`).
+    public Task<bool> LeaveDroppingAsync(StoredServer? to = null, string reason = DropsReason) => Task.Run(async () =>
     {
         var ct = _cts.Token; if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } from) return false; var now = DateTime.UtcNow;
         HashSet<string> bad, cold; var hot = _conn.HotIds; lock (_lib.State) { bad = _lib.State.Servers.Where(x => DropsConnections?.Invoke(x) == true || PlannedRestart.NoSpare(RestartOf?.Invoke(x), now)).Select(x => x.Id).Append(from.Id).ToHashSet(); cold = _lib.State.Servers.Where(x => !hot.Contains(x.Id)).Select(x => x.Id).ToHashSet(); }
         // first a line of the running pool, which cuts nothing
-        var by = hot.Count > 1 ? await SpareAnswersAsync(from, ct, bad.Union(cold).ToHashSet()) : null; by ??= await SpareAnswersAsync(from, ct, bad); if (by is null) return false;
+        var by = to ?? (hot.Count > 1 ? await SpareAnswersAsync(from, ct, bad.Union(cold).ToHashSet()) : null); by ??= await SpareAnswersAsync(from, ct, bad); if (by is null) return false;
         await _busy.WaitAsync(ct);
         try
         {
             if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != from.Id || _switchGate.CurrentCount == 0) return false; bool moved = await _conn.TrySwitchAsync(by, ct, keepOpen: true);
-            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {DropsReason} → {by.Name}: новые соединения идут через него{(moved ? ", открытые не обрываются" : "")}"); Switched?.Invoke(by, DropsReason);
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {reason} → {by.Name}: новые соединения идут через него{(moved ? ", открытые не обрываются" : "")}"); Switched?.Invoke(by, reason);
             _lib.Select(by.Id); NotePersonConnected(by); _manualHold = true; _lastTarget = by; if (moved) { BeginWarmup(by); return true; }
             using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(by, _mode, ct, Reports.AttemptBlock.Failover); BeginWarmup(by); return true;
         }

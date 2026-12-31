@@ -5,7 +5,7 @@ namespace Kvn.Services;
 /// the way back opens half an hour after the restart. The same rules as Android `PlannedRestart`.
 public static class PlannedRestart
 {
-    public const string Word = "reboot", DropsWord = "drops";
+    public const string Word = "reboot", DropsWord = "drops", FullWord = "full"; public const int FullToMost = 3;
     public static readonly TimeSpan EarliestLead = TimeSpan.FromMinutes(10), LatestLead = TimeSpan.FromMinutes(5), Stay = TimeSpan.FromMinutes(30), Ahead = TimeSpan.FromMinutes(60);
 
     /// Time to go. `spread` 0..1 is the own moment of this program.

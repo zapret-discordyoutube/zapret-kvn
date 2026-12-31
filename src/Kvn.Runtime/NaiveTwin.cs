@@ -25,6 +25,13 @@ public static class NaiveTwin
         Listen((JsonObject)other["config"]!, was, port); return other;
     }
 
+    /// The helper part of the plan for ANOTHER server: its own key, the login and the port the running front knows.
+    public static JsonObject OfServer(JsonObject running, Kvn.Import.NaiveKey key, JsonNode? context)
+    {
+        int port = running["relay_port"]!.GetValue<int>(); string user = running["relay_username"]!.ToString(), password = running["relay_password"]!.ToString();
+        return new JsonObject { ["relay_port"] = port, ["relay_username"] = user, ["relay_password"] = password, ["config"] = key.HelperConfig(port, user, password), ["context"] = context?.DeepClone(), ["server_host"] = key.Host, ["secrets"] = new JsonArray(key.Secrets().Select(s => (JsonNode?)s).ToArray()) };
+    }
+
     /// The same client on another loopback port.
     public static void Listen(JsonObject config, int was, int port)
     {

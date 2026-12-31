@@ -160,7 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
-            _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null;
+            _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null; _movedServer = false;
             if (outcome == "naive_sidecar" && Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets, NaiveTakesPackets ? NaiveRelay.FreePort() : 0) && NaiveTakesPackets) _packetPort = plan["singbox_config"]!["outbounds"]!.AsArray().OfType<JsonObject>().Last(o => o["udp_server_port"] is not null)["udp_server_port"]!.GetValue<int>();
             _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
             var front = Write("sing-box.json", Kvn.Runtime.UdpPatience.Apply(Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!))));
@@ -450,7 +450,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                     config["host-resolver-rules"] = $"MAP {pin.Host} 127.0.0.1:{relay.Port}";
                 }
             }
-            var cfg = Write("naive.json", config); ManagedProcess proc; var packets = Task.CompletedTask;
+            var cfg = Write("naive.json", config); _naiveConfig = (config, relayPort); ManagedProcess proc; var packets = Task.CompletedTask;
             try
             {
                 proc = Launch("naive", bundle.Naive, cfg); if (_packetPort > 0 && _packets is not { Exited.IsCompleted: false }) packets = StartPacketClientAsync(config, relayPort, ct);
@@ -480,7 +480,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     // ---- UDP of a line whose exit takes it apart has a naive client of its own (`NaivePackets`) ----
     // It is started with the main one and, like every naive client, opens its connection to the server at once, so the first packet of a call waits for nothing. The session does not depend on it: without it the core leads the packets to the main client. It goes
     // through the relay the main client had at that moment; when the main one moves to another relay (`OpenBesideAsync`), the old relay stays for the packets, so that a call is not cut.
-    int _packetPort; ManagedProcess? _packets; RunningRelay? _packetRelay; (string Host, string Address, int ServerPort, int Port)? _packetRoute;
+    int _packetPort; ManagedProcess? _packets; (JsonObject Config, int Port) _naiveConfig; bool _movedServer; RunningRelay? _packetRelay; (string Host, string Address, int ServerPort, int Port)? _packetRoute;
 
     /// Out of the list whose every end is the end of the session, still a process of the session.
     void Unwatch(ManagedProcess process) { lock (_cores) _cores.Remove(process); lock (_helpers) _helpers.Add(process); }
@@ -606,41 +606,82 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         finally { _relayGate.Release(); }
     }
 
-    int[]? _naivePorts; int _naiveAt; (List<ManagedProcess> Cores, string Tag)? _draining;
+    int[]? _naivePorts; int _naiveAt; (List<ManagedProcess> Cores, string Tag, bool Server)? _draining;
     public bool CanOpenBeside => State == SessionState.Connected && _naivePorts is not null && !ServerDialsPaused;
 
     /// New requests get no answer while an old download still goes: a second naive client with a connection of its own is started, a request through it proves that it works, and only then the new connections of the programs go to it. The first
     /// client finishes what it carries and goes when nothing has moved for 30 s, after 10 minutes at the latest. False = the server does not take a new connection either; the line is as it was.
-    public async Task<bool> OpenBesideAsync(CancellationToken ct)
+    public Task<bool> OpenBesideAsync(CancellationToken ct) => OpenBesideAsync(null, ct);
+
+    /// Can the new connections go to another NaiveProxy server while the open ones stay (`MoveNaiveAsync`)? What the front was told at the start about packets has to be true for that server too, and its client must be able to leave directly.
+    public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
+
+    /// Another server of NaiveProxy takes the new connections (a planned restart of this one, owner 2026-12-31: a live connection is never cut by us). Its client comes up in the free place and proves itself with a request; the client of the old server lives until
+    /// everything it carries has ended or the server ends it, `keepOld` at the longest. A call stays with the old server too: the packets move when no socket is open. False = the other server did not answer, the line is as it was.
+    public Task<bool> MoveNaiveAsync(JsonObject sidecar, TimeSpan keepOld, CancellationToken ct) => OpenBesideAsync((sidecar, keepOld), ct);
+
+    async Task<bool> OpenBesideAsync((JsonObject Sidecar, TimeSpan KeepOld)? other, CancellationToken ct)
     {
-        await _relayGate.WaitAsync(ct);
+        await _relayGate.WaitAsync(ct); bool wasMoved = _movedServer;
         try
         {
-            if (!CanOpenBeside || _naivePorts is not { } ports || _plan?["naive_sidecar"] is not JsonObject sidecar) return false;
+            if (!CanOpenBeside || _naivePorts is not { } ports || _plan?["naive_sidecar"] is not JsonObject running) return false; var sidecar = other?.Sidecar ?? running;
+            if (other is not null) { if (_draining is { Server: true }) return false; /* the place is still taken by a server that was left: its connections are not cut for a second move */ CollectSecrets(sidecar, _redactor); _movedServer = true; }
             await EndDrainAsync();   // its place is needed; whatever it still had has been waiting since the replacement before this one
             int next = 1 - _naiveAt; List<ManagedProcess> before; lock (_cores) before = _cores.ToList(); var (relay, route, packets) = (_relayNow, _relayRoute, _packets);
             var old = before.Where(p => p.Name is "naive" or "naive-relay").ToList(); List<ManagedProcess> Started() { lock (_cores) return _cores.Except(before).ToList(); }
             try
             {
                 await StartNaiveAsync(Kvn.Runtime.NaiveTwin.Helper(sidecar, ports[next]), ct);
+                if (other is not null && TunInterface is not null && ReferenceEquals(relay, _relayNow)) throw new SessionException("TunnelNotReady", "адрес другого сервера не узнан, мимо TUN к нему не выйти", Array.Empty<string>());
                 await SelectOutboundAsync(ClashApiPort, "proxy", Kvn.Runtime.NaiveTwin.Tags[next], ct, 4.0, keepOpen: true);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
-                (_relayNow, _relayRoute) = (relay, route); foreach (var p in Started()) await Discard(p); CoresChanged();
+                _movedServer = wasMoved; (_relayNow, _relayRoute) = (relay, route); foreach (var p in Started()) await Discard(p); CoresChanged();
                 if (!ReferenceEquals(packets, _packets) && _packets is { } behindIt) { _packets = null; await StopSlotHelperAsync(behindIt); }   // it came up behind the relay that has just gone
-                Emit("log", "[naive][stage=beside] второе соединение с сервером не поднялось: " + e.Message); return false;
+                Emit("log", (other is null ? "[naive][stage=beside] второе соединение с сервером не поднялось: " : "[naive][stage=beside] другой сервер не поднялся рядом: ") + e.Message); return false;
             }
             lock (_cores) foreach (var p in old) _cores.Remove(p);   // out of the watched list: its end is not the end of the session
             if (!ReferenceEquals(packets, _packets)) { _packetRoute = null; await StopPacketRelayAsync(); }   // the client of the packets had ended and came up anew behind the new relay
             else if (packets is not null && _packetRoute is null && relay is not null) { old.Remove(relay.Process); Unwatch(relay.Process); (_packetRelay, _packetRoute) = (relay, route); Emit("log", "[naive][stage=packets] прежний путь к серверу остаётся за UDP"); }
-            var left = (old, Kvn.Runtime.NaiveTwin.Tags[_naiveAt]); _draining = left; _naiveAt = next; CoresChanged();
+            var left = (old, Kvn.Runtime.NaiveTwin.Tags[_naiveAt], other is not null); _draining = left; _naiveAt = next; if (other is not null) _plan["naive_sidecar"] = sidecar.DeepClone(); CoresChanged();
+            if (other is { } moved) { Emit("log", "[naive][stage=beside] новые соединения идут через другой сервер, открытые живут на прежнем"); _ = Task.Run(() => LeaveServerAsync(left, moved.KeepOld)); return true; }
             Emit("log", "[naive][stage=beside] новые запросы оставались без ответа: для них поднято второе соединение с сервером, загрузки в первом идут дальше"); _ = Task.Run(() => DrainAsync(left)); return true;
         }
         finally { _relayGate.Release(); }
     }
 
-    async Task DrainAsync((List<ManagedProcess> Cores, string Tag) left)
+    /// The old server is left by its own connections: nothing is closed for being quiet. The packets go to the new server in a moment without an open socket.
+    async Task LeaveServerAsync((List<ManagedProcess> Cores, string Tag, bool Server) left, TimeSpan keep)
+    {
+        var end = DateTime.UtcNow + keep; bool packets = _packets is not null;
+        while (State == SessionState.Connected && DateTime.UtcNow < end)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5)); if (_draining?.Cores != left.Cores) return;
+            if (packets && await OpenPacketsAsync() == 0) { await MovePacketsAsync(); packets = false; }
+            if (!packets && (await CarriedByAsync(left.Tag)).Open == 0) break;
+        }
+        if (State == SessionState.Connected && packets) await MovePacketsAsync();
+        await _relayGate.WaitAsync(); try { if (_draining?.Cores == left.Cores) await EndDrainAsync(); } finally { _relayGate.Release(); }
+    }
+
+    /// A new client for the packets, behind the relay of the server that is used now, on the port the front knows.
+    async Task MovePacketsAsync()
+    {
+        await _relayGate.WaitAsync();
+        try
+        {
+            if (State != SessionState.Connected || _packetPort <= 0 || ServerDialsPaused) return; if (_packets is { } old) { _packets = null; await StopSlotHelperAsync(old); }
+            _packetRoute = null;
+            if (_packetRelay is { } road && _draining is { } left) { _packetRelay = null; lock (_helpers) _helpers.Remove(road.Process); left.Cores.Add(road.Process); }   // the client of the old server goes through it too and still has connections
+            else await StopPacketRelayAsync();
+            await StartPacketClientAsync(_naiveConfig.Config, _naiveConfig.Port, CancellationToken.None); Interlocked.Increment(ref _packetReconnects);
+        }
+        finally { _relayGate.Release(); }
+    }
+
+    async Task DrainAsync((List<ManagedProcess> Cores, string Tag, bool Server) left)
     {
         var end = DateTime.UtcNow.AddMinutes(10); var movedAt = DateTime.UtcNow; long moved = -1;
         while (State == SessionState.Connected && DateTime.UtcNow < end && DateTime.UtcNow - movedAt < TimeSpan.FromSeconds(30))
@@ -652,6 +693,20 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     async Task EndDrainAsync() { if (_draining is not { } left) return; _draining = null; foreach (var p in left.Cores) await p.DisposeAsync(); Emit("log", "[naive][stage=beside] первое соединение отработало и закрыто"); }
+
+    /// Open sockets of programs whose packets go through the line; an answer that cannot be read counts as one.
+    async Task<int> OpenPacketsAsync()
+    {
+        try
+        {
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) }; using var doc = System.Text.Json.JsonDocument.Parse(await http.GetByteArrayAsync($"http://127.0.0.1:{ClashApiPort}/connections"));
+            return !doc.RootElement.TryGetProperty("connections", out var all) || all.ValueKind != System.Text.Json.JsonValueKind.Array ? 0 : all.EnumerateArray().Count(c => c.TryGetProperty("metadata", out var m) && m.TryGetProperty("network", out var n) && n.ToString() == "udp" && c.TryGetProperty("chains", out var chain) && chain.EnumerateArray().Any(x => Kvn.Runtime.NaiveTwin.Tags.Contains(x.ToString())));
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return 1; }
+    }
+
+    /// The members of the selector that lead to the server in use: after a move the other place still carries what belongs to the server that was left.
+    public IReadOnlyList<string> NaiveTags => _draining is { Server: true } ? new[] { Kvn.Runtime.NaiveTwin.Tags[_naiveAt] } : Kvn.Runtime.NaiveTwin.Tags;
 
     /// The connections that go through one member of the selector and the bytes they have moved (packets with a client of their own do not hold it); an answer that cannot be read counts as «still busy».
     async Task<(int Open, long Bytes)> CarriedByAsync(string tag)
@@ -719,7 +774,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     RunningRelay StartNaiveRelay(string address, int serverPort, CancellationToken ct, int samePort = 0)
     {
         int port = samePort > 0 ? samePort : NaiveRelay.FreePort(); var clock = System.Diagnostics.Stopwatch.StartNew();
-        var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort));
+        var cfg = Write("naive-relay.json", NaiveRelay.Config(port, address, serverPort, _movedServer && TunInterface is not null));
         var relay = Launch("naive-relay", bundle.SingBox, "run", "--disable-color", "-c", cfg);
         async Task WaitReady()
         {

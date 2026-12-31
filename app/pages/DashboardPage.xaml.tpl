@@ -21,6 +21,11 @@
             <TextBlock Text="{Binding ApplyWaitingText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
             <Button Grid.Column="1" Content="{Binding ApplyNowText}" Command="{Binding ApplyNowCmd}" Padding="18,8" VerticalAlignment="Center"/>
           </Grid>
+          <Grid Margin="36,0,36,22" Visibility="{Vis HasFull}" ColumnSpacing="16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding FullText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button Content="Остаться" Command="{Binding FullStayCmd}" Padding="18,8"/><Button Content="Перейти" Command="{Binding FullLeaveCmd}" Style="{StaticResource PrimaryButton}" Padding="24,8"/></StackPanel>
+          </Grid>
           <Grid Margin="36,0,36,22" Visibility="{Vis HasDrops}" ColumnSpacing="16">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBlock Text="{Binding DropsText}" TextWrapping="Wrap" VerticalAlignment="Center"/>
