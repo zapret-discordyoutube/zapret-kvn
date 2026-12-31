@@ -436,6 +436,8 @@ public sealed class Settings : Obs
     public bool ShareUpdatesInternet { get => _shareNet; set => Set(ref _shareNet, value); }
     Dictionary<string, string> _slotPins = new();
     /// The server the user pinned for a service (slot id -> server id); a service without a pin takes the best free server.
+    /// The lines whose word «loses connections» the person has answered (`MainVM.ShowDrops`).
+    List<string> _dropsTold = new(); public List<string> DropsTold { get => _dropsTold; set => Set(ref _dropsTold, value ?? new()); }
     public Dictionary<string, string> ServiceSlotPins { get => _slotPins; set => Set(ref _slotPins, value ?? new()); }
     Dictionary<string, string> _slotCountries = new();
     /// A country per service (slot id -> country code): «Авто» picks the service's own server only from that country (owner 2026-12-18).

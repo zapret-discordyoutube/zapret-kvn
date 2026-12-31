@@ -541,6 +541,26 @@ public class SupervisorTests
         await rig.Sup.SwitchSmartAsync(fast, "умная проверка скорости"); Assert.True(rig.Svc.Current?.Id == fast.Id, rig.Lines); int before = talk.Answers; await Task.Delay(6000, cts.Token);
         Assert.True(talk.Answers >= before + 40, $"the talk was cut ({before} -> {talk.Answers}): {rig.Lines}"); Assert.True(download.Ended.Length > 0, "the slow download goes on where it was"); Assert.True(fastRoad.Forwarded > 0 || (await Fresh(rig.Svc.HttpPort)), "nothing goes through the faster server");
     }
+    /// The service says that the entry of a line restarts in four minutes: the person chose the line by hand, and still new connections go to the other one before it, while the talk goes on through the old one. The way back is closed until half an hour after the restart.
+    [RealCoreFact]
+    public async Task A_line_that_restarts_soon_is_left_without_cutting_the_talk_and_the_choice_is_kept()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var oldRoad = new RecoveringListener(real.Server, real.Port) { Forward = true }; using var spareRoad = new RecoveringListener(real.Server, real.Port) { Forward = true };
+        var mine = lib.AddLink(RaceRig.At(real, oldRoad.Port)); var spare = lib.AddLink(RaceRig.At(real, spareRoad.Port)); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); rig.Svc.PoolProvider = () => lib.State.Servers.ToList(); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(200));
+        DateTime? at = null; rig.Sup.RestartOf = s => s.Id == mine.Id ? at : null; await rig.Sup.ConnectAsync(mine, TunnelMode.Proxy, ct: cts.Token); Assert.Equal(mine.Id, rig.Svc.Current?.Id); await using var talk = await UdpTalk.BeginAsync(rig.Svc.SocksPort, cts.Token); await Task.Delay(5000, cts.Token); Assert.True(talk.Answers > 40, $"{talk.Answers}");
+        at = DateTime.UtcNow.AddMinutes(4); while (rig.Svc.Current?.Id != spare.Id && !cts.IsCancellationRequested) await Task.Delay(500); Assert.True(rig.Svc.Current?.Id == spare.Id, rig.Lines);
+        int before = talk.Answers; await Task.Delay(6000, cts.Token); Assert.True(talk.Answers >= before + 80, $"the talk was cut ({before} -> {talk.Answers}): {rig.Lines}"); Assert.True(await Fresh(rig.Svc.HttpPort));
+        Assert.Equal((mine.Id, true), (rig.Sup.Failback.PickId, rig.Sup.Failback.Pending)); Assert.InRange(rig.Sup.Failback.NextAt, at.Value.AddMinutes(29), at.Value.AddMinutes(31)); Assert.Contains(ConnectionSupervisor.RestartReason, rig.Lines);
+    }
+    /// «Перейти» of the hint about a line that loses connections: the other line becomes the choice of the person, the talk goes on, nothing leads back.
+    [RealCoreFact]
+    public async Task The_person_leaves_a_line_that_loses_connections_without_losing_the_talk()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); using var badRoad = new RecoveringListener(real.Server, real.Port) { Forward = true }; using var goodRoad = new RecoveringListener(real.Server, real.Port) { Forward = true }; using var alsoBad = new RecoveringListener(real.Server, real.Port) { Forward = true };
+        var bad = lib.AddLink(RaceRig.At(real, badRoad.Port)); var worse = lib.AddLink(RaceRig.At(real, alsoBad.Port)); var good = lib.AddLink(RaceRig.At(real, goodRoad.Port)); await using var rig = RaceRig.Of(lib, paths, new SupervisorSettings()); rig.Svc.PoolProvider = () => lib.State.Servers.ToList(); using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        rig.Sup.DropsConnections = s => s.Id != good.Id; await rig.Sup.ConnectAsync(bad, TunnelMode.Proxy, ct: cts.Token); await using var talk = await UdpTalk.BeginAsync(rig.Svc.SocksPort, cts.Token); await Task.Delay(4000, cts.Token);
+        Assert.True(await rig.Sup.LeaveDroppingAsync(), rig.Lines); Assert.Equal(good.Id, rig.Svc.Current?.Id); int before = talk.Answers; await Task.Delay(5000, cts.Token); Assert.True(talk.Answers >= before + 60, $"{before} -> {talk.Answers}"); Assert.Equal((good.Id, false), (rig.Sup.Failback.PickId, rig.Sup.Failback.Pending));
+    }
     static async Task<bool> Fresh(int port) { using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{port}") }) { Timeout = TimeSpan.FromSeconds(20) }; return (await http.GetAsync("http://www.gstatic.com/generate_204")).StatusCode == HttpStatusCode.NoContent; }
 
     /// A call where both sides are quiet for a while keeps its socket: the address the other side sees (the answer of a public STUN server) is the same after 15 and 40 seconds of silence. Until 1.0.41 the core closed it after 10 s.
@@ -560,6 +580,43 @@ public class SupervisorTests
             return "no answer";
         }
         var first = await Seen(); Assert.NotEqual("no answer", first); foreach (var quiet in new[] { 15, 40 }) { await Task.Delay(TimeSpan.FromSeconds(quiet), cts.Token); Assert.Equal(first, await Seen()); }
+    }
+
+    /// A connection where nobody said a word for eleven minutes is still open and still answers (`XrayPatience`): Xray itself closed it after five to ten. The far side is a public MQTT broker, whose rule lets a client that asked for no keep-alive be silent for ever and
+    /// answers it at once. The server has a limit of its own, so this proves both ends.
+    [RealCoreFact]
+    public async Task A_connection_that_was_silent_for_eleven_minutes_still_answers()
+    {
+        var (lib, paths, real) = await RaceRig.BeginAsync(); await using var svc = new ConnectionService(paths) { ApplySystemProxy = false }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(780)); await svc.ConnectAsync(lib.AddLink(real.Link), TunnelMode.Proxy, cts.Token);
+        using var c = new TcpClient(); await c.ConnectAsync("127.0.0.1", svc.HttpPort, cts.Token); var s = c.GetStream(); await s.WriteAsync(Encoding.ASCII.GetBytes("CONNECT test.mosquitto.org:1883 HTTP/1.1\r\nHost: test.mosquitto.org:1883\r\n\r\n"), cts.Token);
+        var b = new byte[4096]; int n = await s.ReadAsync(b, cts.Token); Assert.Contains(" 200", Encoding.ASCII.GetString(b, 0, n)); var id = Encoding.ASCII.GetBytes("kvn" + Guid.NewGuid().ToString("N")[..8]);
+        await s.WriteAsync(new byte[] { 0x10, (byte)(12 + id.Length), 0, 4, (byte)'M', (byte)'Q', (byte)'T', (byte)'T', 4, 2, 0, 0, 0, (byte)id.Length }.Concat(id).ToArray(), cts.Token); await s.ReadExactlyAsync(b.AsMemory(0, 4), cts.Token); Assert.Equal((0x20, 0), (b[0], b[3]));
+        var heard = s.ReadAsync(b, cts.Token).AsTask(); var clock = System.Diagnostics.Stopwatch.StartNew(); await Task.WhenAny(heard, Task.Delay(TimeSpan.FromSeconds(660), cts.Token)); Assert.False(heard.IsCompleted, $"closed after {clock.Elapsed.TotalSeconds:0} s");
+        await s.WriteAsync(new byte[] { 0xC0, 0 }, cts.Token); Assert.Equal(2, await heard.WaitAsync(TimeSpan.FromSeconds(20), cts.Token)); Assert.Equal(0xD0, b[0]);
+    }
+
+    sealed class Answers(bool now) : Kvn.Core.IDialogs
+    {
+        public readonly List<string> Asked = new(); public Task<bool> Confirm(string t, string x, string o) => Task.FromResult(false); public Task<bool> Confirm(string t, string x, string o, string other) { Asked.Add(x); return Task.FromResult(now); }
+        public Task<bool> Edit(string t, object v, string o) => Task.FromResult(true); public Task Details(Kvn.Core.DetailsVM vm) => Task.CompletedTask;
+    }
+    /// The whole program on a real server: a setting changed during a call asks once, «Когда станет тихо» cuts nothing and the setting comes by itself after a quiet minute.
+    [RealCoreFact]
+    public async Task A_setting_changed_during_a_call_asks_and_comes_after_a_quiet_minute()
+    {
+        var (_, _, real) = await RaceRig.BeginAsync(); var data = Path.Combine(Path.GetTempPath(), "kvn-ask-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(data); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", data); Environment.SetEnvironmentVariable("KVN_CORE_DIR", RealCoreFactAttribute.CoreDir); var asks = new Answers(now: false); { var paths = new AppPaths(AppContext.BaseDirectory, data); Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json")); }
+        var vm = new Kvn.Core.MainVM(a => a(), persist: false) { Dialogs = asks }; using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(240)); var said = new List<string>(); vm.Notify += said.Add;
+        try
+        {
+            vm.Cfg.Tun = false; vm.Cfg.SystemProxy = false; Assert.True(await vm.PasteAsync(real.Link)); var up = DateTime.UtcNow.AddSeconds(60); vm.ConnectCmd.Execute(null); while (!vm.IsOn && DateTime.UtcNow < up) await Task.Delay(300, cts.Token); Assert.True(vm.IsOn, string.Join(" | ", said)); int port = int.Parse(vm.ProxyHttpText.Split(':')[^1]);
+            await using (var call = await OpenCall.BeginAsync(port, cts.Token, heavy: true))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(25), cts.Token); foreach (var on in new[] { true, false, true }) vm.Cfg.SetMasking(vm.Cfg.MaskingValue() with { Enabled = on }); await Task.Delay(3000, cts.Token);
+                Assert.Single(asks.Asked); Assert.Contains("через VPN идут данные", asks.Asked[0]); Assert.True(vm.ApplyWaits, string.Join(" | ", said)); Assert.Equal("", call.Ended);
+            }
+            while (vm.ApplyWaits) await Task.Delay(500, cts.Token); while (!vm.IsOn) await Task.Delay(300, cts.Token); Assert.Single(asks.Asked);
+        }
+        finally { vm.Shutdown(); Environment.SetEnvironmentVariable("KVN_SHOT_DATA", null); try { Directory.Delete(data, true); } catch (IOException) { } }
     }
 
     /// The hourly refresh changed the selected server: the restart waits while something goes on and comes after a quiet minute; a connection that ended meanwhile needs none.

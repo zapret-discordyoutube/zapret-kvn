@@ -777,7 +777,10 @@ public sealed partial class MainWindow : Window
             _vm.Updates.PreviewStaged(); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-update-staged.png"));
             return;
         }
-        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png")); _vm.PreviewEnded(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-ended.png")); _vm.PreviewEnded(false); await Task.Delay(300); { bool open = MenuPane.IsPaneOpen; MenuPane.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); MenuPane.IsPaneOpen = open; await Task.Delay(500); } await ShootMenu(dir, theme);   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewWaitingForNetwork(true, server: true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-server.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewNoNetworkWindow(true); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-dashboard-no-network.png")); _vm.PreviewNoNetworkWindow(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
+        await Task.Delay(1500); await Save(Path.Combine(dir, $"{theme}-dashboard-off.png"));
+        _vm.PreviewApplyWaits(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-setting-waits.png")); _vm.PreviewApplyWaits(false); _vm.PreviewDrops("Playge · Rumax"); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-drops.png")); _vm.PreviewDrops("");
+        { var ask = _vm.Dialogs!.Confirm(Kvn.Core.MainVM.ApplyTitle, Kvn.Core.MainVM.ApplyText(1), Kvn.Core.MainVM.ApplyNow, Kvn.Core.MainVM.ApplyLater); await Task.Delay(900); await SaveDialogForShot(Path.Combine(dir, $"{theme}-setting-question.png")); _ = ask; }
+        _vm.PreviewEnded(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-ended.png")); _vm.PreviewEnded(false); await Task.Delay(300); { bool open = MenuPane.IsPaneOpen; MenuPane.IsPaneOpen = false; await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-nav-compact.png")); MenuPane.IsPaneOpen = open; await Task.Delay(500); } await ShootMenu(dir, theme);   /* the side menu folded to its icons (owner 2026-12-21) */ _vm.PreviewFailure(); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-failure.png")); _vm.PreviewWaitingForNetwork(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-network.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewWaitingForNetwork(true, server: true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-waiting-server.png")); _vm.PreviewWaitingForNetwork(false); await Task.Delay(300); _vm.PreviewNoNetworkWindow(true); await Task.Delay(900); await Save(Path.Combine(dir, $"{theme}-dashboard-no-network.png")); _vm.PreviewNoNetworkWindow(false); await Task.Delay(300); _vm.PreviewFamilyAdvice(true); await Task.Delay(700); await Save(Path.Combine(dir, $"{theme}-dashboard-family-advice.png")); _vm.PreviewFamilyAdvice(false); _vm.PreviewFailure(); _vm.PreviewLeftLineToast(_vm.All.Count > 1 ? _vm.All[1].Name : "Hipofinki · Rufristal"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-left-line.png")); _vm.PreviewReturnToast(_vm.All.Count > 0 ? _vm.All[0].Name : "Bebebebe · NaiveProxy"); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-toast-return.png"));
         _vm.ConnectCmd.Execute(null); await Task.Delay(500); await Save(Path.Combine(dir, $"{theme}-dashboard-connecting.png"));
         await Task.Delay(2600);
         Open("dashboard"); await Task.Delay(900); await ScrollPageToEnd(); await Save(Path.Combine(dir, $"{theme}-dashboard-bottom.png"));
@@ -989,11 +992,17 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(size); await Task.Delay(700); File.WriteAllLines(Path.Combine(dir, "menu.log"), log); MenuPane.IsPaneOpen = open; Open("dashboard"); if (top is not null) top.IsAlwaysOnTop = false; await Task.Delay(900);
         if (log.Any(l => l.StartsWith("BAD"))) File.WriteAllLines(Path.Combine(dir, "MENU-FAILED.txt"), log);
     }
-    async Task Save(string path)
+    /// The question on the screen: a dialog lives in the popup layer, which a picture of the window does not have.
+    async Task SaveDialogForShot(string path)
+    {
+        var dialog = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Select(p => p.Child).OfType<ContentDialog>().FirstOrDefault(); if (dialog is null) { File.WriteAllText(path + ".err", "no dialog"); return; }
+        await Save(path, dialog); dialog.Hide(); await Task.Delay(400);
+    }
+    async Task Save(string path, UIElement? what = null)
     {
         try
         {
-            var rtb = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await rtb.RenderAsync(Root); var px = await rtb.GetPixelsAsync();
+            var rtb = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap(); await rtb.RenderAsync(what ?? Root); var px = await rtb.GetPixelsAsync();
             using var ms = new InMemoryRandomAccessStream(); var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
             enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, px.ToArray()); await enc.FlushAsync();
             ms.Seek(0); using var fs = File.Create(path); await ms.AsStreamForRead().CopyToAsync(fs);
@@ -1005,6 +1014,7 @@ public sealed partial class MainWindow : Window
     {
         readonly MainWindow _w; public Dlg(MainWindow w) { _w = w; }
         public Task<bool> Confirm(string title, string text, string ok) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok);
+        public Task<bool> Confirm(string title, string text, string ok, string other) => Show(title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 }, ok, other);
         public Task<bool> Edit(string title, object vm, string ok) => _w.ShowPage(title, DialogContent.For(vm), string.IsNullOrEmpty(ok) ? null : ok, string.IsNullOrEmpty(ok) ? "Закрыть" : "Отмена", null, vm is IClosable c ? close => c.RequestClose = close : null);
         /// The big read-only window: fills most of the app window, sections with rows (selectable text), the primary button copies `CopyText` and keeps the window open.
         public async Task Details(DetailsVM vm)
@@ -1021,9 +1031,9 @@ public sealed partial class MainWindow : Window
             if (vm.CopyLabel.Length > 0 && vm.CopyText.Length > 0) copy = () => { var data = new Windows.ApplicationModel.DataTransfer.DataPackage(); data.SetText(vm.CopyText); Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data); _w._vm.ShowToast("Скопировано"); };
             await _w.ShowPage(vm.Title, new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Tag = "wide" }, copy is null ? null : vm.CopyLabel, "Закрыть", copy is null ? null : () => { copy(); return false; });   // the copy button keeps the page open
         }
-        async Task<bool> Show(string title, object content, string ok)
+        async Task<bool> Show(string title, object content, string ok, string other = "Отмена")
         {
-            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = "Отмена", DefaultButton = ContentDialogButton.Primary, RequestedTheme = _w.Root.ActualTheme };
+            var d = new ContentDialog { XamlRoot = _w.Root.XamlRoot, Title = title, Content = content, PrimaryButtonText = ok, CloseButtonText = other, DefaultButton = other == "Отмена" ? ContentDialogButton.Primary : ContentDialogButton.Close /* the careful answer is the bright one */, RequestedTheme = _w.Root.ActualTheme };
             return await d.ShowAsync() == ContentDialogResult.Primary;
         }
     }

@@ -18,5 +18,8 @@ public sealed class QuietMoment
 
     public void Reset() { _samples.Clear(); _sum = 0; _since = _last = -1; }
 
+    /// Something a person would miss went through within the last minute. Not the opposite of `Quiet`: before a minute of samples neither is known.
+    public bool Busy(long now) => _last >= 0 && now - _last <= MaxGapMs && _sum > MaxBytes;
+
     public bool Quiet(long now) => _since >= 0 && now - _last <= MaxGapMs && now - _since >= WindowMs && _sum <= MaxBytes;
 }

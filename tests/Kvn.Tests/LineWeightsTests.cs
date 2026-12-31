@@ -72,6 +72,23 @@ public class LineWeightsTests
         Assert.Empty(ReportContract.ParseLineWeights("garbage")); Assert.Empty(ReportContract.ParseLineWeights(null));
     }
 
+    /// The words of 2026-12-31 about the state of a line: a planned restart with its moment, a line that loses connections; every other word and every spoilt moment says nothing.
+    [Fact]
+    public void The_state_of_a_line_is_read_and_an_unknown_word_says_nothing()
+    {
+        static LineNote? One(string state) { using var packed = new MemoryStream(); using (var z = new ZLibStream(packed, CompressionLevel.Optimal, true)) z.Write(Encoding.UTF8.GetBytes("{\"a\":{\"server_id\":\"x\",\"product\":\"vless\",\"state\":" + state + "}}")); return ReportContract.ParseLineNotes(Convert.ToBase64String(packed.ToArray())).GetValueOrDefault("a"); }
+        Assert.Equal((1798750000L, false), (One("""{"word":"reboot","at":1798750000}""")!.RestartAt, One("""{"word":"reboot","at":1798750000}""")!.Drops)); Assert.True(One("""{"word":"drops"}""") is { Drops: true, RestartAt: 0 });
+        foreach (var bad in new[] { """{"word":"reboot"}""", """{"word":"reboot","at":"1798750000"}""", """{"word":"reboot","at":-5}""", """{"word":"moving","at":1798750000}""", "\"reboot\"", "null", "7" }) Assert.Null(One(bad));
+    }
+
+    [Fact]
+    public void A_line_is_left_ten_to_five_minutes_before_its_restart_and_opens_again_half_an_hour_after_it()
+    {
+        var at = new DateTime(2026, 12, 31, 20, 0, 0, DateTimeKind.Utc); DateTime M(double minutes) => at.AddMinutes(minutes);
+        Assert.Equal((false, true, false, true), (PlannedRestart.LeaveNow(at, M(-10.1), 1), PlannedRestart.LeaveNow(at, M(-10), 1), PlannedRestart.LeaveNow(at, M(-5.1), 0), PlannedRestart.LeaveNow(at, M(-5), 0))); Assert.True(PlannedRestart.LeaveNow(at, M(29), 0) && !PlannedRestart.LeaveNow(at, M(30), 1) && !PlannedRestart.LeaveNow(null, at, 1));
+        Assert.True(PlannedRestart.NoSpare(at, M(-59)) && !PlannedRestart.NoSpare(at, M(-61)) && !PlannedRestart.NoSpare(at, M(31))); Assert.Equal(M(30), PlannedRestart.ClosedUntil(at, M(1))); Assert.Null(PlannedRestart.ClosedUntil(at, M(30))); Assert.Null(PlannedRestart.ClosedUntil(at, M(-11)));
+    }
+
     /// The whole path on real cores and real servers: the person's pick, the app's own move to a line that the service then calls full, and the app leaving it by itself. A connection that was open before lives on and answers through the server it began on.
     [RealCoreFact]
     public async Task A_full_line_the_app_chose_is_left_and_an_open_connection_lives_on()

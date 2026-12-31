@@ -49,6 +49,8 @@ public sealed class ConnectionSupervisor : IDisposable
     readonly FailbackPlan _failback = new(); readonly QuietMoment _quiet = new(); bool _returnWaitTold;
     /// Nothing that a person would miss goes through the VPN (`QuietMoment`): the program asks before a restart of its own, a silent update too.
     public bool Quiet => QuietNow();
+    /// Something goes through the VPN that a restart would cut: a call, a page, a download. The person is asked before a setting is applied (owner 2026-12-31).
+    public bool Busy { get { lock (_quiet) return _quiet.Busy(Environment.TickCount64); } }
     bool QuietNow() { lock (_quiet) return _quiet.Quiet(Environment.TickCount64); }
     public FailbackPlan Failback => _failback;
     /// Checks the person's own server from the person's own network (a real request through its native core, outside the tunnel): (answered, what the journal says). Null = no way back.
@@ -573,6 +575,28 @@ public sealed class ConnectionSupervisor : IDisposable
         catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается"); }
     }
 
+    /// Whether the service says that a line loses connections (`LineNote.Drops`): not a place to go to from such a line.
+    public Func<StoredServer, bool>? DropsConnections { get; set; }
+    public const string DropsReason = "прежний сервер терял связь";
+    /// «Перейти» of the hint about a line that loses connections: the person said yes, so the line that answered becomes their choice. The open connections live on where the pool allows it. False = no other line answered.
+    public Task<bool> LeaveDroppingAsync() => Task.Run(async () =>
+    {
+        var ct = _cts.Token; if (!_desired || _conn.State != LinkState.On || _lastTarget is not { } from) return false; var now = DateTime.UtcNow;
+        HashSet<string> bad, cold; var hot = _conn.HotIds; lock (_lib.State) { bad = _lib.State.Servers.Where(x => DropsConnections?.Invoke(x) == true || PlannedRestart.NoSpare(RestartOf?.Invoke(x), now)).Select(x => x.Id).Append(from.Id).ToHashSet(); cold = _lib.State.Servers.Where(x => !hot.Contains(x.Id)).Select(x => x.Id).ToHashSet(); }
+        // first a line of the running pool, which cuts nothing
+        var by = hot.Count > 1 ? await SpareAnswersAsync(from, ct, bad.Union(cold).ToHashSet()) : null; by ??= await SpareAnswersAsync(from, ct, bad); if (by is null) return false;
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != from.Id || _switchGate.CurrentCount == 0) return false; bool moved = await _conn.TrySwitchAsync(by, ct, keepOpen: true);
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {DropsReason} → {by.Name}: новые соединения идут через него{(moved ? ", открытые не обрываются" : "")}"); Switched?.Invoke(by, DropsReason);
+            _lib.Select(by.Id); NotePersonConnected(by); _manualHold = true; _lastTarget = by; if (moved) { BeginWarmup(by); return true; }
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(by, _mode, ct, Reports.AttemptBlock.Failover); BeginWarmup(by); return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); return true; }
+        finally { _busy.Release(); }
+    });
+
     DateTime _leaveFullNext = DateTime.MinValue;
     /// How long after a try to leave a full line the next one may be made (tests shorten it).
     public TimeSpan LeaveFullRetry { get; set; } = TimeSpan.FromMinutes(10);
@@ -598,6 +622,32 @@ public sealed class ConnectionSupervisor : IDisposable
         finally { _busy.Release(); }
     }
     public const string LeaveFullReason = "прежний сервер перегружен";
+
+    /// When the entry of a line restarts (`PlannedRestart`); null = not planned.
+    public Func<StoredServer, DateTime?>? RestartOf { get; set; }
+    public const string RestartReason = "прежний сервер скоро перезапустится";
+    readonly double _restartSpread = Random.Shared.NextDouble(); DateTime _restartNext = DateTime.MinValue;
+    /// How soon a spare line is looked for again (tests shorten it).
+    public TimeSpan RestartRetry { get; set; } = TimeSpan.FromMinutes(1);
+    /// The entry of this line restarts in a few minutes: new connections go to a spare line that answered, the open ones live on until the machine really goes. Also from a line chosen by hand (owner 2026-12-31, «Да»), the choice is kept and the way back
+    /// opens after the restart. A line with a Russian exit has no spare of its kind. A spare outside the running pool needs a restart of our own, and that waits for a quiet minute.
+    async Task LeaveRestartingAsync(CancellationToken ct)
+    {
+        var now = DateTime.UtcNow; if (now < _restartNext || RestartOf is not { } restarts || ReturnProbe is null || _lastTarget is not { } from || !PlannedRestart.LeaveNow(restarts(from), now, _restartSpread) || OnlyByHand?.Invoke(from) == true) return;
+        var s = _settings(); if (!s.AutoSwitch || !s.AutoReconnect) return; _restartNext = now + RestartRetry; bool quiet = QuietNow();
+        var hot = _conn.HotIds; HashSet<string> no; lock (_lib.State) no = _lib.State.Servers.Where(x => PlannedRestart.NoSpare(restarts(x), now) || !quiet && !hot.Contains(x.Id)).Select(x => x.Id).Append(from.Id).ToHashSet();
+        if (await SpareAnswersAsync(from, ct, no) is not { } by) { Log?.Invoke($"[auto-switch] «{from.Name}» скоро перезапустится, запасная линия пока не ответила{(quiet ? "" : " или без перезапуска на неё не перейти")}: остаюсь"); return; }
+        await _busy.WaitAsync(ct);
+        try
+        {
+            if (!_desired || _conn.State != LinkState.On || _lastTarget?.Id != from.Id || _switchGate.CurrentCount == 0) return; bool moved = await _conn.TrySwitchAsync(by, ct, keepOpen: true); if (!moved && !QuietNow()) return;
+            _lastSwitch = DateTime.UtcNow; Log?.Invoke($"[auto-switch] {RestartReason} → {by.Name}: новые соединения идут через него{(moved ? ", открытые не обрываются" : "")}"); Switched?.Invoke(by, RestartReason);
+            _lib.Select(by.Id); NoteLeftFailed(from, by); _manualHold = false; /* the spare is no choice of the person, the way back sets the hold again */ if (restarts(from) is { } at) lock (_failback) _failback.Postpone(at + PlannedRestart.Stay); _lastTarget = by; if (moved) { BeginWarmup(by); return; }
+            using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(by, _mode, ct, Reports.AttemptBlock.Failover); BeginWarmup(by);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] не удалось подключиться: " + e.Message); await SwitchNextLocked("сервер не поднимается", ignoreHold: true); }
+        finally { _busy.Release(); }
+    }
 
     /// The smart check (a confirmed slow server, a dead YouTube cluster on the main server) moves the connection to a better one: through the running pool when the target is in it (no restart), otherwise a reconnect.
     /// Not a manual choice: nothing is pinned, the anti-flutter is shared with the dead-link detector.
@@ -657,7 +707,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 {
                     if (!alive) NoteKept($"идёт трафик {_downBps / 1024.0:0.0} КБ/с (порог {IdleBps / 1024.0:0.0} КБ/с)", fresh);
                     ClearSilence(alive ? "запрос через туннель прошёл" : "идёт трафик");
-                    _linkDownSince = null; if (alive && !fresh) try { await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
+                    _linkDownSince = null; if (alive && !fresh) try { await LeaveRestartingAsync(ct); await LeaveFullAsync(ct); } catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[auto-switch] разгрузка: " + e.Message); }
                     continue;
                 }
                 now = DateTime.UtcNow; _linkDownSince ??= now;
@@ -752,6 +802,7 @@ public sealed class ConnectionSupervisor : IDisposable
         var s = _settings(); if (!s.ReturnToPick || !s.AutoSwitch || !s.AutoReconnect || ReturnProbe is null) return;   // switched off: the plan waits, nothing is checked
         if (!_desired || _conn.State != LinkState.On || _busy.CurrentCount == 0) return;   // only while a connection is up and nothing else is switching: no knocking while disconnected
         if (_book.OutUntil(pickId, now) is { } until) { lock (_failback) _failback.Postpone(until); return; }
+        if (PlannedRestart.ClosedUntil(RestartOf?.Invoke(pick), now) is { } closed) { lock (_failback) _failback.Postpone(closed); return; }
         // a server of the running pool is reached without cutting anything; any other one needs a restart, and a restart waits until nobody would notice it (the server is not asked in the meantime either)
         if (!_conn.HotIds.Contains(pick.Id) && !QuietNow()) { WaitForQuiet(pick, now); return; }
         (bool Ok, string Detail) answer;

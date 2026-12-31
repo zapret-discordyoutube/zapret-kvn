@@ -128,7 +128,7 @@ public sealed partial class MainVM : Obs
         _conn.WarpAccountRegistered += () => ReconnectWhenQuiet();   // registered through the VPN: restart so that the connection enters through the hop
         _conn.ZapretConflict += () => _post(() => Cfg.ZapretAutostart = false);
         Zapret = new ZapretVM(_zapret, Cfg, () => Dialogs, t => ShowToast(t), Log, _post);
-        Zapret.ReconnectNeeded += () => _post(() => _ = ReconnectToSelected());
+        Zapret.ReconnectNeeded += () => _post(() => _ = ApplyByRestartAsync(""));
         Updates = new UpdateVM(_paths.AppDirectory, _paths.DataDirectory, v => _sharing is null || !Cfg.ShareUpdatesLan ? Array.Empty<Kvn.Services.Sharing.Neighbour>() : Kvn.Services.Sharing.ShareDiscover.FindNeighbours(Kvn.Services.Updates.UpdateSettings.Product, v, 2.0, Kvn.Services.Sharing.ShareProtocol.DiscoveryPortNext), t => ShowToast(t), t => _post(() => Log("INFO", "update", t)), _post, () => ExitRequested?.Invoke());   // the update check speaks from the thread pool: the journal belongs to the window thread
         // Connection reports to the service (docs of the Python app: CLIENT_REPORTS); `ReportsPolicy` says whether this build sends (owner 2026-11-28: Dev builds do).
         bool reportsOn = ReportsPolicy.Enabled(persist); var coreVersions = new Lazy<IReadOnlyList<(string, string)>>(() => ReportBridge.CoreVersions(_paths.CoreDirectory));
@@ -174,13 +174,13 @@ public sealed partial class MainVM : Obs
         Programs.RouteProgram = (exe, title, vpn) => Routing.AddProgramRuleAsync(exe, title, vpn);
         Programs.CopyHost = host => { CopyRequested?.Invoke(host); ShowToast("Скопировано: " + host); };
         Programs.RevealFile = path => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { ShowToast("Не удалось открыть папку: " + e.Message); } };
-        Routing.ReconnectNeeded += () => _post(() => { if (_conn.State == LinkState.On) { ShowToast("Маршрутизация изменена: перезапускаю соединение"); _ = ReconnectToSelected(); } });
+        Routing.ReconnectNeeded += () => _post(() => _ = ApplyByRestartAsync("Маршрутизация изменена"));
         Structure = new StructureVM(routingConfig, () => Dialogs, t => ShowToast(t), LoadSchema);
         Tour = new TourVM(() => Cfg.TourDone = true); StartTourCmd = new Cmd(() => Tour.Start());
         // Services (YouTube, AI, Telegram) on a server of their own next to the main one; ticking writes the blocks into the same JSON the routing pages edit.
         _conn.SlotCandidates = SlotCandidates; _conn.SlotPins = () => Cfg.ServiceSlotPins; _conn.SlotCountries = () => Cfg.ServiceSlotCountries;
         _slots = new SlotController(_conn, routingConfig, SlotCandidates, t => _post(() => Log("INFO", "slots", t)));
-        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ReconnectToSelected()); Services.GetLaunchPaths = () => Cfg.ServiceLaunchPaths; Services.SetLaunchPaths = p => Cfg.ServiceLaunchPaths = p; Services.GetCountries = () => Cfg.ServiceSlotCountries; Services.SetCountries = c => Cfg.ServiceSlotCountries = c; Services.LoadOwnApps(() => Cfg.OwnApps, a => Cfg.OwnApps = a);
+        Services = new ServicesVM(_slots, _conn, () => Dialogs, () => All, () => Cfg.ServiceSlotPins, pins => Cfg.ServiceSlotPins = pins, t => ShowToast(t), Log, _post, () => ApplyByRestartAsync("")); Services.GetLaunchPaths = () => Cfg.ServiceLaunchPaths; Services.SetLaunchPaths = p => Cfg.ServiceLaunchPaths = p; Services.GetCountries = () => Cfg.ServiceSlotCountries; Services.SetCountries = c => Cfg.ServiceSlotCountries = c; Services.LoadOwnApps(() => Cfg.OwnApps, a => Cfg.OwnApps = a);
         _conn.SlotTakesDeadClusters = clusters => _slots.TakeDeadClusters(clusters, Cfg.AutoSwitch && Cfg.AutoReconnect, t => _post(() => ShowToast(t)));
         // Latency of a server = a real connection through the core that carries it (see LatencyProbe); one at a time, a random pause between servers of a pass.
         var probe = _probe = new LatencyProbe(new CoreBundle(_paths.CoreDirectory), Path.Combine(_paths.DataDirectory, "speedtest"), _conn.Dns) { Ipv6First = new CachedIpv6Gate(() => _conn.ServerIpv6First, () => UplinkIpv6.Has()).Value, StrictFamily = () => _conn.StrictFamily switch { "v4" => 4, "v6" => 6, _ => null } }; var gate = new ProbeGate();
@@ -190,6 +190,8 @@ public sealed partial class MainVM : Obs
         // The way back to the person's own server: one real request through the pick's own core, from the person's own network (outside the tunnel), in the shared probe turn and journal.
         _conn.TakesPackets = s => { lock (_lib.State) return LineNote.TakesPackets(s, _lib.State.Subscriptions); };
         _sup.OnlyByHand = s => { lock (_lib.State) return LineNote.OnlyByHand(s, _lib.State.Subscriptions); };
+        _sup.RestartOf = s => { lock (_lib.State) return LineNote.RestartOf(s, _lib.State.Subscriptions); };
+        _sup.DropsConnections = s => { lock (_lib.State) return LineNote.Of(s, _lib.State.Subscriptions) is { Drops: true }; };
         _sup.LineWeight = s => { lock (_lib.State) return LineWeights.Of(s, _lib.State.Subscriptions); };
         _conn.OfService = s => { lock (_lib.State) return ReportBridge.ServerRefFor(s, _lib.State.Subscriptions) is not null; };
         _sup.ExitOf = s => { lock (_lib.State) return ReportBridge.ServerRefFor(s, _lib.State.Subscriptions)?.ServerId; };
@@ -487,7 +489,7 @@ public sealed partial class MainVM : Obs
     void OnWarpChanged()
     {
         _conn.WarpDirectory = Cfg.WarpEntry ? _paths.DataDirectory : null; LatencyProbe.WarpEntryActive = Cfg.WarpEntry;
-        if (_conn.State == LinkState.On) { ShowToast("Вход через WARP изменён: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
+        if (_conn.State == LinkState.On) _post(() => _ = ApplyByRestartAsync("Вход через WARP изменён"));
     }
     public StructureVM Structure { get; private set; } = null!;
     public SharingVM Sharing { get; private set; } = null!; SharingService? _sharing; ClientReporter _reporter = null!;
@@ -518,7 +520,7 @@ public sealed partial class MainVM : Obs
         if (_masking is null) return;
         var before = Codec.DecodeText(_maskingApplied); var now = Cfg.MaskingValue(); _maskingApplied = Cfg.MaskingDocument;
         if (!(before.Enabled || now.Enabled) || _masking.TrialRunning) return;
-        if (_conn.State == LinkState.On) { ShowToast("Маскировка изменена: перезапускаю соединение"); _post(() => _ = ReconnectToSelected()); }
+        if (_conn.State == LinkState.On) _post(() => _ = ApplyByRestartAsync("Маскировка изменена"));
     }
 
     sealed class TuneHost(MainVM vm) : ITuneHost
@@ -566,7 +568,7 @@ public sealed partial class MainVM : Obs
 
     async Task ReconnectToSelected()
     {
-        if (_conn.State != LinkState.On) return;
+        ApplyWaits = false; if (_conn.State != LinkState.On) return;
         var stored = _lib.Selected; Log("INFO", "subs", "Выбранный сервер изменился в подписке: перезапускаю соединение");
         if (stored is null) { await _sup.DisconnectAsync(); return; }
         CurrentServer = All.FirstOrDefault(x => x.StoredId == stored.Id) ?? CurrentServer;
@@ -991,7 +993,7 @@ public sealed partial class MainVM : Obs
     /// The wait of a silent fresh line as the person set it (the toast names it); the default is the app's own 5 s.
     public static int FreshSecondsForToast { get; set; } = 5;
     public static string SwitchToastText(string why, string toName) =>
-        why.StartsWith("линия молчит") ? $"Линия не ответила за {Math.Clamp(FreshSecondsForToast, 2, 30)} с. Подключаюсь к «{toName}»" : why == "сервер не поднимается" ? $"Сервер не ответил. Подключаюсь к «{toName}»" : why == ConnectionSupervisor.SickExitReason ? $"Сервер теряет новые соединения. Перехожу на «{toName}»" : why == ConnectionSupervisor.ReturnReason ? $"Ваш сервер «{toName}» снова отвечает: возвращаюсь на него" : "Переключено на «" + toName + "»";
+        why.StartsWith("линия молчит") ? $"Линия не ответила за {Math.Clamp(FreshSecondsForToast, 2, 30)} с. Подключаюсь к «{toName}»" : why == "сервер не поднимается" ? $"Сервер не ответил. Подключаюсь к «{toName}»" : why == ConnectionSupervisor.SickExitReason ? $"Сервер теряет новые соединения. Перехожу на «{toName}»" : why == ConnectionSupervisor.RestartReason ? $"Прежний сервер скоро перезапустится. Перешли на «{toName}»" : why == ConnectionSupervisor.DropsReason ? $"Перешли на «{toName}»" : why == ConnectionSupervisor.ReturnReason ? $"Ваш сервер «{toName}» снова отвечает: возвращаюсь на него" : "Переключено на «" + toName + "»";
     /// Screenshot runs only: the toast of a silent line left.
     public void PreviewLeftLineToast(string toName) => ShowToast(SwitchToastText("линия молчит: нет ответа через туннель", toName));
     /// Screenshot runs only: the toast of the return to the person's own server.
@@ -1290,7 +1292,7 @@ public sealed partial class MainVM : Obs
     // each command set by hand: a switch, a restart, a refreshed subscription (new ids) or a rebuilt list used to leave the VPN connected with no row lit (owner, 2026-11-29).
     string? _switchingTo; int _switchSeq; (string Address, int Port, string Proto)? _activeSig;
     void ApplyActive()
-    { using var _span = Kvn.Domain.Tracing.Begin("окно", "ApplyActive (какая строка подключена)", detailMs: 15);
+    { using var _span = Kvn.Domain.Tracing.Begin("окно", "ApplyActive (какая строка подключена)", detailMs: 15); ShowDrops();
         var stored = _conn.Current; var st = _conn.State; ServerItem? item = null;
         if (stored is not null && st != LinkState.Off)
         {
@@ -1329,7 +1331,7 @@ public sealed partial class MainVM : Obs
         Raise(nameof(DiagnosisText), nameof(HasDiagnosis));
         Raise(nameof(ProxySocksText), nameof(ProxyHttpText), nameof(ProxyNote));
         if (s == LinkState.On) OnPhonesConnected();
-        if (s != LinkState.On) { ClearFlows(); SetSilent(false); }
+        if (s != LinkState.On) { ClearFlows(); SetSilent(false); ApplyWaits = false; }
         Raise(nameof(TrayTitle), nameof(TraySub));
         if (s == LinkState.Connecting) SetFamilyAdvice(FamilyAdviceKind.None);
         if (s == LinkState.Connecting) { foreach (var o in All) { o.ConnectProgress = 0; o.ConnectStage = ""; } ConnectStageText = ""; } else ConnectStageText = "";

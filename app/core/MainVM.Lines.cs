@@ -35,6 +35,7 @@ public sealed partial class MainVM
 
     void ApplyLines()
     {
+        ShowDrops();
         { var stored = _lib.State.Servers.ToDictionary(s => s.Id); foreach (var row in All) row.Note = stored.TryGetValue(row.StoredId, out var s) ? LineNote.Of(s, _lib.State.Subscriptions) : null; }   // an unchanged list (304) can bring new words
         if (_reporter is not { LinesLive: true }) return; var servers = _lib.State.Servers.ToDictionary(s => s.Id); var subscriptions = _lib.State.Subscriptions;
         LineState? old = null; long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

@@ -58,6 +58,8 @@ public interface IClosable { Action? RequestClose { get; set; } }
 public interface IDialogs
 {
     Task<bool> Confirm(string title, string text, string ok);
+    /// The same question with words of its own on the second button.
+    Task<bool> Confirm(string title, string text, string ok, string other) => Confirm(title, text, ok);
     Task<bool> Edit(string title, object vm, string ok);
     /// The big read-only window of a server or a subscription (fills most of the app window; the primary button copies `CopyText`).
     Task Details(DetailsVM vm);

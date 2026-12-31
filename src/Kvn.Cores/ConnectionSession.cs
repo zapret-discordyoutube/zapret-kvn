@@ -109,7 +109,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         var coreName = core switch { Kvn.Domain.ProtocolCore.Hysteria => "hysteria", Kvn.Domain.ProtocolCore.Naive => "naive", _ => "xray" };   // the same words as SlotRuntime.HelperCoreName (Cores does not reference Slots)
         CollectSecrets(config, _redactor); if (secrets is not null) foreach (var s in secrets) if (!string.IsNullOrEmpty(s)) _redactor.Add(s);
         var exe = PrepareHelperExe(core switch { Kvn.Domain.ProtocolCore.Hysteria => bundle.Hysteria, Kvn.Domain.ProtocolCore.Naive => bundle.Naive, _ => bundle.Xray }, coreName, slotId);
-        var cfg = Write($"{coreName}-slot-{slotId}.json", core switch { Kvn.Domain.ProtocolCore.Hysteria => (await PinHysteriaServerAsync(config, ct)).Config, Kvn.Domain.ProtocolCore.Naive => await PinNaiveSlotServerAsync(config, ct), _ => config });
+        var cfg = Write($"{coreName}-slot-{slotId}.json", core switch { Kvn.Domain.ProtocolCore.Hysteria => (await PinHysteriaServerAsync(config, ct)).Config, Kvn.Domain.ProtocolCore.Naive => await PinNaiveSlotServerAsync(config, ct), _ => Kvn.Runtime.XrayPatience.Apply(config) });
         var args = core switch { Kvn.Domain.ProtocolCore.Hysteria => new[] { "--config", cfg, "--disable-update-check", "--log-level", "info", "client" }, Kvn.Domain.ProtocolCore.Naive => new[] { cfg }, _ => new[] { "run", "-c", cfg } };
         var process = ManagedProcess.Start($"{coreName}-slot-{slotId}", exe, args, Path.GetDirectoryName(exe)!, _job, _redactor);
         process.Line += CoreLine; lock (_helpers) _helpers.Add(process);
@@ -213,7 +213,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         Emit("warn", $"[core-switch] xray: управляющий порт не ответил ({output}); ядро перезапускается с одним выбранным сервером, смена сервера теперь идёт перезапуском");
         var reduced = XrayControl.SingleNodeConfig(config, selected) ?? throw new SessionException("StartFailed", "в пуле Xray нет выбранного сервера", Tail());
         if (_xray is not null) await Discard(_xray);
-        var sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", reduced)); _xray = sidecar; sc["config"] = reduced; SingleNodeXray = true;
+        var sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", Kvn.Runtime.XrayPatience.Apply(reduced))); _xray = sidecar; sc["config"] = reduced; SingleNodeXray = true;
         await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct);
     }
 
@@ -273,7 +273,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 var sc = plan["xray_sidecar"]!.AsObject(); var config = (JsonObject)sc["config"]!;
                 for (int attempt = 0; ; attempt++)
                 {
-                    sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", config)); _xray = sidecar;
+                    sidecar = Launch("xray", bundle.Xray, "run", "-c", Write("xray.json", Kvn.Runtime.XrayPatience.Apply(config))); _xray = sidecar;
                     try { await Readiness.WaitTcpAsync("127.0.0.1", sc["relay_port"]!.GetValue<int>(), sidecar.Exited, TimeSpan.FromSeconds(15), "Xray", ct); break; }
                     catch (Exception e) when (e is CoreExitedException or ReadinessTimeoutException)
                     {
