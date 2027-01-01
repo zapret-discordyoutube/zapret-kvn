@@ -22,7 +22,7 @@ public static class ReportChecks
     public static bool PhaseLive { get; set; }
     /// Client-reports schema 7: the object `attempt` (`AttemptBlock`), live at the intake since 2026-12-30 01:19 MSK. Same flag as Android `attemptLive`.
     public static bool AttemptLive { get; set; }
-    /// Client-reports schema 9: the steps of the first connection in `attempt` (`EntrySteps`, agreed 2027-01-01). Off until the intake says that it takes them. Same flag as Android `entryStepsLive`.
+    /// Client-reports schema 9: the steps of the first connection in `attempt` (`EntrySteps`, agreed 2027-01-01). Live at the intake since 2027-01-01 11:22 MSK; a real run turns this on. Same flag as Android `entryStepsLive`.
     public static bool EntryStepsLive { get; set; }
     /// `zero_down` records (destination networks the line cannot reach, owner 2026-12-17): the intake took them live 18.12 00:46 MSK (656c0d43); a real run turns this on with V4Live. An unknown kind refuses the whole batch.
     public static bool ZeroDownLive { get; set; }
