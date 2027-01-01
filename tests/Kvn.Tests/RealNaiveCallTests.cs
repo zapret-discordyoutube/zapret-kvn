@@ -18,7 +18,7 @@ public class RealNaiveCallTests
     /// One socket of a program behind the SOCKS port of the app.
     sealed class Call : IDisposable
     {
-        readonly TcpClient _control = new(); readonly Socket _udp = new(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp); readonly CancellationTokenSource _stop = new(); readonly long[] _sent = new long[65536]; ushort _next; public readonly List<double> Delays = new(); long _lastTicks;
+        readonly TcpClient _control = new(); readonly Socket _udp = new(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp); readonly CancellationTokenSource _stop = new(), _mute = new(); readonly long[] _sent = new long[65536]; ushort _next; public readonly List<double> Delays = new(); long _lastTicks;
         public static async Task<Call> StartAsync(int socksPort, CancellationToken ct)
         {
             var c = new Call(); await c._control.ConnectAsync(IPAddress.Loopback, socksPort, ct); var s = c._control.GetStream(); await s.WriteAsync(new byte[] { 5, 1, 0 }, ct); var b = new byte[10]; await s.ReadExactlyAsync(b.AsMemory(0, 2), ct);
@@ -28,7 +28,7 @@ public class RealNaiveCallTests
         async Task SendAsync()
         {
             var host = System.Text.Encoding.ASCII.GetBytes("stun.cloudflare.com");
-            try { while (true) { var id = _next++; _sent[id] = Stopwatch.GetTimestamp(); var p = new byte[] { 0, 0, 0, 3, (byte)host.Length }.Concat(host).Concat(new byte[] { 3478 >> 8, 3478 & 255, 0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42, (byte)(id >> 8), (byte)id }).Concat(new byte[10]).ToArray(); await _udp.SendAsync(p, _stop.Token); await Task.Delay(50, _stop.Token); } }
+            try { while (true) { var id = _next++; _sent[id] = Stopwatch.GetTimestamp(); var p = new byte[] { 0, 0, 0, 3, (byte)host.Length }.Concat(host).Concat(new byte[] { 3478 >> 8, 3478 & 255, 0, 1, 0, 0, 0x21, 0x12, 0xA4, 0x42, (byte)(id >> 8), (byte)id }).Concat(new byte[10]).ToArray(); await _udp.SendAsync(p, _stop.Token); await Task.Delay(50, _mute.Token); } }
             catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException) { }
         }
         async Task ReadAsync()
@@ -38,9 +38,12 @@ public class RealNaiveCallTests
                 try { int n = await _udp.ReceiveAsync(b, _stop.Token); int at = Enumerable.Range(4, Math.Max(0, n - 12)).FirstOrDefault(i => b[i] == 1 && b[i + 1] == 1 && b[i + 4] == 0x21 && b[i + 5] == 0x12 && b[i + 6] == 0xA4); if (at == 0) continue; lock (Delays) Delays.Add(Stopwatch.GetElapsedTime(_sent[b[at + 8] << 8 | b[at + 9]]).TotalMilliseconds); Interlocked.Exchange(ref _lastTicks, Stopwatch.GetTimestamp()); }
                 catch (SocketException) { } catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
         }
+        public int Sent => _next;
+        /// No more questions, the answers are still read.
+        public void Mute() => _mute.Cancel();
         public int Answers { get { lock (Delays) return Delays.Count; } }
         public async Task<bool> SpeaksAsync(double seconds, CancellationToken ct) { int from = Answers; for (var until = DateTime.UtcNow.AddSeconds(seconds); DateTime.UtcNow < until;) { if (Answers >= from + 10) return true; await Task.Delay(50, ct); } return false; }
-        public void Dispose() { _stop.Cancel(); _udp.Dispose(); _control.Dispose(); }
+        public void Dispose() { _mute.Cancel(); _stop.Cancel(); _udp.Dispose(); _control.Dispose(); }
     }
 
     static Process[] Clients() => Process.GetProcessesByName("naive").Concat(Process.GetProcessesByName("naive.exe")).ToArray();   // the second name: a run on Linux
@@ -118,5 +121,26 @@ public class RealNaiveCallTests
         await svc.DisconnectAsync(); await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token); await Page(); using (var next = await Call.StartAsync(svc.SocksPort, cts.Token)) Assert.True(await next.SpeaksAsync(15, cts.Token), "no call in the next session\n" + Lines());
         double[] all; lock (call.Delays) all = call.Delays.Order().ToArray(); File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), $"naive call: {all.Length} answers, median {all[all.Length / 2]:0} ms, 95 % {all[all.Length * 95 / 100]:0} ms\n");
         await svc.DisconnectAsync(); await Task.Delay(500); Assert.Equal(0, RealCoreTests.CoreProcessesRunning(RealCoreFactAttribute.CoreDir));
+    }
+
+    /// Three downloads at full speed beside a call: the packets have a connection of their own, so none is lost and none waits behind the files (1 % of loss beside a shared connection was 2.4-5.9 s, 2026-12-29).
+    [RealNaiveCallFact]
+    public async Task A_call_beside_downloads_at_full_speed_loses_nothing_and_does_not_wait()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "kvn-callload-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);
+        var paths = new AppPaths(d, Path.Combine(d, "data")) { CoreDirectoryOverride = RealCoreFactAttribute.CoreDir }; Directory.CreateDirectory(Path.GetDirectoryName(paths.TemplateFile)!); File.WriteAllText(paths.TemplateFile, RealData.Text("template.json"));
+        var lib = new Library(new StateStore(paths.StateFile), new SubscriptionService()); var server = lib.AddLink(File.ReadAllText(RealCoreTests.NaiveKeyFile!).Trim()); using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await using var svc = new ConnectionService(paths) { ApplySystemProxy = false, Dns = new BootstrapDns(), TakesPackets = _ => true }; await svc.ConnectAsync(server, TunnelMode.Proxy, cts.Token);
+        async Task<(int Sent, int Heard, double Median, double P95)> TalkAsync() { using var call = await Call.StartAsync(svc.SocksPort, cts.Token); Assert.True(await call.SpeaksAsync(15, cts.Token), "no answer to a packet"); await Task.Delay(20_000, cts.Token); call.Mute(); await Task.Delay(2_000, cts.Token); int sent = call.Sent; double[] all; lock (call.Delays) all = call.Delays.Order().ToArray(); return (sent, all.Length, all[all.Length / 2], all[all.Length * 95 / 100]); }
+        var alone = await TalkAsync(); long came = 0; using var stop = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+        var downloads = Enumerable.Range(0, 3).Select(_ => Task.Run(async () =>
+        {
+            using var http = new HttpClient(new HttpClientHandler { Proxy = new WebProxy($"http://127.0.0.1:{svc.HttpPort}") }); var b = new byte[1 << 18];
+            while (!stop.IsCancellationRequested) try { await using var s = await http.GetStreamAsync("https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip", stop.Token); for (int n; (n = await s.ReadAsync(b, stop.Token)) > 0;) Interlocked.Add(ref came, n); } catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException) { }
+        })).ToArray();
+        await Task.Delay(4_000, cts.Token); long before = Interlocked.Read(ref came); var clock = Stopwatch.StartNew(); var beside = await TalkAsync(); double speed = (Interlocked.Read(ref came) - before) * 8e-6 / clock.Elapsed.TotalSeconds; stop.Cancel(); await Task.WhenAll(downloads);
+        var said = $"naive call beside downloads: alone {alone.Heard} of {alone.Sent}, median {alone.Median:0} ms, 95 % {alone.P95:0} ms; beside {speed:0.0} Mbit/s {beside.Heard} of {beside.Sent}, median {beside.Median:0} ms, 95 % {beside.P95:0} ms"; File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-failover.log"), said + "\n");
+        Assert.True(speed > 5, "the downloads did not go on, nothing is proven: " + said); Assert.True(beside.Heard >= beside.Sent * 0.95 && beside.Median < alone.Median + 150, said);
+        await svc.DisconnectAsync();
     }
 }
