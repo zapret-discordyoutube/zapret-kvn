@@ -85,10 +85,10 @@ index 37ff013fa3cccaa474ccab5840754d25ce89a76d..ac5fed39bb2fa4809c0cebe27b793b4e
  // Heard is called at every portion of data from the server; after the first one it costs a single load.
 diff --git a/common/entryanswer/steps.go b/common/entryanswer/steps.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..8d3f99d031ae49f694bd5614df9dcf5b4abef383
+index 0000000000000000000000000000000000000000..25520579c0daaf3f2f43051ccb74c02c7ad1a3d9
 --- /dev/null
 +++ b/common/entryanswer/steps.go
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,124 @@
 +package entryanswer
 +
 +import (
@@ -199,6 +199,14 @@ index 0000000000000000000000000000000000000000..8d3f99d031ae49f694bd5614df9dcf5b
 +	return context.WithValue(ctx, recordKey{}, r)
 +}
 +
++// Unmarked is the context for work inside a dial that goes to somebody else: the question for the address of the server.
++func Unmarked(ctx context.Context) context.Context {
++	if marked, _ := ctx.Value(recordKey{}).(*Record); marked == nil {
++		return ctx
++	}
++	return context.WithValue(ctx, recordKey{}, (*Record)(nil))
++}
++
 +// Socket counts one TCP socket started with this context.
 +func Socket(ctx context.Context) {
 +	if r, _ := ctx.Value(recordKey{}).(*Record); r != nil {
@@ -207,10 +215,10 @@ index 0000000000000000000000000000000000000000..8d3f99d031ae49f694bd5614df9dcf5b
 +}
 diff --git a/common/entryanswer/steps_test.go b/common/entryanswer/steps_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a287486fc6c217ae5b6f14823e008caab6d5d7a
+index 0000000000000000000000000000000000000000..d405b9a0924269ac160e50b141167238cf77e2a9
 --- /dev/null
 +++ b/common/entryanswer/steps_test.go
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,122 @@
 +package entryanswer_test
 +
 +import (
@@ -322,6 +330,17 @@ index 0000000000000000000000000000000000000000..1a287486fc6c217ae5b6f14823e008ca
 +	}
 +	entryanswer.Socket(context.Background())
 +}
++
++func TestTheSocketsOfAQuestionAreNotCounted(t *testing.T) {
++	record := new(entryanswer.Record)
++	record.Watch()
++	dial := entryanswer.Dialing(context.Background(), record)
++	entryanswer.Socket(entryanswer.Unmarked(dial))
++	entryanswer.Socket(dial)
++	if got := record.Steps().Dials; got != 1 {
++		t.Fatal(got)
++	}
++}
 diff --git a/common/servergate/conn.go b/common/servergate/conn.go
 index 8c7e89d6bbb1a024b0c8fe0f09babdf96fb66b2e..1f7b93cd715c90a855fb1b9748b7ee7584bca1e5 100644
 --- a/common/servergate/conn.go
@@ -381,6 +400,26 @@ index 284e6d8eb509d279ce212771302620dd1fb6aa4f..87cffeb075819a68d19a1840c975e86a
  	if err != nil {
  		if !errors.Is(ctx.Err(), context.Canceled) {
  			pass.Failed()
+diff --git a/dns/router.go b/dns/router.go
+index 439f96b7ffea587f8067edd5614d5777d3859c19..f59cdfdc5be048c79cae8185e9c35f396b23df7e 100644
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -10,6 +10,7 @@ import (
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/common/entryanswer"
+ 	"github.com/sagernet/sing-box/common/taskmonitor"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/experimental/deprecated"
+@@ -1275,6 +1276,7 @@ func (r *Router) finishExchangeAsync(message *mDNS.Msg, options adapter.DNSQuery
+ }
+ 
+ func (r *Router) Lookup(ctx context.Context, domain string, options adapter.DNSQueryOptions) ([]netip.Addr, error) {
++	ctx = entryanswer.Unmarked(ctx) // the sockets of a question are not sockets to the server whose name is asked
+ 	r.rulesAccess.RLock()
+ 	if r.closing {
+ 		r.rulesAccess.RUnlock()
 diff --git a/experimental/clashapi/entry.go b/experimental/clashapi/entry.go
 index 3bf8c310fa4ad74db24e703c4a39b2825cd7607a..cb2fe664e611a849d0d9000faccbe7788725c860 100644
 --- a/experimental/clashapi/entry.go

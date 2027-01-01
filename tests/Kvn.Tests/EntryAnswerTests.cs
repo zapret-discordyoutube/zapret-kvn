@@ -32,7 +32,8 @@ public class EntryAnswerTests
         var (before, after, error) = await Ask(null); Assert.Null(error); Assert.NotNull(before); Assert.Null(before!.AnswerMs);   // nothing was asked yet
         Assert.NotNull(after); var answer = Assert.IsType<long>(after!.AnswerMs); Assert.InRange(answer, 1, after.SinceMs);
         // the steps of the first connection (core patch entry-steps): TCP, the hello, the answer, the end of the hello, in this order
-        var steps = Kvn.Services.Reports.EntrySteps.OfCore(after.Steps, Kvn.Services.Reports.EntrySteps.KindOf(after.Hello ?? "")); Assert.InRange(steps.Dials ?? 0, 1, 5); Assert.Equal(false, steps.Reused); Assert.InRange(steps.HelloBytes ?? 0, 500, 4000); Assert.NotEqual("", steps.HelloKind);
+        var steps = Kvn.Services.Reports.EntrySteps.OfCore(after.Steps, Kvn.Services.Reports.EntrySteps.KindOf(after.Hello ?? "")); Assert.True(steps.Dials is >= 1 and <= 3, after.Steps); // one connection and at most the spare sockets of a silent connect; six were the questions for its address (2027-01-01)
+        Assert.Equal(false, steps.Reused); Assert.InRange(steps.HelloBytes ?? 0, 500, 4000); Assert.NotEqual("", steps.HelloKind);
         Assert.True(steps.TcpOpenMs <= steps.TlsFirstMs && steps.TlsFirstMs <= steps.TlsDoneMs && Math.Abs(steps.TlsFirstMs!.Value - answer) < 50, after.Steps);
         File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"vless entry: first byte after {answer} ms, the page after {after.SinceMs} ms, steps {after.Steps} {steps.HelloKind}{Environment.NewLine}");
     }
