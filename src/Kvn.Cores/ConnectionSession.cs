@@ -626,8 +626,8 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     public Task<bool> OpenBesideAsync(CancellationToken ct) => OpenBesideAsync(null, ct);
 
     /// Can the new connections go to another NaiveProxy server while the open ones stay (`MoveNaiveAsync`)? What the front was told at the start about packets has to be true for that server too, and its client must be able to leave directly.
-    /// Not under the TUN yet: on win10 the client of the other server did not get out past it (2027-01-01, `The_same_move_under_the_TUN`), the line stays as it was and waits for a quiet minute as before.
-    public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && TunInterface is null && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
+    /// Under the TUN too since 1.1.3: the address of the other server is asked past it (`PinNaiveAddressAsync`) and its relay goes out through the card that leads there (`PhysicalUplink.CardPast`).
+    public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
 
     /// Another server of NaiveProxy takes the new connections (a planned restart of this one, owner 2026-12-31: a live connection is never cut by us). Its client comes up in the free place and proves itself with a request; the client of the old server lives until
     /// everything it carries has ended or the server ends it, `keepOld` at the longest. A call stays with the old server too: the packets move when no socket is open. False = the other server did not answer, the line is as it was.
@@ -823,7 +823,9 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
         if (dns is null || serverHost.Length == 0 || System.Net.IPAddress.TryParse(serverHost, out _)) return null;   // an address given as a literal needs no pin (a strict family with a literal of the other family is checked by the caller's plan)
         try
         {
-            var resolved = await dns.ResolveAsync(serverHost, ct: ct);
+            // Beside a running TUN the question itself must go past it: inside, it went out through the exit of our own server, which lets nobody to the public resolvers, and the address of ANOTHER server was never learnt (win10, 2027-01-01).
+            BootstrapResolution? straight = null; if (TunInterface is not null) try { straight = new(await OwnTraffic.ResolveDohAsync(serverHost).WaitAsync(TimeSpan.FromSeconds(10), ct), "doh"); } catch (Exception e) when (e is IOException or HttpRequestException or TimeoutException || e is TaskCanceledException && !ct.IsCancellationRequested) { }
+            var resolved = straight is { Addresses.Count: > 0 } ? straight : await dns.ResolveAsync(serverHost, ct: ct);
             if (resolved.Source == "system") { if (StrictFamily is { } sf) throw new SessionException("FamilyUnavailable", $"Только IPv{sf}: адрес сервера не удалось узнать через доверенный DNS, а без него семейство не закрепить", Array.Empty<string>()); return null; }
             var pin = ServerFamily.Pin(serverHost, OfStrictFamily(serverHost, resolved.Addresses), Ipv6First || StrictFamily == 6, retryAddress, ServerFamily.Memory);
             return pin is null ? null : pin with { Source = resolved.Source };
