@@ -20,10 +20,10 @@ index 579fc988743f3d6d7cff84029b1374bf7140b4e7..46bad6ddb1d655234485ceca678dec96
  	if err == nil && index > 0 {
 diff --git a/common/dialer/race_count_linux_test.go b/common/dialer/race_count_linux_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..5e9a3767b5ae79bb2befeab8d2b743b8c765bc7a
+index 0000000000000000000000000000000000000000..7382357957d3680971824e4b9b405ce3e11ad77f
 --- /dev/null
 +++ b/common/dialer/race_count_linux_test.go
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +//go:build linux
 +
 +package dialer
@@ -45,7 +45,8 @@ index 0000000000000000000000000000000000000000..5e9a3767b5ae79bb2befeab8d2b743b8
 +	defer func() { RaceDelays = before }()
 +	record := new(entryanswer.Record)
 +	record.Watch()
-+	_, err := dialRace(entryanswer.Dialing(context.Background(), record), &net.Dialer{Timeout: 500 * time.Millisecond}, "tcp4", M.ParseSocksaddr(silentListener(t)))
++	ctx := entryanswer.Dialing(context.Background(), record)
++	_, err := dialRace(entryanswer.Dialing(ctx, new(entryanswer.Record)) /* the server gate inside a native core */, &net.Dialer{Timeout: 500 * time.Millisecond}, "tcp4", M.ParseSocksaddr(silentListener(t)))
 +	if err == nil {
 +		t.Fatal("a silent server connected")
 +	}
@@ -84,10 +85,10 @@ index 37ff013fa3cccaa474ccab5840754d25ce89a76d..ac5fed39bb2fa4809c0cebe27b793b4e
  // Heard is called at every portion of data from the server; after the first one it costs a single load.
 diff --git a/common/entryanswer/steps.go b/common/entryanswer/steps.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..48f3990368cfcbbe5072a4d8a8f69e447e0ac288
+index 0000000000000000000000000000000000000000..8d3f99d031ae49f694bd5614df9dcf5b4abef383
 --- /dev/null
 +++ b/common/entryanswer/steps.go
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,116 @@
 +package entryanswer
 +
 +import (
@@ -189,8 +190,12 @@ index 0000000000000000000000000000000000000000..48f3990368cfcbbe5072a4d8a8f69e44
 +
 +type recordKey struct{}
 +
-+// Dialing marks the dials made with this context as dials to the server of r, for the place that starts the sockets.
++// Dialing marks the dials made with this context as dials to the server of r, for the place that starts the sockets. The first mark stays: a native
++// core dials for its own line through the server gate, which knows the address only.
 +func Dialing(ctx context.Context, r *Record) context.Context {
++	if marked, _ := ctx.Value(recordKey{}).(*Record); marked != nil {
++		return ctx
++	}
 +	return context.WithValue(ctx, recordKey{}, r)
 +}
 +
