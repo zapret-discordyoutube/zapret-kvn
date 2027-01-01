@@ -20,10 +20,10 @@ Owner, 2027-01-01 13:05 MSK (passed on by main): «Список один но в
 7. Favourites, sorting, latency, speed, reports, complaints and breaks keep the exact line. A star on a folded row = the server; old stars of lines mark their server. Latency and speed of the row = those of the line it would take. A check «Пинг» of a row checks one line, of the list one line for every server: 23 requests and not 571.
 8. Reports: the same `server_id`, `product`, `via` of the real line.
 
-## The words (to be approved by the owner)
+## The words (approved by the owner 2027-01-01 13:07: «Да, подходит»)
 
 Row: «Serln», under it small «Вход: автоматически» or «Вход: Tiraven». Button at the row (Android: the line «Вход …» itself): «Выбрать вход».
-List: title «Вход на Serln»; first «Автоматически», under it «Сейчас: Tiraven» or «Приложение выберет само»; then the entries by name with mark, latency and weight order; the two ways of one entry are one line of the list with «gRPC» / «WebSocket» as a small choice inside, «Автоматически» takes the first that works.
+List: title «Вход на Serln»; first «Автоматически», under it «Сейчас: Tiraven» or «Приложение выберет само»; then the entries by name with mark, latency and weight order; one entry is ONE line of the list («Tiraven»). A tap on it opens its ways: «Автоматически» (the default), «gRPC», «WebSocket»; a way picked by hand holds until the person returns «Автоматически» (owner 13:07: «Также как и входа протокол можно выбрать по нажатию внутри а так один вход»).
 Under a pick by hand: «Вход держится, пока вы не вернёте «Автоматически»».
 A picked entry that fails, only after a connect that did not succeed and never beside a running connection (main, 13:06): «Вход Tiraven не отвечает. Вернуть «Автоматически»?» with «Вернуть» and «Оставить».
 
@@ -32,4 +32,4 @@ A picked entry that fails, only after a connect that did not succeed and never b
 1. `EntryChoice` + folding as pure code with cases from the real subscription, both platforms.
 2. Store: the pick (automatic / line ref) per server; migration of the chosen line.
 3. Lists, the sheet / flyout of entries, Home, tray, search («Tiraven» finds the servers that have it), share and PC control.
-4. Pictures of both themes and all words to main for the owner. No release before the answer.
+4. Pictures of both themes to main for the owner before the release.
