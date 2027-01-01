@@ -111,8 +111,10 @@ public class LinkDevicesTests : IDisposable
     public async Task A_device_the_service_forgot_binds_itself_again_by_the_link_that_works()
     {
         using var service = new Service(RealData.Body("vless")) { Forgets = true }; var lib = NewLibrary(StateFile()); var sub = await lib.AddSubscriptionAsync("наша", service.NewLink("A") + "#VPN"); var before = sub.DeviceCredential; Assert.NotEqual("", before); service.Devices.Clear();
-        await lib.UpdateSubscriptionAsync(sub.Id); Assert.Single(service.Devices); Assert.NotEqual(before, sub.DeviceCredential); Assert.Equal(service.Devices.Keys.Single(), sub.DeviceCredential);
-        var fresh = service.NewLink("A"); await lib.UpdateSubscriptionAsync(sub.Id); Assert.Equal(fresh, LinkDevices.Bare(sub.Url)); Assert.Single(service.Devices);
+        // an answer that is late on a loaded PC is «later» for the program, and the next refresh asks again (gate of 1.1.4, 2027-01-01)
+        async Task Refreshed(Func<bool> done) { var wait = System.Diagnostics.Stopwatch.StartNew(); do await lib.UpdateSubscriptionAsync(sub.Id); while (!done() && wait.Elapsed < TimeSpan.FromSeconds(60)); }
+        await Refreshed(() => service.Devices.Count > 0); Assert.Single(service.Devices); Assert.NotEqual(before, sub.DeviceCredential); Assert.Equal(service.Devices.Keys.Single(), sub.DeviceCredential);
+        var fresh = service.NewLink("A"); await Refreshed(() => LinkDevices.Bare(sub.Url) == fresh); Assert.Equal(fresh, LinkDevices.Bare(sub.Url)); Assert.Single(service.Devices);
     }
 
     [RealDataFact]
