@@ -27,6 +27,13 @@ List: title «Вход на Serln»; first «Автоматически», under
 Under a pick by hand: «Вход держится, пока вы не вернёте «Автоматически»».
 A picked entry that fails, only after a connect that did not succeed and never beside a running connection (main, 13:06): «Вход Tiraven не отвечает. Вернуть «Автоматически»?» with «Вернуть» and «Оставить».
 
+## Proof that nothing is broken (owner 2027-01-01 13:07: «Главное потом по логам проверить что мы ничего не сломали»)
+
+- Reports, `attempt` of the next schema: `entry_pick` and `way_pick` = `auto` / `hand` / `fallback` (another entry after the chosen one failed); `pick_before` = `line` / `server` / `none`, once, in the first attempt after the update: what was chosen before it; `pick_kept` = whether the same line is chosen now.
+- Before the release on both systems, real subscription: the released version with a line chosen (also a starred one, one of «через Россию», one of a foreign subscription) → update in place → the same line is chosen, connects, and its `server_id` + `product` + `via` in the report are the same.
+- The minute of each release goes to main and c_m0ioo1n8ee; he compares with the version before after 2, 12 and 24 hours.
+- **The way back is fast and needs no release.** The folding is a view and a choice over the same stored lines; nothing stored is rewritten or removed. The service can switch it off for everybody: `"view":"lines"` in `/v1/lines` (absent or `"servers"` = the new list). The apps read it when the list opens and every 10 to 15 minutes, keep it on disk and then show the old list with the line that was in use chosen; a running connection is not touched. Besides, a setting «Показывать входы отдельными строками» for the person.
+
 ## Order of work
 
 1. `EntryChoice` + folding as pure code with cases from the real subscription, both platforms.
