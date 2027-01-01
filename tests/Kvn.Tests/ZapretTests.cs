@@ -147,7 +147,8 @@ public class ZapretProcessTests
             var plan = new ZapretPlan("", Rule("203.0.113.7")); Assert.True(await manager.ApplyAsync(plan)); var args = manager.LastArguments.ToList(); await manager.StopAsync(); await Task.Delay(300);
             File.Copy(manager.Exe, stranger, true); var psi = new System.Diagnostics.ProcessStartInfo(stranger) { WorkingDirectory = ZapretFactAttribute.Dir, UseShellExecute = false, CreateNoWindow = true }; foreach (var a in args) psi.ArgumentList.Add(a);
             other = System.Diagnostics.Process.Start(psi)!; await Task.Delay(800); Assert.False(other.HasExited, "the other copy did not start");
-            _ = Task.Run(async () => { await Task.Delay(1000); other.Kill(); });
+            // the other copy leaves when the first start has been refused, not after a second by the clock: on a loaded PC the start came later than that and met nobody (gate of 1.1.4, 2027-01-01)
+            manager.LogLine += l => { if (l.Contains("пробую ещё раз")) try { other.Kill(); } catch (InvalidOperationException) { } };
             bool started = await manager.ApplyAsync(plan); string said; lock (log) said = string.Join(" | ", log.TakeLast(14)); Assert.True(started, said); Assert.Contains("пробую ещё раз", said); Assert.Empty(errors); Assert.True(manager.IsApplied(plan));
         }
         finally { try { other?.Kill(); } catch (InvalidOperationException) { } await manager.StopAsync(); manager.KillOrphans(); await Task.Delay(500); try { File.Delete(stranger); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
