@@ -199,6 +199,9 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
     public Func<int, Task<bool>> WarpTrafficProbe { get; set; } = port => WarpHopHealth.TrafficPassesThroughAsync(port);
     public event Action? WarpHopGaveUp;
     public const string WarpGaveUp = "Вход через WARP не заработал в этой сети: туннель WARP не пропускает трафик. Подключение перезапускается без входа, адрес сервера на этот раз виден провайдеру. Вход снова будет пробоваться через 10 минут или в другой сети.";
+    bool _startedWithIpv6;
+    /// May the running session go on over another network? Not when something of it came from the old one: whether the network has IPv6 (the family the server is dialled over, what the programs are told), the WARP entry, a socket bound to the card of the old one.
+    public bool FollowsNetwork => State == LinkState.On && _session is { BoundToOtherCard: false } && _hop is null && UplinkHasIpv6() == _startedWithIpv6;
     /// The network changed: a pause earned on the old one says nothing about the new one.
     public void NetworkChanged() => _warpPauseUntil = DateTime.MinValue;
 
@@ -440,6 +443,7 @@ public sealed class ConnectionService(AppPaths paths) : IAsyncDisposable
                 bool appsIpv4 = AppsIpv4Only(server); _launchAppsIpv4 = appsIpv4; _toldIpv4 = false;
                 if (mode == TunnelMode.Tun) Log?.Invoke(new SessionEvent(DateTime.Now, "log", "TUN: выход наружу через адаптеры со шлюзом: " + NetworkFingerprint.Describe()));   // more than one = the core picks one of them for every direct connection
                 Log?.Invoke(new SessionEvent(DateTime.Now, "log", $"Адреса для приложений: {(appsIpv4 ? "только IPv4" : "IPv4 и IPv6")} (настройка: {AppsFamily}, IPv6 у сервера: {((RowHasIpv6?.Invoke(server) ?? false) ? "есть" : "нет")}, IPv6 у сети: {(UplinkHasIpv6() ? "есть" : "нет")})"));
+                _startedWithIpv6 = UplinkHasIpv6();
                 var plan = mode == TunnelMode.Tun ? RuntimePlanner.PlanTun(doc, node, env, "default.json", pool, shareLan, v6, strict, appsIpv4) : RuntimePlanner.PlanProxy(doc, node, env, "default.json", pool, v6, strict, appsIpv4, shareLan);
                 var slotPlans = new List<SlotRuntimePlan>(); var slotNodeCache = new Dictionary<string, PlanNode>();
                 if (SlotCandidates is { } candidates && SlotRuntime.SlotSelectorIds((JsonObject)plan["singbox_config"]!).Count > 0)

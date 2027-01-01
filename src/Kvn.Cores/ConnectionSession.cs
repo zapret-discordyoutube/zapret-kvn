@@ -160,7 +160,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
                 throw new SessionException("NotSupported", $"План «{outcome}» ещё не поддержан запуском", Array.Empty<string>());
             await KeepHelperServerOutOfTunAsync(plan, outcome, ct);   // before the config is written: the TUN must never catch the helper's own connection (HelperOutsideTun)
             _naiveRelayDirect = plan["singbox_config"] is not JsonObject front0 || Kvn.Runtime.HelperOutsideTun.RuleOutbound(front0, bundle.Naive) is null or "direct";
-            _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null; _movedServer = false;
+            _packetPort = 0; _packets = null; _packetRelay = null; _packetRoute = null; _movedServer = false; _wireGuardCard = null;
             if (outcome == "naive_sidecar" && Kvn.Runtime.NaivePackets.Apply(plan, NaiveTakesPackets, NaiveTakesPackets ? NaiveRelay.FreePort() : 0) && NaiveTakesPackets) _packetPort = plan["singbox_config"]!["outbounds"]!.AsArray().OfType<JsonObject>().Last(o => o["udp_server_port"] is not null)["udp_server_port"]!.GetValue<int>();
             _naivePorts = null; if (outcome == "naive_sidecar" && NaiveRelay.FreePort() is var besidePort && Kvn.Runtime.NaiveTwin.Apply(plan, besidePort)) { _naivePorts = new[] { plan["naive_sidecar"]!["relay_port"]!.GetValue<int>(), besidePort }; _naiveAt = 0; }
             var front = Write("sing-box.json", Kvn.Runtime.UdpPatience.Apply(Kvn.Runtime.TorrentRefusal.Apply(Kvn.Runtime.ServerGate.Mark((JsonObject)plan["singbox_config"]!))));
@@ -625,6 +625,11 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     /// client finishes what it carries and goes when nothing has moved for 30 s, after 10 minutes at the latest. False = the server does not take a new connection either; the line is as it was.
     public Task<bool> OpenBesideAsync(CancellationToken ct) => OpenBesideAsync(null, ct);
 
+    (int Card, string? To)? _wireGuardCard;
+    /// Part of this session goes out through ONE network card and the way to the server is another one now: the WireGuard helper binds its socket to the card that led to the server at the start, the relay of a NaiveProxy server taken without
+    /// a restart under the TUN is told a card by its name.
+    public bool BoundToOtherCard => _movedServer && TunInterface is not null || _wireGuardCard is { } own && PhysicalUplink.TryResolve(own.To ?? "8.8.8.8", TunInterface ?? _pastTun)?.InterfaceIndex != own.Card;
+
     /// Can the new connections go to another NaiveProxy server while the open ones stay (`MoveNaiveAsync`)? What the front was told at the start about packets has to be true for that server too, and its client must be able to leave directly.
     /// Under the TUN too since 1.1.3: the address of the other server is asked past it (`PinNaiveAddressAsync`) and its relay goes out through the card that leads there (`PhysicalUplink.CardPast`).
     public bool CanMoveNaive(bool takesPackets) => CanOpenBeside && _naiveRelayDirect && NaiveDialRace && dns is not null && takesPackets == NaiveTakesPackets;
@@ -906,7 +911,7 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
             if (firstV4 is null && literal.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) firstV4 = literal.ToString();
         }
         var uplink = await PhysicalUplink.ResolveAsync(firstV4, ct: ct, ownTun: _pastTun);
-        payload["interface_index"] = uplink.InterfaceIndex; payload["bootstrap_dns"] = new JsonArray(uplink.Dns.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray());
+        _wireGuardCard = (uplink.InterfaceIndex, firstV4); payload["interface_index"] = uplink.InterfaceIndex; payload["bootstrap_dns"] = new JsonArray(uplink.Dns.Select(d => (JsonNode?)JsonValue.Create(d)).ToArray());
         payload["session_generation"] = session; payload["target_generation"] = target; payload["target_ref"] = targetRef;
 
         var reader = new AmneziaEventReader(session, target, targetRef);

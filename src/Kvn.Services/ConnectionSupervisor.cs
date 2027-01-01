@@ -232,7 +232,7 @@ public sealed class ConnectionSupervisor : IDisposable
 
     public ConnectionSupervisor(ConnectionService conn, Library lib, Func<SupervisorSettings> settings, Func<string, ServerHealth?>? health = null)
     {
-        _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkGone = () => _fingerprint.Length > 0 && NetworkFingerprint.Current(_conn.TunInterface).Length == 0;
+        _conn = conn; _lib = lib; _settings = settings; _health = health ?? (_ => null); NetworkNow = () => NetworkFingerprint.Current(_conn.TunInterface); NetworkGone = () => _fingerprint.Length > 0 && NetworkNow().Length == 0;
         _conn.HotNaive = () => { lock (_lib.State) return _lib.State.Servers.ToList(); };
         _conn.Dropped += OnDropped; _conn.ConnectionsRead += (root, _, _) => OnConnections(root); _conn.Traffic += t => { _downBps = t.DownBps; lock (_quiet) _quiet.Note((t.DownBps + t.UpBps) / 8, Environment.TickCount64); };        lock (_lib.State) _failback.Restore(_lib.State.PickedServerId, _lib.State.PickLeftAt, _lib.State.PickAwayOn, DateTime.UtcNow);
         _ = Task.Run(() => ProbeLoopAsync(_cts.Token)); _ = Task.Run(() => NetworkLoopAsync(_cts.Token)); _ = Task.Run(() => FailbackLoopAsync(_cts.Token));
@@ -899,7 +899,7 @@ public sealed class ConnectionSupervisor : IDisposable
                 if (_conn.State == LinkState.Off && !_retryOnNetwork) { _fingerprint = ""; continue; }
                 // while a connection comes up or goes down our own adapter has no name yet and reads as a network card: the reading waits. Every replacement of a server in the TUN mode was followed by a second restart for «the network changed» (found 2026-12-27)
                 if (_conn.State is LinkState.Connecting or LinkState.Stopping) continue;
-                var current = NetworkFingerprint.Current(_conn.TunInterface); if (_conn.State is LinkState.Connecting or LinkState.Stopping) continue;
+                var current = NetworkNow(); if (_conn.State is LinkState.Connecting or LinkState.Stopping) continue;
                 // the cards say it within one poll, long before a request through the tunnel has timed out; asked twice, because a failed read is not "the network is gone"
                 if (!NoNetwork && _desired && _conn.State == LinkState.On && NetworkGone()) { await Task.Delay(300, ct); if (NetworkGone() && _conn.State == LinkState.On) { await _conn.PauseServerDialsAsync(); SetNoNetwork(true); } }
                 if (current.Length == 0) continue;
@@ -919,14 +919,37 @@ public sealed class ConnectionSupervisor : IDisposable
                     continue;
                 }
                 if (previous.Length == 0 || previous == current || !_desired || _conn.State != LinkState.On || _lastTarget is null || !s.ReconnectOnNetworkChange || !s.AutoReconnect) continue;
-                Log?.Invoke($"[network] изменилась: перезапускаю соединение");
                 await _busy.WaitAsync(ct);
-                try { using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); _fingerprint = NetworkFingerprint.Current(_conn.TunInterface); }
+                try
+                {
+                    if (!_desired || _conn.State != LinkState.On || await GoesOnAsync(ct)) continue;
+                    Log?.Invoke($"[network] изменилась: перезапускаю соединение"); using var hold = HoldTraffic(_mode); await _conn.DisconnectAsync(); await _conn.ConnectAsync(_lastTarget, _mode, ct); BeginWarmup(_lastTarget); _fingerprint = NetworkNow();
+                }
                 catch (Exception e) when (e is not OperationCanceledException) { Log?.Invoke("[network] не удалось переподключиться: " + e.Message); if (!WaitIfNoNetwork(_lastTarget, _mode, "переподключение после смены сети не удалось")) await SwitchNextLocked("сервер не поднимается после смены сети"); }
                 finally { _busy.Release(); }
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    /// Which network this is (tests name it themselves).
+    public Func<string> NetworkNow { get; set; }
+    /// How long the running line gets to answer on the new network before everything is started again.
+    public TimeSpan NetworkKeepWait { get; set; } = TimeSpan.FromSeconds(4);
+    static readonly TimeSpan NetworkKeepAsk = TimeSpan.FromSeconds(2);   // one request may have gone into a connection of the old network
+
+    /// The network changed and the session goes on: nothing of it was taken from the old network (`ConnectionService.FollowsNetwork`) and the line answers. The core has followed the change by itself long before this loop sees it, so a new
+    /// start would only cut what is open again. Until 1.1.4 every change was a new start, also when a virtual card merely appeared in front of the one in use (owner 2026-12-31: a live connection is never cut by the program).
+    async Task<bool> GoesOnAsync(CancellationToken ct)
+    {
+        if (!_conn.FollowsNetwork) return false;
+        var clock = System.Diagnostics.Stopwatch.StartNew(); if (_conn.ServerDialsPaused && !await _conn.ResumeServerDialsAsync(ct)) return false;
+        while (NetworkKeepWait - clock.Elapsed is var left && left > TimeSpan.Zero)
+        {
+            try { await _conn.ProbeAsync(ct, left < NetworkKeepAsk ? left : NetworkKeepAsk); SetNoNetwork(false, works: true); Log?.Invoke($"[network] изменилась: линия ответила за {clock.ElapsedMilliseconds} мс, VPN работает дальше без перезапуска"); return true; }
+            catch (Exception) when (!ct.IsCancellationRequested) { if (_conn.State != LinkState.On) return true; /* it fell meanwhile: `OnDropped` has it */ await Task.Delay(200, ct); }
+        }
+        Log?.Invoke($"[network] изменилась: линия не ответила за {clock.ElapsedMilliseconds} мс"); return false;
     }
 
     public void Dispose() { _cts.Cancel(); }
