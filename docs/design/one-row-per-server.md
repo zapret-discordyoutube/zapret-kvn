@@ -8,7 +8,7 @@ Owner, 2027-01-01 13:05 MSK (passed on by main): «Список один но в
 
 ## Rules
 
-1. Only rows of our subscriptions (a row found in `zapret-server-ids`) are folded: key = subscription + server name of `ProviderName` (+ «через Россию», another road, another row). Other subscriptions stay as they are. One line only = an ordinary row without an entry.
+1. Only rows of our subscriptions (a row found in `zapret-server-ids`) are folded: key = subscription + server name of `ProviderName` (+ «через Россию»: another road, a row of its own, confirmed 13:06). Other subscriptions stay as they are. One line only = an ordinary row without an entry.
 2. The entry is «Автоматически» or one picked by hand. A pick holds until the person returns to «Автоматически», also through an update of the subscription (the line is found again by `server_id` + `product` + `via`).
 3. Automatic choice at a NEW connect only (`EntryChoice`, pure, the same cases on both platforms), best first:
    - not taken: `weight` 0 (full), egress_scope ru_only / by hand only, a red mark of this device (`LineMarks`), a line in back-off, «Не работает», a planned restart;
@@ -25,7 +25,7 @@ Owner, 2027-01-01 13:05 MSK (passed on by main): «Список один но в
 Row: «Serln», under it small «Вход: автоматически» or «Вход: Tiraven». Button at the row (Android: the line «Вход …» itself): «Выбрать вход».
 List: title «Вход на Serln»; first «Автоматически», under it «Сейчас: Tiraven» or «Приложение выберет само»; then the entries by name with mark, latency and weight order; the two ways of one entry are one line of the list with «gRPC» / «WebSocket» as a small choice inside, «Автоматически» takes the first that works.
 Under a pick by hand: «Вход держится, пока вы не вернёте «Автоматически»».
-A picked entry that fails: «Вход Tiraven не отвечает. Вернуть «Автоматически»?» with «Вернуть» and «Оставить».
+A picked entry that fails, only after a connect that did not succeed and never beside a running connection (main, 13:06): «Вход Tiraven не отвечает. Вернуть «Автоматически»?» with «Вернуть» and «Оставить».
 
 ## Order of work
 
