@@ -31,7 +31,10 @@ public class EntryAnswerTests
     {
         var (before, after, error) = await Ask(null); Assert.Null(error); Assert.NotNull(before); Assert.Null(before!.AnswerMs);   // nothing was asked yet
         Assert.NotNull(after); var answer = Assert.IsType<long>(after!.AnswerMs); Assert.InRange(answer, 1, after.SinceMs);
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"vless entry: first byte after {answer} ms, the page after {after.SinceMs} ms{Environment.NewLine}");
+        // the steps of the first connection (core patch entry-steps): TCP, the hello, the answer, the end of the hello, in this order
+        var steps = Kvn.Services.Reports.EntrySteps.OfCore(after.Steps, Kvn.Services.Reports.EntrySteps.KindOf(after.Hello ?? "")); Assert.InRange(steps.Dials ?? 0, 1, 5); Assert.Equal(false, steps.Reused); Assert.InRange(steps.HelloBytes ?? 0, 500, 4000); Assert.NotEqual("", steps.HelloKind);
+        Assert.True(steps.TcpOpenMs <= steps.TlsFirstMs && steps.TlsFirstMs <= steps.TlsDoneMs && Math.Abs(steps.TlsFirstMs!.Value - answer) < 50, after.Steps);
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"vless entry: first byte after {answer} ms, the page after {after.SinceMs} ms, steps {after.Steps} {steps.HelloKind}{Environment.NewLine}");
     }
 
     /// The same real key, led to a host that takes the connection and says nothing: measured, and nothing came.
@@ -43,7 +46,7 @@ public class EntryAnswerTests
         try
         {
             var (_, after, error) = await Ask($"127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}"); Assert.NotNull(error); Assert.True(Volatile.Read(ref taken) > 0, "nothing reached the silent host");
-            Assert.NotNull(after); Assert.Null(after!.AnswerMs);
+            Assert.NotNull(after); Assert.Null(after!.AnswerMs); var steps = Kvn.Services.Reports.EntrySteps.OfCore(after.Steps, "chrome"); Assert.NotNull(steps.TcpOpenMs); Assert.NotNull(steps.HelloBytes); Assert.Null(steps.TlsFirstMs); Assert.Null(steps.TlsDoneMs);
         }
         finally { silent.Stop(); lock (held) held.ForEach(c => c.Dispose()); }
     }
