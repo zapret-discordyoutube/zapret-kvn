@@ -1,0 +1,35 @@
+# One row per server, the entry inside
+
+Owner, 2027-01-01 13:05 MSK (passed on by main): «Список один но вход если что обязательно можно переключить». Same on Windows and Android.
+
+## What the list is today (real VLESS subscription, 2027-01-01)
+
+571 rows are 23 servers. A row is a LINE: «Serln · Tiraven», «Serln · Tiraven · 2». An ordinary server has 28 lines = 14 entries x 2 ways (VLESS gRPC; «· 2» = WebSocket). NaiveProxy has one line for an entry, Hysteria 2 too. Every line has its own `server_id` + `product` (+ `via`) in `zapret-server-ids`, its own mark in `/v1/lines`, its own `weight`.
+
+## Rules
+
+1. Only rows of our subscriptions (a row found in `zapret-server-ids`) are folded: key = subscription + server name of `ProviderName` (+ «через Россию», another road, another row). Other subscriptions stay as they are. One line only = an ordinary row without an entry.
+2. The entry is «Автоматически» or one picked by hand. A pick holds until the person returns to «Автоматически», also through an update of the subscription (the line is found again by `server_id` + `product` + `via`).
+3. Automatic choice at a NEW connect only (`EntryChoice`, pure, the same cases on both platforms), best first:
+   - not taken: `weight` 0 (full), egress_scope ru_only / by hand only, a red mark of this device (`LineMarks`), a line in back-off, «Не работает», a planned restart;
+   - the entry that worked here last, while its weight is not 0 and nothing above speaks against it: changing for the sake of changing breaks sites that remember the address;
+   - else by weight, then by own breaks and failed starts on that entry, then by latency measured here; equal ones at random by weight, so that people do not gather on one entry.
+4. A running connection is never moved for a «better» entry (owner 2026-12-31). A dead line is replaced as today; inside «Автоматически» the other entries of the SAME server come first, then other servers.
+5. The word of the row is the word of the line the program will go through (rule 3, computed for show; the connected line while connected). The entries inside carry their own.
+6. Who has a line chosen keeps it: after the update the server is chosen with this entry picked by hand. Nothing reconnects.
+7. Favourites, sorting, latency, speed, reports, complaints and breaks keep the exact line. A star on a folded row = the server; old stars of lines mark their server. Latency and speed of the row = those of the line it would take. A check «Пинг» of a row checks one line, of the list one line for every server: 23 requests and not 571.
+8. Reports: the same `server_id`, `product`, `via` of the real line.
+
+## The words (to be approved by the owner)
+
+Row: «Serln», under it small «Вход: автоматически» or «Вход: Tiraven». Button at the row (Android: the line «Вход …» itself): «Выбрать вход».
+List: title «Вход на Serln»; first «Автоматически», under it «Сейчас: Tiraven» or «Приложение выберет само»; then the entries by name with mark, latency and weight order; the two ways of one entry are one line of the list with «gRPC» / «WebSocket» as a small choice inside, «Автоматически» takes the first that works.
+Under a pick by hand: «Вход держится, пока вы не вернёте «Автоматически»».
+A picked entry that fails: «Вход Tiraven не отвечает. Вернуть «Автоматически»?» with «Вернуть» and «Оставить».
+
+## Order of work
+
+1. `EntryChoice` + folding as pure code with cases from the real subscription, both platforms.
+2. Store: the pick (automatic / line ref) per server; migration of the chosen line.
+3. Lists, the sheet / flyout of entries, Home, tray, search («Tiraven» finds the servers that have it), share and PC control.
+4. Pictures of both themes and all words to main for the owner. No release before the answer.
