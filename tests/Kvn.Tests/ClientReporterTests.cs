@@ -103,7 +103,7 @@ public class ClientReporterTests : IDisposable
     {
         var ingest = new FakeIngest { OnLines = (_, port) => port is null ? null : 304 }; var r = Make(ingest, direct: () => false, tunnelPort: 7777);
         await r.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 1000, target: Target()); await Until(() => ingest.Posts.Count >= 1);
-        Assert.All(ingest.Posts, p => { Assert.Equal(7777, p.Proxy); Assert.Equal("tunnel", ((JsonArray)p.Body["reports"]!)[0]!["sent_via"]!.ToString()); }); Assert.Contains(ingest.Gets, g => g.Contains("/v1/network"));   // the token is asked straight, past our own TUN (owner 2026-12-25)
+        Assert.All(ingest.Posts, p => { Assert.Equal(7777, p.Proxy); Assert.Equal("tunnel", ((JsonArray)p.Body["reports"]!)[0]!["sent_via"]!.ToString()); }); await Until(() => { lock (ingest.Gets) return ingest.Gets.Any(g => g.Contains("/v1/network")); });   // the token is asked straight, past our own TUN (owner 2026-12-25), beside the report, which does not wait for it
         var busy = new FakeIngest { OnPost = (h, b, i) => (429, null, null) }; var r2 = Make(busy, direct: () => true);
         await r2.OnAttempt(Own, "vless", new ReportContract.AttemptFacts(Succeeded: true), 900, _now - 500, target: Target("203.0.113.10")); await Until(() => busy.Posts.Count >= 1); await Task.Delay(300); Assert.Single(busy.Posts); Assert.True(File.Exists(Path.Combine(_dir, "queue.jsonl")));   // 429: kept, one try, no hammering
     }
