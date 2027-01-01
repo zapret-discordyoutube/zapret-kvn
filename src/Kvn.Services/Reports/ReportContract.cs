@@ -26,7 +26,7 @@ public sealed record AttemptRecord(string ServerId, string Product, Outcome Outc
     public AttemptDetails DetailsOrEmpty => Details ?? new AttemptDetails();
     public IReadOnlyList<(string Probe, Check Check)> ChecksOrEmpty => Checks ?? Array.Empty<(string, Check)>();
     /// Schema 4 (vpnbot 2026-12-03) carries the reports v4 fields; a live schema never changes, so every report goes as 4 once they are live.
-    public int Schema => Carrier.Length > 0 ? (ReportChecks.V4Live ? (LineOrEmpty.Attempt is { IsEmpty: false } ? ReportContract.SchemaV7 : LineOrEmpty.Phase.Length > 0 ? ReportContract.SchemaV6 : LineOrEmpty.SharedDevices is not null ? ReportContract.SchemaV5 : ReportContract.SchemaV4) : ReportContract.Schema) : ReportContract.LegacySchema;
+    public int Schema => Carrier.Length > 0 ? (ReportChecks.V4Live ? (LineOrEmpty.Attempt is { Steps.IsEmpty: false } ? ReportContract.SchemaV9 : LineOrEmpty.Attempt is { IsEmpty: false } ? ReportContract.SchemaV7 : LineOrEmpty.Phase.Length > 0 ? ReportContract.SchemaV6 : LineOrEmpty.SharedDevices is not null ? ReportContract.SchemaV5 : ReportContract.SchemaV4) : ReportContract.Schema) : ReportContract.LegacySchema;
 }
 
 public sealed record ServerVerdict(string Detail, string Level, string Confidence, string Text);
@@ -37,7 +37,7 @@ public enum SendAction { Remove, Drop, KeepAndStop, TryOtherPath }
 public static class ReportContract
 {
     public const int MaxSharedDevices = 64;
-    public const int Schema = 3, SchemaV4 = 4, SchemaV5 = 5, SchemaV6 = 6, SchemaV7 = 7, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
+    public const int Schema = 3, SchemaV4 = 4, SchemaV5 = 5, SchemaV6 = 6, SchemaV7 = 7, SchemaV9 = 9, LegacySchema = 2, MaxBatch = 50, MaxHeaderChars = 16 * 1024, MaxInflatedBytes = 512 * 1024, MaxForeignName = 64, MaxWarpRetries = 100, MaxVerdictText = 300;
     public const long MaxElapsedMs = 600_000, MaxAgeMs = 7L * 24 * 3600 * 1000;
     const long FreshnessMarginMs = 3600 * 1000, ClockAheadMs = 5 * 60 * 1000;
     /// A catalogue product word as the zapret-server-ids header names it. The app keeps no product list (vpnbot coordinator 2026-12-03, owner rules «one protocol list» and «a new protocol added quickly»): the header's word goes

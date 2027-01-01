@@ -9,7 +9,7 @@ namespace Kvn.Tests;
 [Collection("RealCores")]
 public class EntryAnswerTests
 {
-    static async Task<((long? AnswerMs, long SinceMs)? Before, (long? AnswerMs, long SinceMs)? After, string? Error)> Ask(string? silentAt)
+    static async Task<(EntryHeard? Before, EntryHeard? After, string? Error)> Ask(string? silentAt)
     {
         var real = RealData.ImportAll().First(x => x.source == "vless").node; var link = real.Link ?? "";
         if (silentAt is not null) link = System.Text.RegularExpressions.Regex.Replace(link, @"@[^/?#]+:\d+", "@" + silentAt);
@@ -29,9 +29,9 @@ public class EntryAnswerTests
     [RealCoreFact]
     public async Task A_real_VLESS_entry_tells_when_it_first_answered()
     {
-        var (before, after, error) = await Ask(null); Assert.Null(error); Assert.NotNull(before); Assert.Null(before!.Value.AnswerMs);   // nothing was asked yet
-        Assert.NotNull(after); var answer = Assert.IsType<long>(after!.Value.AnswerMs); Assert.InRange(answer, 1, after.Value.SinceMs);
-        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"vless entry: first byte after {answer} ms, the page after {after.Value.SinceMs} ms{Environment.NewLine}");
+        var (before, after, error) = await Ask(null); Assert.Null(error); Assert.NotNull(before); Assert.Null(before!.AnswerMs);   // nothing was asked yet
+        Assert.NotNull(after); var answer = Assert.IsType<long>(after!.AnswerMs); Assert.InRange(answer, 1, after.SinceMs);
+        File.AppendAllText(Path.Combine(Path.GetTempPath(), "kvn-m3-timings.log"), $"vless entry: first byte after {answer} ms, the page after {after.SinceMs} ms{Environment.NewLine}");
     }
 
     /// The same real key, led to a host that takes the connection and says nothing: measured, and nothing came.
@@ -43,7 +43,7 @@ public class EntryAnswerTests
         try
         {
             var (_, after, error) = await Ask($"127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}"); Assert.NotNull(error); Assert.True(Volatile.Read(ref taken) > 0, "nothing reached the silent host");
-            Assert.NotNull(after); Assert.Null(after!.Value.AnswerMs);
+            Assert.NotNull(after); Assert.Null(after!.AnswerMs);
         }
         finally { silent.Stop(); lock (held) held.ForEach(c => c.Dispose()); }
     }

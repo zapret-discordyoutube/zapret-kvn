@@ -142,6 +142,9 @@ LINE_PAUSES_ANY_MOMENT_PATCH = "line-pauses-any-moment.patch"
 # 2026-12-31 (owner: about a thousand connections for a person, never thousands): a UDP flow that the server ends at once began again with the next packet, fifty
 # times a second; now it waits 1, 2, 4 s. A flow nobody has answered is kept 30 s, not 5 min. The same code as Android 0087.
 UDP_FLOW_NOBODY_TAKES_PATCH = "udp-flow-nobody-takes.patch"
+# 2027-01-01 (the server side: on one entry the first attempt after a pause fails, TCP opens and no report says what follows): the steps of the first
+# connection of an attempt and the sockets started for it, in GET /entry. The same code of common/entryanswer as Android 0088.
+ENTRY_STEPS_PATCH = "entry-steps.patch"
 # 2026-12-31: a program that closed its connection before the end of the answer is no error of the journal («endpoint not connected»; Android 0082).
 PROGRAM_GONE_PATCH = "program-gone.patch"
 # Signs that upstream already stopped scanning the whole connection table per
@@ -353,6 +356,9 @@ def build(lock_path: Path, output: Path, work: Path, go: str) -> dict:
     udp_flow_nobody_takes_patch = manifest.parent / UDP_FLOW_NOBODY_TAKES_PATCH
     apply_exact_patch(source, udp_flow_nobody_takes_patch, what="поток UDP, который никто не принимает", port_hint=(
         f"перенесите патч {udp_flow_nobody_takes_patch.name} на новую версию sing-box"))
+    entry_steps_patch = manifest.parent / ENTRY_STEPS_PATCH
+    apply_exact_patch(source, entry_steps_patch, what="шаги попытки до входа", port_hint=(
+        f"перенесите патч {entry_steps_patch.name} на новую версию sing-box"))
     dependency = prepare(source, stage / "dependency", manifest, go)
     assert_process_lookup_patch_needed(source, dependency)
     # Go записывает путь замены модуля в сам exe (go version -m). Абсолютный путь

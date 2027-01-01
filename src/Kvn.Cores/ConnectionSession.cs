@@ -12,6 +12,9 @@ public sealed class SessionException(string kind, string message, IReadOnlyList<
     public string Kind { get; } = kind; public IReadOnlyList<string> Tail { get; } = tail;
 }
 
+/// What the core knows about the first word of the entry: when it came (null: not yet), how long ago the watch began, the steps of the first connection as the core wrote them, and the fingerprint its TLS hello has (null: no TLS over TCP).
+public sealed record EntryHeard(long? AnswerMs, long SinceMs, string Steps = "", string? Hello = null);
+
 /// One connection: starts the native sidecar, then the sing-box front, waits for real readiness, and watches every core for the rest of the
 /// session. Everything runs inside one job object, so no core outlives the app. Start is one async method with cancellation (no generator steps).
 public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory, BootstrapDns? dns = null) : IAsyncDisposable
@@ -378,13 +381,14 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     // ---- the first byte from the entry of a line that dials through the front ----
     // Xray and sing-box itself say nothing about their servers; their connections pass the server gate of the front, and it remembers when the server spoke (core patch entry-answer, the same code as Android 0077).
     // Not measured: a line behind the WARP entry (its connections go into the tunnel of WARP) and XHTTP over QUIC.
-    string? _entry; System.Diagnostics.Stopwatch? _entryClock;
-    static string? EntryOf(JsonObject plan, string outcome)
+    string? _entry, _entryHello; System.Diagnostics.Stopwatch? _entryClock;
+    string? EntryOf(JsonObject plan, string outcome)
     {
+        _entryHello = null;
         var tag = plan["selected_outbound_tag"]?.ToString() ?? ""; if (tag.Length == 0) return null;
         static JsonObject? Tagged(JsonNode? list, string tag) => (list as JsonArray)?.OfType<JsonObject>().FirstOrDefault(o => o["tag"]?.ToString() == tag);
         (string Host, int Port)? target = null;
-        if (outcome == "hybrid_xray_sidecar" && plan["warp_entry"] is null && Tagged(plan["xray_sidecar"]?["config"]?["outbounds"], tag) is { } xray && Kvn.Runtime.XrayOutbound.TcpTarget(xray) is { } t) target = (t.Host, t.Port);
+        if (outcome == "hybrid_xray_sidecar" && plan["warp_entry"] is null && Tagged(plan["xray_sidecar"]?["config"]?["outbounds"], tag) is { } xray && Kvn.Runtime.XrayOutbound.TcpTarget(xray) is { } t) { target = (t.Host, t.Port); if (t.TlsName is not null) _entryHello = Kvn.Runtime.XrayOutbound.FingerprintOf(xray); }
         else if (outcome == "native_singbox" && (Tagged(plan["singbox_config"]?["outbounds"], tag) ?? Tagged(plan["provider_payload"]?["outbounds"], tag)) is { } own && own["server"]?.ToString() is { Length: > 0 } host && int.TryParse(own["server_port"]?.ToString(), out var port)) target = (host.Trim('[', ']'), port);
         return target is not { } found ? null : $"{(found.Host.Contains(':') ? $"[{found.Host}]" : found.Host)}:{found.Port}";
     }
@@ -400,13 +404,13 @@ public sealed class ConnectionSession(CoreBundle bundle, string runtimeDirectory
     }
 
     /// When the entry of this line sent its first byte, from the end of the start (null: nothing came), and how long ago that start was. Null: not measured for this line.
-    public async Task<(long? AnswerMs, long SinceMs)?> AskEntryAsync()
+    public async Task<EntryHeard?> AskEntryAsync()
     {
         if (_entry is null || _entryClock is not { } clock || State != SessionState.Connected) return null; long since = clock.ElapsedMilliseconds;
         try
         {
-            using var http = EntryClient(); long ms = JsonNode.Parse(await http.GetStringAsync(EntryAddress))?["ms"]?.GetValue<long>() ?? -1;
-            if (ms >= 0) EntryAnswerMs ??= ms; Emit("log", $"[entry] первый байт от входа: {(ms >= 0 ? $"{ms} мс" : "не пришёл")}, прошло {since} мс"); return (ms >= 0 ? ms : null, since);
+            using var http = EntryClient(); var said = JsonNode.Parse(await http.GetStringAsync(EntryAddress)); long ms = said?["ms"]?.GetValue<long>() ?? -1; var steps = said?["steps"]?.ToString() ?? "";
+            if (ms >= 0) EntryAnswerMs ??= ms; Emit("log", $"[entry] первый байт от входа: {(ms >= 0 ? $"{ms} мс" : "не пришёл")}, прошло {since} мс{(steps.Length > 0 ? ", шаги " + steps : "")}"); return new(ms >= 0 ? ms : null, since, steps, _entryHello);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { return null; }
     }

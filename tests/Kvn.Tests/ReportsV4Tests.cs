@@ -276,12 +276,34 @@ public class ReportsV4Tests : IDisposable
             ReportChecks.V4Live = ReportChecks.PhaseLive = ReportChecks.AttemptLive = true; var ingest = new Ingest();
             var r = new ClientReporter(_dir, "0.9.14.0", () => null, () => true, _ => { }, () => _now, ingest, enabled: true, random: new Random(3), relayCheck: _ => Task.FromResult(passes ? ReportChecks.Answered : ReportChecks.Timeout));
             await r.OnAttempt(new ServerRef("srv-a", "vless"), "vless", new ReportContract.AttemptFacts(Succeeded: true, Attempt: new AttemptBlock(AttemptBlock.User)), 900, _now - 4000, new Relay(1, "u", "p"), new("a.test", 443, "srv.test", true, false, "vless", "tcp", "reality", "tcp"), keyFp: "2b490e866ec4",
-                entry: () => Task.FromResult<(long?, long)?>((210, 640)));
+                entry: () => Task.FromResult<Kvn.Cores.EntryHeard?>(new(210, 640)));
             var end = Environment.TickCount64 + 60_000; while (ingest.Reports().Count < 1 && Environment.TickCount64 < end) await Task.Delay(20);
             var report = ingest.Reports()[0]; Assert.Equal(passes ? "connected" : "failed", report["outcome"]!.ToString()); var around = report["attempt"]!;
             Assert.Equal("user", around["trigger"]!.ToString()); Assert.Equal(210, (long)around["entry_answer_ms"]!); Assert.Equal(passes ? 640 : null, (long?)around["first_data_ms"]); Assert.True((long)around["limit_ms"]! >= 10_000);
         }
         finally { ReportChecks.V4Live = v4; ReportChecks.PhaseLive = phase; ReportChecks.AttemptLive = live; }
+    }
+
+    /// Schema 9 (intake 2027-01-01): the steps of the first connection in `attempt`, the same cases as Android.
+    [Fact]
+    public void The_steps_of_the_entry_go_as_schema_9_only_while_the_intake_takes_them()
+    {
+        bool v4 = ReportChecks.V4Live, phase = ReportChecks.PhaseLive, live = ReportChecks.AttemptLive, on = ReportChecks.EntryStepsLive;
+        try
+        {
+            ReportChecks.V4Live = ReportChecks.PhaseLive = ReportChecks.AttemptLive = true; ReportChecks.EntryStepsLive = false;
+            var steps = EntrySteps.OfCore("2 0 1180 1940 1377 1381", "firefox"); Assert.Equal(new EntrySteps(2, false, 1180, 1940, 1377, 1381, "firefox"), steps); Assert.Equal(EntrySteps.OldConnection, EntrySteps.OfCore("0 1 -1 -1 -1 -1", "firefox"));
+            Assert.Equal(new EntrySteps(3, false), EntrySteps.OfCore("3 0 -1 -1 -1 -1", "chrome")); foreach (var nothing in new[] { "", "0 0 -1 -1 -1 -1", "1 2", "a b c d e f" }) Assert.Equal(EntrySteps.None, EntrySteps.OfCore(nothing, "chrome"));
+            Assert.Equal(new EntrySteps(20, false, 600_000, 65_535, null, null, "other"), EntrySteps.OfCore("35 0 700000 90000 -1 -1", "other"));
+            Assert.Equal(new[] { "", "chrome", "firefox", "random", "other", "safari" }, new[] { "", "Chrome", "hellofirefox_120", "randomized", "360", "hellosafari_auto" }.Select(EntrySteps.KindOf));
+            var around = new AttemptBlock(AttemptBlock.User, EntryAnswerMs: 1377) { Steps = steps }; var record = Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: around)); Assert.False(ReportContract.IsValid(record));
+            ReportChecks.EntryStepsLive = true; Assert.True(ReportContract.IsValid(record)); Assert.Equal(9, record.Schema); var queued = ReportContract.QueueLine(record); Assert.Equal(around, ReportContract.ParseQueueLine(queued)!.LineOrEmpty.Attempt);
+            Assert.Equal("{\"trigger\":\"user\",\"entry_answer_ms\":1377,\"dials\":2,\"reused\":false,\"tcp_open_ms\":1180,\"hello_bytes\":1940,\"tls_first_ms\":1377,\"tls_done_ms\":1381,\"hello_kind\":\"firefox\"}", around.Json().ToJsonString());
+            foreach (var bad in new[] { new EntrySteps(0), new EntrySteps(21), new EntrySteps(HelloBytes: 0), new EntrySteps(HelloKind: "go"), new EntrySteps(Reused: true, TcpOpenMs: 5), new EntrySteps(TlsFirstMs: 600_001) })
+                Assert.False(ReportContract.IsValid(Failed(new LineFacts("2b490e866ec4", "v4", Phase: LineFacts.Start, Attempt: new AttemptBlock() { Steps = bad }))), bad.ToString());
+            ReportChecks.EntryStepsLive = false; Assert.Equal(EntrySteps.None, ReportContract.ParseQueueLine(queued)!.LineOrEmpty.Attempt!.Steps); Assert.Equal(7, ReportContract.ParseQueueLine(queued)!.Schema);
+        }
+        finally { ReportChecks.V4Live = v4; ReportChecks.PhaseLive = phase; ReportChecks.AttemptLive = live; ReportChecks.EntryStepsLive = on; }
     }
 
     /// Schema 7 (intake 2026-12-30): the object `attempt`, the same words as Android; nothing outside the contract, both ways through the queue.

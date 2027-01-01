@@ -105,6 +105,9 @@ public static class XrayOutbound
         return (host, port, tls?["serverName"]?.ToString() is { Length: > 0 } name ? name : host);
     }
 
+    /// The browser whose TLS hello Xray sends for this outbound, as the config names it.
+    public static string FingerprintOf(JsonObject outbound) => outbound["streamSettings"] is JsonObject s ? (Low(s["security"]) switch { "tls" => s["tlsSettings"], "reality" => s["realitySettings"], _ => null })?["fingerprint"]?.ToString() is { Length: > 0 } f ? f : BrowserTlsFingerprint : BrowserTlsFingerprint;
+
     /// The copy of a stored outbound that the core gets.
     public static JsonObject ForCore(JsonObject stored) => ApplyBrowserFingerprint(Kvn.Domain.XraySettings.MuxToMultiplex(Kvn.Domain.XraySettings.ToFlat(Kvn.Domain.XraySettings.KnownTransport(Kvn.Domain.XrayRow.WholeNumbers(Kvn.Domain.XrayRow.RepairSpider(Normalize((JsonObject)stored.DeepClone())))))));
 

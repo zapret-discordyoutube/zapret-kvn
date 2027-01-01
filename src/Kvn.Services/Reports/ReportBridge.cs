@@ -11,7 +11,7 @@ public sealed record ConnectAttempt(StoredServer Server, TunnelMode Mode, bool S
     /// Who began it and how long the line was given (`AttemptBlock`).
     public string Trigger { get; init; } = ""; public long? LimitMs { get; init; } public long? EntryAnswerMs { get; init; } public long? FirstDataMs { get; init; }
     /// For a line whose own check comes after the start (VLESS): asked when that check has ended (`ConnectionSession.AskEntryAsync`).
-    public Func<Task<(long? AnswerMs, long SinceMs)?>>? Entry { get; init; }
+    public Func<Task<Kvn.Cores.EntryHeard?>>? Entry { get; init; }
 }
 
 /// Whether this build may report to the service. The reports go to a production service (vpnbot's ingest). Owner decision 2026-11-28: Dev builds report too. The switch stays a constant (not a setting) so a test or tool build can turn it off in one place;
